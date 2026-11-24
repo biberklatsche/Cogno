@@ -7,6 +7,7 @@ import {
 } from "@cogno/core/api/command-runner-port";
 import { CommandRunner } from "@cogno/platform/command-runner";
 import { RunQuestion, RunQuestionKind, RunQuestions } from "@cogno/platform/run-questions";
+import { isRemoteShellContext } from "@cogno/shared/domain";
 import { createPathAdapter } from "../shells/shell-definitions";
 
 /** The answer the backend gets for a question; `null` refuses it. */
@@ -17,6 +18,9 @@ type Answer = Parameters<RunQuestions["answer"]>[1];
  * ssh passphrase, a host key, git's credential request - ARCHITECTURE.md 2.1)
  * to whoever answers for the run that caused it. A run says at its start
  * which kinds of question it answers; no other kind reaches the window.
+ *
+ * The backend is this machine's: a run for a shell on another machine is
+ * refused, not started here in a directory that exists over there.
  */
 @Injectable({ providedIn: "root" })
 export class CommandRunnerHostService extends CommandRunnerPort {
@@ -40,6 +44,13 @@ export class CommandRunnerHostService extends CommandRunnerPort {
   }
 
   async run(request: CommandRunnerRequestContract): Promise<CommandRunnerResultContract> {
+    if (isRemoteShellContext(request.shellContext)) {
+      return {
+        stdout: "",
+        stderr: "Commands cannot be run yet for a shell on another machine.",
+        exitCode: 1,
+      };
+    }
     const promptSession = crypto.randomUUID();
     const answers = request.answers ?? {};
     this.answers.set(promptSession, answers);
