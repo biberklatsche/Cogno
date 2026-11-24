@@ -50,6 +50,16 @@ rusqlite = { version = "0.40", features = ["bundled"] }
 log = "0.4"
 axum = "0.7"
 tokio = { version = "1", features = ["net", "sync", "time", "io-util", "macros", "rt"] }
+# Pairing with another machine (ARCHITECTURE.md 2.7.3). Without metrics and
+# port mapping: neither is used, both add size.
+iroh = { version = "1.4.1", default-features = false, features = ["tls-ring", "fast-apple-datapath"] }
+# Finds the machines in the local network: paired ones to connect to, and
+# the ones to pair with.
+iroh-mdns-address-lookup = "0.6.1"
+# The stream of what the local network finds.
+n0-future = "0.3"
+# iroh's async streams for the blocking host protocol.
+tokio-util = { version = "0.7", features = ["io-util"] }
 
 # The system keychain for sign-ins (sign_ins/store.rs), one backend per
 # platform. Linux talks to the Secret Service over zbus, so no libdbus is
@@ -73,6 +83,8 @@ libc = "0.2"
 
 [dev-dependencies]
 sysinfo = "0.33"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+iroh = { version = "1.4.1", default-features = false, features = ["tls-ring", "test-utils"] }
 
 [profile.release]
 lto = true
