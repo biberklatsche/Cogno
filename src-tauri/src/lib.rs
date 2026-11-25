@@ -136,6 +136,7 @@ pub fn run(cli: Cli) {
             crate::commands::executables::find_executables,
             crate::commands::hosts::list_shells,
             crate::commands::hosts::host_connect,
+            crate::commands::hosts::host_connections,
             crate::commands::hosts::host_sessions,
             crate::commands::hosts::host_session,
             crate::commands::hosts::host_kill_session,
