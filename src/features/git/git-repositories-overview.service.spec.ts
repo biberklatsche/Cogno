@@ -160,10 +160,10 @@ describe("GitRepositoriesOverviewService", () => {
     await flush();
 
     expect(service.tiles()[0]?.terminalIds).toEqual(["t1", "t2", "t3"]);
-    // Each tab with the first of its terminals, the one a choice of the tab goes to.
-    expect(service.tiles()[0]?.tabs.map((tab) => [tab.tabTitle, tab.terminalId])).toEqual([
-      ["split", "t1"],
-      ["other", "t3"],
+    // Each tab with its terminals: a choice of the tab goes to one of them.
+    expect(service.tiles()[0]?.tabs.map((tab) => [tab.tabTitle, tab.terminalIds])).toEqual([
+      ["split", ["t1", "t2"]],
+      ["other", ["t3"]],
     ]);
   });
 

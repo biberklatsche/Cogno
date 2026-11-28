@@ -34,8 +34,10 @@ export type GitRepositoryTile = Omit<TerminalRepository, "terminalId"> & {
   readonly tabs: ReadonlyArray<GitRepositoryTab>;
 };
 
-/** A tab of a tile, and the first of the tile's terminals in it: the one to go to. */
-export type GitRepositoryTab = TerminalPlacement & { readonly terminalId: TerminalId };
+/** A tab of a tile, and the tile's terminals in it: a choice of the tab goes to one of them. */
+export type GitRepositoryTab = TerminalPlacement & {
+  readonly terminalIds: ReadonlyArray<TerminalId>;
+};
 
 /** A refresh of one terminal that is running; a request meanwhile makes it run once more. */
 type Refresh = { pending: boolean; readonly done: Promise<void> };
@@ -248,7 +250,9 @@ export class GitRepositoriesOverviewService {
  * gives the placement. Terminals split in one tab count as one tab.
  */
 function mergeSameRepository(repositories: ReadonlyArray<TerminalRepository>): GitRepositoryTile[] {
-  const byKey = new Map<string, GitRepositoryTile>();
+  type Tab = TerminalPlacement & { terminalIds: TerminalId[] };
+  type Tile = Omit<TerminalRepository, "terminalId"> & { terminalIds: TerminalId[]; tabs: Tab[] };
+  const byKey = new Map<string, Tile>();
   const inTabOrder = [...repositories].sort(
     (a, b) =>
       (a.placement?.tabIndex ?? Number.MAX_SAFE_INTEGER) -
@@ -256,24 +260,19 @@ function mergeSameRepository(repositories: ReadonlyArray<TerminalRepository>): G
   );
   for (const { terminalId, ...repository } of inTabOrder) {
     const key = `${repository.placement?.workspaceId ?? ""}\0${repository.root}`;
-    const tile = byKey.get(key);
-    const tab = repository.placement && { ...repository.placement, terminalId };
+    let tile = byKey.get(key);
     if (!tile) {
-      byKey.set(key, {
-        ...repository,
-        terminalIds: [terminalId],
-        tabs: tab ? [tab] : [],
-      });
-      continue;
+      tile = { ...repository, terminalIds: [], tabs: [] };
+      byKey.set(key, tile);
     }
+    tile.terminalIds.push(terminalId);
+    const placement = repository.placement;
+    if (!placement) continue;
     // A tab's index is its own within the workspace, a stack's members included, and the
     // tile is the workspace's: the index tells the tabs apart.
-    const isNew = tab && !tile.tabs.some((known) => known.tabIndex === tab.tabIndex);
-    byKey.set(key, {
-      ...tile,
-      terminalIds: [...tile.terminalIds, terminalId],
-      tabs: isNew ? [...tile.tabs, tab] : tile.tabs,
-    });
+    const tab = tile.tabs.find((known) => known.tabIndex === placement.tabIndex);
+    if (tab) tab.terminalIds.push(terminalId);
+    else tile.tabs.push({ ...placement, terminalIds: [terminalId] });
   }
   return [...byKey.values()];
 }

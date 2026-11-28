@@ -140,4 +140,31 @@ describe("ContextMenuOverlayService", () => {
 
     expect(ref.isOpen()).toBe(true);
   });
+
+  it("gives a handle that neither reports nor closes a later menu", () => {
+    const first = service.openAtPoint({ x: 10, y: 10 });
+    const second = service.openAtPoint({ x: 20, y: 20 });
+
+    expect(first.isOpen()).toBe(false);
+    first.close();
+
+    expect(second.isOpen()).toBe(true);
+  });
+
+  it("closes a toggling menu on the next click on its element, not on the press", () => {
+    const element = document.createElement("div");
+    document.body.appendChild(element);
+    const ref = service.openAtElement(element, undefined, { toggle: true });
+
+    element.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
+    expect(ref.isOpen()).toBe(true);
+
+    const again = service.openAtElement(element, undefined, { toggle: true });
+    expect(ref.isOpen()).toBe(false);
+    expect(again.isOpen()).toBe(false);
+    expect(createComponent).toHaveBeenCalledTimes(1);
+
+    expect(service.openAtElement(element, undefined, { toggle: true }).isOpen()).toBe(true);
+    element.remove();
+  });
 });
