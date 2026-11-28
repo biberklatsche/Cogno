@@ -41,7 +41,24 @@ export type WipSlot = {
   readonly passing: ReadonlyArray<number>;
 };
 
+/** A worktree's work in progress row: its place in `worktreeIndexes` and what it draws. */
+export type PlacedWip = { readonly worktree: number; readonly slot: WipSlot };
+
+export type WipLayout = {
+  /** The own row, on top of the tree. */
+  readonly own: WipSlot;
+  /** The rows waiting on top below the own one, in their order. */
+  readonly top: ReadonlyArray<PlacedWip>;
+  /** Per commit row the rows standing right above it, in their order. */
+  readonly above: ReadonlyArray<ReadonlyArray<PlacedWip>>;
+  /** Per commit row the dashed lines in it. */
+  readonly inCommitRows: ReadonlyArray<ReadonlyArray<WipLink>>;
+  /** Number of lanes the work in progress nodes draw in. */
+  readonly width: number;
+};
+
 const NO_LINKS: ReadonlyArray<WipLink> = [];
+const NO_WIPS: ReadonlyArray<PlacedWip> = [];
 
 /**
  * Where the work in progress rows go. The own one stays on top of the tree
@@ -50,59 +67,68 @@ const NO_LINKS: ReadonlyArray<WipLink> = [];
  * worktree's (`worktreeIndexes`: the commit row it hangs from) is a row right
  * above its commit; several of one commit stand side by side, in their order.
  * One whose commit is not loaded (null) waits on top below the own row,
- * beside the own line and without one of its own. Returns their slots, as
- * `worktreeIndexes` lists them, and per commit row the dashed lines in it.
+ * beside the own line and without one of its own.
  */
 export function layoutWips(
   rows: ReadonlyArray<GraphRow>,
   headIndex: number | null,
   worktreeIndexes: ReadonlyArray<number | null>,
-): {
-  readonly slots: ReadonlyArray<WipSlot>;
-  readonly inCommitRows: ReadonlyArray<ReadonlyArray<WipLink>>;
-} {
-  // The rows no line touches share one empty list.
+): WipLayout {
+  const rowAt = (index: number): GraphRow => {
+    const row = rows[index];
+    if (!row) throw new Error(`No commit row ${index} for a work in progress row`);
+    return row;
+  };
+  // The rows no line touches share one empty list, as those without a row above.
   const inCommitRows: ReadonlyArray<WipLink>[] = rows.map(() => NO_LINKS);
   const addLink = (index: number, link: WipLink) => {
     inCommitRows[index] = [...(inCommitRows[index] ?? []), link];
   };
+  const above: ReadonlyArray<PlacedWip>[] = rows.map(() => NO_WIPS);
+  const top: PlacedWip[] = [];
 
-  const headLane = headIndex === null ? undefined : rows[headIndex]?.lane;
+  const headLane = headIndex === null ? undefined : rowAt(headIndex).lane;
+  const ownLine = headLane === undefined ? [] : [headLane];
   if (headIndex !== null && headLane !== undefined) {
     for (let index = 0; index <= headIndex; index++) {
       addLink(index, { from: headLane, to: headLane, end: index === headIndex });
     }
   }
+  const own: WipSlot = {
+    lane: headLane ?? 0,
+    through: [],
+    passing: [],
+    linked: headLane !== undefined,
+  };
 
-  const ownLine = headIndex !== null && headLane !== undefined ? [headLane] : [];
-  const lanesAbove = new Map<number, number[]>();
-  const slots = worktreeIndexes.map((commitIndex): WipSlot => {
+  let lastLane = own.lane;
+  worktreeIndexes.forEach((commitIndex, worktree) => {
     if (commitIndex === null) {
       const lane = freeLaneNear(0, new Set(ownLine));
-      return { lane, through: [], passing: ownLine, linked: false };
+      lastLane = Math.max(lastLane, lane);
+      top.push({ worktree, slot: { lane, through: [], passing: ownLine, linked: false } });
+      return;
     }
-    const row = rows[commitIndex];
-    if (!row) throw new Error(`No commit row ${commitIndex} for a work in progress row`);
+    const row = rowAt(commitIndex);
     const through = row.segments
       .filter((segment) => segment.half === "top")
       .map((segment) => ({ lane: segment.from, color: segment.color }));
-    const above = lanesAbove.get(commitIndex) ?? [];
+    const placed = above[commitIndex] ?? NO_WIPS;
     const ownLinePasses = headIndex !== null && commitIndex <= headIndex;
-    const passing = [...(ownLinePasses ? ownLine : []), ...above];
+    const passing = [...(ownLinePasses ? ownLine : []), ...placed.map((wip) => wip.slot.lane)];
     const lane = freeLaneNear(row.lane, new Set([...through.map((line) => line.lane), ...passing]));
-    lanesAbove.set(commitIndex, [...above, lane]);
+    lastLane = Math.max(lastLane, lane);
+    above[commitIndex] = [...placed, { worktree, slot: { lane, through, passing, linked: true } }];
     addLink(commitIndex, { from: lane, to: row.lane, end: true });
-    return { lane, through, passing, linked: true };
   });
 
-  return { slots, inCommitRows };
+  return { own, top, above, inCommitRows, width: lastLane + 1 };
 }
 
 /**
  * The free lane closest to `lane`, itself first, then the right one before
  * the left one: a node stays near its commit, so its line crosses as few
- * others as possible and it is not pushed out of the column while there is
- * room on the left.
+ * others as possible.
  */
 function freeLaneNear(lane: number, occupied: ReadonlySet<number>): number {
   if (!occupied.has(lane)) return lane;

@@ -19,7 +19,14 @@ import { GitAvatarService } from "../git-avatar.service";
 import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
 import { GitGraphColumn, GitViewState } from "../git-view-state.service";
-import { GraphRow, GraphSegment, layoutWips, WipLink, WipSlot } from "../model/git-graph";
+import {
+  GraphRow,
+  GraphSegment,
+  layoutWips,
+  PlacedWip,
+  WipLink,
+  WipSlot,
+} from "../model/git-graph";
 import { GitCommit, GitRefLabel, GitWorktree } from "../model/git-model";
 import { folderName } from "../model/git-parsers";
 import { authorInitials, formatCommitTime, graphColor } from "./git-format";
@@ -130,11 +137,10 @@ type TreeRow =
       <span class="col-graph">
         <svg [attr.width]="width('graph')" [attr.height]="rowHeight">
           @for (line of wip.through; track $index) {
-            <line [attr.x1]="laneX(line.lane)" y1="0" [attr.x2]="laneX(line.lane)" [attr.y2]="rowHeight"
-                  [attr.stroke]="color(line.color)" class="lane-line"></line>
+            <path [attr.d]="straightPath(line.lane)" [attr.stroke]="color(line.color)"></path>
           }
           @for (lane of wip.passing; track $index) {
-            <line [attr.x1]="laneX(lane)" y1="0" [attr.x2]="laneX(lane)" [attr.y2]="rowHeight" class="wip-link"></line>
+            <path [attr.d]="straightPath(lane)" class="wip-link"></path>
           }
           @if (wip.linked) {
             <line [attr.x1]="laneX(wip.lane)" [attr.y1]="rowHeight / 2 + avatarRadius - 1" [attr.x2]="laneX(wip.lane)"
@@ -400,7 +406,6 @@ type TreeRow =
       }
       .wip-node { fill: none; stroke: var(--git-subtle); stroke-width: 2; stroke-dasharray: 3 2; }
       .wip-link { stroke: var(--git-subtle); stroke-width: 2; stroke-dasharray: 3 2; }
-      .lane-line { stroke-width: 2; }
       .wip-count { margin-left: var(--git-gutter); font-style: italic; }
       .wip-conflicts {
         display: flex;
@@ -483,6 +488,28 @@ export class GitGraphComponent {
       : `${files} during the ${operation.replace("-", " ")}`;
   });
 
+  /** The other worktrees with changes, and where the work in progress rows go. */
+  private readonly wipLayout = computed(() => {
+    const indexBySha = new Map(
+      this.repository.commits().map((commit, index) => [commit.sha, index]),
+    );
+    /** The commit's row, null while it is not loaded. */
+    const indexOf = (sha: string | null) => (sha === null ? null : (indexBySha.get(sha) ?? null));
+    const changes = this.repository.worktreeChanges();
+    const wips = this.repository.worktrees().flatMap((worktree) => {
+      const count = changes.get(worktree.path);
+      return count === undefined
+        ? []
+        : [{ worktree, changes: count, commitIndex: indexOf(worktree.head) }];
+    });
+    const layout = layoutWips(
+      this.repository.graph(),
+      this.view.wipVisible() ? indexOf(this.repository.head().sha) : null,
+      wips.map((wip) => wip.commitIndex),
+    );
+    return { wips, layout };
+  });
+
   /**
    * The rows of the tree. On top this worktree's work in progress while it
    * has something to commit, hanging from HEAD by a dashed line. Each other
@@ -492,74 +519,36 @@ export class GitGraphComponent {
   readonly items = computed<TreeRow[]>(() => {
     const rows = this.repository.graph();
     const labels = this.repository.refLabels();
-    const commits = this.repository.commits();
-    const indexBySha = new Map(commits.map((commit, index) => [commit.sha, index]));
-    /** The commit's row, null while it is not loaded. */
-    const indexOf = (sha: string | null): number | null => {
-      const index = sha === null ? undefined : indexBySha.get(sha);
-      return index === undefined || rows[index] === undefined ? null : index;
-    };
-    const headIndex = this.view.wipVisible() ? indexOf(this.repository.head().sha) : null;
-    const headLane = headIndex === null ? undefined : rows[headIndex]?.lane;
-    const changes = this.repository.worktreeChanges();
-    const worktreeWips = this.repository.worktrees().flatMap((worktree) => {
-      const count = changes.get(worktree.path);
-      return count === undefined
-        ? []
-        : [{ worktree, changes: count, commitIndex: indexOf(worktree.head) }];
-    });
-    const layout = layoutWips(
-      rows,
-      headIndex,
-      worktreeWips.map((wip) => wip.commitIndex),
-    );
-
-    const top: TreeRow[] = this.view.wipVisible()
-      ? [
-          {
-            kind: "wip",
-            graph: {
-              lane: headLane ?? 0,
-              through: [],
-              passing: [],
-              linked: headLane !== undefined,
-            },
-          },
-        ]
-      : [];
-    const above = new Map<number, TreeRow[]>();
-    worktreeWips.forEach((wip, index) => {
-      const graph = layout.slots[index];
-      if (!graph) return;
-      const row: TreeRow = {
+    const { wips, layout } = this.wipLayout();
+    const worktreeRow = (placed: PlacedWip): TreeRow => {
+      const wip = wips[placed.worktree] as (typeof wips)[number];
+      return {
         kind: "worktree-wip",
         worktree: wip.worktree,
         changes: wip.changes,
-        graph,
+        graph: placed.slot,
       };
-      if (wip.commitIndex === null) top.push(row);
-      else above.set(wip.commitIndex, [...(above.get(wip.commitIndex) ?? []), row]);
+    };
+
+    const items: TreeRow[] = this.view.wipVisible() ? [{ kind: "wip", graph: layout.own }] : [];
+    for (const placed of layout.top) items.push(worktreeRow(placed));
+    this.repository.commits().forEach((commit, index) => {
+      for (const placed of layout.above[index] ?? []) items.push(worktreeRow(placed));
+      items.push({
+        kind: "commit",
+        commit,
+        row: rows[index] as GraphRow,
+        labels: labels.get(commit.sha) ?? [],
+        wipLinks: layout.inCommitRows[index] ?? [],
+      });
     });
-    return [
-      ...top,
-      ...commits.flatMap((commit, index): TreeRow[] => [
-        ...(above.get(index) ?? []),
-        {
-          kind: "commit",
-          commit,
-          row: rows[index] as GraphRow,
-          labels: labels.get(commit.sha) ?? [],
-          wipLinks: layout.inCommitRows[index] ?? [],
-        },
-      ]),
-    ];
+    return items;
   });
   /** The graph column follows the lanes unless the user dragged it. */
   private readonly graphWidth = computed(() => {
-    const lanes = this.items().reduce(
-      (max, item) => Math.max(max, item.kind === "commit" ? item.row.width : item.graph.lane + 1),
-      1,
-    );
+    const lanes = this.repository
+      .graph()
+      .reduce((max, row) => Math.max(max, row.width), this.wipLayout().layout.width);
     const visible = Math.min(Math.max(lanes, MIN_GRAPH_LANES), MAX_VISIBLE_LANES);
     return visible * LANE_WIDTH + LANE_WIDTH / 2;
   });
@@ -680,7 +669,7 @@ export class GitGraphComponent {
   }
 
   /** A straight line, or a curve between two lanes in the half of the row it belongs to. */
-  segmentPath(segment: GraphSegment): string {
+  segmentPath(segment: Pick<GraphSegment, "half" | "from" | "to">): string {
     const x1 = this.laneX(segment.from);
     const x2 = this.laneX(segment.to);
     const middle = ROW_HEIGHT / 2;
@@ -692,8 +681,14 @@ export class GitGraphComponent {
 
   /** Straight through the row, or from the row's top into the commit's node. */
   wipLinkPath(link: WipLink): string {
-    if (link.end) return this.segmentPath({ half: "top", from: link.from, to: link.to, color: 0 });
-    const x = this.laneX(link.from);
+    return link.end
+      ? this.segmentPath({ half: "top", from: link.from, to: link.to })
+      : this.straightPath(link.from);
+  }
+
+  /** Straight through the row in one lane. */
+  straightPath(lane: number): string {
+    const x = this.laneX(lane);
     return `M ${x} 0 L ${x} ${ROW_HEIGHT}`;
   }
 

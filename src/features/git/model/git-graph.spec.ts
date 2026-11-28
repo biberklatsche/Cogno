@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GraphRow, layoutGraph, layoutWips } from "./git-graph";
+import { GraphRow, layoutGraph, layoutWips, WipLayout } from "./git-graph";
 
 const commit = (sha: string, ...parents: string[]) => ({ sha, parents });
 
@@ -158,11 +158,16 @@ describe("layoutGraph", () => {
 describe("layoutWips", () => {
   // HEAD is b in lane 0; the branch tip c stands above it in lane 1, both on a.
   const rows = layoutGraph([commit("c", "a"), commit("b", "a"), commit("a")], "b");
+  /** The slots of the worktrees' rows, in the order the worktrees were given. */
+  const slotsOf = (layout: WipLayout) =>
+    [...layout.top, ...layout.above.flat()]
+      .sort((a, b) => a.worktree - b.worktree)
+      .map((placed) => placed.slot);
 
   it("runs the own line from the top down the lane of HEAD", () => {
     const layout = layoutWips(rows, 1, []);
 
-    expect(layout.slots).toEqual([]);
+    expect(slotsOf(layout)).toEqual([]);
     expect(layout.inCommitRows).toEqual([
       [{ from: 0, to: 0, end: false }],
       [{ from: 0, to: 0, end: true }],
@@ -173,14 +178,14 @@ describe("layoutWips", () => {
   it("puts a worktree's row above a branch tip in the tip's lane", () => {
     const layout = layoutWips(rows, null, [0]);
 
-    expect(layout.slots).toEqual([{ lane: 1, through: [], passing: [], linked: true }]);
+    expect(slotsOf(layout)).toEqual([{ lane: 1, through: [], passing: [], linked: true }]);
     expect(layout.inCommitRows).toEqual([[{ from: 1, to: 1, end: true }], [], []]);
   });
 
   it("puts a worktree's row beside the lines that run into its commit", () => {
     const layout = layoutWips(rows, null, [2]);
 
-    expect(layout.slots).toEqual([
+    expect(slotsOf(layout)).toEqual([
       {
         lane: 2,
         through: [
@@ -197,8 +202,8 @@ describe("layoutWips", () => {
   it("lets the own line pass a worktree's row above HEAD, and not one below", () => {
     const layout = layoutWips(rows, 1, [0, 2]);
 
-    expect(layout.slots[0]).toEqual({ lane: 1, through: [], passing: [0], linked: true });
-    expect(layout.slots[1]?.passing).toEqual([]);
+    expect(slotsOf(layout)[0]).toEqual({ lane: 1, through: [], passing: [0], linked: true });
+    expect(slotsOf(layout)[1]?.passing).toEqual([]);
   });
 
   it("takes the closest free lane, on the left when the right one is taken", () => {
@@ -209,16 +214,16 @@ describe("layoutWips", () => {
     );
 
     // Beside c2 lane 2 is taken, and lane 0 is empty above HEAD.
-    expect(layoutWips(wide, null, [2]).slots[0]?.lane).toBe(0);
+    expect(slotsOf(layoutWips(wide, null, [2]))[0]?.lane).toBe(0);
     // With the own line in lane 0 only the right side is left.
-    expect(layoutWips(wide, 3, [2]).slots[0]?.lane).toBe(3);
+    expect(slotsOf(layoutWips(wide, 3, [2]))[0]?.lane).toBe(3);
   });
 
   it("lets a worktree whose commit is not loaded wait beside the own line, without a line", () => {
-    expect(layoutWips(rows, 1, [null]).slots).toEqual([
+    expect(slotsOf(layoutWips(rows, 1, [null]))).toEqual([
       { lane: 1, through: [], passing: [0], linked: false },
     ]);
-    expect(layoutWips(rows, null, [null]).slots).toEqual([
+    expect(slotsOf(layoutWips(rows, null, [null]))).toEqual([
       { lane: 0, through: [], passing: [], linked: false },
     ]);
   });
@@ -227,7 +232,7 @@ describe("layoutWips", () => {
     // Two worktrees stand on HEAD itself, which the own line runs down to.
     const layout = layoutWips(rows, 1, [1, 1]);
 
-    expect(layout.slots).toEqual([
+    expect(slotsOf(layout)).toEqual([
       { lane: 2, through: [{ lane: 1, color: 1 }], passing: [0], linked: true },
       { lane: 3, through: [{ lane: 1, color: 1 }], passing: [0, 2], linked: true },
     ]);
@@ -236,5 +241,31 @@ describe("layoutWips", () => {
       { from: 2, to: 0, end: true },
       { from: 3, to: 0, end: true },
     ]);
+  });
+
+  it("hangs the own row from HEAD, and leaves it in the first lane without one", () => {
+    expect(layoutWips(rows, 1, []).own).toEqual({
+      lane: 0,
+      through: [],
+      passing: [],
+      linked: true,
+    });
+    expect(layoutWips(rows, null, []).own.linked).toBe(false);
+  });
+
+  it("puts each row right above its commit, several in their order, the unloaded on top", () => {
+    const layout = layoutWips(rows, 1, [2, null, 0, 2]);
+
+    expect(layout.top.map((placed) => placed.worktree)).toEqual([1]);
+    expect(layout.above.map((placed) => placed.map((wip) => wip.worktree))).toEqual([
+      [2],
+      [],
+      [0, 3],
+    ]);
+  });
+
+  it("counts the lanes the nodes draw in", () => {
+    expect(layoutWips(rows, 1, []).width).toBe(1);
+    expect(layoutWips(rows, 1, [1, 1]).width).toBe(4);
   });
 });
