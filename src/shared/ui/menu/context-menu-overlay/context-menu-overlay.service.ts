@@ -11,6 +11,11 @@ export type Point = { x: number; y: number };
 type ContextMenuHorizontalAlign = "left" | "right";
 export type ContextMenuOpenOptions = {
   horizontalAlign?: ContextMenuHorizontalAlign;
+  /**
+   * For a menu a click on its element opens (`openAtElement`): the next click
+   * there closes it again, instead of opening it anew.
+   */
+  toggle?: boolean;
 };
 
 export interface ContextMenuOverlayRef {
@@ -26,6 +31,8 @@ export class ContextMenuOverlayService {
     removeOutsideListener: () => void;
     removeKeyListener: () => void;
     removeScrollResizeListener: () => void;
+    /** The element whose click closes this menu again (`toggle`). */
+    toggleAnchor?: HTMLElement;
   };
 
   private lastOpenEventTs = 0;
@@ -39,6 +46,15 @@ export class ContextMenuOverlayService {
     pointOrEvent: Point | MouseEvent,
     inputs?: Partial<ContextMenuComponent>,
     options?: ContextMenuOpenOptions,
+  ): ContextMenuOverlayRef {
+    return this.open(pointOrEvent, inputs, options);
+  }
+
+  private open(
+    pointOrEvent: Point | MouseEvent,
+    inputs?: Partial<ContextMenuComponent>,
+    options?: ContextMenuOpenOptions,
+    toggleAnchor?: HTMLElement,
   ): ContextMenuOverlayRef {
     const point: Point = this.toPoint(pointOrEvent);
     this.lastOpenEventTs = this.isMouseEvent(pointOrEvent)
@@ -85,6 +101,8 @@ export class ContextMenuOverlayService {
 
     const pointerListener = (ev: PointerEvent) => {
       if (Math.abs(ev.timeStamp - this.lastOpenEventTs) < 2) return;
+      // A press on the element that toggles this menu is its click's to answer.
+      if (toggleAnchor?.contains(ev.target as Node)) return;
       if (!host.contains(ev.target as Node)) {
         this.close();
       }
@@ -102,6 +120,7 @@ export class ContextMenuOverlayService {
     this.current = {
       host,
       compRef,
+      toggleAnchor,
       removeOutsideListener: () =>
         document.removeEventListener("pointerdown", pointerListener, true),
       removeKeyListener: () => document.removeEventListener("keydown", keyListener, true),
@@ -110,9 +129,12 @@ export class ContextMenuOverlayService {
       },
     };
 
+    // The handle is this menu's own: it neither closes nor reports a later one.
     const ref: ContextMenuOverlayRef = {
-      close: () => this.close(),
-      isOpen: () => !!this.current,
+      close: () => {
+        if (this.current?.host === host) this.close();
+      },
+      isOpen: () => this.current?.host === host,
     };
 
     return ref;
@@ -123,12 +145,17 @@ export class ContextMenuOverlayService {
     inputs?: Partial<ContextMenuComponent>,
     options?: ContextMenuOpenOptions,
   ): ContextMenuOverlayRef {
+    const toggleAnchor = options?.toggle ? el : undefined;
+    if (toggleAnchor && this.current?.toggleAnchor === toggleAnchor) {
+      this.close();
+      return { close: () => {}, isOpen: () => false };
+    }
     const rect = el.getBoundingClientRect();
     const point: Point = { x: rect.left, y: rect.bottom };
     if (options?.horizontalAlign === "right") {
       point.x = rect.right;
     }
-    return this.openAtPoint(point, inputs, options);
+    return this.open(point, inputs, options, toggleAnchor);
   }
 
   close() {
