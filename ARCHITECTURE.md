@@ -1046,8 +1046,12 @@ Entscheidungen:
    jede Anfrage jedes Fensters); den Empfang bestätigt und das Antworten
    übernimmt `platform/window.ts`, die Workbench gibt nur ihre
    Entscheidung. Während des Beendens entstehen keine neuen Fenster. Diese Routing-Schicht liegt in Rust und auf der TS-Seite in
-   `platform/` (`Window`, `Messaging`); keine Schicht darüber weiß, wie
-   viele Fenster es gibt — sie sieht nur Nachrichten für sich.
+   `platform/`: alles, was Rust an ein Fenster schickt (Quit-Anfragen,
+   Fragen eines Laufs, CLI-Aktionen, Nachrichten eines Terminals, das Ende
+   eines PTY, die Update-Ankündigung, Klicks auf Benachrichtigungen), wird über
+   `platform/window-events.ts` gehört, nie über ein globales `listen`.
+   Keine Schicht darüber weiß, wie viele Fenster es gibt — sie sieht nur
+   Nachrichten für sich.
 3. **Eine Session gehört dem Fenster, dessen Webview ihren xterm-Core
    hält.** Der PTY-Prozess lebt in Rust; nur der Buffer ist im JS-Heap.
    Rust merkt sich am PTY das Fenster, das ihn gestartet hat: daraus routet

@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { UnlistenFn } from "@tauri-apps/api/event";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
 import { Logger } from "./logger";
+import { listenInThisWindow } from "./window-events";
 
 type PermissionState = "granted" | "denied" | "prompt" | "default";
 
@@ -74,12 +74,9 @@ export class NotificationOs {
  */
 export const OsNotificationClickListener = {
   register(listener: (target: OsNotificationTarget | undefined) => void): Promise<UnlistenFn> {
-    return getCurrentWebviewWindow().listen<unknown>(
-      OS_NOTIFICATION_CLICKED_EVENT,
-      ({ payload }) => {
-        listener(isOsNotificationTarget(payload) ? payload : undefined);
-      },
-    );
+    return listenInThisWindow<unknown>(OS_NOTIFICATION_CLICKED_EVENT, (payload) => {
+      listener(isOsNotificationTarget(payload) ? payload : undefined);
+    });
   },
 };
 

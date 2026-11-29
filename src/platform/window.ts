@@ -1,11 +1,11 @@
 import { Injectable } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { CloseRequestedEvent, DragDropEvent, getCurrentWindow } from "@tauri-apps/api/window";
 import { Observable } from "rxjs";
 import { distinctUntilChanged, mergeMap } from "rxjs/operators";
 import { Logger } from "./logger";
 import { fromTauriListener } from "./tauri-listener";
+import { listenInThisWindow } from "./window-events";
 
 function currentWindow() {
   return getCurrentWindow();
@@ -36,9 +36,7 @@ export class AppWindow {
    */
   answerQuitRequests(handler: (phase: QuitPhase) => Promise<boolean>): Observable<void> {
     return fromTauriListener<QuitRequest>((emit) =>
-      getCurrentWebviewWindow().listen<QuitRequest>("cogno-prepare-quit", (event) =>
-        emit(event.payload),
-      ),
+      listenInThisWindow<QuitRequest>("cogno-prepare-quit", emit),
     ).pipe(mergeMap((request) => answerQuitRequest(request, handler)));
   }
 

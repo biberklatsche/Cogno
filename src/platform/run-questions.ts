@@ -1,6 +1,7 @@
 import { Injectable } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { UnlistenFn } from "@tauri-apps/api/event";
+import { listenInThisWindow } from "./window-events";
 
 /**
  * What a process the command runner started asks the window that started it
@@ -37,15 +38,16 @@ export class RunQuestions {
   /**
    * Questions for this window; the process waits until `answer` is called.
    * Only kinds the run said it answers arrive.
+   * The backend sends a question to the window that started the run.
    */
   onQuestion(listener: (question: RunQuestion) => void): Promise<UnlistenFn> {
-    return listen<RunQuestion>("run-question", ({ payload }) => listener(payload));
+    return listenInThisWindow<RunQuestion>("run-question", listener);
   }
 
   /** The process ended before its question was answered. */
   onClosed(listener: (requestId: string) => void): Promise<UnlistenFn> {
-    return listen<{ requestId: string }>("run-question-closed", ({ payload }) =>
-      listener(payload.requestId),
+    return listenInThisWindow<{ requestId: string }>("run-question-closed", ({ requestId }) =>
+      listener(requestId),
     );
   }
 

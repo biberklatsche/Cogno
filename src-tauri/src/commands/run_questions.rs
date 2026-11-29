@@ -33,6 +33,8 @@ const CLOSED_EVENT: &str = "run-question-closed";
 /// How long a question may stay open before the helper gets no answer. The
 /// person may take a while; the runner's timeout pauses meanwhile.
 const WAIT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+/// How long a window gets to say it heard a notice (`tell`).
+const NOTICE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// How long a helper waits for the server: longer than any question stays
 /// open, so the server ends the wait and not the helper.
 const HELPER_WAIT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
@@ -147,10 +149,29 @@ impl RunQuestions {
         kind: &str,
         payload: Value,
     ) -> Asked {
+        self.ask_within(WAIT, app, session_id, kind, payload).await
+    }
+
+    /// Tells the session's window something of `kind` and waits until it has
+    /// heard - no longer than `NOTICE_WAIT`: nobody has to decide anything,
+    /// so a window that stays silent must not hold the process up.
+    pub async fn tell(&self, app: &AppHandle, session_id: &str, kind: &str, payload: Value) {
+        self.ask_within(NOTICE_WAIT, app, session_id, kind, payload)
+            .await;
+    }
+
+    async fn ask_within(
+        &self,
+        wait: std::time::Duration,
+        app: &AppHandle,
+        session_id: &str,
+        kind: &str,
+        payload: Value,
+    ) -> Asked {
         let Some((request_id, receiver)) = self.request(app, session_id, kind, payload) else {
             return Asked::Unanswered;
         };
-        let answer = match tokio::time::timeout(WAIT, receiver).await {
+        let answer = match tokio::time::timeout(wait, receiver).await {
             Ok(received) => received.ok().flatten(),
             Err(_) => {
                 self.expire(app, &request_id);
@@ -167,14 +188,15 @@ impl RunQuestions {
         kind: &str,
         payload: Value,
     ) -> Option<(String, oneshot::Receiver<Option<Value>>)> {
-        let window = {
-            let sessions = self.sessions.lock().unwrap();
-            let session = sessions.get(session_id)?;
-            if !session.answers.iter().any(|answered| answered == kind) {
-                return None;
-            }
-            session.window.clone()
-        };
+        // The session stays locked until the question is among the pending
+        // ones: the session closing in between would leave a question open
+        // that no end of a run closes any more.
+        let sessions = self.sessions.lock().unwrap();
+        let session = sessions.get(session_id)?;
+        if !session.answers.iter().any(|answered| answered == kind) {
+            return None;
+        }
+        let window = session.window.clone();
         if app.get_webview_window(&window).is_none() {
             log::warn!(target: "run_questions", "question for a closed window {window}; unanswered");
             return None;
@@ -189,6 +211,7 @@ impl RunQuestions {
                 answer: sender,
             },
         );
+        drop(sessions);
         let _ = app.emit_to(
             window.as_str(),
             QUESTION_EVENT,
@@ -220,11 +243,19 @@ impl RunQuestions {
         self.pending.lock().unwrap().remove(request_id)
     }
 
-    fn answer(&self, request_id: &str, answer: Option<Value>) -> bool {
-        match self.forget(request_id) {
-            Some(entry) => entry.answer.send(answer).is_ok(),
-            None => false,
+    /// The answer of `window` to a question. Only the window that was asked
+    /// answers: from any other one the question stays open.
+    fn answer(&self, request_id: &str, window: &str, answer: Option<Value>) -> bool {
+        let mut pending = self.pending.lock().unwrap();
+        if pending
+            .get(request_id)
+            .is_none_or(|entry| entry.window != window)
+        {
+            return false;
         }
+        pending
+            .remove(request_id)
+            .is_some_and(|entry| entry.answer.send(answer).is_ok())
     }
 }
 
@@ -241,11 +272,12 @@ pub enum Asked {
 /// The window answers a question; `None` refuses it.
 #[tauri::command]
 pub fn run_question_answer(
+    window: tauri::WebviewWindow,
     state: State<'_, RunQuestions>,
     request_id: String,
     answer: Option<Value>,
 ) -> bool {
-    state.answer(&request_id, answer)
+    state.answer(&request_id, window.label(), answer)
 }
 
 /// How a helper process reaches the Cogno that started its run: one request
@@ -289,7 +321,7 @@ mod tests {
     #[test]
     fn an_answer_for_an_unknown_request_is_refused() {
         let state = RunQuestions::new();
-        assert!(!state.answer("nope", Some(Value::from("x"))));
+        assert!(!state.answer("nope", "main", Some(Value::from("x"))));
     }
 
     #[test]
@@ -314,7 +346,7 @@ mod tests {
         assert!(state.forget("r1").is_some());
 
         assert!(!state.has_pending("s1"));
-        assert!(!state.answer("r1", Some(Value::from("late"))));
+        assert!(!state.answer("r1", "main", Some(Value::from("late"))));
     }
 
     #[test]
@@ -334,7 +366,30 @@ mod tests {
         );
 
         assert!(state.has_pending("s1"));
-        assert!(state.answer("r1", Some(Value::from("secret"))));
+        assert!(state.answer("r1", "main", Some(Value::from("secret"))));
         assert!(!state.has_pending("s1"));
+    }
+
+    #[test]
+    fn only_the_window_that_was_asked_answers() {
+        let state = RunQuestions::new();
+        state.open_session("s1", "main", vec![]);
+        let (sender, mut receiver) = oneshot::channel();
+        state.pending.lock().unwrap().insert(
+            "r1".into(),
+            Pending {
+                session_id: "s1".into(),
+                window: "main".into(),
+                answer: sender,
+            },
+        );
+
+        // Another window refusing it changes nothing.
+        assert!(!state.answer("r1", "second", None));
+        assert!(state.has_pending("s1"));
+        assert!(receiver.try_recv().is_err());
+
+        assert!(state.answer("r1", "main", Some(Value::from("secret"))));
+        assert_eq!(receiver.try_recv(), Ok(Some(Value::from("secret"))));
     }
 }

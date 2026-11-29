@@ -1,7 +1,7 @@
 import { Injectable } from "@angular/core";
 import { ShellTypeContract } from "@cogno/shared/domain";
 import { invoke, SERIALIZE_TO_IPC_FN, transformCallback } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { listenInThisWindow } from "./window-events";
 
 /**
  * Shell profile as the backend's spawner expects it (wire format, hence the
@@ -253,9 +253,7 @@ export class PtyTransport {
   }
 
   onExit(terminalId: string, listener: (event: PtyExitEventContract) => void): Promise<() => void> {
-    return listen<PtyExitEventContract>(`pty-exit:${terminalId}`, (event) => {
-      listener(event.payload);
-    });
+    return listenInThisWindow<PtyExitEventContract>(`pty-exit:${terminalId}`, listener);
   }
 
   write(terminalId: string, data: string): Promise<void> {
