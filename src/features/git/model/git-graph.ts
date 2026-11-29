@@ -23,44 +23,119 @@ export type GraphRow = {
 type GraphCommit = { readonly sha: string; readonly parents: ReadonlyArray<string> };
 
 /**
- * A work in progress row on top of the graph: the commit row it hangs from
- * and that row's lane, or null when that commit is not loaded.
+ * A dashed line of a work in progress row in a commit row: passing straight
+ * through (`from === to`), or coming in at the top in lane `from` and ending
+ * in the node in lane `to`.
  */
-export type WipAnchor = { readonly commitIndex: number; readonly lane: number } | null;
+export type WipLink = { readonly from: number; readonly to: number; readonly end: boolean };
 
-/** A dashed line of a work in progress row in a row below it: passing through, or ending in its node. */
-export type WipLink = { readonly lane: number; readonly end: boolean };
+/** What a work in progress row draws in the graph. */
+export type WipSlot = {
+  /** The lane of its node: the commit's when nothing runs there, else the closest free one beside it. */
+  readonly lane: number;
+  /** Whether a dashed line runs down from the node to its commit. */
+  readonly linked: boolean;
+  /** The graph's lines running through the row to the commits below. */
+  readonly through: ReadonlyArray<{ readonly lane: number; readonly color: number }>;
+  /** The lanes of the dashed lines passing by: the own row's from the top, and those of the rows above for the same commit. */
+  readonly passing: ReadonlyArray<number>;
+};
+
+/** A worktree's work in progress row: its place in `worktreeIndexes` and what it draws. */
+export type PlacedWip = { readonly worktree: number; readonly slot: WipSlot };
+
+export type WipLayout = {
+  /** The own row, on top of the tree. */
+  readonly own: WipSlot;
+  /** The rows waiting on top below the own one, in their order. */
+  readonly top: ReadonlyArray<PlacedWip>;
+  /** Per commit row the rows standing right above it, in their order. */
+  readonly above: ReadonlyArray<ReadonlyArray<PlacedWip>>;
+  /** Per commit row the dashed lines in it. */
+  readonly inCommitRows: ReadonlyArray<ReadonlyArray<WipLink>>;
+  /** Number of lanes the work in progress nodes draw in. */
+  readonly width: number;
+};
 
 const NO_LINKS: ReadonlyArray<WipLink> = [];
+const NO_WIPS: ReadonlyArray<PlacedWip> = [];
 
 /**
- * The dashed lines from the work in progress rows on top, in their order,
- * down to the commits they hang from: per work in progress row the lines of
- * the ones above that pass it, and per commit row the lines that pass it or
- * end in its node. Each runs straight in the lane of its commit.
+ * Where the work in progress rows go. The own one stays on top of the tree
+ * and hangs from the commit row `headIndex` (null: no such row, or its commit
+ * is not loaded) by a dashed line down that commit's lane. Each other
+ * worktree's (`worktreeIndexes`: the commit row it hangs from) is a row right
+ * above its commit; several of one commit stand side by side, in their order.
+ * One whose commit is not loaded (null) waits on top below the own row,
+ * beside the own line and without one of its own.
  */
-export function wipLinks(
-  anchors: ReadonlyArray<WipAnchor>,
-  commitCount: number,
-): {
-  readonly inWipRows: ReadonlyArray<ReadonlyArray<WipLink>>;
-  readonly inCommitRows: ReadonlyArray<ReadonlyArray<WipLink>>;
-} {
-  const inWipRows = anchors.map((_, row) =>
-    anchors.slice(0, row).flatMap((anchor) => (anchor ? [{ lane: anchor.lane, end: false }] : [])),
-  );
-  // Below the deepest commit a line ends in, the rows share one empty list.
-  const reach = Math.max(-1, ...anchors.map((anchor) => anchor?.commitIndex ?? -1));
-  const inCommitRows = Array.from({ length: commitCount }, (_, index) =>
-    index > reach
-      ? NO_LINKS
-      : anchors.flatMap((anchor) =>
-          anchor && index <= anchor.commitIndex
-            ? [{ lane: anchor.lane, end: index === anchor.commitIndex }]
-            : [],
-        ),
-  );
-  return { inWipRows, inCommitRows };
+export function layoutWips(
+  rows: ReadonlyArray<GraphRow>,
+  headIndex: number | null,
+  worktreeIndexes: ReadonlyArray<number | null>,
+): WipLayout {
+  const rowAt = (index: number): GraphRow => {
+    const row = rows[index];
+    if (!row) throw new Error(`No commit row ${index} for a work in progress row`);
+    return row;
+  };
+  // The rows no line touches share one empty list, as those without a row above.
+  const inCommitRows: ReadonlyArray<WipLink>[] = rows.map(() => NO_LINKS);
+  const addLink = (index: number, link: WipLink) => {
+    inCommitRows[index] = [...(inCommitRows[index] ?? []), link];
+  };
+  const above: ReadonlyArray<PlacedWip>[] = rows.map(() => NO_WIPS);
+  const top: PlacedWip[] = [];
+
+  const headLane = headIndex === null ? undefined : rowAt(headIndex).lane;
+  const ownLine = headLane === undefined ? [] : [headLane];
+  if (headIndex !== null && headLane !== undefined) {
+    for (let index = 0; index <= headIndex; index++) {
+      addLink(index, { from: headLane, to: headLane, end: index === headIndex });
+    }
+  }
+  const own: WipSlot = {
+    lane: headLane ?? 0,
+    through: [],
+    passing: [],
+    linked: headLane !== undefined,
+  };
+
+  let lastLane = own.lane;
+  worktreeIndexes.forEach((commitIndex, worktree) => {
+    if (commitIndex === null) {
+      const lane = freeLaneNear(0, new Set(ownLine));
+      lastLane = Math.max(lastLane, lane);
+      top.push({ worktree, slot: { lane, through: [], passing: ownLine, linked: false } });
+      return;
+    }
+    const row = rowAt(commitIndex);
+    const through = row.segments
+      .filter((segment) => segment.half === "top")
+      .map((segment) => ({ lane: segment.from, color: segment.color }));
+    const placed = above[commitIndex] ?? NO_WIPS;
+    const ownLinePasses = headIndex !== null && commitIndex <= headIndex;
+    const passing = [...(ownLinePasses ? ownLine : []), ...placed.map((wip) => wip.slot.lane)];
+    const lane = freeLaneNear(row.lane, new Set([...through.map((line) => line.lane), ...passing]));
+    lastLane = Math.max(lastLane, lane);
+    above[commitIndex] = [...placed, { worktree, slot: { lane, through, passing, linked: true } }];
+    addLink(commitIndex, { from: lane, to: row.lane, end: true });
+  });
+
+  return { own, top, above, inCommitRows, width: lastLane + 1 };
+}
+
+/**
+ * The free lane closest to `lane`, itself first, then the right one before
+ * the left one: a node stays near its commit, so its line crosses as few
+ * others as possible.
+ */
+function freeLaneNear(lane: number, occupied: ReadonlySet<number>): number {
+  if (!occupied.has(lane)) return lane;
+  for (let distance = 1; ; distance++) {
+    if (!occupied.has(lane + distance)) return lane + distance;
+    if (lane - distance >= 0 && !occupied.has(lane - distance)) return lane - distance;
+  }
 }
 
 /**
