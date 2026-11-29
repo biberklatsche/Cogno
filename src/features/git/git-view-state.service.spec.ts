@@ -51,6 +51,19 @@ describe("GitViewState", () => {
     expect(view.selection()).toEqual({ kind: "wip" });
   });
 
+  it("keeps what the person chose while what it stands for changes by itself", () => {
+    const chosen = view.choice();
+
+    changeCount.set(0);
+    expect(view.selection()).toEqual({ kind: "commit", sha: "abc123" });
+    expect(view.choice()).toBe(chosen);
+    changeCount.set(1);
+    expect(view.choice()).toBe(chosen);
+
+    view.select({ kind: "wip" });
+    expect(view.choice()).not.toBe(chosen);
+  });
+
   it("steps with the arrow keys from the work in progress down through the commits", () => {
     view.stepSelection(1);
     expect(view.selection()).toEqual({ kind: "commit", sha: "abc123" });

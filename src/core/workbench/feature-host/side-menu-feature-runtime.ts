@@ -96,8 +96,12 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
     this.subscriptions.unsubscribe();
   }
 
-  registerKeybindListener(keys: string[], handler: (evt: KeyboardEvent) => void): void {
-    this.keybinds.registerListener(this.config.configPath, keys, handler);
+  registerKeybindListener(
+    keys: string[],
+    handler: (evt: KeyboardEvent) => void,
+    takes?: (evt: KeyboardEvent) => boolean,
+  ): void {
+    this.keybinds.registerListener(this.config.configPath, keys, handler, takes);
   }
 
   dismiss(): void {

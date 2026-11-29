@@ -15,6 +15,8 @@ let NEXT_ID = 1;
 
 @Injectable({ providedIn: "root" })
 export class DialogService {
+  private open_ = 0;
+
   constructor(
     private readonly appRef: ApplicationRef,
     private readonly envInjector: EnvironmentInjector,
@@ -28,6 +30,14 @@ export class DialogService {
     const id = NEXT_ID++;
     const containerRef = this.createContainer<TResult, TData>(id, content, config);
     return containerRef.instance.dialogRef();
+  }
+
+  /**
+   * Whether a dialog is open. A dialog is modal: while one is open the keys
+   * are its own, and whoever handles keys for what is behind it asks here.
+   */
+  hasOpen(): boolean {
+    return this.open_ > 0;
   }
 
   private createContainer<TResult, TData>(
@@ -50,7 +60,9 @@ export class DialogService {
     const hostEl = hostRef.location.nativeElement as HTMLElement;
 
     // Create a DialogRef and connect destroy
+    this.open_++;
     const destroy = () => {
+      this.open_--;
       this.appRef.detachView(hostRef.hostView);
       hostRef.destroy();
       hostEl.remove();

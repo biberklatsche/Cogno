@@ -7,6 +7,7 @@ import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
 import { TerminalFullscreenService } from "@cogno/core/workbench/terminal/terminal-fullscreen.service";
 import { OsPlatform, OsType } from "@cogno/platform/os";
+import type { ContextMenuOverlayService, DialogService } from "@cogno/shared/ui";
 import { BehaviorSubject, Subject } from "rxjs";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDestroyRef } from "../../../__test__/destroy-ref";
@@ -14,6 +15,8 @@ import { KeybindService } from "./keybind.service";
 import { TerminalKeybindingContextService } from "./terminal-keybinding-context.service";
 
 let platform: OsType = "linux";
+let dialogOpen = false;
+let menuOpen = false;
 const osStub = { platform: () => platform } as unknown as OsPlatform;
 
 describe("KeybindService", () => {
@@ -63,11 +66,15 @@ describe("KeybindService", () => {
       bus,
       terminalKeybindingContext,
       getDestroyRef(),
+      { hasOpen: () => dialogOpen } as DialogService,
+      { isOpen: () => menuOpen } as ContextMenuOverlayService,
     );
   });
 
   afterEach(() => {
     platform = "linux";
+    dialogOpen = false;
+    menuOpen = false;
     service.unregisterListener("test-listener");
     document.body.innerHTML = "";
     config$.next({ keybind: [] });
@@ -89,24 +96,69 @@ describe("KeybindService", () => {
     expect(dispatchResult).toBe(false);
   });
 
-  it("does not route registered arrow key listeners when the event target is inside a dialog", () => {
+  it.each([
+    ["a dialog", () => (dialogOpen = true)],
+    ["a context menu", () => (menuOpen = true)],
+  ])("gives a registered listener no key while %s is open, wherever the focus is", (_what, open) => {
     const handler = vi.fn();
     service.registerListener("test-listener", ["ArrowDown"], handler);
-
-    const dialogElement = document.createElement("app-dialog");
-    const inputElement = document.createElement("input");
-    dialogElement.appendChild(inputElement);
-    document.body.appendChild(dialogElement);
+    open();
 
     const event = new KeyboardEvent("keydown", {
       key: "ArrowDown",
       bubbles: true,
       cancelable: true,
     });
-    const dispatchResult = inputElement.dispatchEvent(event);
+    const dispatchResult = window.dispatchEvent(event);
 
     expect(handler).not.toHaveBeenCalled();
     expect(dispatchResult).toBe(true);
+  });
+
+  it("fires only the keybindings marked always while a dialog is open", () => {
+    config$.next({
+      keybind: ["always:ctrl+shift+k=test_always_action", "ctrl+shift+j=test_action"] as never[],
+    });
+    const publishSpy = vi.spyOn(bus, "publish");
+    dialogOpen = true;
+
+    for (const key of ["k", "j"]) {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key,
+          ctrlKey: true,
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }
+
+    expect(publishSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: "test_always_action" }),
+    );
+    expect(publishSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ payload: "test_action" }),
+    );
+  });
+
+  it("leaves a key its listener does not take to whoever comes next", () => {
+    const handler = vi.fn();
+    const inField = (event: KeyboardEvent) => event.target instanceof HTMLInputElement;
+    service.registerListener("test-listener", ["ArrowDown"], handler, (event) => !inField(event));
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    const press = (target: EventTarget) =>
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+      );
+
+    // In the field the key is the field's: not handled, not prevented.
+    expect(press(input)).toBe(true);
+    expect(handler).not.toHaveBeenCalled();
+
+    expect(press(window)).toBe(false);
+    expect(handler).toHaveBeenCalledOnce();
   });
 
   it("suppresses Cogno keybindings while the focused selected terminal is in fullscreen mode", () => {

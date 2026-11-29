@@ -3,11 +3,13 @@ import {
   Component,
   computed,
   ElementRef,
+  effect,
   OnDestroy,
   signal,
   viewChild,
 } from "@angular/core";
 import { IconComponent } from "@cogno/shared/ui";
+import { GitArrowKeys } from "./git-arrow-keys.service";
 import { GitOperationsService } from "./git-operations.service";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitUiActions } from "./git-ui-actions.service";
@@ -28,8 +30,6 @@ const NARROW_WIDTH_PX = 760;
 const MIN_PANEL_WIDTH = 160;
 /** What the graph in the middle keeps at least while a side panel is dragged wider. */
 const MIN_CENTER_WIDTH = 240;
-/** Where the person types or chooses: there the arrow keys are the field's. */
-const FORM_FIELD = "input, textarea, select";
 const PANEL_SELECTORS: Record<GitSidePanel, string> = {
   refs: ".refs",
   detail: ".detail",
@@ -58,7 +58,6 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    "(document:keydown)": "onKey($event)",
     "[style.--git-refs-width]": "panelWidth('refs')",
     "[style.--git-detail-width]": "panelWidth('detail')",
     "[style.--git-repositories-width]": "panelWidth('repositories')",
@@ -323,7 +322,10 @@ export class GitSideComponent implements OnDestroy {
     readonly actions: GitUiActions,
     readonly view: GitViewState,
     private readonly host: ElementRef<HTMLElement>,
+    private readonly arrowKeys: GitArrowKeys,
   ) {
+    // The arrow keys reach the files through whichever panel lists them.
+    effect(() => this.arrowKeys.walkFilesWith(this.commitPanel() ?? this.wipPanel() ?? null));
     this.resizeObserver = new ResizeObserver(([entry]) => {
       const narrow = (entry?.contentRect.width ?? 0) < NARROW_WIDTH_PX;
       if (narrow === this.narrow()) return;
@@ -335,53 +337,8 @@ export class GitSideComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.arrowKeys.walkFilesWith(null);
     this.resizeObserver.disconnect();
-  }
-
-  /**
-   * The arrow keys walk the panel: up and down through the tree, right into
-   * the files of what is selected, up and down through those, left back. "In
-   * the files" is the open diff, which stands where the tree was. Handled
-   * here and not as a registered keybind, which would take the keys away
-   * from the panel's text fields too.
-   */
-  onKey(event: KeyboardEvent): void {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (!this.hasKeyboard(event.target)) return;
-    const inFiles = this.view.diff() !== null;
-    const files = this.commitPanel() ?? this.wipPanel();
-    switch (event.key) {
-      case "ArrowUp":
-      case "ArrowDown": {
-        const step = event.key === "ArrowDown" ? 1 : -1;
-        if (inFiles) files?.stepFile(step);
-        else this.view.stepSelection(step);
-        break;
-      }
-      case "ArrowRight":
-        if (!inFiles) files?.stepFile(1);
-        break;
-      case "ArrowLeft":
-        this.view.closeDiff();
-        break;
-      default:
-        return;
-    }
-    event.preventDefault();
-  }
-
-  /**
-   * Whether a key typed at `target` is the panel's. The focus is in the
-   * panel, or on what is around it: the side menu takes it when the panel
-   * opens or is clicked, and it falls back to the page when what had it is
-   * gone (a button of a diff that closed). Not in a field, and not while the
-   * panel is hidden.
-   */
-  private hasKeyboard(target: EventTarget | null): boolean {
-    const panel = this.host.nativeElement;
-    if (!(target instanceof HTMLElement) || panel.offsetParent === null) return false;
-    if (target.isContentEditable || target.closest(FORM_FIELD) !== null) return false;
-    return panel.contains(target) || target.contains(panel);
   }
 
   /** The work in progress with the first conflicted file open for resolving. */

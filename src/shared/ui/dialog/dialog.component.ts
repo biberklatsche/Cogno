@@ -1,9 +1,21 @@
 import { NgComponentOutlet } from "@angular/common";
-import { Component, HostListener, Injector, input, OnInit, Type } from "@angular/core";
+import {
+  afterNextRender,
+  Component,
+  ElementRef,
+  HostListener,
+  Injector,
+  input,
+  OnDestroy,
+  OnInit,
+  Type,
+  viewChild,
+} from "@angular/core";
 import { IconComponent } from "../icons/icon/icon.component";
 import { DIALOG_DATA } from "./dialog.tokens";
 import { DialogConfig } from "./dialog-config";
 import { DialogRef } from "./dialog-ref";
+import { KeyboardHold } from "./keyboard-hold";
 
 @Component({
   selector: "app-dialog",
@@ -40,6 +52,8 @@ import { DialogRef } from "./dialog-ref";
         display: flex;
         flex-direction: column;
         z-index: 10001;
+        /* It has the focus while nothing in it has; that needs no ring. */
+        outline: none;
       }
 
       .header {
@@ -61,7 +75,9 @@ import { DialogRef } from "./dialog-ref";
       <div class="backdrop" (click)="onBackdropClick()"></div>
     }
     <div
+      #panel
       class="panel base-overlay"
+      tabindex="-1"
       [style.width]="config().width"
       [style.max-width]="config().maxWidth">
       <!-- A dialog that says what it asks in its content needs no header. -->
@@ -80,7 +96,7 @@ import { DialogRef } from "./dialog-ref";
     </div>
   `,
 })
-export class DialogComponent<TData = unknown, TResult = unknown> implements OnInit {
+export class DialogComponent<TData = unknown, TResult = unknown> implements OnInit, OnDestroy {
   config = input.required<DialogConfig<TData>>();
   dialogRef = input.required<DialogRef<TResult>>();
 
@@ -88,7 +104,15 @@ export class DialogComponent<TData = unknown, TResult = unknown> implements OnIn
 
   contentInjector?: Injector;
 
-  constructor(private readonly injector: Injector) {}
+  private readonly panel = viewChild.required<ElementRef<HTMLElement>>("panel");
+  private keyboard?: KeyboardHold;
+
+  constructor(private readonly injector: Injector) {
+    // A dialog is modal for the keyboard too: what is typed lands in it.
+    afterNextRender(() => {
+      this.keyboard = new KeyboardHold(this.panel().nativeElement);
+    });
+  }
 
   ngOnInit(): void {
     // Create child injector to provide dialog data and ref
@@ -99,6 +123,10 @@ export class DialogComponent<TData = unknown, TResult = unknown> implements OnIn
       ],
       parent: this.injector,
     });
+  }
+
+  ngOnDestroy(): void {
+    this.keyboard?.release();
   }
 
   onBackdropClick() {

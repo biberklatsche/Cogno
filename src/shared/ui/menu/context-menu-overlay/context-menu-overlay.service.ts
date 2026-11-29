@@ -112,7 +112,7 @@ export class ContextMenuOverlayService {
 
     const ref: ContextMenuOverlayRef = {
       close: () => this.close(),
-      isOpen: () => !!this.current,
+      isOpen: () => this.isOpen(),
     };
 
     return ref;
@@ -129,6 +129,15 @@ export class ContextMenuOverlayService {
       point.x = rect.right;
     }
     return this.openAtPoint(point, inputs, options);
+  }
+
+  /**
+   * Whether a menu is open. It acts on what it was opened for: while it is
+   * open, whoever handles keys for what is behind it asks here and leaves
+   * them alone.
+   */
+  isOpen(): boolean {
+    return this.current !== undefined;
   }
 
   close() {

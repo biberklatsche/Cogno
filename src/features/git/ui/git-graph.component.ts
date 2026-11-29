@@ -532,10 +532,10 @@ export class GitGraphComponent {
     return [...wips, ...commits];
   });
   /** The row the selection stands for, named as `rowKey` names it. */
-  private readonly selectedRow = computed(() => {
+  private selectedRow(): string {
     const selection = this.view.selection();
     return selection.kind === "wip" ? WIP_ROW : selection.sha;
-  });
+  }
   /** The graph column follows the lanes unless the user dragged it. */
   private readonly graphWidth = computed(() => {
     const lanes = this.repository.graph().reduce((max, row) => Math.max(max, row.width), 1);
@@ -582,18 +582,21 @@ export class GitGraphComponent {
       };
       requestAnimationFrame(focus);
     });
-    // The selected row stays in view: it moves with the arrow keys, and a tree
-    // that takes a diff's place again starts where the selection is. Scrolls
-    // just far enough, and not at all for a row that is seen. Follows the row
-    // that is selected, not the selection object, which is a new one with
-    // every re-read of the repository.
+    // A row the person selects comes into view: it moves with the arrow keys,
+    // and a tree that takes a diff's place again starts where the selection
+    // is. Scrolls just far enough, and not at all for a row that is seen.
+    // Follows what the person chose, not the row it stands for: that one
+    // changes by itself between the work in progress and HEAD whenever the
+    // working tree gets dirty or clean, and must not take the tree away from
+    // where the person reads.
     effect((onCleanup) => {
-      const selected = this.selectedRow();
+      this.view.choice();
       const viewport = this.viewport();
       if (!viewport) return;
       // Once the viewport knows its size, which it does not while it is created.
       const frame = requestAnimationFrame(() => {
         const visibleHeight = viewport.getViewportSize();
+        const selected = this.selectedRow();
         const index = this.items().findIndex((item) => rowKey(item) === selected);
         if (index === -1 || visibleHeight === 0) return;
         const top = index * this.rowHeight;

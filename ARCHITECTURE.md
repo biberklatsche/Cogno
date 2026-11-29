@@ -460,7 +460,18 @@ angepinnte bleibt dabei stehen, das schwebende schließt. Ein Panel, das auf
 Expandieren gestellt ist, spannt nur über die ganze Fläche, solange es die
 Tastatur hat — so ist nie ein Terminal verdeckt, das sie hat, und höchstens
 ein Panel expandiert. Ein Pane ohne Tastatur sieht überall gleich aus,
-Terminal wie Panel. Ordner in `core/workbench/`
+Terminal wie Panel. Tasten bindet ein Panel nur über diesen Weg
+(`registerKeybindListener`, solange es die Tastatur hat), nie mit einem
+eigenen Listener auf der Seite: so entscheidet eine Stelle, wem eine Taste
+gehört (`keybindings/keybind.service.ts`). Eine gebundene Taste gehört dem
+Panel, auch in einem Textfeld; welche Drücke es nicht nimmt, sagt es selbst
+(`takes`), und die gehen weiter, als wäre nichts gebunden - die Pfeiltasten
+des Git-Panels etwa bleiben in einem Feld dem Feld. Was über der Workbench
+liegt, hat die Tasten vor allem darunter: solange ein Dialog oder ein
+Kontextmenü offen ist (`DialogService.hasOpen`, `ContextMenuOverlayService.isOpen`),
+bekommt kein Panel eine Taste, und von den Keybindings feuern nur die mit
+`always`. Ein Dialog hält dazu den Fokus (`shared/ui/dialog/keyboard-hold.ts`),
+damit Getipptes in ihm landet und nicht im Terminal dahinter. Ordner in `core/workbench/`
 u. a.: `tab-list/`, `grid-list/`, `terminal/` (Einhängen der Session-Hosts,
 `TerminalSessionRegistry`), `workspace/`, `side-menu/` (Rail, Panel,
 `ui-state`), `window/`, `app-buttons/`, `header/`, `app-menu/`,

@@ -7,6 +7,7 @@ import { ActionName } from "@cogno/core/workbench/bus/action.models";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { Logger } from "@cogno/platform/logger";
 import { OsPlatform } from "@cogno/platform/os";
+import { ContextMenuOverlayService, DialogService } from "@cogno/shared/ui";
 import { KeybindingMatcher } from "./keybind.matcher";
 import { TerminalKeybindingContextService } from "./terminal-keybinding-context.service";
 
@@ -18,6 +19,8 @@ const NATIVE_EDIT_KEYS = ["a", "c", "v", "x", "z"];
 interface KeyListener {
   readonly id: string;
   readonly handler: (e: KeyboardEvent) => void;
+  /** Whether this key press is the listener's; without it, every one is. */
+  readonly takes?: (e: KeyboardEvent) => boolean;
 }
 
 type ListenerStack = KeyListener[];
@@ -37,6 +40,8 @@ export class KeybindService {
     bus: AppBus,
     terminalKeybindingContext: TerminalKeybindingContextService,
     ref: DestroyRef,
+    private readonly dialogs: DialogService,
+    private readonly menus: ContextMenuOverlayService,
   ) {
     keyboardMappingService
       .loadLayout()
@@ -47,13 +52,17 @@ export class KeybindService {
     window.addEventListener(
       "keydown",
       (e) => {
-        const suppressed = terminalKeybindingContext.shouldSuppressAppKeybindings();
+        // A fullscreen app in the terminal has the keys, and so has what lies
+        // over the workbench: an open dialog, an open menu. Then no panel
+        // gets a key and only the keybindings marked `always` fire.
+        const suppressed =
+          terminalKeybindingContext.shouldSuppressAppKeybindings() || this.overlayHasTheKeys();
 
         if (!suppressed) {
           // 1) Check registered listeners first (e.g., side menu overlays)
-          const stack = this.listeners.get(e.key);
-          if (stack?.length && !this.isEventInsideDialog(e)) {
-            stack.at(-1)?.handler(e);
+          const listener = this.listeners.get(e.key)?.at(-1);
+          if (listener && (listener.takes?.(e) ?? true)) {
+            listener.handler(e);
             e.preventDefault();
             e.stopPropagation();
             return;
@@ -106,14 +115,22 @@ export class KeybindService {
     return this._keybindMatcher.getActionNames();
   }
 
-  /** Register a temporary key listener by id. Subsequent calls with the same id overwrite keys/handler. */
-  registerListener(id: string, keys: readonly Key[], handler: (e: KeyboardEvent) => void): void {
+  /**
+   * Register a temporary key listener by id. Subsequent calls with the same id overwrite keys/handler.
+   * A key press `takes` says no to is not the listener's: it goes on as if nothing were registered.
+   */
+  registerListener(
+    id: string,
+    keys: readonly Key[],
+    handler: (e: KeyboardEvent) => void,
+    takes?: (e: KeyboardEvent) => boolean,
+  ): void {
     for (const key of keys) {
       const stack = this.getStack(key);
       // remove existing registration
       const index = stack.findIndex((l) => l.id === id);
       if (index !== -1) stack.splice(index, 1);
-      stack.push({ id, handler });
+      stack.push({ id, handler, takes });
     }
   }
 
@@ -132,13 +149,8 @@ export class KeybindService {
     }
   }
 
-  private isEventInsideDialog(event: KeyboardEvent): boolean {
-    const eventTarget = event.target;
-    if (!(eventTarget instanceof Element)) {
-      return false;
-    }
-
-    return eventTarget.closest("app-dialog") !== null;
+  private overlayHasTheKeys(): boolean {
+    return this.dialogs.hasOpen() || this.menus.isOpen();
   }
 
   private isEventOnEditableTarget(event: KeyboardEvent): boolean {

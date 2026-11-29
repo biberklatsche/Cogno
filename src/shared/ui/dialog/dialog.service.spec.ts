@@ -86,6 +86,23 @@ describe("DialogService", () => {
     expect(document.body.appendChild).toHaveBeenCalledWith(componentRefMock.location.nativeElement);
   });
 
+  it("knows that a dialog is open until the last one is closed", () => {
+    const refs: DialogRef<any>[] = [];
+    componentRefMock.setInput.mockImplementation((name: string, value: any) => {
+      if (name === "dialogRef") refs.push(value);
+    });
+    expect(service.hasOpen()).toBe(false);
+
+    service.open(TestContentComponent);
+    service.open(TestContentComponent);
+    expect(service.hasOpen()).toBe(true);
+
+    refs[0]?.close();
+    expect(service.hasOpen()).toBe(true);
+    refs[1]?.close();
+    expect(service.hasOpen()).toBe(false);
+  });
+
   it("should merge provided config with defaults", () => {
     service.open(TestContentComponent, { showCloseButton: true });
 

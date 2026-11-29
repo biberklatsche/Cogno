@@ -58,6 +58,11 @@ export class GitViewState {
     () => this.repository.changeCount() > 0 || this.repository.head().sha === null,
   );
   /**
+   * What the person selected, as they did. Changes when they select and never
+   * by itself; `selection` is what it stands for.
+   */
+  readonly choice = this.chosen.asReadonly();
+  /**
    * What is selected. A chosen "work in progress" stands for HEAD while the row
    * is hidden, so it is back in place as soon as there are changes again.
    */

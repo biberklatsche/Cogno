@@ -1,6 +1,7 @@
 import { signal } from "@angular/core";
 import type { SideMenuFeatureHandleContract } from "@cogno/core/api/contributions";
 import { describe, expect, it, vi } from "vitest";
+import type { GitArrowKeys } from "./git-arrow-keys.service";
 import type { GitRepositoriesOverviewService } from "./git-repositories-overview.service";
 import type { GitRepositoryService } from "./git-repository.service";
 import { GitSideMenuLifecycle } from "./git-side-menu.lifecycle";
@@ -15,8 +16,8 @@ describe("GitSideMenuLifecycle", () => {
   }) {
     let onEscape: () => void = () => {};
     const handle = {
-      registerKeybindListener: (_keys: string[], handler: () => void) => {
-        onEscape = handler;
+      registerKeybindListener: (keys: string[], handler: () => void) => {
+        if (keys.includes("Escape")) onEscape = handler;
       },
       dismiss: vi.fn(),
     } as unknown as SideMenuFeatureHandleContract;
@@ -36,6 +37,7 @@ describe("GitSideMenuLifecycle", () => {
       {} as GitRepositoryService,
       {} as GitRepositoriesOverviewService,
       view as unknown as GitViewState,
+      {} as GitArrowKeys,
     ).create(handle);
     lifecycle.onFocus?.();
     return { pressEscape: () => onEscape(), view, handle };

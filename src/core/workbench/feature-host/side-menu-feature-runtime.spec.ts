@@ -205,7 +205,8 @@ describe("SideMenuFeatureRuntime", () => {
     const runtime = createRuntime();
     runtime.activate();
 
-    runtime.registerKeybindListener(["Enter"], vi.fn());
+    const takes = () => true;
+    runtime.registerKeybindListener(["Enter"], vi.fn(), takes);
     runtime.updateBadgeColor("var(--color-yellow)");
     runtime.dismiss();
 
@@ -213,6 +214,7 @@ describe("SideMenuFeatureRuntime", () => {
       "feature.workspace",
       ["Enter"],
       expect.any(Function),
+      takes,
     );
     expect(sideMenuService.updateBadgeColor).toHaveBeenCalledWith(
       "Workspace",
