@@ -20,6 +20,7 @@ function setup(listed: ReadonlyArray<SignInStatus> = []) {
       return Promise.resolve(() => undefined);
     }),
     signIn: vi.fn(),
+    originOf: vi.fn(),
     cancel: vi.fn().mockResolvedValue(undefined),
     signOut: vi.fn().mockResolvedValue(true),
   };
@@ -46,6 +47,17 @@ describe("GitSignIns", () => {
     platform.signIn.mockRejectedValue("The sign-in was cancelled.");
 
     expect(await service.signIn("https://gitlab.com", provider)).toBe("The sign-in was cancelled.");
+  });
+
+  it("has the backend spell the origin of a remote, and none when it cannot be asked", async () => {
+    const { service, platform } = setup();
+    platform.originOf.mockResolvedValueOnce("https://gitlab.com");
+    platform.originOf.mockRejectedValueOnce("no backend");
+
+    expect(await service.originOf("https://GitLab.com:443/group/repo.git")).toBe(
+      "https://gitlab.com",
+    );
+    expect(await service.originOf("https://gitlab.com/group/repo.git")).toBeNull();
   });
 
   it("reports a stored sign-in as no failure", async () => {

@@ -44,6 +44,24 @@ fn challenge_of(verifier: &str) -> String {
 }
 
 /// The page the browser opens.
+/// Whether what a sign-in sends the provider is protected on its way: the
+/// browser goes to `authorize_url`, the code and the refresh token go to
+/// `token_url`. Over https - or to this machine itself, which nothing leaves.
+pub fn endpoints_are_protected(provider: &Provider) -> bool {
+    [&provider.authorize_url, &provider.token_url]
+        .into_iter()
+        .all(|endpoint| {
+            reqwest::Url::parse(endpoint).is_ok_and(|url| match url.scheme() {
+                "https" => true,
+                "http" => url
+                    .host_str()
+                    .and_then(|host| host.parse::<std::net::Ipv4Addr>().ok())
+                    .is_some_and(|address| address.is_loopback()),
+                _ => false,
+            })
+        })
+}
+
 pub fn authorize_url(
     provider: &Provider,
     redirect_uri: &str,
@@ -124,7 +142,7 @@ async fn serve(mut stream: TcpStream, state: &str) -> Option<Result<String, Stri
     let reply = match &redirect {
         Redirect::Code(_) => page(
             "200 OK",
-            "Signed in. You can close this tab and go back to Cogno.",
+            "Cogno has the sign-in from here. You can close this tab and go back to Cogno.",
         ),
         Redirect::Refused(_) => page(
             "200 OK",
@@ -284,6 +302,40 @@ pub async fn refresh(provider: &Provider, refresh_token: &str) -> Result<Grant, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn endpoints_are_protected_over_https_or_on_this_machine() {
+        let with = |authorize: &str, token: &str| Provider {
+            authorize_url: authorize.into(),
+            token_url: token.into(),
+            ..crate::sign_ins::store::tests::provider()
+        };
+
+        assert!(endpoints_are_protected(&with(
+            "https://gitlab.com/oauth/authorize",
+            "https://gitlab.com/oauth/token"
+        )));
+        assert!(endpoints_are_protected(&with(
+            "https://gitlab.com/oauth/authorize",
+            "http://127.0.0.1:4000/token"
+        )));
+        assert!(!endpoints_are_protected(&with(
+            "https://gitlab.com/oauth/authorize",
+            "http://gitlab.com/oauth/token"
+        )));
+        assert!(!endpoints_are_protected(&with(
+            "http://gitlab.com/oauth/authorize",
+            "https://gitlab.com/oauth/token"
+        )));
+        assert!(!endpoints_are_protected(&with(
+            "https://gitlab.com/oauth/authorize",
+            "http://localhost.evil.example/token"
+        )));
+        assert!(!endpoints_are_protected(&with(
+            "nonsense",
+            "https://gitlab.com/oauth/token"
+        )));
+    }
     use crate::sign_ins::store::tests::provider;
 
     #[test]

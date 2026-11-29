@@ -66,6 +66,21 @@ export type GitHostDefinition = {
 };
 
 /**
+ * How Cogno signs in to `host` at `origin` in the browser; null where it does
+ * not. Over https only: the token goes along with every request, and over
+ * http anybody on the way reads it (the backend refuses it as well). And
+ * never without an origin, which a remote reached over ssh has none of.
+ */
+export function browserSignIn(
+  definition: GitHostDefinition,
+  host: string,
+  origin: string | null,
+): SignInProvider | null {
+  if (!origin?.startsWith("https://")) return null;
+  return definition.signIn?.(host) ?? null;
+}
+
+/**
  * The OAuth apps registered for Cogno, one per provider, each with the
  * redirect `http://127.0.0.1/`. They stand in the source because a desktop
  * app cannot keep them secret: it is a public client (RFC 6749, 2.1), and

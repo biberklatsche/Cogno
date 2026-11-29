@@ -7,7 +7,7 @@ import {
 import { DialogService } from "@cogno/shared/ui";
 import { GitRemoteAccessService } from "./git-remote-access.service";
 import { GitViewState } from "./git-view-state.service";
-import { gitHostFor } from "./hosts/git-hosts";
+import { browserSignIn, gitHostFor } from "./hosts/git-hosts";
 import { classifyGitPrompt, GitPrompt } from "./model/git-process-prompt";
 import { hostOf } from "./model/git-remote-url";
 import {
@@ -81,7 +81,7 @@ export class GitProcessPromptService {
           origin: request.origin,
           host,
           label: definition.label,
-          provider: definition.signIn?.(host) ?? null,
+          provider: browserSignIn(definition, host, request.origin),
           token: definition.token,
         },
         closeOnBackdropClick: false,

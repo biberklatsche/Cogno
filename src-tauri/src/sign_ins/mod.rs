@@ -56,9 +56,75 @@ pub struct SignIns {
     store: Arc<Store>,
     /// One step at a time per origin: refresh, replace, sign out.
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// Sign-ins waiting for the browser; sending ends the wait.
-    waiting: Mutex<HashMap<String, oneshot::Sender<()>>>,
+    /// Sign-ins on their way, from the browser opening to the moment before
+    /// the tokens are stored; sending ends one.
+    waiting: Waiting,
+    /// One announcement of a change at a time, each with who is signed in
+    /// then: an older list never lands on top of a newer one, in git's config
+    /// file or in the windows.
+    announcing: Mutex<()>,
     on_change: ChangeListener,
+}
+
+type Waiting = Mutex<HashMap<String, (uuid::Uuid, oneshot::Sender<()>)>>;
+
+/// One sign-in's entry among the waiting ones. It is gone when the sign-in
+/// ends, whichever way: no exit leaves an entry behind.
+struct Wait<'a> {
+    waiting: &'a Waiting,
+    origin: &'a str,
+    ticket: uuid::Uuid,
+}
+
+impl<'a> Wait<'a> {
+    /// A second sign-in for the origin takes over: the first one's sender is
+    /// dropped here, which ends it like a cancel.
+    fn start(waiting: &'a Waiting, origin: &'a str, cancel: oneshot::Sender<()>) -> Self {
+        let ticket = uuid::Uuid::new_v4();
+        waiting
+            .lock()
+            .unwrap()
+            .insert(origin.to_string(), (ticket, cancel));
+        Self {
+            waiting,
+            origin,
+            ticket,
+        }
+    }
+
+    /// Ends the time the sign-in can be cancelled in. `false` when it was
+    /// cancelled or replaced first; from `true` on a cancel finds nothing.
+    fn close(&self) -> bool {
+        let mut waiting = self.waiting.lock().unwrap();
+        let ours = waiting
+            .get(self.origin)
+            .is_some_and(|(ticket, _)| *ticket == self.ticket);
+        if ours {
+            waiting.remove(self.origin);
+        }
+        ours
+    }
+}
+
+impl Drop for Wait<'_> {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+const CANCELLED: &str = "The sign-in was cancelled.";
+
+/// What became of a token that had to be renewed.
+enum Renewal {
+    Renewed(Credential),
+    /// The provider takes the sign-in no longer; it is gone here too.
+    SignedOut,
+    /// The sign-in came without a refresh token: the token it has is all
+    /// there is, for as long as it is good.
+    NotRenewable,
+    /// Nothing was learned about the sign-in: the provider or the keychain
+    /// did not answer. It stays as it is.
+    Unavailable,
 }
 
 pub(crate) fn now() -> u64 {
@@ -68,10 +134,9 @@ pub(crate) fn now() -> u64 {
         .unwrap_or(0)
 }
 
-fn expires_soon(sign_in: &SignIn) -> bool {
-    sign_in
-        .expires_at
-        .is_some_and(|at| at <= now() + REFRESH_MARGIN_SECONDS)
+/// Whether the token has run out `seconds` from now.
+fn expires_within(sign_in: &SignIn, seconds: u64) -> bool {
+    sign_in.expires_at.is_some_and(|at| at <= now() + seconds)
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
@@ -84,8 +149,8 @@ pub fn manage(app: &tauri::AppHandle) {
     use tauri::{Emitter, Manager};
 
     let dev_mode = cfg!(debug_assertions);
-    let cogno_home = crate::commands::environment::cogno_home(dev_mode)
-        .unwrap_or_else(|_| std::env::temp_dir().join("cogno"));
+    let cogno_home =
+        crate::commands::environment::cogno_home(dev_mode).unwrap_or_else(|_| home_for_this_run());
     let store = Store::open(cogno_home.clone(), Box::new(store::Keychain::new(dev_mode)));
     let windows = app.clone();
     app.manage(helper::Typed::default());
@@ -98,6 +163,24 @@ pub fn manage(app: &tauri::AppHandle) {
     ));
 }
 
+/// Where the sign-ins live when the user has no home to find: a directory of
+/// this run alone. Git runs the helper its included config file names, so the
+/// file must never lie where somebody else could have put one - not under a
+/// name anybody knows ahead, and not in a directory that was already there.
+fn home_for_this_run() -> PathBuf {
+    let home = std::env::temp_dir().join(format!("cogno-{}", uuid::Uuid::new_v4().simple()));
+    let mut create = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        create.mode(0o700);
+    }
+    if let Err(error) = create.create(&home) {
+        log::error!(target: "sign_ins", "no home for the sign-ins of this run: {error}");
+    }
+    home
+}
+
 impl SignIns {
     /// Reads who is signed in and brings git's config file in line with it.
     pub fn open(cogno_home: PathBuf, store: Store, on_change: ChangeListener) -> Self {
@@ -106,6 +189,7 @@ impl SignIns {
             store: Arc::new(store),
             locks: Mutex::new(HashMap::new()),
             waiting: Mutex::new(HashMap::new()),
+            announcing: Mutex::new(()),
             on_change,
         };
         sign_ins.write_git_config();
@@ -138,6 +222,7 @@ impl SignIns {
 
     /// The set of sign-ins changed: git and the windows learn of it.
     fn changed(&self) {
+        let _one_at_a_time = self.announcing.lock().unwrap();
         self.write_git_config();
         (self.on_change)(&self.statuses());
     }
@@ -207,14 +292,20 @@ impl SignIns {
 
     /// Signs in to `origin` in the browser. `open` shows the page; the wait
     /// ends with the redirect, with `cancel`, or after `BROWSER_WAIT`.
+    ///
+    /// Over https only: the token goes to the origin with every request git
+    /// makes, and over http anybody on the way could read it.
     pub async fn sign_in(
         &self,
         origin: &str,
         provider: Provider,
         open: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<SignInStatus, String> {
-        let origin = git_config::normalize_origin(origin)
-            .ok_or_else(|| format!("{origin} is not an origin git has credentials for"))?;
+        let origin = git_config::sign_in_origin(origin)
+            .ok_or_else(|| format!("{origin} is not an origin Cogno signs in to"))?;
+        if !oauth::endpoints_are_protected(&provider) {
+            return Err("The provider's sign-in addresses are not https.".to_string());
+        }
         let pkce = oauth::pkce()?;
         let state = uuid::Uuid::new_v4().simple().to_string();
         let listener = TcpListener::bind(("127.0.0.1", 0))
@@ -229,26 +320,28 @@ impl SignIns {
         let url = oauth::authorize_url(&provider, &redirect_uri, &state, &pkce.challenge)?;
 
         let (cancel, cancelled) = oneshot::channel();
-        // A second sign-in for the origin takes over: the first one's sender is
-        // dropped here and its wait ends.
-        self.waiting.lock().unwrap().insert(origin.clone(), cancel);
+        let wait = Wait::start(&self.waiting, &origin, cancel);
         open(&url)?;
-        let (code, still_ours) = tokio::select! {
-            code = oauth::wait_for_code(listener, &state) => (code, true),
-            // Cancelled, or replaced by a second sign-in whose entry must stay.
-            _ = cancelled => (Err("The sign-in was cancelled.".to_string()), false),
-            _ = tokio::time::sleep(BROWSER_WAIT) => (Err("The sign-in was not finished in the browser.".to_string()), true),
+        let granted = async {
+            let code = tokio::time::timeout(BROWSER_WAIT, oauth::wait_for_code(listener, &state))
+                .await
+                .map_err(|_| "The sign-in was not finished in the browser.".to_string())??;
+            oauth::exchange(&provider, &code, &redirect_uri, &pkce.verifier)
+                .await
+                .map_err(|error| error.to_string())
         };
-        if still_ours {
-            self.waiting.lock().unwrap().remove(&origin);
-        }
-        let code = code?;
-
-        let grant = oauth::exchange(&provider, &code, &redirect_uri, &pkce.verifier)
-            .await
-            .map_err(|error| error.to_string())?;
+        let grant = tokio::select! {
+            grant = granted => grant?,
+            // Cancelled, or replaced by a second sign-in.
+            _ = cancelled => return Err(CANCELLED.to_string()),
+        };
         let lock = self.lock_of(&origin);
         let _one_at_a_time = lock.lock().await;
+        // The last moment to back out: what is stored from here on is not
+        // taken back, so a cancel either came before it or finds nothing.
+        if !wait.close() {
+            return Err(CANCELLED.to_string());
+        }
         let (status, _) = self
             .keep(&origin, provider, grant, None)
             .await
@@ -257,10 +350,11 @@ impl SignIns {
         Ok(status)
     }
 
-    /// Ends the wait of a sign-in still in the browser.
+    /// Ends a sign-in that is not stored yet: in the browser, or exchanging
+    /// its code.
     pub fn cancel(&self, origin: &str) {
         if let Some(origin) = git_config::normalize_origin(origin) {
-            if let Some(cancel) = self.waiting.lock().unwrap().remove(&origin) {
+            if let Some((_, cancel)) = self.waiting.lock().unwrap().remove(&origin) {
                 let _ = cancel.send(());
             }
         }
@@ -276,7 +370,9 @@ impl SignIns {
     }
 
     /// What git gets for `origin`: the token, refreshed first when it is about
-    /// to run out. `None` when nobody is signed in there, or not any more.
+    /// to run out. A token that could not be refreshed for now is handed out
+    /// for as long as it is valid. `None` when nobody is signed in there, or
+    /// not any more, or with a token that has run out.
     pub async fn credential(&self, origin: &str) -> Option<Credential> {
         // Git asks for every host no other helper knows: most are not ours,
         // and those need neither the lock nor the keychain.
@@ -286,13 +382,25 @@ impl SignIns {
         let lock = self.lock_of(origin);
         let _one_at_a_time = lock.lock().await;
         let (sign_in, access) = self.stored(origin).await?;
-        if !expires_soon(&sign_in) {
-            return Some(Credential {
-                username: sign_in.provider.username,
-                password: access,
-            });
+        let current = Credential {
+            username: sign_in.provider.username.clone(),
+            password: access,
+        };
+        if !expires_within(&sign_in, REFRESH_MARGIN_SECONDS) {
+            return Some(current);
         }
-        self.renew(origin, sign_in).await
+        let still_valid = !expires_within(&sign_in, 0);
+        match self.renew(origin, sign_in).await {
+            Renewal::Renewed(credential) => Some(credential),
+            Renewal::SignedOut => None,
+            Renewal::Unavailable => still_valid.then_some(current),
+            Renewal::NotRenewable if still_valid => Some(current),
+            Renewal::NotRenewable => {
+                log::info!(target: "sign_ins", "{origin}: the token ran out and cannot be renewed; signed out");
+                self.drop_sign_in(origin).await;
+                None
+            }
+        }
     }
 
     /// Git reports the credential it used for `origin` as rejected. If that is
@@ -311,41 +419,42 @@ impl SignIns {
         if access != password {
             return;
         }
-        self.renew(origin, sign_in).await;
+        if let Renewal::NotRenewable = self.renew(origin, sign_in).await {
+            log::info!(target: "sign_ins", "{origin}: the token was rejected and cannot be renewed; signed out");
+            self.drop_sign_in(origin).await;
+        }
     }
 
-    async fn renew(&self, origin: &str, sign_in: SignIn) -> Option<Credential> {
+    async fn renew(&self, origin: &str, sign_in: SignIn) -> Renewal {
         let store = self.store.clone();
         let key = origin.to_string();
-        let refresh = match blocking(move || store.refresh_token(&key)).await? {
-            Ok(Some(refresh)) => refresh,
-            Ok(None) => {
-                log::info!(target: "sign_ins", "{origin}: the token is spent and cannot be renewed; signed out");
-                self.drop_sign_in(origin).await;
-                return None;
-            }
+        let refresh = match blocking(move || store.refresh_token(&key)).await {
+            Some(Ok(Some(refresh))) => refresh,
+            Some(Ok(None)) => return Renewal::NotRenewable,
             // A keychain that does not answer says nothing about the sign-in.
-            Err(error) => {
+            Some(Err(error)) => {
                 log::warn!(target: "sign_ins", "{origin}: keychain read for the renewal failed: {error}");
-                return None;
+                return Renewal::Unavailable;
             }
+            None => return Renewal::Unavailable,
         };
         match oauth::refresh(&sign_in.provider, &refresh).await {
-            Ok(grant) => {
-                let (_, credential) = self
-                    .keep(origin, sign_in.provider, grant, Some(refresh))
-                    .await?;
-                Some(credential)
-            }
+            Ok(grant) => match self
+                .keep(origin, sign_in.provider, grant, Some(refresh))
+                .await
+            {
+                Some((_, credential)) => Renewal::Renewed(credential),
+                None => Renewal::Unavailable,
+            },
             Err(GrantError::Rejected(reason)) => {
                 log::info!(target: "sign_ins", "{origin}: the refresh was rejected ({reason}); signed out");
                 self.drop_sign_in(origin).await;
-                None
+                Renewal::SignedOut
             }
             // Offline says nothing about the sign-in; it stays.
             Err(GrantError::Unreachable(reason)) => {
                 log::warn!(target: "sign_ins", "{origin}: the token could not be renewed: {reason}");
-                None
+                Renewal::Unavailable
             }
         }
     }

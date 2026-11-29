@@ -65,13 +65,13 @@ import { GitSignIns } from "../git-sign-ins.service";
         color: color-mix(in srgb, var(--foreground-color) var(--opacity-strong), transparent);
       }
       .failure {
-        color: var(--error-color, inherit);
+        color: var(--color-red);
       }
     `,
   ],
 })
 export class GitSignInComponent {
-  /** `https://host[:port]`. */
+  /** `https://host[:port]`, as the backend spells it. */
   readonly origin = input.required<string>();
   /** The provider's name on the button. */
   readonly label = input.required<string>();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { credentialUrlOf, hostOf, isSshUrl } from "./git-remote-url";
+import { hostOf, isSshUrl } from "./git-remote-url";
 
 describe("hostOf", () => {
   it.each([
@@ -24,15 +24,5 @@ describe("isSshUrl", () => {
     ["/srv/git/repo.git", false],
   ])("%s -> %s", (url, ssh) => {
     expect(isSshUrl(url)).toBe(ssh);
-  });
-});
-
-describe("credentialUrlOf", () => {
-  it("keeps the port of an https remote and maps an ssh remote to its https host", () => {
-    expect(credentialUrlOf("https://lars@gitlab.example.org:8443/group/repo")).toBe(
-      "https://gitlab.example.org:8443",
-    );
-    expect(credentialUrlOf("git@github.com:user/repo.git")).toBe("https://github.com");
-    expect(credentialUrlOf("file:///srv/git/repo.git")).toBeNull();
   });
 });

@@ -46,3 +46,10 @@ pub async fn sign_ins_sign_out(sign_ins: State<'_, SignIns>, origin: String) -> 
 pub fn sign_ins_list(sign_ins: State<'_, SignIns>) -> Vec<SignInStatus> {
     sign_ins.statuses()
 }
+
+/// The origin git asks credentials for when it talks to `remote`, in the
+/// spelling the sign-ins are listed under; nothing for ssh or a path.
+#[tauri::command]
+pub fn sign_ins_origin_of(remote: String) -> Option<String> {
+    super::git_config::origin_of_remote(&remote)
+}

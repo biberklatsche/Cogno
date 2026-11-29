@@ -1,4 +1,4 @@
-/** What a remote url says about where it goes: the host, the transport, the credential key. */
+/** What a remote url says about where it goes: the host and the transport. */
 
 /** The host a remote url names: `https://`, `ssh://`, or scp-like `git@host:path`. */
 export function hostOf(url: string): string | null {
@@ -18,16 +18,4 @@ export function isSshUrl(url: string): boolean {
   const trimmed = url.trim();
   if (/^(ssh|git):\/\//i.test(trimmed)) return true;
   return !/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) && /^(?:[^@/]+@)?[^:/\\]{2,}:/.test(trimmed);
-}
-
-/**
- * The https url git keys credentials for this remote by: the remote's own
- * origin with its port, or the host alone for an ssh remote - the provider
- * CLIs store credentials under the https host of the same server.
- */
-export function credentialUrlOf(url: string): string | null {
-  const host = hostOf(url);
-  if (!host) return null;
-  const origin = /^https?:\/\/(?:[^@/]+@)?([^/]+)/i.exec(url.trim());
-  return `https://${origin ? origin[1]?.toLowerCase() : host}`;
 }

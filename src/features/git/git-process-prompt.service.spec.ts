@@ -54,6 +54,18 @@ describe("GitProcessPromptService", () => {
     expect(prompts.refused()).toBe(false);
   });
 
+  it("offers the browser sign-in over https, and only a token over http", async () => {
+    const overHttps = service.forRun().answers.credential?.(request("https://gitlab.com"));
+    answer(undefined);
+    await overHttps;
+    const overHttp = service.forRun().answers.credential?.(request("http://gitlab.com"));
+    answer(undefined);
+    await overHttp;
+
+    expect(open.mock.calls[0]?.[1].data.provider).not.toBeNull();
+    expect(open.mock.calls[1]?.[1].data.provider).toBeNull();
+  });
+
   it("takes a host nobody owns for what the person said it is, without a browser sign-in", async () => {
     const answered = service.forRun().answers.credential?.(request("https://git.firma.de:8443"));
     answer(undefined);

@@ -23,6 +23,15 @@ export class GitSignIns {
     );
   }
 
+  /** The origin git asks credentials for at `remote`, as the backend spells it; null for ssh or a path. */
+  async originOf(remote: string): Promise<string | null> {
+    try {
+      return await this.signIns.originOf(remote);
+    } catch {
+      return null;
+    }
+  }
+
   status(origin: string): SignInStatus | null {
     return this.statuses().find((status) => status.origin === origin) ?? null;
   }

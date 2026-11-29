@@ -129,6 +129,16 @@ impl Store {
             .unwrap_or_default();
         let held = index
             .into_iter()
+            // What `sign_in` would not have stored is no sign-in: an index
+            // somebody wrote by hand, or one from before a rule was there.
+            .filter(|(origin, sign_in)| {
+                let kept = super::git_config::sign_in_origin(origin).as_ref() == Some(origin)
+                    && super::oauth::endpoints_are_protected(&sign_in.provider);
+                if !kept {
+                    log::warn!(target: "sign_ins", "{origin}: not a sign-in Cogno makes; left out");
+                }
+                kept
+            })
             .map(|(origin, sign_in)| {
                 (
                     origin,
@@ -339,6 +349,42 @@ pub mod tests {
     }
 
     const ORIGIN: &str = "https://gitlab.com";
+
+    #[test]
+    fn an_index_entry_cogno_would_not_have_written_is_no_sign_in() {
+        let home = temp_home();
+        let over_http = SignIn {
+            provider: Provider {
+                token_url: "http://gitlab.com/oauth/token".into(),
+                ..provider()
+            },
+            ..sign_in()
+        };
+        let index = BTreeMap::from([
+            (ORIGIN.to_string(), sign_in()),
+            ("http://gitlab.example".to_string(), sign_in()),
+            ("https://GitLab.example:443/".to_string(), sign_in()),
+            ("https://other.example".to_string(), over_http),
+        ]);
+        fs::create_dir_all(&home).unwrap();
+        fs::write(
+            home.join(INDEX_FILE),
+            serde_json::to_string(&index).unwrap(),
+        )
+        .unwrap();
+
+        let store = Store::open(home.clone(), Box::new(FakeKeychain::default()));
+
+        assert_eq!(
+            store
+                .origins()
+                .into_iter()
+                .map(|(origin, _)| origin)
+                .collect::<Vec<_>>(),
+            vec![ORIGIN.to_string()]
+        );
+        fs::remove_dir_all(home).unwrap();
+    }
 
     #[test]
     fn a_sign_in_survives_a_restart_with_its_tokens_in_the_keychain_only() {

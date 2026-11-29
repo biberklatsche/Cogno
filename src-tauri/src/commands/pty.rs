@@ -324,7 +324,8 @@ pub async fn pty_spawn(
         // A `git push` typed here uses a sign-in made in Cogno: git includes
         // Cogno's config file and asks this binary (sign_ins/git_config.rs).
         let existing = profile_git_config_count.or_else(|| std::env::var("GIT_CONFIG_COUNT").ok());
-        for (key, value) in crate::sign_ins::git_config::environment_for(&app, existing.as_deref())
+        for (key, value) in
+            crate::sign_ins::git_config::environment_for(&app, existing.as_deref()).variables
         {
             cmd.env(key, value);
         }

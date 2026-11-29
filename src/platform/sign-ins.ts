@@ -19,7 +19,7 @@ export interface SignInProvider {
 }
 
 export interface SignInStatus {
-  /** `https://host[:port]`. */
+  /** `https://host[:port]`, as `originOf` spells it. */
   readonly origin: string;
   /** Kept in the system keychain; false when it lasts only until Cogno exits. */
   readonly persistent: boolean;
@@ -44,6 +44,15 @@ export class SignIns {
 
   signOut(origin: string): Promise<void> {
     return invoke<void>("sign_ins_sign_out", { origin });
+  }
+
+  /**
+   * The origin git asks credentials for when it talks to `remote` (a remote's
+   * url or an origin), in the spelling sign-ins are listed under; null for
+   * ssh or a path. The backend is the one place that spells origins.
+   */
+  originOf(remote: string): Promise<string | null> {
+    return invoke<string | null>("sign_ins_origin_of", { remote });
   }
 
   list(): Promise<ReadonlyArray<SignInStatus>> {

@@ -355,6 +355,24 @@ Besitzer:
   gitlab.com und codeberg.org; Azure DevOps, Bitbucket und selbst betriebene
   Instanzen bleiben beim Token, weil sie eine je Instanz registrierte App
   oder einen vertraulichen Client verlangen.
+- **Ein Origin hat genau eine Schreibweise, und nur das Backend bildet
+  sie** (`git_config.rs`: Schema und Host klein, der Standardport des
+  Schemas weggelassen). Unter ihr stehen Index, Config-Datei und die Liste
+  für die Fenster, und so fragt git. Das Feature leitet den Origin eines
+  Remotes deshalb nicht selbst ab, sondern fragt das Backend
+  (`sign_ins_origin_of`); ein Remote über ssh hat keinen.
+- **Im Browser angemeldet wird nur über `https`.** Das Token geht mit jeder
+  Anfrage an den Origin, über `http` läse es jeder auf dem Weg. Das Feature
+  bietet die Anmeldung dort nicht an (`browserSignIn`), das Backend lehnt
+  sie ab; getippte Zugangsdaten gehen weiter.
+- **Auch die Adressen des Anbieters müssen `https` sein** (`authorize_url`,
+  `token_url`): dorthin gehen Code und Refresh-Token. Das Backend prüft es
+  beim Anmelden und beim Lesen des Index; ein Eintrag, den es selbst nicht
+  geschrieben hätte (anderes Schema, andere Schreibweise des Origins), gilt
+  nicht als Anmeldung.
+- **Abbrechen gilt bis unmittelbar vor dem Speichern**, auch während der
+  Code getauscht wird: entweder kam der Abbruch davor, oder die Anmeldung
+  steht. Kein Ausgang lässt eine wartende Anmeldung zurück.
 
 Git erreicht das über eine Datei, die allein das Backend schreibt:
 `~/.cogno/git-credentials.gitconfig`. Sie trägt das Cogno-Binary als
@@ -388,11 +406,16 @@ angefasst. Daraus folgen die Regeln:
 4. **Getipptes merkt sich das Backend eine Stunde im Speicher**, damit ein
    Push nicht für jeden Fetch danach neu fragt. Länger speichern die Helper
    des Nutzers, die git nach einem erfolgreichen Zugriff selbst ruft; Cogno
-   ignoriert `store`.
+   ignoriert `store`, im Helper wie am Endpunkt: `POST /credential`
+   antwortet nur auf `get` und `erase`.
 5. **Ein abgelehntes Token meldet git mit `erase`.** Das Backend erneuert
    einmal; gelingt das nicht, ist der Origin abgemeldet, die Datei neu
    geschrieben und die Fenster benachrichtigt (`sign-ins-changed`). Kommt
-   bei der Erneuerung keine Antwort (offline), bleibt die Anmeldung. `erase`
+   bei der Erneuerung keine Antwort (offline, Schlüsselbund), bleibt die
+   Anmeldung, und git bekommt das bisherige Token, solange es noch gilt.
+   Dasselbe gilt für eine Anmeldung ohne Refresh-Token: ihr Token wird
+   ausgegeben, bis es abläuft, erst dann ist der Origin abgemeldet.
+   `erase`
    ist zugleich das Signal, dass ein Lauf an den Zugangsdaten gescheitert
    ist: der Lauf erfährt den Origin als Frage der Art `credential_rejected`,
    bevor git endet, und das Feature öffnet den Zugangsdialog statt gits

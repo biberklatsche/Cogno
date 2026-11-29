@@ -126,6 +126,7 @@ pub fn run(cli: Cli) {
             crate::sign_ins::commands::sign_ins_cancel,
             crate::sign_ins::commands::sign_ins_sign_out,
             crate::sign_ins::commands::sign_ins_list,
+            crate::sign_ins::commands::sign_ins_origin_of,
             crate::commands::config::get_default_config,
             crate::commands::shells::list_shells,
             crate::commands::keyboard::get_keyboard_layout,

@@ -23,9 +23,24 @@ use tauri::{AppHandle, Manager};
 /// The server's route the helper asks on.
 pub const ROUTE: &str = "/credential";
 /// Git's operations (gitcredentials(7)) this helper acts on; `store` is not
-/// among them, since a sign-in is stored when it is made.
-const GET: &str = "get";
-const ERASE: &str = "erase";
+/// among them, since a sign-in is stored when it is made. A request with any
+/// other operation is none: the helper sends nothing, the server reads none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Operation {
+    Get,
+    Erase,
+}
+
+impl Operation {
+    fn named(name: &str) -> Option<Self> {
+        match name {
+            "get" => Some(Self::Get),
+            "erase" => Some(Self::Erase),
+            _ => None,
+        }
+    }
+}
 
 /// The kind of question a credential request is; the payload names the origin.
 const CREDENTIAL_KIND: &str = "credential";
@@ -53,7 +68,7 @@ const TYPED_SECONDS: u64 = 60 * 60;
 pub struct Request {
     /// The runner session; absent for git typed in a terminal.
     pub session: Option<String>,
-    pub operation: String,
+    pub operation: Operation,
     pub protocol: Option<String>,
     pub host: Option<String>,
     /// The name git already has for the request, from the remote's url.
@@ -140,14 +155,14 @@ pub async fn answer(app: &AppHandle, request: Request) -> Reply {
     let questions = app.state::<RunQuestions>();
     let about_origin = serde_json::json!({ "origin": origin });
 
-    if request.operation == ERASE {
+    if request.operation == Operation::Erase {
         if let Some(password) = &request.password {
             typed.forget(&origin, password);
             sign_ins.rejected(&origin, password).await;
         }
         if let Some(session) = &request.session {
             questions
-                .ask(app, session, REJECTED_KIND, about_origin)
+                .tell(app, session, REJECTED_KIND, about_origin)
                 .await;
         }
         return Reply::Nothing;
@@ -180,6 +195,11 @@ pub async fn answer(app: &AppHandle, request: Request) -> Reply {
         },
         Some(WindowAnswer::Typed { username, password }) => {
             let credential = Credential { username, password };
+            // What git could not be told is not kept either: it would be
+            // handed out for an hour and never arrive, and nobody asked again.
+            if !tellable(&credential.username, &credential.password) {
+                return Reply::Nothing;
+            }
             typed.remember(&origin, credential.clone());
             credential.into()
         }
@@ -197,13 +217,16 @@ fn parse(input: &str) -> HashMap<String, String> {
         .collect()
 }
 
-/// What git reads back. A value with a line break could smuggle a second
-/// attribute in, so such an answer is not given at all.
+/// Whether git can be told this name and password: a value with a line
+/// break could smuggle a second attribute in.
+fn tellable(username: &str, password: &str) -> bool {
+    !format!("{username}{password}").contains(['\n', '\r', '\0'])
+}
+
+/// What git reads back. An answer that cannot be told is not given at all.
 fn render(reply: &Reply) -> String {
     match reply {
-        Reply::Credential { username, password }
-            if !format!("{username}{password}").contains(['\n', '\r', '\0']) =>
-        {
+        Reply::Credential { username, password } if tellable(username, password) => {
             format!("username={username}\npassword={password}\n")
         }
         Reply::Credential { .. } | Reply::Nothing => String::new(),
@@ -214,13 +237,13 @@ fn render(reply: &Reply) -> String {
 pub fn run_helper(operation: &str) -> i32 {
     let mut input = String::new();
     let _ = std::io::stdin().read_to_string(&mut input);
-    if operation != GET && operation != ERASE {
+    let Some(operation) = Operation::named(operation) else {
         return 0;
-    }
+    };
     let mut asked = parse(&input);
     let request = Request {
         session: std::env::var(SESSION_ENV).ok(),
-        operation: operation.to_string(),
+        operation,
         protocol: asked.remove("protocol"),
         host: asked.remove("host"),
         username: asked.remove("username"),
@@ -228,7 +251,7 @@ pub fn run_helper(operation: &str) -> i32 {
     };
     // A rejection matters to the run it happened in, or by the credential
     // that was rejected; with neither there is nothing to tell.
-    if operation == ERASE && request.session.is_none() && request.password.is_none() {
+    if operation == Operation::Erase && request.session.is_none() && request.password.is_none() {
         return 0;
     }
     let reply = ask_running_cogno(ROUTE, &serde_json::json!(request))
@@ -270,6 +293,32 @@ mod tests {
     }
 
     #[test]
+    fn acts_on_get_and_erase_and_on_nothing_else() {
+        assert_eq!(Operation::named("get"), Some(Operation::Get));
+        assert_eq!(Operation::named("erase"), Some(Operation::Erase));
+        assert_eq!(Operation::named("store"), None);
+        assert_eq!(Operation::named(""), None);
+    }
+
+    #[test]
+    fn a_request_with_another_operation_is_none_for_the_server() {
+        let asked = |operation: &str| {
+            serde_json::from_value::<Request>(serde_json::json!({
+                "session": null,
+                "operation": operation,
+                "protocol": "https",
+                "host": "gitlab.com",
+                "username": null,
+                "password": null,
+            }))
+        };
+
+        assert_eq!(asked("get").unwrap().operation, Operation::Get);
+        assert_eq!(asked("erase").unwrap().operation, Operation::Erase);
+        assert!(asked("store").is_err());
+    }
+
+    #[test]
     fn prints_what_git_reads_back() {
         assert_eq!(
             render(&Reply::from(credential("token"))),
@@ -277,6 +326,13 @@ mod tests {
         );
         assert_eq!(render(&Reply::Nothing), "");
         assert_eq!(render(&Reply::Quit), "quit=1\n");
+    }
+
+    #[test]
+    fn a_credential_with_a_line_break_cannot_be_told() {
+        assert!(tellable("me", "token"));
+        assert!(!tellable("me", "token\n"));
+        assert!(!tellable("me\r", "token"));
     }
 
     #[test]

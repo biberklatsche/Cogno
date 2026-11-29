@@ -44,23 +44,33 @@ pub fn write(cogno_home: &Path, origins: &[String]) -> io::Result<()> {
     crate::private_file::write(&path(cogno_home), &render(origins))
 }
 
-/// What a process Cogno starts needs in its environment for git to read the
-/// file. `count` is the `GIT_CONFIG_COUNT` the process already gets, whose
-/// entries stay in place. Empty when this binary cannot be named.
-pub fn environment_for(app: &tauri::AppHandle, count: Option<&str>) -> Vec<(String, String)> {
+/// What a process Cogno starts needs for git to read the file.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Environment {
+    pub variables: Vec<(String, String)>,
+    /// The names for a `WSLENV` list, paths marked for translation. The
+    /// config entries the process already had are among them, as they are:
+    /// git in the distro reads `GIT_CONFIG_COUNT` entries and fails on a
+    /// missing one.
+    pub wslenv: Vec<String>,
+}
+
+/// `count` is the `GIT_CONFIG_COUNT` the process already gets, whose entries
+/// stay in place. Empty when this binary cannot be named.
+pub fn environment_for(app: &tauri::AppHandle, count: Option<&str>) -> Environment {
     use tauri::Manager;
 
     let Ok(helper) = std::env::current_exe() else {
-        return Vec::new();
+        return Environment::default();
     };
     environment(app.state::<super::SignIns>().cogno_home(), &helper, count)
 }
 
-fn environment(cogno_home: &Path, helper: &Path, count: Option<&str>) -> Vec<(String, String)> {
+fn environment(cogno_home: &Path, helper: &Path, count: Option<&str>) -> Environment {
     let index = count
         .and_then(|value| value.parse::<u32>().ok())
         .unwrap_or(0);
-    vec![
+    let variables = vec![
         (HELPER_ENV.to_string(), helper.display().to_string()),
         ("GIT_CONFIG_COUNT".to_string(), (index + 1).to_string()),
         (
@@ -71,21 +81,19 @@ fn environment(cogno_home: &Path, helper: &Path, count: Option<&str>) -> Vec<(St
             format!("GIT_CONFIG_VALUE_{index}"),
             path(cogno_home).display().to_string(),
         ),
-    ]
-}
-
-/// The same variables as a `WSLENV` list: paths are translated for the distro.
-pub fn wslenv(environment: &[(String, String)]) -> Vec<String> {
-    environment
-        .iter()
-        .map(|(key, _)| {
-            if key == HELPER_ENV || key.starts_with("GIT_CONFIG_VALUE_") {
-                format!("{key}/p")
-            } else {
-                key.clone()
-            }
-        })
-        .collect()
+    ];
+    let own = [
+        format!("{HELPER_ENV}/p"),
+        "GIT_CONFIG_COUNT".to_string(),
+        format!("GIT_CONFIG_KEY_{index}"),
+        format!("GIT_CONFIG_VALUE_{index}/p"),
+    ];
+    let earlier = (0..index)
+        .flat_map(|earlier| ["KEY", "VALUE"].map(|part| format!("GIT_CONFIG_{part}_{earlier}")));
+    Environment {
+        variables,
+        wslenv: own.into_iter().chain(earlier).collect(),
+    }
 }
 
 /// The origin git asks for: scheme and host, with the port when there is one.
@@ -97,10 +105,31 @@ pub fn origin_of(protocol: &str, host: &str) -> Option<String> {
 /// An origin in the one spelling the index, the file and git's requests share.
 pub fn normalize_origin(origin: &str) -> Option<String> {
     let url = reqwest::Url::parse(origin).ok()?;
-    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() {
+    if !url.username().is_empty() {
         return None;
     }
     if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
+        return None;
+    }
+    spell(&url)
+}
+
+/// The origin of a sign-in in the browser: an origin over https. The token
+/// goes there with every request, and over http anybody on the way reads it.
+pub fn sign_in_origin(origin: &str) -> Option<String> {
+    normalize_origin(origin).filter(|origin| origin.starts_with("https://"))
+}
+
+/// The origin git asks credentials for when it talks to `remote` - a remote's
+/// url, with whatever user and path it has. `None` for a remote without
+/// credentials: ssh, a path.
+pub fn origin_of_remote(remote: &str) -> Option<String> {
+    spell(&reqwest::Url::parse(remote.trim()).ok()?)
+}
+
+/// The one spelling: lower case, the scheme's own port left out.
+fn spell(url: &reqwest::Url) -> Option<String> {
+    if !matches!(url.scheme(), "http" | "https") {
         return None;
     }
     let host = url.host_str()?;
@@ -136,7 +165,7 @@ mod tests {
         let exe = Path::new("/opt/Cogno/cogno");
 
         assert_eq!(
-            environment(home, exe, None),
+            environment(home, exe, None).variables,
             vec![
                 (
                     "COGNO_GIT_CREDENTIAL".to_string(),
@@ -150,18 +179,14 @@ mod tests {
                 ),
             ]
         );
-        let after_two = environment(home, exe, Some("2"));
+        let after_two = environment(home, exe, Some("2")).variables;
         assert_eq!(after_two[1].1, "3");
         assert_eq!(after_two[2].0, "GIT_CONFIG_KEY_2");
     }
 
     #[test]
     fn paths_are_translated_for_a_wsl_distro() {
-        let shared = wslenv(&environment(
-            Path::new("C:\\h"),
-            Path::new("C:\\c.exe"),
-            None,
-        ));
+        let shared = environment(Path::new("C:\\h"), Path::new("C:\\c.exe"), None).wslenv;
 
         assert_eq!(
             shared,
@@ -172,6 +197,46 @@ mod tests {
                 "GIT_CONFIG_VALUE_0/p"
             ]
         );
+    }
+
+    #[test]
+    fn config_already_in_the_environment_goes_into_the_distro_too() {
+        let shared = environment(Path::new("C:\\h"), Path::new("C:\\c.exe"), Some("2")).wslenv;
+
+        assert_eq!(
+            shared,
+            vec![
+                "COGNO_GIT_CREDENTIAL/p",
+                "GIT_CONFIG_COUNT",
+                "GIT_CONFIG_KEY_2",
+                "GIT_CONFIG_VALUE_2/p",
+                "GIT_CONFIG_KEY_0",
+                "GIT_CONFIG_VALUE_0",
+                "GIT_CONFIG_KEY_1",
+                "GIT_CONFIG_VALUE_1",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_remote_asks_for_the_origin_it_is_served_from() {
+        assert_eq!(
+            origin_of_remote("https://me@GitLab.com:443/group/repo.git"),
+            Some("https://gitlab.com".into())
+        );
+        assert_eq!(
+            origin_of_remote("http://git.firma.de:8080/repo"),
+            Some("http://git.firma.de:8080".into())
+        );
+        // An origin is its own.
+        assert_eq!(
+            origin_of_remote("https://gitlab.com"),
+            Some("https://gitlab.com".into())
+        );
+        assert_eq!(origin_of_remote("git@github.com:user/repo.git"), None);
+        assert_eq!(origin_of_remote("ssh://git@github.com/user/repo.git"), None);
+        assert_eq!(origin_of_remote("C:\\repos\\one"), None);
+        assert_eq!(origin_of_remote("/srv/git/repo.git"), None);
     }
 
     #[test]
@@ -193,5 +258,15 @@ mod tests {
         assert_eq!(normalize_origin("https://me@gitlab.com"), None);
         // Nothing that could break out of the section header in the file.
         assert_eq!(normalize_origin("https://a\"]\n[x"), None);
+    }
+
+    #[test]
+    fn a_sign_in_has_an_origin_over_https_only() {
+        assert_eq!(
+            sign_in_origin("https://GitLab.com/"),
+            Some("https://gitlab.com".into())
+        );
+        assert_eq!(sign_in_origin("http://gitlab.com"), None);
+        assert_eq!(sign_in_origin("https://gitlab.com/group"), None);
     }
 }

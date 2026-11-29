@@ -129,7 +129,7 @@ fn apply_prompt_environment(
         app,
         std::env::var("GIT_CONFIG_COUNT").ok().as_deref(),
     );
-    for (key, value) in &credential_environment {
+    for (key, value) in &credential_environment.variables {
         command.env(key, value);
     }
     let shared = [
@@ -144,7 +144,7 @@ fn apply_prompt_environment(
     ]
     .into_iter()
     .map(str::to_string)
-    .chain(crate::sign_ins::git_config::wslenv(&credential_environment))
+    .chain(credential_environment.wslenv)
     .collect::<Vec<_>>()
     .join(":");
     let wslenv = match std::env::var("WSLENV") {

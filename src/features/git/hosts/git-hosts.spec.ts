@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gitHost, gitHostFor, knownGitHost } from "./git-hosts";
+import { browserSignIn, gitHost, gitHostFor, knownGitHost } from "./git-hosts";
 
 describe("signing in in the browser", () => {
   it("is offered on the provider's own host, as a public client", () => {
@@ -27,6 +27,26 @@ describe("signing in in the browser", () => {
   it("is not offered where no app can be registered", () => {
     expect(gitHost("azure").signIn).toBeUndefined();
     expect(gitHost("other").signIn).toBeUndefined();
+  });
+});
+
+describe("browserSignIn", () => {
+  const gitlab = gitHost("gitlab");
+
+  it("is offered over https on the provider's own host", () => {
+    expect(browserSignIn(gitlab, "gitlab.com", "https://gitlab.com")).not.toBeNull();
+  });
+
+  it("is not offered over http, where the token would travel in the clear", () => {
+    expect(browserSignIn(gitlab, "gitlab.com", "http://gitlab.com")).toBeNull();
+  });
+
+  it("is not offered for a remote without an origin, as over ssh", () => {
+    expect(browserSignIn(gitlab, "gitlab.com", null)).toBeNull();
+  });
+
+  it("is not offered on an instance somebody runs themselves", () => {
+    expect(browserSignIn(gitlab, "gitlab.firma.de", "https://gitlab.firma.de")).toBeNull();
   });
 });
 
