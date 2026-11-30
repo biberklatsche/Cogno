@@ -163,7 +163,8 @@ pnpm dev
 ### Useful Commands
 
 ```bash
-pnpm lint          # run code and architecture linting
+pnpm verify        # run every check CI runs (lint, fallow, typecheck, tests, Rust)
+pnpm lint          # run code, architecture and fallow linting
 pnpm typecheck     # run the TypeScript compiler without emitting files
 pnpm test          # run the automated test suite
 pnpm build         # build the web application for production

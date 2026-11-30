@@ -1,0 +1,628 @@
+{
+  "kind": "health",
+  "finding_counts": {
+    "infra/dl-worker/src/index.js": {
+      "crap_critical": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "scripts/generate-actions.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "scripts/generate-config-docs.ts": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "scripts/release-build.mjs": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 6
+      },
+      "crap_high": {
+        "count": 3
+      },
+      "crap_moderate": {
+        "count": 12
+      }
+    },
+    "src/core/command-log/derive/command-pattern.ts": {
+      "complexity_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/infrastructure/config/config-schema-walker.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "src/core/infrastructure/config/config.mapper.ts": {
+      "complexity_high": {
+        "count": 3
+      },
+      "complexity_moderate": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 3
+      },
+      "crap_moderate": {
+        "count": 5
+      }
+    },
+    "src/core/infrastructure/config/config.service.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/infrastructure/keybindings/modifier.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/infrastructure/theme/style.service.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/core/session/autocomplete/autocomplete-path.support.ts": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/autocomplete/spec-command/spec-command.suggestor.ts": {
+      "complexity_high": {
+        "count": 2
+      },
+      "complexity_moderate": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 2
+      },
+      "crap_moderate": {
+        "count": 4
+      }
+    },
+    "src/core/session/autocomplete/spec-command/spec/providers/command-list.spec-provider.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/autocomplete/spec-command/spec/providers/filesystem.spec-provider.ts": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "src/core/session/autocomplete/suggestion-collapser.ts": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/autocomplete/suggestion-highlighter.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/autocomplete/suggestors/scoring/history-command.scorer.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/autocomplete/terminal-autocomplete.service.ts": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/composer/terminal-composer.service.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/decoration/marker-manager.ts": {
+      "complexity_high": {
+        "count": 2
+      },
+      "crap_high": {
+        "count": 2
+      }
+    },
+    "src/core/session/decoration/prompt-marker.registry.ts": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "src/core/session/editor/command-line.editor.ts": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "src/core/session/exec/filesystem-host.service.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/core/session/handlers/link.handler.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/handlers/terminal-notification.handler.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/handlers/terminal-search.handler.ts": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/history/terminal-history.service.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/history/time-ago.pipe.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/host/scrollback-serializer.ts": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "src/core/session/host/terminal-machine-options.mapper.ts": {
+      "complexity_moderate": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/host/terminal-theme.mapper.ts": {
+      "complexity_moderate": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/model/command-line.buffer.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/model/osc/cogno-osc.parser.ts": {
+      "complexity_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/model/shell-context.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/recorder/command-recorder.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/session/shells/common/base-path.adapter.ts": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "src/core/session/shells/common/posix-insert-sanitizer.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/core/session/shells/shell-configurator.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/terminal/handlers/mouse.handler.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/core/terminal/handlers/resize.handler.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/app-buttons/app-buttons.component.ts": {
+      "complexity_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/grid-list/+state/grid-list.service.ts": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "src/core/workbench/grid-list/grid-list.component.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/grid-list/grid/grid.component.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/grid-list/pane/pane.component.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/keybindings/keybind.service.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/notification/+state/app-notification-channel.service.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/notification/app-notification-toast.component.ts": {
+      "complexity_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/settings/settings-panel.component.ts": {
+      "complexity_critical": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/settings/settings-view.ts": {
+      "complexity_high": {
+        "count": 1
+      },
+      "complexity_moderate": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/side-menu/side-menu-state-persistence.service.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/side-menu/side-menu.component.ts": {
+      "complexity_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/tab-list/+state/tab-list.service.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/tab-list/tab-list.component.html": {
+      "complexity_high": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/tab-list/tab-list.component.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/terminal/+state/autocomplete-issue-notifier.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/updater/updater-side.component.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/workspace/grid-navigation.ts": {
+      "complexity_high": {
+        "count": 1
+      }
+    },
+    "src/core/workbench/workspace/workspace-side.component.ts": {
+      "complexity_moderate": {
+        "count": 1
+      }
+    },
+    "src/features/coding-agent/coding-agent-startup.service.ts": {
+      "complexity_moderate": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/features/coding-agent/coding-agent-status.service.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "src/features/coding-agent/coding-agents-side.component.ts": {
+      "complexity_critical": {
+        "count": 1
+      }
+    },
+    "src/features/coding-agent/providers/_shared/claude-style-hook.interpreter.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/features/coding-agent/providers/opencode/opencode-event.interpreter.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/features/git/git-arrow-keys.service.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "src/features/git/git-avatar.service.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/features/git/git-diff.service.ts": {
+      "complexity_moderate": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/features/git/git-operations.service.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/features/git/git-repositories-overview.service.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/features/git/git-repository.service.spec.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/features/git/git-repository.service.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "src/features/git/git-side.component.ts": {
+      "complexity_high": {
+        "count": 1
+      }
+    },
+    "src/features/git/git-ui-actions.service.ts": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "src/features/git/model/git-conflict.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "src/features/git/model/git-graph.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/features/git/model/git-parsers.ts": {
+      "complexity_moderate": {
+        "count": 2
+      }
+    },
+    "src/features/git/model/git-patch.ts": {
+      "complexity_high": {
+        "count": 1
+      }
+    },
+    "src/features/git/ui/git-commit-panel.component.ts": {
+      "complexity_moderate": {
+        "count": 1
+      }
+    },
+    "src/features/git/ui/git-conflict-view.component.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/features/git/ui/git-diff-panel.component.ts": {
+      "complexity_moderate": {
+        "count": 1
+      }
+    },
+    "src/features/git/ui/git-file-list.component.ts": {
+      "complexity_high": {
+        "count": 1
+      }
+    },
+    "src/features/git/ui/git-graph.component.ts": {
+      "complexity_critical": {
+        "count": 1
+      }
+    },
+    "src/features/git/ui/git-hunk-view.component.ts": {
+      "complexity_high": {
+        "count": 1
+      },
+      "complexity_moderate": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/features/git/ui/git-refs-panel.component.ts": {
+      "complexity_critical": {
+        "count": 1
+      }
+    },
+    "src/features/git/ui/git-wip-panel.component.ts": {
+      "complexity_high": {
+        "count": 1
+      }
+    },
+    "src/features/process-info/process-info-side.component.ts": {
+      "complexity_high": {
+        "count": 1
+      }
+    },
+    "src/features/terminal-search/terminal-search-side.component.ts": {
+      "complexity_high": {
+        "count": 1
+      }
+    },
+    "src/shared/ui/common/copy-edit-delete/copy-edit-delete.component.ts": {
+      "complexity_moderate": {
+        "count": 1
+      }
+    },
+    "src/shared/ui/menu/context-menu-overlay/context-menu.component.ts": {
+      "complexity_high": {
+        "count": 1
+      }
+    }
+  },
+  "runtime_coverage_findings": [],
+  "target_keys": [
+    "src/features/coding-agent/agent-status.ts:high impact",
+    "src/features/git/ui/git-format.ts:high impact",
+    "src/__test__/mocks/config-service.mock.ts:high impact",
+    "src/core/workbench/grid-list/+state/grid-list.service.ts:high impact",
+    "src/core/workbench/tab-list/+state/tab-list.service.ts:high impact",
+    "src/features/git/model/git-parsers.ts:high impact",
+    "src/core/workbench/keybindings/keybind.service.ts:high impact",
+    "src/features/git/git-ui-actions.service.ts:high impact",
+    "src/features/git/ui/git-refs-panel.component.ts:complexity",
+    "src/core/infrastructure/config/config-schema-walker.ts:high impact",
+    "src/features/coding-agent/providers/_shared/hook-payload.ts:high impact",
+    "src/core/session/exec/filesystem-host.service.ts:complexity",
+    "src/features/git/ui/git-wip-panel.component.ts:complexity",
+    "src/features/git/git-side.component.ts:complexity",
+    "src/shared/ui/common/color-field/hex-color.ts:high impact",
+    "src/features/git/git-diff-languages.ts:high impact",
+    "src/core/session/autocomplete/autocomplete-path.support.ts:high impact",
+    "src/core/infrastructure/keybindings/modifier.ts:high impact",
+    "src/features/git/ui/git-graph.component.ts:complexity",
+    "src/features/git/model/git-branch-sort.ts:high impact",
+    "src/features/git/ui/git-file-list.component.ts:complexity",
+    "src/features/git/model/git-graph.ts:complexity",
+    "src/core/session/shells/common/base-path.adapter.ts:high impact",
+    "src/core/session/shells/common/posix-insert-sanitizer.ts:complexity",
+    "src/core/workbench/workspace/grid-navigation.ts:complexity",
+    "src/features/terminal-search/terminal-search-side.component.ts:complexity",
+    "src/features/git/ui/git-conflict-view.component.ts:complexity",
+    "src/features/coding-agent/coding-agents-side.component.ts:complexity",
+    "src/core/workbench/settings/settings-panel.component.ts:complexity",
+    "src/core/session/autocomplete/spec-command/spec-command.suggestor.ts:complexity",
+    "src/features/process-info/process-info-side.component.ts:complexity",
+    "setup-vitest.ts:hidden coupling",
+    "src/core/workbench/tab-list/tab-list.component.html:complexity"
+  ],
+  "file_lines_categories": true
+}

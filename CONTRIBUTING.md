@@ -35,11 +35,19 @@ pnpm typecheck
 pnpm test
 ```
 
-For a full local verification pass, run:
+For a full local verification pass (everything CI checks, including the Rust
+backend), run:
 
 ```bash
-pnpm check
+pnpm verify
 ```
+
+`pnpm verify:web` and `pnpm verify:rust` run the two halves on their own.
+
+Fallow (`pnpm lint:fallow`) fails on new dead code, duplication and complexity
+findings. Existing findings are recorded in `fallow-baselines/`. When you fix
+one of them, run `pnpm lint:fallow:prune` and commit the smaller baseline. Never
+re-save a baseline to make a new finding pass.
 
 ## Code Style
 
