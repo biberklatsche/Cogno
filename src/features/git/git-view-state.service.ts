@@ -7,7 +7,7 @@ import { GitPullMode } from "./model/git-model";
 import { GitRowMarks } from "./ui/git-row-marks";
 
 /** What the detail panel on the right shows. */
-export type GitSelection =
+type GitSelection =
   | { readonly kind: "wip" }
   | { readonly kind: "commit"; readonly sha: string }
   | { readonly kind: "stash"; readonly sha: string; readonly ref: string };

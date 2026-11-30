@@ -25,7 +25,7 @@ export const CONFLICT_STAGE = { base: 1, ours: 2, theirs: 3 } as const;
 export type GitOperationOutcome = "ok" | "failed" | "rejected";
 
 /** A long-running operation in progress: which button spins, and what the toolbar may say. */
-export type GitBusy = {
+type GitBusy = {
   readonly kind: "pull" | "push" | "clone";
   readonly label: string;
 };

@@ -2,7 +2,7 @@ import OscParser from "./osc/cogno-osc.parser";
 import { toSessionCapabilities } from "./osc/session-capabilities.parser";
 import { SessionModel } from "./session-model";
 
-export type CognoOscResult = "capabilities" | "prompt" | "ignored" | "untrusted";
+type CognoOscResult = "capabilities" | "prompt" | "ignored" | "untrusted";
 
 const CAPS_PREFIX = "COGNO:CAPS;";
 

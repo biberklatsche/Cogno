@@ -13,8 +13,8 @@ import {
   TerminalMachineFault,
 } from "./terminal-machine.events";
 
-export type PtyChunkListener = (chunk: PtyChunkContract) => void;
-export type PtyExitListener = (exit: PtyExitEventContract) => void;
+type PtyChunkListener = (chunk: PtyChunkContract) => void;
+type PtyExitListener = (exit: PtyExitEventContract) => void;
 
 export interface IPty extends IDisposable {
   /** Things the machine could not do; the host decides who is told. */

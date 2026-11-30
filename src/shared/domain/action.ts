@@ -45,7 +45,7 @@ interface ActionDefaultKeysContract {
 }
 
 /** A single action's entry in the catalog (name, label, description, defaults). */
-export interface ActionCatalogEntryContract<TName extends string = string> {
+interface ActionCatalogEntryContract<TName extends string = string> {
   readonly name: TName;
   readonly label: string;
   readonly description: string;

@@ -16,7 +16,6 @@ import type { z } from "zod";
 
 export class ConfigServiceMock extends ConfigService {
   private _config$ = new BehaviorSubject<Config | undefined>(undefined);
-  private _diagnostics$ = new BehaviorSubject<ReadonlyArray<ConfigDiagnostic>>([]);
 
   get config(): Config {
     return this._config$.value!;
@@ -26,9 +25,9 @@ export class ConfigServiceMock extends ConfigService {
     return this._config$.asObservable().pipe(filter((config) => config !== undefined));
   }
 
-  /** No diagnostics in tests unless a spec pushes some. */
+  /** The mock config is always valid, so there are never diagnostics. */
   get diagnostics$(): Observable<ReadonlyArray<ConfigDiagnostic>> {
-    return this._diagnostics$.asObservable();
+    return new BehaviorSubject<ReadonlyArray<ConfigDiagnostic>>([]).asObservable();
   }
 
   async load(_options: ConfigLoadOptions): Promise<void> {
@@ -51,10 +50,6 @@ export class ConfigServiceMock extends ConfigService {
 
   async reload(): Promise<void> {
     // Nothing to re-read; setConfig is the only source.
-  }
-
-  setDiagnostics(diagnostics: ReadonlyArray<ConfigDiagnostic>): void {
-    this._diagnostics$.next(diagnostics);
   }
 
   getShellProfileOrDefault(name?: string): ShellProfile {

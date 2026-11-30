@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, Inject, signal } from "@angular/cor
 import { DIALOG_DATA, DialogRef, IconComponent } from "@cogno/shared/ui";
 import { GIT_SHARED_STYLES } from "./git-styles";
 
-export type GitPromptField = {
+type GitPromptField = {
   readonly key: string;
   readonly label: string;
   readonly value?: string;

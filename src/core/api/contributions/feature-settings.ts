@@ -13,7 +13,7 @@ export const hexColorSchema = z.preprocess(
 );
 
 /** Accepts the legacy "hidden"/"visible" and reads both as "on". */
-export const featureModeSchema = z.preprocess(
+const featureModeSchema = z.preprocess(
   (value) => (value === "hidden" || value === "visible" ? "on" : value),
   z.enum(["off", "on"] satisfies ReadonlyArray<FeatureModeContract>),
 );

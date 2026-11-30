@@ -2,7 +2,7 @@ import { Injectable } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
 import { RunQuestionKind } from "./run-questions";
 
-export type CommandRunnerExecuteResult = {
+type CommandRunnerExecuteResult = {
   stdout: string;
   stderr: string;
   exitCode: number;

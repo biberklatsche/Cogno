@@ -12,7 +12,6 @@ import {
   ViewChild,
 } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { ShellType } from "@cogno/core/infrastructure/config/models/config";
 import { ActionKeybindingPipe } from "@cogno/core/infrastructure/keybindings/pipe/action-keybinding.pipe";
 import { AppMenuButtonComponent } from "@cogno/core/workbench/app-menu/app-menu-button.component";
 import { BusyIndicatorComponent } from "@cogno/core/workbench/busy-indicator/busy-indicator.component";
@@ -37,7 +36,6 @@ import { ColorName } from "@cogno/shared/support";
 import {
   ContextMenuItem,
   ContextMenuOverlayService,
-  Icon,
   IconComponent,
   StartEllipsisDirective,
   TooltipDirective,
@@ -186,15 +184,6 @@ export class TabListComponent implements OnDestroy {
     };
     element.addEventListener("animationend", complete, { once: true });
     setTimeout(complete, TabListComponent.tabLeaveAnimationFallbackMs);
-  }
-
-  iconForShell(shell: ShellType | "unknown"): Icon {
-    switch (shell) {
-      case "PowerShell":
-        return "mdiPowershell";
-      default:
-        return "mdiConsole";
-    }
   }
 
   getTabAnimationCount$(tabId: TabId): Observable<number> {

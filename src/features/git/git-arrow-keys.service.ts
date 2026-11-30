@@ -2,7 +2,7 @@ import { Injectable } from "@angular/core";
 import { GitViewState } from "./git-view-state.service";
 
 /** Who walks the files of what is selected: the panel that lists them. */
-export type GitFileWalk = {
+type GitFileWalk = {
   /** The diff of the file above or below the open one, or of the first. */
   stepFile(step: 1 | -1): void;
   /** Whether there is a file to step to at all: none while they load, none in an empty list. */

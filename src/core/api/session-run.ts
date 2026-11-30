@@ -36,7 +36,7 @@ export type SessionRunResult =
   | { readonly status: "ran"; readonly result: CommandRunnerResultContract }
   | { readonly status: "rejected"; readonly reason: SessionRunRejection };
 
-export type SessionInsertRejection =
+type SessionInsertRejection =
   | SessionRunRejection
   /** The shell is not at its prompt: a command or a full-screen program would get the text. */
   | "busy";

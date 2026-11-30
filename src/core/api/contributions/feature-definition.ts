@@ -9,7 +9,7 @@ import { SideMenuFeatureDefinitionContract } from "./side-menu-feature-definitio
  * on (so CLI, HTTP and the palette can offer it); the handler is registered
  * when the feature is activated.
  */
-export interface FeatureActionContract<TActionName = string> {
+interface FeatureActionContract<TActionName = string> {
   readonly actionName: TActionName;
 }
 

@@ -1,4 +1,3 @@
-import type { DestroyRef } from "@angular/core";
 import type { ShellProfile } from "@cogno/core/infrastructure/config/models/shell-config";
 import type { ActionKeybindingPort } from "@cogno/core/infrastructure/keybindings/action-keybinding-port";
 import type { SessionHost } from "@cogno/core/session/host/session-host";
@@ -19,7 +18,10 @@ import { WindowCore } from "@cogno/platform/window-core";
 import { TerminalId } from "@cogno/shared/domain";
 import { Subject } from "rxjs";
 import { vi } from "vitest";
+import { getDestroyRef } from "./destroy-ref";
 import { ConfigServiceMock } from "./mocks/config-service.mock";
+
+export { getDestroyRef };
 
 let appBus: AppBus | undefined;
 let configService: ConfigServiceMock | undefined;
@@ -117,15 +119,6 @@ export function getSessionHostFactory(): SessionHostFactory {
     } as unknown as SessionHostFactory;
   }
   return terminalComponentFactory;
-}
-
-export function getDestroyRef(): DestroyRef {
-  return {
-    onDestroy:
-      (_callback: () => void): (() => void) =>
-      () => {},
-    destroyed: false,
-  };
 }
 
 export function getWindowService(

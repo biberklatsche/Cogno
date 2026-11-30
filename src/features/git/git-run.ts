@@ -28,7 +28,7 @@ const TIMEOUT_EXIT_CODE = 124;
 export const READ_TIMEOUT_MS = 60_000;
 
 /** What `runGit` needs of a session: the bound handle and a directory handle both have it. */
-export type GitSession = Pick<SessionHandle, "contextRevision" | "run">;
+type GitSession = Pick<SessionHandle, "contextRevision" | "run">;
 
 /** Run `git` in a session; null when the session rejects it. */
 export async function runGit(

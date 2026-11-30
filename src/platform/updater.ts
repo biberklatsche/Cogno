@@ -8,7 +8,7 @@ import { listenInThisWindow } from "./window-events";
 const UPDATER_STATE_EVENT = "updater-state";
 const UPDATER_ANNOUNCEMENT_EVENT = "updater-announcement";
 
-export type UpdaterPhase =
+type UpdaterPhase =
   | "idle"
   | "checking"
   | "upToDate"

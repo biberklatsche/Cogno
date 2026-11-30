@@ -150,7 +150,7 @@ export type SessionRuntime = {
 };
 
 /** Axis B - display: whether the machine is in the DOM right now. */
-export type SessionDisplay = "detached" | "attached";
+type SessionDisplay = "detached" | "attached";
 
 /** How long after the shell started its COGNO:CAPS handshake is waited for. */
 const HANDSHAKE_TIMEOUT_MS = 10_000;

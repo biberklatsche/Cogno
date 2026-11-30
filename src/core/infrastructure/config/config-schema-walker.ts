@@ -28,7 +28,7 @@ export type SettingControl =
   /** Something the panel does not edit: a keybind line, or a shape it cannot read. */
   | { readonly kind: "file-only"; readonly type: string };
 
-export type SettingDefault = {
+type SettingDefault = {
   /** The value for every platform, as the config file spells it. */
   readonly base?: string;
   /** Platforms whose value differs from `base`. */
@@ -56,7 +56,7 @@ export type SettingGroup = {
 };
 
 /** A section of the settings: one top-level key, or `General` for the plain values. */
-export type SettingSection = {
+type SettingSection = {
   readonly title: string;
   /** The top-level key's `.describe()`: the reference prints it under the heading. */
   readonly description?: string;
@@ -89,7 +89,7 @@ function sectionOf(key: string, schema: z.ZodType | undefined): SettingSection {
   return description && type !== "array" ? { title, description } : { title };
 }
 
-export type DescribeSettingsOptions = {
+type DescribeSettingsOptions = {
   readonly defaults: DefaultTree;
   readonly platformOverrides: Readonly<Record<string, DefaultTree>>;
 };

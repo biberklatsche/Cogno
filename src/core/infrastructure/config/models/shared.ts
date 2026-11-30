@@ -19,7 +19,7 @@ export const TerminalNamedColorSchema = z.union([
   z.literal("brightWhite"),
 ]);
 
-export type TerminalNamedColor = z.infer<typeof TerminalNamedColorSchema>;
+type TerminalNamedColor = z.infer<typeof TerminalNamedColorSchema>;
 
 /** The 16 ANSI color names a prompt segment may use, e.g. `red`, `brightRed`. */
 export const terminalColorNames: ReadonlyArray<TerminalNamedColor> =

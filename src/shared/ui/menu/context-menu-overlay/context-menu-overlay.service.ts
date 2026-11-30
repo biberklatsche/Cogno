@@ -7,9 +7,9 @@ import {
 } from "@angular/core";
 import { ContextMenuComponent } from "./context-menu.component";
 
-export type Point = { x: number; y: number };
+type Point = { x: number; y: number };
 type ContextMenuHorizontalAlign = "left" | "right";
-export type ContextMenuOpenOptions = {
+type ContextMenuOpenOptions = {
   horizontalAlign?: ContextMenuHorizontalAlign;
   /**
    * For a menu a click on its element opens (`openAtElement`): the next click

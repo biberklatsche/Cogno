@@ -15,7 +15,7 @@ export interface OsNotificationTarget {
   readonly label?: string;
 }
 
-export type OsNotificationSendResult =
+type OsNotificationSendResult =
   | { readonly status: "sent" }
   | { readonly status: "skipped"; readonly reason: "missing-title" | "permission-denied" }
   | { readonly status: "failed"; readonly error: unknown };

@@ -14,5 +14,3 @@ export const PaddingSchema = z.strictObject({
     .optional()
     .describe("Drop the padding while a full-screen app (vim, less) owns the screen."),
 });
-
-export type Padding = z.infer<typeof PaddingSchema>;

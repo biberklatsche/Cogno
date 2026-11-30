@@ -18,7 +18,7 @@ export type PtyShellProfileContract = {
   load_user_rc: boolean;
 };
 
-export type PtySpawnOptionsContract = {
+type PtySpawnOptionsContract = {
   terminalId: string;
   cols: number;
   rows: number;
@@ -269,7 +269,7 @@ export class PtyTransport {
   }
 }
 
-export type TerminalProcessContract = {
+type TerminalProcessContract = {
   terminalId: string;
   name: string;
   currentWorkingDirectory: string | null;

@@ -13,7 +13,7 @@ export function normalizeHex(value: string): string | null {
 }
 
 /** The six RGB digits, expanded from the short forms; alpha dropped. */
-export function rgbDigits(hex: string): string {
+function rgbDigits(hex: string): string {
   if (hex.length === 3 || hex.length === 4) {
     return hex
       .slice(0, 3)
@@ -25,7 +25,7 @@ export function rgbDigits(hex: string): string {
 }
 
 /** The alpha digits, expanded from the short form; "" when opaque. */
-export function alphaDigits(hex: string): string {
+function alphaDigits(hex: string): string {
   if (hex.length === 4) return hex.slice(3).repeat(2);
   if (hex.length === 8) return hex.slice(6);
   return "";

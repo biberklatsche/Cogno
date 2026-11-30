@@ -7,7 +7,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
 /** What the view offers on a hunk: the lists it can move a change to. */
 export type GitHunkActions = "unstaged" | "staged" | "none";
 
-export type GitHunkSelection = {
+type GitHunkSelection = {
   readonly hunk: GitHunk;
   /** Indices into `hunk.lines`; empty for the whole hunk. */
   readonly lines: ReadonlySet<number>;

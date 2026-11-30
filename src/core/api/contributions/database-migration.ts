@@ -9,7 +9,7 @@ export interface DatabaseMigrationContract {
   readonly usesLegacy?: boolean;
 }
 
-export interface DatabaseMigrationDefinitionContract {
+interface DatabaseMigrationDefinitionContract {
   readonly name: string;
   readonly sql: string;
   readonly usesLegacy?: boolean;

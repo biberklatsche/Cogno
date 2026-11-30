@@ -1,6 +1,6 @@
 import { BackendOsContract, ShellTypeContract } from "@cogno/shared/domain";
 
-export interface ShellIntegrationFileContract {
+interface ShellIntegrationFileContract {
   readonly relativePath: string;
   readonly content: string;
 }

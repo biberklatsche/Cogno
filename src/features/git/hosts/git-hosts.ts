@@ -45,7 +45,7 @@ export type GitHostCli = {
   readonly setupHelper: (host: string) => string;
 };
 
-export type GitHostDefinition = {
+type GitHostDefinition = {
   readonly id: GitHostId;
   readonly label: string;
   /** Whether this definition owns `host` without asking the person. */

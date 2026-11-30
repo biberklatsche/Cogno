@@ -105,7 +105,7 @@ function looksLikeValue(token: CommandToken): boolean {
 }
 
 /** The signature of a classified command, or undefined when nothing in it varies. */
-export function buildSignature(
+function buildSignature(
   classifiedCommandTokens: ClassifiedCommandToken[],
 ): CommandSignature | undefined {
   let variableSlotCount = 0;

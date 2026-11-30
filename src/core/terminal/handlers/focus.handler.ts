@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { ITerminalHandler } from "../terminal-handler";
 
 /** Told whenever the terminal gains or loses the keyboard. */
-export type FocusListener = (focused: boolean) => void;
+type FocusListener = (focused: boolean) => void;
 
 /**
  * Focus on the machine: hand the keyboard to xterm or take it away, and say

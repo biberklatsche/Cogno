@@ -2,7 +2,7 @@ import { Terminal } from "@xterm/xterm";
 import { CommandBlockMenuActions, CommandMenuBlockRange } from "./command-menu-items";
 import { promptMarkerIdOf } from "./prompt-marker.registry";
 
-export type CommandBlockDetails = {
+type CommandBlockDetails = {
   markerLineIndex: number;
   nextMarkerLineIndex: number;
   outputText: string;

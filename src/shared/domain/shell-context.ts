@@ -5,7 +5,7 @@ type BaseShellContextContract = {
   shellType: ShellContextContract["shellType"];
 };
 
-export type WslShellContextContract = BaseShellContextContract & {
+type WslShellContextContract = BaseShellContextContract & {
   wslDistroName: string;
   backendOs: "windows";
   shellType: "Bash" | "ZSH";

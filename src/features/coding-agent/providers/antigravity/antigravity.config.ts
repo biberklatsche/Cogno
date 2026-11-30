@@ -38,7 +38,7 @@ type AntigravityLifecycleHookEntry = {
   readonly stdout: string;
 };
 
-export type AntigravityHookEntry = AntigravityToolHookEntry | AntigravityLifecycleHookEntry;
+type AntigravityHookEntry = AntigravityToolHookEntry | AntigravityLifecycleHookEntry;
 
 export const ANTIGRAVITY_CONFIG = {
   id: "antigravity",

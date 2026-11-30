@@ -6,7 +6,7 @@ import {
   TerminalViewportDimensions,
 } from "./terminal-machine.state";
 
-export type TerminalProgressState = "hidden" | "default" | "error" | "indeterminate" | "warning";
+type TerminalProgressState = "hidden" | "default" | "error" | "indeterminate" | "warning";
 
 type TerminalProgress = {
   state: TerminalProgressState;
@@ -65,10 +65,6 @@ export class MachineState implements TerminalMachineState {
     return this._state.value.cursorPosition;
   }
 
-  get cursorPosition$(): Observable<TerminalCursorPosition> {
-    return this._state.pipe(map((s) => s.cursorPosition));
-  }
-
   updateCursorPosition(position: TerminalCursorPosition): void {
     this.update({ cursorPosition: position });
   }
@@ -103,10 +99,6 @@ export class MachineState implements TerminalMachineState {
 
   get hasSelection(): boolean {
     return this._state.value.hasSelection;
-  }
-
-  get hasSelection$(): Observable<boolean> {
-    return this._state.pipe(map((s) => s.hasSelection));
   }
 
   setHasSelection(hasSelection: boolean): void {

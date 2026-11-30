@@ -1,7 +1,7 @@
 import { Injectable } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
 
-export interface DatabaseMigration {
+interface DatabaseMigration {
   id: string;
   sql: string;
   /** The step reads from the previous-generation database, attached as `legacy`. */
@@ -13,7 +13,7 @@ export interface DatabaseStatement {
   params?: ReadonlyArray<unknown>;
 }
 
-export interface DatabaseExecuteResult {
+interface DatabaseExecuteResult {
   rowsAffected: number;
   lastInsertId: number;
 }

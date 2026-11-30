@@ -26,7 +26,7 @@ const ELAPSED_TICK_MS = 1000;
  * What a card says about its agent. Splits "ready" into done (a task was worked on)
  * and idle (nothing asked yet), so the summary and the card never disagree.
  */
-export type CardState = "working" | "question" | "error" | "done" | "idle";
+type CardState = "working" | "question" | "error" | "done" | "idle";
 
 export function cardState(agent: ActiveAgent): CardState {
   if (agent.status !== "ready") return agent.status;

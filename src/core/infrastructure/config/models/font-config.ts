@@ -67,5 +67,3 @@ export const FontSchema = z.strictObject({
     .optional()
     .describe("Font of the app UI, separate from the terminal font."),
 });
-
-export type Font = z.infer<typeof FontSchema>;

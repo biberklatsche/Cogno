@@ -1,7 +1,7 @@
 import { Terminal } from "@xterm/xterm";
 import { PromptMarkerRegistry } from "../decoration/prompt-marker.registry";
 
-export type InputRange = { startIndex: number; endIndex: number };
+type InputRange = { startIndex: number; endIndex: number };
 
 const PROMPT_MARKER_LINE_REGEX = /^\^\^#\d+.*(?:\r?\n|$)/gm;
 

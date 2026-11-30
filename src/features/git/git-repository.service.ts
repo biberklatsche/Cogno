@@ -40,15 +40,13 @@ import {
   withWorktrees,
 } from "./model/git-parsers";
 
-export type { GitError };
-
 type StoppedOperation = {
   readonly operation: GitOperation;
   readonly incoming: GitIncoming | null;
 };
 
 /** The commit count the graph loads first and adds per "load more". */
-export const GIT_LOG_PAGE_SIZE = 1000;
+const GIT_LOG_PAGE_SIZE = 1000;
 
 const EMPTY_STATUS: GitStatus = { staged: [], unstaged: [], untracked: [], conflicted: [] };
 const EMPTY_REFS: GitRefs = { branches: [], remoteBranches: [], tags: [], defaultBranches: [] };

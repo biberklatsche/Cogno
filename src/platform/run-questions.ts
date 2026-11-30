@@ -27,7 +27,7 @@ export type RunQuestion = {
 
 export type RunQuestionKind = RunQuestion["kind"];
 
-export type CredentialAnswer =
+type CredentialAnswer =
   /** The person signed in in the browser; the backend hands git the token. */
   | { readonly kind: "signed_in" }
   /** Typed by hand; git gets it as it is. */
