@@ -19,7 +19,7 @@ import { GitSignIns } from "../git-sign-ins.service";
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (status(); as signedIn) {
+    @if (settled(); as signedIn) {
       <div class="line">
         <span>Signed in through Cogno.</span>
         <button type="button" class="button" (click)="signIns.signOut(origin())">Sign out</button>
@@ -37,9 +37,12 @@ import { GitSignIns } from "../git-sign-ins.service";
     } @else {
       <div class="line">
         <button type="button" class="button primary" (click)="signIn()">
-          Sign in with {{ label() }}
+          {{ status() ? "Sign in again with" : "Sign in with" }} {{ label() }}
         </button>
       </div>
+      @if (status()) {
+        <p class="note">The sign-in Cogno holds could not be used just now.</p>
+      }
     }
     @if (failure(); as reason) {
       <p class="note failure">{{ reason }}</p>
@@ -76,12 +79,20 @@ export class GitSignInComponent {
   /** The provider's name on the button. */
   readonly label = input.required<string>();
   readonly provider = input.required<SignInProvider>();
+  /**
+   * Git is asking for the origin right now. A sign-in that is there did not
+   * serve it then (the keychain gave no token, or it ran out and could not be
+   * renewed), so it is no place to rest: the way on is to sign in again.
+   */
+  readonly asked = input(false);
   /** The sign-in is stored; git can be answered. */
   readonly signedIn = output<void>();
 
   readonly waiting = signal(false);
   readonly failure = signal<string | null>(null);
   readonly status = computed(() => this.signIns.status(this.origin()));
+  /** The sign-in to show as done; null while git still waits for one that works. */
+  readonly settled = computed(() => (this.asked() ? null : this.status()));
 
   private gone = false;
 

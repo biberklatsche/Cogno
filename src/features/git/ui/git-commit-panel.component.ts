@@ -230,6 +230,10 @@ export class GitCommitPanelComponent {
     if (file) this.openDiff(file, commit);
   }
 
+  hasFiles(): boolean {
+    return this.detail() !== null && (this.fileList()?.stops().length ?? 0) > 0;
+  }
+
   initials(name: string): string {
     return authorInitials(name);
   }

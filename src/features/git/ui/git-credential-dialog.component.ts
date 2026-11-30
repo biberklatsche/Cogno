@@ -37,6 +37,7 @@ export type GitCredentialDialogResult = ProcessCredentialAnswer | "other";
           [origin]="data.origin"
           [label]="data.label"
           [provider]="provider"
+          [asked]="true"
           (signedIn)="dialogRef.close({ kind: 'signed_in' })"
         ></app-git-sign-in>
         <p class="or">or enter a token</p>

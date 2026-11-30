@@ -6,7 +6,7 @@ import type { GitViewState } from "./git-view-state.service";
 describe("GitArrowKeys", () => {
   const diff = signal<object | null>(null);
   const view = { diff, stepSelection: vi.fn(), closeDiff: vi.fn() };
-  const files = { stepFile: vi.fn() };
+  const files = { stepFile: vi.fn(), hasFiles: vi.fn(() => true) };
   let keys: GitArrowKeys;
 
   /** A key pressed at `target`, a button of the panel unless said otherwise. */
@@ -65,6 +65,14 @@ describe("GitArrowKeys", () => {
 
     expect(keys.takes(press("ArrowRight"))).toBe(false);
     expect(keys.takes(press("ArrowLeft"))).toBe(true);
+  });
+
+  it("leaves the right arrow to the page while the selection has no files to go into", () => {
+    files.hasFiles.mockReturnValueOnce(false);
+    expect(keys.takes(press("ArrowRight"))).toBe(false);
+
+    keys.walkFilesWith(null);
+    expect(keys.takes(press("ArrowRight"))).toBe(false);
   });
 
   it("leaves the arrows of a field to the field", () => {

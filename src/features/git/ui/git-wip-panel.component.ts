@@ -310,6 +310,10 @@ export class GitWipPanelComponent {
     if (next) this.openDiff(next.file, next.group);
   }
 
+  hasFiles(): boolean {
+    return this.fileLists().some((list) => list.stops().length > 0);
+  }
+
   markAllResolved(): Promise<void> {
     return this.actions.markResolved(this.status().conflicted.map((file) => file.path));
   }

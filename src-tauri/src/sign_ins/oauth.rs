@@ -43,17 +43,17 @@ fn challenge_of(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(digest(&SHA256, verifier.as_bytes()))
 }
 
-/// The page the browser opens.
 /// Whether what a sign-in sends the provider is protected on its way: the
 /// browser goes to `authorize_url`, the code and the refresh token go to
-/// `token_url`. Over https - or to this machine itself, which nothing leaves.
+/// `token_url`. Over https; the tests stand in for a provider on this machine
+/// itself, which nothing leaves.
 pub fn endpoints_are_protected(provider: &Provider) -> bool {
     [&provider.authorize_url, &provider.token_url]
         .into_iter()
         .all(|endpoint| {
             reqwest::Url::parse(endpoint).is_ok_and(|url| match url.scheme() {
                 "https" => true,
-                "http" => url
+                "http" if cfg!(test) => url
                     .host_str()
                     .and_then(|host| host.parse::<std::net::Ipv4Addr>().ok())
                     .is_some_and(|address| address.is_loopback()),
@@ -62,6 +62,7 @@ pub fn endpoints_are_protected(provider: &Provider) -> bool {
         })
 }
 
+/// The page the browser opens.
 pub fn authorize_url(
     provider: &Provider,
     redirect_uri: &str,
@@ -302,13 +303,14 @@ pub async fn refresh(provider: &Provider, refresh_token: &str) -> Result<Grant, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sign_ins::store::tests::provider;
 
     #[test]
     fn endpoints_are_protected_over_https_or_on_this_machine() {
         let with = |authorize: &str, token: &str| Provider {
             authorize_url: authorize.into(),
             token_url: token.into(),
-            ..crate::sign_ins::store::tests::provider()
+            ..provider()
         };
 
         assert!(endpoints_are_protected(&with(
@@ -336,7 +338,6 @@ mod tests {
             "https://gitlab.com/oauth/token"
         )));
     }
-    use crate::sign_ins::store::tests::provider;
 
     #[test]
     fn the_challenge_is_the_hash_of_the_verifier() {

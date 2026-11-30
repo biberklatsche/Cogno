@@ -5,6 +5,8 @@ import { GitViewState } from "./git-view-state.service";
 export type GitFileWalk = {
   /** The diff of the file above or below the open one, or of the first. */
   stepFile(step: 1 | -1): void;
+  /** Whether there is a file to step to at all: none while they load, none in an empty list. */
+  hasFiles(): boolean;
 };
 
 /** Where the person types or chooses: there the arrow keys are the field's. */
@@ -35,7 +37,8 @@ export class GitArrowKeys {
   /**
    * Whether this press is the panel's. Not with a modifier, which makes it
    * another key; not in a field, where it moves the caret; and not an arrow
-   * that leads nowhere from here, which stays the page's.
+   * that leads nowhere from here - back without a diff open, into files that
+   * are not there - which stays the page's.
    */
   takes(event: KeyboardEvent): boolean {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
@@ -48,7 +51,7 @@ export class GitArrowKeys {
       case "ArrowDown":
         return true;
       case "ArrowRight":
-        return !this.inFiles();
+        return !this.inFiles() && (this.files?.hasFiles() ?? false);
       case "ArrowLeft":
         return this.inFiles();
       default:
