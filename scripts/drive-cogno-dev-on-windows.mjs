@@ -146,16 +146,17 @@ switch (command) {
     break;
   }
   case "console": {
+    // What the page reports, each as one line.
+    const lines = {
+      "Runtime.consoleAPICalled": ({ type, args }) =>
+        `[${type}] ${args.map((arg) => arg.value ?? arg.description ?? "").join(" ")}`,
+      "Runtime.exceptionThrown": ({ exceptionDetails: details }) =>
+        `[exception] ${details.exception?.description ?? details.text}`,
+      "Log.entryAdded": ({ entry }) => `[${entry.level}] ${entry.text} ${entry.url ?? ""}`,
+    };
     listeners.push(({ method, params }) => {
-      if (method === "Runtime.consoleAPICalled") {
-        const text = params.args.map((arg) => arg.value ?? arg.description ?? "").join(" ");
-        console.log(`[${params.type}] ${text}`);
-      } else if (method === "Runtime.exceptionThrown") {
-        const details = params.exceptionDetails;
-        console.log(`[exception] ${details.exception?.description ?? details.text}`);
-      } else if (method === "Log.entryAdded") {
-        console.log(`[${params.entry.level}] ${params.entry.text} ${params.entry.url ?? ""}`);
-      }
+      const line = lines[method];
+      if (line) console.log(line(params));
     });
     await send("Runtime.enable");
     await send("Log.enable");
