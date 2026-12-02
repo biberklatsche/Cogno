@@ -158,6 +158,11 @@ impl SharedSession {
         self.closed.load(Ordering::Acquire)
     }
 
+    /// The client it belongs to: always one of this machine.
+    pub fn owner_client(&self) -> ClientId {
+        self.state().owner.client
+    }
+
     #[cfg(test)]
     pub fn owner(&self) -> Owner {
         self.state().owner.clone()

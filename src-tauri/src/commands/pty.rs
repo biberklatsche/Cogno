@@ -1,6 +1,6 @@
 use cogno_host::protocol::{Request, SessionInfo, SessionPlacement, SpawnOptions, TerminalSize};
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::command_error::CommandResult;
 use crate::hosts::{HostState, Spawned};
@@ -9,11 +9,22 @@ use crate::hosts::{HostState, Spawned};
 /// runs there.
 #[tauri::command]
 pub async fn pty_spawn(
+    app: AppHandle,
     window: tauri::WebviewWindow,
     hosts: State<'_, HostState>,
-    options: SpawnOptions,
+    mut options: SpawnOptions,
     on_data: Channel<InvokeResponseBody>,
 ) -> CommandResult<Spawned> {
+    // A `git push` typed in the shell uses a sign-in made in Cogno: git
+    // includes Cogno's config file and asks this binary
+    // (sign_ins/git_config.rs). Behind config the profile or the app's own
+    // environment already brings.
+    let env = options.profile.env.get_or_insert_default();
+    let existing = env
+        .get("GIT_CONFIG_COUNT")
+        .cloned()
+        .or_else(|| std::env::var("GIT_CONFIG_COUNT").ok());
+    env.extend(crate::sign_ins::git_config::environment_for(&app, existing.as_deref()).variables);
     hosts
         .spawn(options, window.label().to_string(), on_data)
         .await

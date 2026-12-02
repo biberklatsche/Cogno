@@ -2,29 +2,30 @@
 //!
 //! The helper side: git starts this binary as `cogno git-credential
 //! get|store|erase`. It reads what git asks on stdin, asks the running Cogno
-//! over the local server and prints the answer. It holds no token itself and
+//! through the host of this machine and prints the answer. It holds no token itself and
 //! exits 0 whatever happens: a helper that says nothing is one git simply
 //! moves past.
 //!
-//! The server side (`answer`) decides what git gets. An origin signed in here
+//! The app side (`answer`) decides what git gets. An origin signed in here
 //! gets its token from the backend alone. Any other origin is the business of
 //! the run that asked: its window signs in or takes a typed credential. Git
 //! typed in a terminal gets no answer for such an origin and asks there
 //! itself.
 
 use super::{git_config, now, Credential, SignIns};
-use crate::commands::run_questions::{ask_running_cogno, Asked, RunQuestions, SESSION_ENV};
+use crate::commands::run_questions::{Asked, RunQuestions, SESSION_ENV, TOKEN_ENV};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
-/// The server's route the helper asks on.
-pub const ROUTE: &str = "/credential";
+/// How long the helper waits for the app: longer than any question to a
+/// window stays open, so the app ends the wait and not the helper.
+const HELPER_WAIT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 /// Git's operations (gitcredentials(7)) this helper acts on; `store` is not
 /// among them, since a sign-in is stored when it is made. A request with any
-/// other operation is none: the helper sends nothing, the server reads none.
+/// other operation is none: the helper sends nothing, the app reads none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Operation {
@@ -64,10 +65,8 @@ enum WindowAnswer {
 const TYPED_SECONDS: u64 = 60 * 60;
 
 /// What the helper asks the running Cogno.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Request {
-    /// The runner session; absent for git typed in a terminal.
-    pub session: Option<String>,
     pub operation: Operation,
     pub protocol: Option<String>,
     pub host: Option<String>,
@@ -142,8 +141,9 @@ impl Typed {
     }
 }
 
-/// Answers the helper.
-pub async fn answer(app: &AppHandle, request: Request) -> Reply {
+/// Answers the helper. `session` is the runner session git runs in; `None`
+/// for git typed in a terminal.
+pub async fn answer(app: &AppHandle, session: Option<&str>, request: Request) -> Reply {
     let (Some(protocol), Some(host)) = (&request.protocol, &request.host) else {
         return Reply::Nothing;
     };
@@ -160,7 +160,7 @@ pub async fn answer(app: &AppHandle, request: Request) -> Reply {
             typed.forget(&origin, password);
             sign_ins.rejected(&origin, password).await;
         }
-        if let Some(session) = &request.session {
+        if let Some(session) = session {
             questions
                 .tell(app, session, REJECTED_KIND, about_origin)
                 .await;
@@ -173,7 +173,7 @@ pub async fn answer(app: &AppHandle, request: Request) -> Reply {
     }
     // Git typed in a terminal gets what is signed in and nothing else: what
     // a run's dialog took belongs to the runs, and git asks in the terminal.
-    let Some(session) = &request.session else {
+    let Some(session) = session else {
         return Reply::Nothing;
     };
     if let Some(credential) = typed.get(&origin, request.username.as_deref()) {
@@ -241,8 +241,8 @@ pub fn run_helper(operation: &str) -> i32 {
         return 0;
     };
     let mut asked = parse(&input);
+    let session = std::env::var(SESSION_ENV).ok();
     let request = Request {
-        session: std::env::var(SESSION_ENV).ok(),
         operation,
         protocol: asked.remove("protocol"),
         host: asked.remove("host"),
@@ -251,14 +251,43 @@ pub fn run_helper(operation: &str) -> i32 {
     };
     // A rejection matters to the run it happened in, or by the credential
     // that was rejected; with neither there is nothing to tell.
-    if operation == Operation::Erase && request.session.is_none() && request.password.is_none() {
+    if operation == Operation::Erase && session.is_none() && request.password.is_none() {
         return 0;
     }
-    let reply = ask_running_cogno(ROUTE, &serde_json::json!(request))
-        .and_then(|answer| serde_json::from_value::<Reply>(answer).ok())
-        .unwrap_or(Reply::Nothing);
-    print!("{}", render(&reply));
+    print!("{}", render(&ask_app(session, request)));
     0
+}
+
+/// Asks the Cogno that started what git runs in: the run's, under the run's
+/// token, or the one the terminal's shell belongs to - on the machine git
+/// runs on, whoever shows that terminal. `Nothing` when there is nobody to
+/// ask or no answer came.
+fn ask_app(session: Option<String>, request: Request) -> Reply {
+    use crate::relayed::{self, Answer, Question};
+    use cogno_host::protocol::Addressee;
+
+    let (to, token) = match session {
+        Some(session) => (
+            Addressee::PromptSession { session },
+            Some(std::env::var(TOKEN_ENV).unwrap_or_default()),
+        ),
+        None => match std::env::var(cogno_host::env_vars::COGNO_TERMINAL_ID) {
+            Ok(terminal_id) if !terminal_id.is_empty() => {
+                (Addressee::TerminalOwner { terminal_id }, None)
+            }
+            _ => return Reply::Nothing,
+        },
+    };
+    let Ok(endpoint) = crate::host_endpoint::host_endpoint() else {
+        return Reply::Nothing;
+    };
+    let question = relayed::encode(&Question::Credential { token, request });
+    let deadline = std::time::Instant::now() + HELPER_WAIT;
+    let answered = cogno_host::once::ask(&endpoint, to, question, Some(deadline));
+    match answered.ok().and_then(|answer| relayed::decode(&answer)) {
+        Some(Answer::Credential { reply }) => reply,
+        _ => Reply::Nothing,
+    }
 }
 
 #[cfg(test)]
@@ -301,10 +330,9 @@ mod tests {
     }
 
     #[test]
-    fn a_request_with_another_operation_is_none_for_the_server() {
+    fn a_request_with_another_operation_is_none_for_the_app() {
         let asked = |operation: &str| {
             serde_json::from_value::<Request>(serde_json::json!({
-                "session": null,
                 "operation": operation,
                 "protocol": "https",
                 "host": "gitlab.com",

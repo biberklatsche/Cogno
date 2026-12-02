@@ -73,6 +73,9 @@ impl AgentHook {
 pub enum Addressee {
     /// The client that shows the terminal.
     Terminal { terminal_id: TerminalId },
+    /// The client the terminal's session belongs to: the Cogno of the
+    /// machine its shell runs on, whoever shows it.
+    TerminalOwner { terminal_id: TerminalId },
     /// The client that owns the prompt session (`Request::OwnPrompts`).
     PromptSession { session: String },
     /// An addressee of a later version.

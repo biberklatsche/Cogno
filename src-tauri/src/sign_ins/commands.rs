@@ -3,7 +3,7 @@
 
 use super::store::Provider;
 use super::{SignInStatus, SignIns};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
 /// Signs in to `origin` in the browser; resolves when the tokens are stored.
@@ -14,13 +14,6 @@ pub async fn sign_ins_sign_in(
     origin: String,
     provider: Provider,
 ) -> Result<SignInStatus, String> {
-    // Git reaches a sign-in only through the local server (`POST /credential`).
-    if app.state::<crate::http_server::HttpServerState>().port() == 0 {
-        return Err(
-            "Cogno's local server is off (http_server.enabled), so git could not ask Cogno for the sign-in."
-                .to_string(),
-        );
-    }
     sign_ins
         .sign_in(&origin, provider, |url| {
             app.opener()

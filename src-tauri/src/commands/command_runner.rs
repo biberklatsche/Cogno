@@ -1,7 +1,5 @@
-use crate::commands::askpass::{
-    point_ssh_at_helper, AskpassState, SESSION_ENV, SSH_ASKPASS_ENV, SSH_ASKPASS_REQUIRE_ENV,
-    TOKEN_ENV,
-};
+use crate::commands::askpass::{point_ssh_at_helper, SSH_ASKPASS_ENV, SSH_ASKPASS_REQUIRE_ENV};
+use crate::commands::run_questions::{RunQuestions, SESSION_ENV, TOKEN_ENV};
 use crate::hosts::HostState;
 use serde::Serialize;
 use std::io::{Read, Write};
@@ -41,10 +39,10 @@ pub struct CommandRunnerResult {
 /// thread that drives the UI. `stdin`, when given, is written to the process
 /// and closed. The process gets no terminal; whatever it would ask on one
 /// (git credentials, an ssh passphrase, a host key) reaches the window that
-/// started it through the askpass helper instead, tagged with the caller's
-/// `prompt_session` so the window knows which run is asking - when it
-/// `answers_prompts`; otherwise the host refuses them at once, and the run
-/// does not wait for the host to take its prompts on. `timeout_ms`
+/// started it through a helper instead, tagged with the caller's
+/// `prompt_session` so the window knows which run is asking. `answers`
+/// names the kinds of question that run has somebody for
+/// (`run_questions.rs`); any other gets no answer. `timeout_ms`
 /// is idle time: the process is ended once it has neither produced output
 /// nor had a prompt open for that long, so a transfer that reports progress
 /// may take as long as it takes.
@@ -60,39 +58,41 @@ pub async fn command_runner_execute(
     timeout_ms: Option<u64>,
     stdin: Option<String>,
     prompt_session: String,
-    answers_prompts: bool,
+    answers: Vec<String>,
 ) -> Result<CommandRunnerResult, String> {
     let mut command = Command::new(program);
     command.current_dir(cwd).args(args);
     cogno_host::console::without_console_window(&mut command);
 
     let session_id = prompt_session;
-    let askpass_token = app
-        .state::<AskpassState>()
-        .open_session(&session_id, window.label());
+    let session_token =
+        app.state::<RunQuestions>()
+            .open_session(&session_id, window.label(), answers);
     // Bounded like the shell spawn: the login shell is normally captured long
     // before the first run; if it hangs, run with the process PATH instead.
     let login_path =
         cogno_host::login_environment::get_login_environment(Duration::from_secs(2)).path;
     apply_runner_environment(&mut command, login_path);
-    apply_prompt_environment(&mut command, &session_id, &askpass_token);
+    apply_prompt_environment(&mut command, &app, &session_id, &session_token);
 
     let pending = {
         let app = app.clone();
         let session_id = session_id.clone();
-        move || app.state::<AskpassState>().has_pending(&session_id)
+        move || app.state::<RunQuestions>().has_pending(&session_id)
     };
     let result = tauri::async_runtime::spawn_blocking({
         let app = app.clone();
         let session_id = session_id.clone();
         move || {
-            // Its prompts come to this app; without a host, nothing can ask.
-            let _owned = answers_prompts.then(|| app.state::<HostState>().own_prompts(&session_id));
+            // What its processes ask comes to this app - of every run: git
+            // asks for a sign-in also where nobody answers a prompt. Without
+            // a host, nothing can ask.
+            let _owned = app.state::<HostState>().own_prompts(&session_id);
             run(command, timeout_ms, stdin, &pending)
         }
     })
     .await;
-    app.state::<AskpassState>().close_session(&app, &session_id);
+    app.state::<RunQuestions>().close_session(&app, &session_id);
 
     result
         .map_err(|error| error.to_string())?
@@ -115,13 +115,26 @@ fn apply_runner_environment(command: &mut Command, login_path: Option<String>) {
 /// Git and ssh ask through this binary instead of a terminal. The variables
 /// also reach a WSL distro, with the helper path translated (`WSLENV` `/p`).
 /// The token is the run's own: hooks and helpers git starts inherit this
-/// environment (`askpass.rs`).
-fn apply_prompt_environment(command: &mut Command, session_id: &str, askpass_token: &str) {
+/// environment (`run_questions.rs`).
+fn apply_prompt_environment(
+    command: &mut Command,
+    app: &AppHandle,
+    session_id: &str,
+    session_token: &str,
+) {
     command.env(GIT_TERMINAL_PROMPT_ENV, "0");
-    let Some(helper) = point_ssh_at_helper(command, session_id, askpass_token) else {
+    let Some(helper) = point_ssh_at_helper(command, session_id, session_token) else {
         return;
     };
     command.env(GIT_ASKPASS_ENV, &helper);
+    // Git asks this binary for credentials too (sign_ins/git_config.rs).
+    let credential_environment = crate::sign_ins::git_config::environment_for(
+        app,
+        std::env::var("GIT_CONFIG_COUNT").ok().as_deref(),
+    );
+    for (key, value) in &credential_environment.variables {
+        command.env(key, value);
+    }
     // `/p`: a path, translated for WSL.
     let shared = [
         format!("{GIT_ASKPASS_ENV}/p"),
@@ -135,6 +148,9 @@ fn apply_prompt_environment(command: &mut Command, session_id: &str, askpass_tok
         // through the Windows helper, which reads it as it is.
         cogno_host::env_vars::COGNO_HOST.to_string(),
     ]
+    .into_iter()
+    .chain(credential_environment.wslenv)
+    .collect::<Vec<_>>()
     .join(":");
     let wslenv = match std::env::var("WSLENV") {
         Ok(existing) if !existing.is_empty() => format!("{existing}:{shared}"),

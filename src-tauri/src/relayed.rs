@@ -5,8 +5,9 @@
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-/// A question for the Cogno that shows a terminal (`Addressee::Terminal`) or
-/// owns a prompt session (`Addressee::PromptSession`).
+/// A question for the Cogno that shows a terminal (`Addressee::Terminal`),
+/// owns its session (`Addressee::TerminalOwner`) or owns a prompt session
+/// (`Addressee::PromptSession`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Question {
@@ -14,6 +15,13 @@ pub enum Question {
     RunAction { name: String, args: Vec<String> },
     /// What git or ssh asks; `token` is the one the session's processes got.
     Prompt { token: String, prompt: String },
+    /// What git asks its credential helper (`sign_ins/helper.rs`). From a
+    /// run of the command runner it comes with the run's `token`; typed in a
+    /// terminal, without one.
+    Credential {
+        token: Option<String>,
+        request: crate::sign_ins::helper::Request,
+    },
     /// A question of a later Cogno.
     #[serde(other)]
     Unknown,
@@ -28,6 +36,9 @@ pub enum Answer {
     /// `None`: nobody answered, the prompt counts as refused.
     Prompt {
         answer: Option<String>,
+    },
+    Credential {
+        reply: crate::sign_ins::helper::Reply,
     },
     /// The question was not one this Cogno knows.
     #[serde(other)]

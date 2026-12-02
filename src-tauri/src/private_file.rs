@@ -1,5 +1,5 @@
-//! Files in the Cogno home that only the user may read: the endpoint file
-//! with its token, the index of sign-ins, git's config file.
+//! Files in the Cogno home that only the user may read: the index of
+//! sign-ins, git's config file.
 
 use std::fs;
 use std::io::{self, Write};
