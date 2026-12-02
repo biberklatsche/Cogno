@@ -34,9 +34,6 @@ import { RemotePanelService } from "./remote-panel.service";
         <div class="failure">{{ error }}</div>
       }
       <div class="form-actions">
-        <button type="button" class="button" [disabled]="saving()" (click)="closed.emit()">
-          Cancel
-        </button>
         <button type="submit" class="button" [disabled]="saving() || unnamed()">Save</button>
       </div>
     </form>
@@ -46,9 +43,10 @@ import { RemotePanelService } from "./remote-panel.service";
       display: flex;
       flex-direction: column;
       gap: 6px;
-      padding-bottom: 8px;
-      margin-bottom: 6px;
-      border-bottom: 1px solid color-mix(in srgb, var(--foreground-color) 15%, transparent);
+    }
+
+    .button {
+      min-width: 4.5rem;
     }
 
     label {
@@ -93,7 +91,7 @@ import { RemotePanelService } from "./remote-panel.service";
 export class RemoteHostFormComponent implements OnChanges {
   /** The remote to rename. */
   @Input({ required: true }) host!: RemoteHost;
-  /** Saved or cancelled. */
+  /** Saved. */
   @Output() readonly closed = new EventEmitter<void>();
 
   readonly name = signal("");

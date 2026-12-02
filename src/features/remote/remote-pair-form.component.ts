@@ -8,6 +8,7 @@ import {
   signal,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
 import {
   NearbyMachine,
   PairingCheck,
@@ -15,6 +16,7 @@ import {
   PairingState,
 } from "@cogno/core/api/pairing-port";
 import { ClipboardAccess, isHostError } from "@cogno/platform";
+import { TooltipDirective } from "@cogno/shared/ui";
 
 /**
  * How far pairing is: choosing a machine, comparing the number, waiting for
@@ -27,6 +29,9 @@ type PairStep =
   | { readonly step: "comparing"; readonly name?: string; readonly check: PairingCheck }
   | { readonly step: "confirmed"; readonly name?: string }
   | { readonly step: "paired"; readonly name: string };
+
+/** What the user asked a machine to pair by. */
+type AskedBy = "nearby" | "invitation";
 
 /** How long "Copied" stands on the button. */
 const COPIED_SHOWN_FOR_MS = 2000;
@@ -49,82 +54,93 @@ function failureText(error: unknown): string {
 @Component({
   selector: "app-remote-pair-form",
   standalone: true,
+  imports: [TooltipDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="pair-form">
-      <div class="title">Pair with a machine</div>
-      @if (unavailable(); as reason) {
-        <div class="failure">{{ reason }}</div>
-      } @else {
-        @switch (state().step) {
-          @case ("paired") {
-            <div class="status">Paired with {{ machineName() }}.</div>
-          }
-          @case ("comparing") {
-            <div class="status">Does {{ machineName() }} show this number?</div>
-            <div class="check">{{ check() }}</div>
-            <div class="form-actions">
-              <button type="button" class="button" (click)="answer(false)">No</button>
-              <button type="button" class="button" (click)="answer(true)">They match</button>
-            </div>
-          }
-          @case ("confirmed") {
-            <div class="status">Confirm the number on {{ machineName() }} too…</div>
-          }
-          @case ("asking") {
-            <div class="status">Asking {{ machineName() }}…</div>
-          }
-          @default {
+      @switch (view()) {
+        @case ("unavailable") {
+          <div class="failure">{{ unavailable() }}</div>
+        }
+        @case ("paired") {
+          <div class="status">Paired with {{ machineName() }}.</div>
+          <div class="form-actions">
+            <button type="button" class="button" (click)="closed.emit()">Done</button>
+          </div>
+        }
+        @case ("comparing") {
+          <div class="status">Does {{ machineName() }} show this number?</div>
+          <div class="check">{{ check() }}</div>
+          <div class="form-actions">
+            <button type="button" class="button" (click)="answer(false)">No</button>
+            <button type="button" class="button" (click)="answer(true)">They match</button>
+          </div>
+        }
+        @case ("confirmed") {
+          <div class="status">Confirm the number on {{ machineName() }} too…</div>
+        }
+        @case ("asking") {
+          <div class="status">Asking {{ machineName() }}…</div>
+        }
+        @default {
+          @if (open()) {
+            <!-- A note, not an action: on for as long as this is shown. -->
             <div class="hint">
-              Open this on the other machine too. A machine in the same network is listed here.
+              Pairing is on until you leave this page. The other machine needs it on too.
             </div>
-            @for (machine of nearby(); track machine.id) {
-              <div class="machine">
-                <span class="name">{{ machine.name }}</span>
-                <button type="button" class="button text-button" (click)="pair(machine)">
-                  Pair
-                </button>
-              </div>
-            } @empty {
-              <div class="status">Looking for machines nearby…</div>
-            }
-            @if (invitation(); as invitation) {
-              <div class="other-network">
-                <div class="hint">
-                  In another network: send this machine's invitation to the other one, or paste
-                  the one it sent you. Open this there too.
+          }
+
+          <section class="group">
+            <div class="section-title">Same network</div>
+            <div class="hint">Machines show up here by themselves. No invitation needed.</div>
+            <div class="group-body">
+              @for (machine of nearby(); track machine.id) {
+                <div class="line">
+                  <span class="name">{{ machine.name }}</span>
+                  <button type="button" class="button" (click)="pair(machine)">Pair</button>
                 </div>
-                <div class="machine">
-                  <span class="name invitation">{{ invitation }}</span>
-                  <button type="button" class="button text-button" (click)="copyInvitation()">
-                    {{ copied() ? "Copied" : "Copy" }}
+              } @empty {
+                <!-- Still looking: a machine that is found stands here instead. -->
+                <div class="searching">
+                  <span class="pulse" aria-hidden="true"></span>
+                  Looking for machines…
+                </div>
+              }
+              <div class="failure">{{ nearbyError() }}</div>
+            </div>
+          </section>
+
+          @if (invitation(); as invitation) {
+            <section class="group">
+              <div class="section-title">Different network</div>
+              <div class="hint">One machine sends its invitation, the other enters it.</div>
+              <div class="group-body">
+                <div class="field-label">Send this machine's invitation</div>
+                <div class="line">
+                  <span class="name invitation" [appTooltip]="invitation">{{ invitation }}</span>
+                  <button type="button" class="button" (click)="copyInvitation()">
+                    {{ copied() ? "Copied ✓" : "Copy" }}
                   </button>
                 </div>
-                <form class="machine" (submit)="pairByInvitation($event)">
+                <div class="field-label next">Or enter the other machine's invitation</div>
+                <form class="line" (submit)="pairByInvitation($event)">
                   <input
                     type="text"
                     spellcheck="false"
                     autocomplete="off"
-                    placeholder="Paste an invitation"
+                    placeholder="Paste invitation"
                     [value]="pasted()"
                     (input)="setPasted($event)"
                   />
-                  <button type="submit" class="button text-button" [disabled]="pasted().trim() === ''">
+                  <button type="submit" class="button" [disabled]="pasted().trim() === ''">
                     Pair
                   </button>
                 </form>
+                <div class="failure">{{ invitationError() }}</div>
               </div>
-            }
+            </section>
           }
         }
-      }
-      @if (error(); as error) {
-        <div class="failure">{{ error }}</div>
-      }
-      @if (state().step === "choosing" || state().step === "paired") {
-        <div class="form-actions">
-          <button type="button" class="button" (click)="closed.emit()">Done</button>
-        </div>
       }
     </section>
   `,
@@ -133,13 +149,81 @@ function failureText(error: unknown): string {
       display: flex;
       flex-direction: column;
       gap: 6px;
-      padding-bottom: 8px;
-      margin-bottom: 6px;
-      border-bottom: 1px solid color-mix(in srgb, var(--foreground-color) 15%, transparent);
     }
 
-    .title {
+    /* One way to reach the other machine: a line parts it from what is above. */
+    .group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 20px;
+      padding-top: 20px;
+      border-top: 1px solid color-mix(in srgb, var(--foreground-color) 12%, transparent);
+    }
+
+    /* What the group offers stands in from what it says. */
+    .group-body {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 6px 0 0 12px;
+    }
+
+    .field-label {
+      font-size: 0.9rem;
+    }
+
+    /* The second of two: space parts it from the first. */
+    .field-label.next {
+      margin-top: 12px;
+    }
+
+    /* A state, not a title: muted, until a machine stands in its place. */
+    .searching {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.85rem;
+      color: color-mix(in srgb, var(--foreground-color) 55%, transparent);
+    }
+
+    /* In the colour of the text it stands before: a ring goes out from it. */
+    .pulse {
+      flex: none;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      margin: 0 4px;
+      animation: pulse 1.4s ease-out infinite;
+    }
+
+    @keyframes pulse {
+      from {
+        box-shadow: 0 0 0 0 var(--foreground-color);
+      }
+      to {
+        box-shadow: 0 0 0 8px transparent;
+      }
+    }
+
+    .section-title {
+      font-size: 0.75rem;
       font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      opacity: 0.6;
+    }
+
+    /* Every button is as wide as the next, so the lines end in one column. */
+    .button {
+      flex: none;
+      min-width: 4.5rem;
+    }
+
+    /* Still to be read as the button it becomes once something is entered. */
+    .button:disabled {
+      opacity: 0.55;
     }
 
     .hint {
@@ -147,7 +231,7 @@ function failureText(error: unknown): string {
       opacity: 0.7;
     }
 
-    .machine {
+    .line {
       display: flex;
       align-items: center;
       gap: 8px;
@@ -161,18 +245,16 @@ function failureText(error: unknown): string {
       white-space: nowrap;
     }
 
-    .other-network {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      padding-top: 6px;
-      border-top: 1px solid color-mix(in srgb, var(--foreground-color) 15%, transparent);
-    }
-
+    /* Read only: a tinted surface without a frame, so it is no field to type in. */
     .invitation {
       font-family: var(--terminal-font-family, monospace);
       font-size: 0.85rem;
-      opacity: 0.7;
+      color: color-mix(in srgb, var(--foreground-color) 75%, transparent);
+      background: color-mix(in srgb, var(--foreground-color) 7%, transparent);
+      border: 1px solid transparent;
+      border-radius: var(--button-border-radius);
+      padding: 0.3rem 0.4rem;
+      user-select: all;
     }
 
     input {
@@ -197,12 +279,6 @@ function failureText(error: unknown): string {
       letter-spacing: 0.12em;
     }
 
-    .text-button {
-      flex: none;
-      padding: 1px 8px;
-      font-size: 0.85rem;
-    }
-
     .status,
     .failure {
       font-size: 0.9rem;
@@ -211,6 +287,11 @@ function failureText(error: unknown): string {
 
     .failure {
       color: var(--color-red);
+    }
+
+    /* Each stands where it would show; one that says nothing takes no room. */
+    .failure:empty {
+      display: none;
     }
 
     .form-actions {
@@ -226,6 +307,13 @@ export class RemotePairFormComponent {
 
   readonly state = signal<PairStep>({ step: "choosing" });
   readonly error = signal<string | undefined>(undefined);
+  /** What the user last asked by: a machine of the list, or an invitation. */
+  private readonly askedBy = signal<AskedBy | undefined>(undefined);
+  /** The failure, where it shows: next to what the user did. */
+  readonly nearbyError = computed(() => (this.askedBy() === "nearby" ? this.error() : undefined));
+  readonly invitationError = computed(() =>
+    this.askedBy() === "invitation" ? this.error() : undefined,
+  );
   /** The invitation of another machine the user is pasting. */
   readonly pasted = signal("");
   /** Whether this machine's invitation was just copied. */
@@ -237,6 +325,15 @@ export class RemotePairFormComponent {
   readonly unavailable = computed(() => {
     const state = this.pairingState();
     return state?.available === false ? state.reason : undefined;
+  });
+  /** What the form shows: why pairing does not work here, or how far it is. */
+  readonly view = computed(() =>
+    this.unavailable() === undefined ? this.state().step : "unavailable",
+  );
+  /** Whether pairing is open: this machine is seen nearby and takes requests. */
+  readonly open = computed(() => {
+    const state = this.pairingState();
+    return state?.available === true && state.open;
   });
   /** The machines nearby that have pairing open too. */
   readonly nearby = computed(() => {
@@ -261,6 +358,7 @@ export class RemotePairFormComponent {
   constructor(
     private readonly pairing: PairingPort,
     private readonly clipboard: ClipboardAccess,
+    private readonly notifications: NotificationCenterPort,
     destroyRef: DestroyRef,
   ) {
     pairing.state$
@@ -276,19 +374,28 @@ export class RemotePairFormComponent {
 
   private setOpen(open: boolean): void {
     this.pairing.setOpen(open).catch((error) => {
-      if (open) this.error.set(failureText(error));
+      // Nothing here the user did: it is said where such things are read.
+      if (open) {
+        this.notifications.dispatch({
+          header: "Pairing could not be switched on",
+          body: failureText(error),
+          type: "error",
+          timestamp: new Date(),
+        });
+      }
     });
   }
 
   /** Pairs with a machine nearby. */
   pair(machine: NearbyMachine): Promise<void> {
-    return this.ask(machine.id, machine.name);
+    return this.ask("nearby", machine.id, machine.name);
   }
 
   /** Asks the machine `id` to pair; `name` is what it is called, where known. */
-  private async ask(id: string, name?: string): Promise<void> {
+  private async ask(by: AskedBy, id: string, name?: string): Promise<void> {
     if (this.state().step !== "choosing") return;
     this.error.set(undefined);
+    this.askedBy.set(by);
     this.state.set({ step: "asking", name });
     try {
       const paired = await this.pairing.pair(id, (check) =>
@@ -321,7 +428,7 @@ export class RemotePairFormComponent {
     const invitation = this.pasted().trim();
     if (invitation === "") return;
     // Whether it is one, the app says.
-    await this.ask(invitation);
+    await this.ask("invitation", invitation);
     if (this.state().step === "paired") this.pasted.set("");
   }
 
