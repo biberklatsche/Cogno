@@ -1,4 +1,5 @@
 import type { DestroyRef } from "@angular/core";
+import type { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
 import type { PairingCheck, PairingPort, PairingState } from "@cogno/core/api/pairing-port";
 import { HostError } from "@cogno/platform";
 import { BehaviorSubject } from "rxjs";
@@ -17,6 +18,7 @@ describe("RemotePairFormComponent", () => {
   let pair: ReturnType<typeof vi.fn>;
   let setOpen: ReturnType<typeof vi.fn>;
   let writeText: ReturnType<typeof vi.fn>;
+  let dispatch: ReturnType<typeof vi.fn>;
   let destroy: () => void;
   let form: RemotePairFormComponent;
 
@@ -29,9 +31,11 @@ describe("RemotePairFormComponent", () => {
       for (const callback of destroyed) callback();
     };
     writeText = vi.fn().mockResolvedValue(undefined);
+    dispatch = vi.fn();
     form = new RemotePairFormComponent(
       { state$, pair, setOpen } as unknown as PairingPort,
       { writeText } as never,
+      { dispatch } as unknown as NotificationCenterPort,
       { onDestroy: (callback: () => void) => destroyed.push(callback) } as unknown as DestroyRef,
     );
   });
@@ -43,6 +47,22 @@ describe("RemotePairFormComponent", () => {
     destroy();
 
     expect(setOpen).toHaveBeenLastCalledWith(false);
+  });
+
+  it("notifies when pairing could not be opened: nothing in the form caused it", async () => {
+    setOpen.mockRejectedValue(new Error("no endpoint"));
+    const failing = new RemotePairFormComponent(
+      { state$, pair, setOpen } as unknown as PairingPort,
+      { writeText } as never,
+      { dispatch } as unknown as NotificationCenterPort,
+      { onDestroy: () => undefined } as unknown as DestroyRef,
+    );
+    await settled();
+
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "error", body: "no endpoint" }),
+    );
+    expect(failing.error()).toBeUndefined();
   });
 
   it("shows the number to compare, waits for the other machine, then says whom it paired with", async () => {
@@ -94,6 +114,9 @@ describe("RemotePairFormComponent", () => {
     await form.pair(office);
 
     expect(form.error()).toBe("Could not reach the machine");
+    // Next to the list the machine was picked from.
+    expect(form.nearbyError()).toBe("Could not reach the machine");
+    expect(form.invitationError()).toBeUndefined();
     expect(form.state()).toEqual({ step: "choosing" });
   });
 
@@ -149,6 +172,9 @@ describe("RemotePairFormComponent", () => {
       await form.pairByInvitation(new Event("submit"));
 
       expect(form.error()).toBe("This is not an invitation.");
+      // Next to the field it was pasted into.
+      expect(form.invitationError()).toBe("This is not an invitation.");
+      expect(form.nearbyError()).toBeUndefined();
       expect(form.pasted()).toBe("K7Q-4MX");
     });
 

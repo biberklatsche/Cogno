@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, signal } from "@angular/core";
-import { RemoteHost, RemoteShell } from "@cogno/core/api/remote-shells-port";
+import { RemoteHost } from "@cogno/core/api/remote-shells-port";
 import { Opener } from "@cogno/platform";
 import {
   CopyEditDeleteComponent,
@@ -11,6 +11,7 @@ import {
 import { RemoteHostFormComponent } from "./remote-host-form.component";
 import { RemotePairFormComponent } from "./remote-pair-form.component";
 import { RemotePanelService } from "./remote-panel.service";
+import { RemoteShellRowComponent } from "./remote-shell-row.component";
 import { hostNodes, RemoteTreeNode } from "./remote-shell-tree";
 
 const DOCUMENTATION_URL = "https://cogno.rocks/docs/remote-hosts/";
@@ -40,6 +41,7 @@ type RowAction = "copy" | "edit" | "delete";
     IconComponent,
     RemoteHostFormComponent,
     RemotePairFormComponent,
+    RemoteShellRowComponent,
     TooltipDirective,
     TreeComponent,
     TreeRowDirective,
@@ -47,127 +49,110 @@ type RowAction = "copy" | "edit" | "delete";
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="remote-panel">
-      <header class="panel-header">
-        <button
-          type="button"
-          class="button icon-button"
-          appTooltip="How to set up a remote"
-          (click)="openDocumentation()"
-        >
-          <app-icon name="mdiTooltipQuestion"></app-icon>
-        </button>
-        <button type="button" class="button icon-button" appTooltip="Refresh" (click)="panel.refresh()">
-          <app-icon name="mdiRefresh" [class.spinning]="panel.refreshing()"></app-icon>
-        </button>
-        <button
-          type="button"
-          class="button icon-button"
-          appTooltip="Pair with a machine"
-          (click)="form.set({ kind: 'pair' })"
-        >
-          <app-icon name="mdiPlus"></app-icon>
-        </button>
-      </header>
-
-      @if (failure(); as reason) {
-        <div class="status failure">{{ reason }}</div>
-      }
-
       @if (form(); as open) {
+        <!-- A form stands alone, like a page: the arrow leads back to the remotes. -->
+        <header class="panel-header">
+          <span class="panel-title">{{ formTitle() }}</span>
+          <button
+            type="button"
+            class="button icon-button"
+            appTooltip="Back to the remotes"
+            (click)="form.set(null)"
+          >
+            <app-icon name="mdiArrowLeft"></app-icon>
+          </button>
+        </header>
         @if (open.kind === "pair") {
           <app-remote-pair-form (closed)="form.set(null)"></app-remote-pair-form>
         } @else {
-          <app-remote-host-form
-            [host]="open.host"
-            (closed)="form.set(null)"
-          ></app-remote-host-form>
+          <app-remote-host-form [host]="open.host" (closed)="form.set(null)"></app-remote-host-form>
         }
-      }
+      } @else {
+        <header class="panel-header">
+          <button
+            type="button"
+            class="button icon-button"
+            appTooltip="How to set up a remote"
+            (click)="openDocumentation()"
+          >
+            <app-icon name="mdiTooltipQuestion"></app-icon>
+          </button>
+          <button type="button" class="button icon-button" appTooltip="Refresh" (click)="panel.refresh()">
+            <app-icon name="mdiRefresh" [class.spinning]="panel.refreshing()"></app-icon>
+          </button>
+          <button
+            type="button"
+            class="button icon-button"
+            appTooltip="Pair with a machine"
+            (click)="form.set({ kind: 'pair' })"
+          >
+            <app-icon name="mdiPlus"></app-icon>
+          </button>
+        </header>
 
-      @if (nodes().length === 0) {
-        <div class="status">
-          No remotes yet. Pair with another machine to open its shells here.
-        </div>
-      }
+        @if (failure(); as reason) {
+          <div class="status failure">{{ reason }}</div>
+        }
 
-      <!-- Host, workspace, tab, shell. -->
-      <app-tree class="hosts" [nodes]="nodes()" [childrenOf]="childrenOf" [keyOf]="keyOf">
-        <ng-template appTreeRow [appTreeRowOf]="nodes()" let-node let-toggle="toggle" let-open="open">
-          @switch (node.kind) {
-            @case ("host") {
-              <div class="host-row">
-                <span class="connection" [class]="node.host.connection"></span>
-                <span class="name">{{ node.host.name }}</span>
-                <!-- Removing asks once more, as everywhere in the side panels. -->
-                <app-copy-edit-delete
-                  class="row-action"
-                  (onEvent)="onHostAction($event, node.host)"
-                ></app-copy-edit-delete>
-                @let step = nextStep(node.host);
-                <button
-                  type="button"
-                  class="button text-button"
-                  [appTooltip]="stepButtons[step].tooltip"
-                  (click)="take(step, node.host)"
-                >
-                  {{ stepButtons[step].label }}
-                </button>
-              </div>
-            }
-            @case ("workspace") {
-              <button
-                type="button"
-                class="branch workspace-name"
-                [attr.aria-expanded]="open"
-                (click)="toggle()"
-              >
-                {{ node.name }}
-              </button>
-            }
-            @case ("tab") {
-              <button type="button" class="branch" [attr.aria-expanded]="open" (click)="toggle()">
-                {{ node.name }}
-              </button>
-            }
-            @case ("status") {
-              <div class="status" [class.failure]="node.failure">{{ node.text }}</div>
-            }
-            @case ("shell") {
-              <div class="shell-row">
-                <button
-                  type="button"
-                  class="shell"
-                  [appTooltip]="node.shell.directory ?? ''"
-                  (click)="panel.show(node.host, node.shell)"
-                >
-                  <app-icon class="shell-icon" name="mdiConsole"></app-icon>
-                  <span class="name">{{ node.name }}</span>
-                  @switch (node.shell.shown) {
-                    @case ("thisWindow") {
-                      <span class="shown this-window">This window</span>
-                    }
-                    @case ("otherWindow") {
-                      <span class="shown">Other window</span>
-                    }
-                    @case ("otherCogno") {
-                      <span class="shown">On {{ node.shell.shownBy ?? "another Cogno" }}</span>
-                    }
-                  }
-                </button>
-                @if (node.shell.shown === "nowhere") {
-                  <!-- Ends the shell and what runs in it; asks once more. -->
+        @if (nodes().length === 0) {
+          <div class="status">
+            No remotes yet. Pair with another machine to open its shells here.
+          </div>
+        }
+
+        <!-- Host, workspace, tab, shell. -->
+        <app-tree class="hosts" [nodes]="nodes()" [childrenOf]="childrenOf" [keyOf]="keyOf">
+          <ng-template appTreeRow [appTreeRowOf]="nodes()" let-node let-toggle="toggle" let-open="open">
+            @switch (node.kind) {
+              @case ("host") {
+                <div class="host-row">
+                  <span class="connection" [class]="node.host.connection"></span>
+                  <span class="name">{{ node.host.name }}</span>
+                  <!-- Removing asks once more, as everywhere in the side panels. -->
                   <app-copy-edit-delete
                     class="row-action"
-                    [enableEdit]="false"
-                    deleteTooltip="End the shell"
-                    (onEvent)="onShellAction($event, node.host, node.shell)"
+                    (onEvent)="onHostAction($event, node.host)"
                   ></app-copy-edit-delete>
-                }
-              </div>
+                  @let step = nextStep(node.host);
+                  <button
+                    type="button"
+                    class="button text-button"
+                    [appTooltip]="stepButtons[step].tooltip"
+                    (click)="take(step, node.host)"
+                  >
+                    {{ stepButtons[step].label }}
+                  </button>
+                </div>
+              }
+              @case ("workspace") {
+                <button
+                  type="button"
+                  class="branch workspace-name"
+                  [attr.aria-expanded]="open"
+                  (click)="toggle()"
+                >
+                  {{ node.name }}
+                </button>
+              }
+              @case ("tab") {
+                <button type="button" class="branch" [attr.aria-expanded]="open" (click)="toggle()">
+                  {{ node.name }}
+                </button>
+              }
+              @case ("status") {
+                <div class="status" [class.failure]="node.failure">{{ node.text }}</div>
+              }
+              @case ("shell") {
+                <app-remote-shell-row
+                  [host]="node.host"
+                  [shell]="node.shell"
+                  [name]="node.name"
+                ></app-remote-shell-row>
+              }
             }
-          }
-        </ng-template>
-      </app-tree>
+          </ng-template>
+        </app-tree>
+      }
     </div>
   `,
   styles: `
@@ -192,6 +177,15 @@ type RowAction = "copy" | "edit" | "delete";
       padding: 0.25rem 0;
     }
 
+    .panel-title {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+
     .status {
       opacity: 0.7;
       font-size: 0.9rem;
@@ -213,8 +207,7 @@ type RowAction = "copy" | "edit" | "delete";
     }
 
     /* A line fills what the tree leaves next to its arrow. */
-    .host-row,
-    .shell-row {
+    .host-row {
       flex: 1;
       min-width: 0;
       display: flex;
@@ -233,14 +226,6 @@ type RowAction = "copy" | "edit" | "delete";
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      text-align: left;
-    }
-
-    .shell-icon {
-      flex: none;
-      width: 16px;
-      height: 16px;
-      opacity: 0.7;
     }
 
     /* Whether the machine is reached: grey, yellow while trying, green, red. */
@@ -277,9 +262,7 @@ type RowAction = "copy" | "edit" | "delete";
     }
 
     .host-row:hover > .row-action,
-    .host-row:focus-within > .row-action,
-    .shell-row:hover > .row-action,
-    .shell-row:focus-within > .row-action {
+    .host-row:focus-within > .row-action {
       visibility: visible;
     }
 
@@ -304,29 +287,6 @@ type RowAction = "copy" | "edit" | "delete";
       opacity: 0.7;
     }
 
-    button.shell {
-      flex: 1;
-      min-width: 0;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      border: 0;
-      background: transparent;
-      color: inherit;
-      font: inherit;
-      padding: 2px 4px;
-      cursor: pointer;
-    }
-
-    .shown {
-      flex: none;
-      font-size: 0.75rem;
-      padding: 0 6px;
-      border-radius: 999px;
-      color: var(--color-yellow);
-      background: color-mix(in srgb, var(--color-yellow) 14%, transparent);
-    }
-
     .spinning {
       animation: spin 0.9s linear infinite;
     }
@@ -339,17 +299,17 @@ type RowAction = "copy" | "edit" | "delete";
         transform: rotate(360deg);
       }
     }
-
-    .shown.this-window {
-      color: inherit;
-      background: color-mix(in srgb, var(--foreground-color) 10%, transparent);
-    }
   `,
 })
 export class RemoteSideComponent {
   readonly failure = this.panel.failure;
   readonly form = signal<OpenForm | null>(null);
   protected readonly stepButtons = STEP_BUTTONS;
+  /** What the open form is called, above it. */
+  protected readonly formTitle = computed(() => {
+    const open = this.form();
+    return open?.kind === "host" ? `Rename ${open.host.name}` : "Pair with a machine";
+  });
 
   /** The tree the panel shows: the hosts with what runs on them. */
   readonly nodes = computed(() => hostNodes(this.panel.hosts(), this.panel.shells()));
@@ -401,9 +361,5 @@ export class RemoteSideComponent {
   protected onHostAction(action: RowAction, host: RemoteHost): void {
     if (action === "edit") this.edit(host);
     if (action === "delete") void this.panel.removeHost(host);
-  }
-
-  protected onShellAction(action: RowAction, host: string, shell: RemoteShell): void {
-    if (action === "delete") void this.panel.end(host, shell);
   }
 }

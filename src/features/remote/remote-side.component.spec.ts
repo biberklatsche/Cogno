@@ -1,5 +1,5 @@
 import { signal } from "@angular/core";
-import type { RemoteHost, RemoteShell } from "@cogno/core/api/remote-shells-port";
+import type { RemoteHost } from "@cogno/core/api/remote-shells-port";
 import type { Opener } from "@cogno/platform";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RemotePanelService } from "./remote-panel.service";
@@ -14,13 +14,6 @@ class TestableRemoteSide extends RemoteSideComponent {
   override onHostAction(action: "copy" | "edit" | "delete", host: RemoteHost): void {
     super.onHostAction(action, host);
   }
-  override onShellAction(
-    action: "copy" | "edit" | "delete",
-    hostName: string,
-    shell: RemoteShell,
-  ): void {
-    super.onShellAction(action, hostName, shell);
-  }
 }
 
 function office(overrides: Partial<RemoteHost> = {}): RemoteHost {
@@ -33,10 +26,8 @@ describe("RemoteSideComponent", () => {
     shells: ReturnType<typeof signal<ReadonlyMap<string, HostShells>>>;
     failure: ReturnType<typeof signal<string | undefined>>;
     removeHost: ReturnType<typeof vi.fn>;
-    end: ReturnType<typeof vi.fn>;
   };
   let component: TestableRemoteSide;
-  const shell: RemoteShell = { terminalId: "t1", shown: "nowhere" };
 
   beforeEach(() => {
     panel = {
@@ -44,7 +35,6 @@ describe("RemoteSideComponent", () => {
       shells: signal<ReadonlyMap<string, HostShells>>(new Map()),
       failure: signal<string | undefined>(undefined),
       removeHost: vi.fn().mockResolvedValue(undefined),
-      end: vi.fn().mockResolvedValue(undefined),
     };
     component = new TestableRemoteSide(
       panel as unknown as RemotePanelService,
@@ -73,13 +63,5 @@ describe("RemoteSideComponent", () => {
 
     component.onHostAction("delete", office());
     expect(panel.removeHost).toHaveBeenCalledWith(office());
-  });
-
-  it("ends a shell only when its deletion is confirmed", () => {
-    component.onShellAction("edit", "office", shell);
-    expect(panel.end).not.toHaveBeenCalled();
-
-    component.onShellAction("delete", "office", shell);
-    expect(panel.end).toHaveBeenCalledWith("office", shell);
   });
 });
