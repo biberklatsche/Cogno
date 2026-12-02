@@ -210,7 +210,6 @@ export class SessionHost {
   private ptyHandler?: PtyHandler;
   private resizeHandler?: ResizeHandler;
   private focusHandler?: FocusHandler;
-  private selectionHandler?: SelectionHandler;
   private inputHandler?: InputHandler;
   private clipboardHandler?: ClipboardHandler;
   private searchHandler?: TerminalSearchHandler;
@@ -431,7 +430,6 @@ export class SessionHost {
     );
     this.disposables.push(this.renderer.register(this.focusHandler));
     const selectionHandler = new SelectionHandler(this.machine);
-    this.selectionHandler = selectionHandler;
     this.disposables.push(this.renderer.register(selectionHandler));
     this.searchHandler = new TerminalSearchHandler(this.model, this.configService);
     this.disposables.push(this.renderer.register(this.searchHandler));
