@@ -169,12 +169,14 @@ pub fn manage(app: &tauri::AppHandle) {
 /// name anybody knows ahead, and not in a directory that was already there.
 fn home_for_this_run() -> PathBuf {
     let home = std::env::temp_dir().join(format!("cogno-{}", uuid::Uuid::new_v4().simple()));
-    let mut create = std::fs::DirBuilder::new();
+    let create = std::fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let create = {
         use std::os::unix::fs::DirBuilderExt;
-        create.mode(0o700);
-    }
+        let mut private = create;
+        private.mode(0o700);
+        private
+    };
     if let Err(error) = create.create(&home) {
         log::error!(target: "sign_ins", "no home for the sign-ins of this run: {error}");
     }

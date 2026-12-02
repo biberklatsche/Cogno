@@ -175,7 +175,7 @@ mod tests {
                 ("GIT_CONFIG_KEY_0".to_string(), "include.path".to_string()),
                 (
                     "GIT_CONFIG_VALUE_0".to_string(),
-                    "/home/me/.cogno/git-credentials.gitconfig".to_string()
+                    path(home).display().to_string()
                 ),
             ]
         );
