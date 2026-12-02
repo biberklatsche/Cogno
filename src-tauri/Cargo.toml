@@ -48,7 +48,6 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 # version, with FTS5 included (needed for the trigram command search index).
 rusqlite = { version = "0.40", features = ["bundled"] }
 log = "0.4"
-axum = "0.7"
 tokio = { version = "1", features = ["net", "sync", "time", "io-util", "macros", "rt"] }
 # Pairing with another machine (ARCHITECTURE.md 2.7.3). Without metrics and
 # port mapping: neither is used, both add size.

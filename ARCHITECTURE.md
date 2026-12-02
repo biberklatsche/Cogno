@@ -256,13 +256,14 @@ nicht berührt.
 **Was Prozesse Cogno sagen, geht über den Host ihres Rechners.** Einen
 HTTP-Server hat die App nicht. Drei Dinge kommen von Prozessen, die nicht die
 App sind: die Hooks eines Coding-Agents (3.2), `cogno action run`, in einem
-Terminal getippt, und die Prompts von git und ssh (unten). Alle drei sprechen
+Terminal getippt, und was git und ssh fragen (unten). Alle drei sprechen
 mit dem Host ihres Rechners (2.7.1, „Weitergabe"), über dieselbe
 Endpoint-Datei `host.json` und dasselbe Token wie die App; welche Datei, sagt
 `COGNO_HOST`, das der Host jeder Shell mitgibt. Der Host reicht weiter,
 was er nicht selbst beantwortet: an den Cogno, der das Terminal zeigt - auf
-diesem Rechner oder einem anderen -, oder an die App, die die Prompts einer
-Sitzung angemeldet hat.
+diesem Rechner oder einem anderen -, an den Cogno, dem die Sitzung des
+Terminals gehört, oder an die App, die die Prompts einer Sitzung angemeldet
+hat.
 
 Geschützt ist das wie die App selbst: Die Datei darf nur ihr Eigentümer
 lesen, der Host hört nur auf Loopback und spricht kein HTTP, eine Webseite
@@ -289,9 +290,9 @@ Binary, das mit dem Prompt-Text und dem Token des Laufs fragt
 die App die Prompts seiner Sitzung beim Host angemeldet (`OwnPrompts`, mit
 Antwort, bevor der Lauf startet; der Wächter `OwnedPrompts` meldet sie auf
 derselben Verbindung wieder ab); der Host gibt sie ihr und keinem anderen
-Cogno. Ein Lauf, der keine Prompts beantwortet, meldet nichts an. Und gits
-**Credential-Helper** für Zugangsdaten über HTTPS (`Question::Credential`,
-nächster Absatz).
+Cogno. Das tut jeder Lauf, auch einer, der keine Prompts beantwortet: git
+fragt nach einer Anmeldung auch dort. Und gits **Credential-Helper** für
+Zugangsdaten über HTTPS (`Question::Credential`, nächster Absatz).
 
 Beide münden in denselben Kanal zum Fenster
 (`commands/run_questions.rs`): eine **Frage einer Art** mit Nutzlast an das
@@ -319,10 +320,11 @@ endet der Prozess vorher, feuert das `closed`-Signal der Frage und der
 Dialog geht zu. Solange eine Frage offen ist, läuft der Timeout des Befehls
 nicht.
 
-Das Token der Helfer ist eines je Lauf und öffnet nur `/askpass` und
-`/credential` für diese Sitzung — nicht das Launch-Token, denn Hooks und
-Helper, die git startet, erben die Umgebung des Laufs. Für eine WSL-Distro
-übersetzt `WSLENV` die Pfade.
+Das Token der Helfer ist eines je Lauf (`COGNO_RUN_TOKEN`), und die App
+beantwortet einem Helfer nur Fragen mit dem Token seines Laufs: Hooks und
+Helper, die git startet, erben die Umgebung des Laufs und können damit
+höchstens das Fenster dieses Laufs fragen. Für eine WSL-Distro übersetzt
+`WSLENV` die Pfade.
 
 **Anmeldungen: Cogno ist gits Credential-Helper.** GitHub, GitLab und
 Codeberg nehmen über HTTPS kein Kontopasswort an, nur ein Token. Statt es
@@ -333,8 +335,8 @@ Besitzer:
 - **Das Backend besitzt die Anmeldungen** (`src-tauri/src/sign_ins/`). Es
   öffnet den Browser, nimmt den Rücksprung auf einem eigenen Listener an
   `127.0.0.1` mit zufälligem Port entgegen (einer je Anmeldung, mit Timeout
-  und abbrechbar; der lokale HTTP-Server taugt dafür nicht, der Browser
-  kennt dessen Token nicht), tauscht den Code und erneuert Tokens. Es gibt
+  und abbrechbar; es ist der einzige Ort, an dem die App HTTP annimmt),
+  tauscht den Code und erneuert Tokens. Es gibt
   genau diesen einen Ort, weil Refresh-Tokens Einmal-Tokens sind: zwei
   Fenster, die gleichzeitig erneuern, verlören die Anmeldung. Je Origin
   (`https://host[:port]`) läuft alles hintereinander, und das neue Paar ist
@@ -396,25 +398,31 @@ angefasst. Daraus folgen die Regeln:
 2. **Jeder andere Origin läuft über die Helper des Nutzers** (`gh`, `glab`,
    Keychain, Credential Manager), Cogno zuletzt.
 3. **Der Helper ist das Binary selbst** (`cogno git-credential
-   get|store|erase`), wie bei Askpass, und fragt `POST /credential` des
-   lokalen Servers. Ist der Origin angemeldet, antwortet das Backend
-   selbst, ohne Fenster. Sonst entscheidet, wer fragt. Ein Lauf des Runners
-   (Lauf-Token) reicht die Anfrage an den **Lauf, der sie ausgelöst hat**:
-   als Frage der Art `credential` (oben). Das
+   get|store|erase`), wie bei Askpass, und fragt über den Host seines
+   Rechners (`Question::Credential`) den Cogno, der gestartet hat, worin
+   git läuft: aus einem Lauf des Runners die App, die dessen Prompts
+   angemeldet hat (`PromptSession`, mit dem Lauf-Token), aus einem Terminal
+   den Cogno, dem dessen Sitzung gehört (`TerminalOwner`). Das ist immer
+   der Cogno des Rechners, auf dem git läuft, auch wenn ein gekoppelter
+   Rechner das Terminal zeigt: Es gelten die Anmeldungen dieses Rechners,
+   und kein Token verlässt ihn. Ist der Origin angemeldet, antwortet das
+   Backend selbst, ohne Fenster. Sonst entscheidet, wer fragt. Aus einem
+   Lauf des Runners geht die Anfrage an den **Lauf, der sie ausgelöst
+   hat**: als Frage der Art `credential` (oben). Das
    Git-Feature zeigt seinen Dialog: im Browser anmelden, dann antwortet das
    Backend mit dem neuen Token, oder Name und Token tippen, dann reicht das
    Feature beides durch. Lehnt der Nutzer ab, sagt der Helper git `quit`,
    und git fragt nicht weiter. Ein Lauf, der keine Zugangsdaten beantwortet,
    bekommt vom Helper nichts: kein Fenster wird gefragt, und git geht weiter
    zu seinem eigenen Prompt, der über Askpass als `prompt` ankommt.
-   Ein `git push`, das der Nutzer im Terminal tippt (Launch-Token), bekommt
+   Ein `git push`, das der Nutzer im Terminal tippt, bekommt
    nur für angemeldete Origins eine Antwort: sonst fragt git im Terminal,
    wo es hingehört.
 4. **Getipptes merkt sich das Backend eine Stunde im Speicher**, damit ein
    Push nicht für jeden Fetch danach neu fragt. Länger speichern die Helper
    des Nutzers, die git nach einem erfolgreichen Zugriff selbst ruft; Cogno
-   ignoriert `store`, im Helper wie am Endpunkt: `POST /credential`
-   antwortet nur auf `get` und `erase`.
+   ignoriert `store`, im Helper wie in der App: sie antwortet nur auf
+   `get` und `erase`.
 5. **Ein abgelehntes Token meldet git mit `erase`.** Das Backend erneuert
    einmal; gelingt das nicht, ist der Origin abgemeldet, die Datei neu
    geschrieben und die Fenster benachrichtigt (`sign-ins-changed`). Kommt
@@ -431,17 +439,17 @@ angefasst. Daraus folgen die Regeln:
 
 Die Variablen für gits Config-Datei bekommt jeder Prozess, den Cogno
 startet, nicht nur git: eine Anmeldung gilt für die Umgebung, wie
-`COGNO_PORT`, und git wird auch von dem gestartet, was Cogno startet (ein
+`COGNO_HOST`, und git wird auch von dem gestartet, was Cogno startet (ein
 Skript, `npm`, `gh`). Einem Programm, das kein git ist, sagen sie nichts.
+Einer Shell gibt die App sie beim Start mit der Umgebung ihres Profils mit
+(`pty_spawn`); der Host weiß nichts von git.
 
 Wer in einer Cogno-Shell läuft, kann sich über den Helper das Token eines
-angemeldeten Origins geben lassen. Das ist dieselbe Grenze wie beim
-Launch-Token (oben) und wie bei jedem Keychain-Helper, den `git credential
-fill` befragt. `include.path` aus der Umgebung braucht git 2.31; ein älteres
+angemeldeten Origins geben lassen. Das ist dieselbe Grenze wie bei der
+Endpoint-Datei des Hosts (oben) und wie bei jedem Keychain-Helper, den `git
+credential fill` befragt. `include.path` aus der Umgebung braucht git 2.31; ein älteres
 git sieht die Datei nicht und fragt über Askpass, Name und Passwort als
-zwei Prompts, bei jedem Lauf neu: dort merkt sich niemand etwas. Ist der lokale Server aus
-(`http_server.enabled`), gibt es weder Askpass noch Helper, und eine
-Anmeldung wird abgelehnt statt gespeichert. Eine Shell in einer WSL-Distro
+zwei Prompts, bei jedem Lauf neu: dort merkt sich niemand etwas. Eine Shell in einer WSL-Distro
 bekommt die Datei noch nicht mit (der Runner dort schon, über `WSLENV`).
 
 Jeder Kontexteintrag der Zeitachse hat eine **Revision**; `run` und jede
@@ -1454,7 +1462,9 @@ er etwas sagen könnte:
   die nur eine Sache zu sagen haben.
 - **Fragen mit Antwort** (`Request::Ask`, `Event::Asked`, `Request::Answer`):
   Der Host liest nur den Empfänger (`Addressee`): `Terminal` geht an den
-  Client, der das Terminal zeigt, `PromptSession` an den, der die
+  Client, der das Terminal zeigt, `TerminalOwner` an den, dem die Sitzung
+  des Terminals gehört (der sie gestartet hat: der Cogno dieses Rechners,
+  wer auch immer sie zeigt), `PromptSession` an den, der die
   Prompt-Sitzung angemeldet hat (`OwnPrompts`). Frage und Antwort reicht er
   als Text durch, ohne sie zu lesen: Er weiß nichts von Aktionen oder
   Prompts. Nimmt sie niemand, kommt sofort `noAddressee`;
@@ -1465,7 +1475,7 @@ er etwas sagen könnte:
   sonst schon gelaufen sein.
 
 Das Format der Fragen und Antworten gehört der App (`relayed.rs`: `RunAction`,
-`Prompt` und ihre Antworten), auf beiden Seiten: der Kommandozeile, die
+`Prompt`, `Credential` und ihre Antworten), auf beiden Seiten: der Kommandozeile, die
 fragt, und der App, die antwortet. `hosts/questions.rs` beantwortet sie, auch
 eine unbekannte (`Answer::Unknown`), damit niemand vergeblich wartet. Hooks
 gehen als Cogno-Nachricht (`cogno_message.rs`) an das Fenster ihres
@@ -1966,7 +1976,7 @@ selbst in `try/catch` rufen.
 | Refresh-Token abgelehnt oder Schlüsselbund-Eintrag fehlt | ✅ Origin gilt als abgemeldet, der nächste Lauf fragt neu (`sign_ins/mod.rs`, `sign_ins/store.rs`) |
 | Anbieter beim Erneuern nicht erreichbar | ✅ Anmeldung bleibt, der Lauf bekommt kein Token (`sign_ins/mod.rs`) |
 | Kein Schlüsselbund (Linux ohne Secret Service) | ✅ Anmeldung nur bis zum Beenden, im Dialog gesagt (`sign_ins/store.rs`) |
-| git älter als 2.31 oder lokaler Server aus | ✅ kein Helper; Fragen kommen über Askpass bzw. gar nicht, eine Anmeldung wird abgelehnt |
+| git älter als 2.31 | ✅ kein Helper; Fragen kommen über Askpass |
 
 ### 4.2 Testen
 

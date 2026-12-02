@@ -292,6 +292,7 @@ impl Host {
         }
         let answerer = match &to {
             Addressee::Terminal { terminal_id } => self.sessions.shown_by(terminal_id),
+            Addressee::TerminalOwner { terminal_id } => self.sessions.owned_by(terminal_id),
             Addressee::PromptSession { session } => self.relay.prompt_owner(session),
             Addressee::Unknown => {
                 client.sink.reply(
@@ -1501,6 +1502,33 @@ mod tests {
         .unwrap();
 
         assert_eq!(replies_of(&from_the_cli), [(42, Ok(answer))]);
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn a_question_for_a_terminals_owner_goes_to_who_started_it_not_to_who_shows_it() {
+        let (office, at_the_office) = client(1);
+        let (laptop, on_the_laptop) = other_machine(2, None);
+        let (cli, _) = client(3);
+        let host = host();
+        for client in [&office, &laptop, &cli] {
+            host.client_came(client);
+        }
+        host.handle(&office, spawn_request("t1", 1, WAITING))
+            .unwrap();
+        host.handle(&laptop, attach_request("t1", 2)).unwrap();
+
+        host.ask(
+            &cli,
+            1,
+            Addressee::TerminalOwner {
+                terminal_id: "t1".to_string(),
+            },
+            QUESTION.to_string(),
+        );
+
+        assert_eq!(asked_of(&at_the_office).len(), 1);
+        assert!(asked_of(&on_the_laptop).is_empty());
         host.shut_down_all();
     }
 

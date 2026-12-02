@@ -691,6 +691,15 @@ impl Sessions {
             .collect()
     }
 
+    /// The client the session of `terminal_id` belongs to: the one that
+    /// started it.
+    pub fn owned_by(&self, terminal_id: &str) -> Option<ClientId> {
+        self.table()
+            .live
+            .get(terminal_id)
+            .map(|session| session.shared.owner_client())
+    }
+
     /// The window the terminal belongs to.
     #[cfg(test)]
     pub fn owner_of(&self, terminal_id: &str) -> Option<Owner> {
