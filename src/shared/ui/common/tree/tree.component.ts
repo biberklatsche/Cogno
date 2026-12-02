@@ -11,7 +11,7 @@ import {
 import { IconComponent } from "../../icons/icon/icon.component";
 
 /** What a row's template gets besides the node itself. */
-export type TreeRowContext<T> = {
+type TreeRowContext<T> = {
   readonly $implicit: T;
   /** Whether what is under the node is shown. */
   readonly open: boolean;
@@ -25,6 +25,8 @@ export type TreeRowContext<T> = {
  */
 @Directive({ selector: "ng-template[appTreeRow]", standalone: true })
 export class TreeRowDirective<T> {
+  // Read by the template type checker alone.
+  // fallow-ignore-next-line unused-component-input
   @Input({ required: true }) appTreeRowOf!: readonly T[];
 
   static ngTemplateContextGuard<T>(
@@ -41,6 +43,8 @@ export class TreeRowDirective<T> {
  */
 @Directive({ selector: "ng-template[appTreeDetail]", standalone: true })
 export class TreeDetailDirective<T> {
+  // Read by the template type checker alone.
+  // fallow-ignore-next-line unused-component-input
   @Input({ required: true }) appTreeDetailOf!: readonly T[];
 
   static ngTemplateContextGuard<T>(

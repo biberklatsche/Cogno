@@ -16,7 +16,7 @@ export type RemoteHost = {
 };
 
 /** Why connecting to a machine failed. */
-export type RemoteHostFailure = {
+type RemoteHostFailure = {
   readonly message: string;
   /** Whether connecting again can help; when not, the machine is not paired any more. */
   readonly worthRetrying: boolean;

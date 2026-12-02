@@ -41,7 +41,7 @@ export type PtyHandlerListener = {
   readonly onOutput?: () => void;
 };
 
-export type PtyHandlerOptions = {
+type PtyHandlerOptions = {
   readonly mode: PtyOpenMode;
   readonly listener?: PtyHandlerListener;
   readonly isWindowHidden?: () => boolean;

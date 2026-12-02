@@ -18,7 +18,7 @@ type PtySpawnOptionsContract = {
 };
 
 /** What a start did. */
-export type PtySpawnedContract = { shellProcessId: number | null };
+type PtySpawnedContract = { shellProcessId: number | null };
 
 /** The events of one terminal, as `<name>:<terminal id>` (`hosts/webview.rs`). */
 const PTY_EXIT_EVENT = "pty-exit";
@@ -45,7 +45,7 @@ function openOutput<T>(
 }
 
 /** A shell that already runs, and where. */
-export type PtyAttachOptionsContract = {
+type PtyAttachOptionsContract = {
   terminalId: string;
   host?: string;
 };

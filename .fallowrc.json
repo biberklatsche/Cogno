@@ -1,6 +1,10 @@
 {
   "$schema": "./node_modules/fallow/schema.json",
-  "entry": ["infra/dl-worker/src/index.js", "infra/dl-worker/deploy.mjs"],
+  "entry": [
+    "infra/dl-worker/src/index.js",
+    "infra/dl-worker/deploy.mjs",
+    "scripts/drive-cogno-dev-on-windows.mjs"
+  ],
   "rules": {
     "unused-class-member": "off"
   },

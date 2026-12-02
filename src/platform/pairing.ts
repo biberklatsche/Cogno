@@ -12,7 +12,7 @@ export type PairedMachineContract = {
 };
 
 /** A machine in the local network that has pairing open. */
-export type NearbyMachineContract = {
+type NearbyMachineContract = {
   /** What `pair` takes. */
   id: string;
   name: string;
