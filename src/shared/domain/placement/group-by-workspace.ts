@@ -4,7 +4,7 @@ import { TerminalPlacement } from "./terminal-placement";
  * The items of one workspace, in tab order. Items without a placement share a
  * nameless group at the end.
  */
-export type WorkspaceGroup<T> = {
+type WorkspaceGroup<T> = {
   readonly workspaceId: string;
   readonly workspaceName?: string;
   readonly workspaceColor?: string;

@@ -9,7 +9,7 @@ import {
 import { DIALOG_DATA, DialogRef, ToggleSwitchComponent } from "@cogno/shared/ui";
 import { toggled } from "./git-format";
 
-export type GitDeleteBranchesItem = {
+type GitDeleteBranchesItem = {
   readonly name: string;
   /** Secondary text after the name: age, `gone`. */
   readonly detail: string;
@@ -24,7 +24,7 @@ export type GitDeleteBranchesDialogData = {
   readonly remoteOption?: GitDeleteBranchesRemoteOption;
 };
 
-export type GitDeleteBranchesRemoteOption = {
+type GitDeleteBranchesRemoteOption = {
   readonly label: string;
   /** The remote branches that go along with the chosen branches, by name. */
   readonly remoteBranchesFor: (names: ReadonlyArray<string>) => ReadonlyArray<string>;

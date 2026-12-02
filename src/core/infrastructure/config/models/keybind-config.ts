@@ -19,5 +19,3 @@ export const KeybindsSchema = z
       "character.",
   )
   .meta(ADDITIVE_LIST);
-
-export type Keybinding = z.infer<typeof KeybindsSchema>;

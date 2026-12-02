@@ -1,6 +1,6 @@
 import { Injectable } from "@angular/core";
 
-export interface TerminalDropdownOwner {
+interface TerminalDropdownOwner {
   hide(): void;
   dispatchKeydown(event: KeyboardEvent): void;
 }

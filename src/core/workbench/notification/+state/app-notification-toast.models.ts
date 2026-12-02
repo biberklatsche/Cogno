@@ -1,6 +1,6 @@
 import { NotificationTargetContract, NotificationTypeContract } from "@cogno/shared/domain";
 
-export type AppNotificationToastId = number;
+type AppNotificationToastId = number;
 
 /**
  * `enter`: the round shape arrives. `open`: it has opened into the pill and

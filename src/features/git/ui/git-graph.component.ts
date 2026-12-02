@@ -224,7 +224,7 @@ type TreeRow =
                    (blur)="actions.cancelBranch()" #branchName />
           } @else if (item.labels.length > 0) {
             <span class="label small" [class.head-label]="item.labels[0].isHead"
-                  (dblclick)="$event.stopPropagation(); actions.checkoutLabel(item.labels[0])"
+                  (dblclick)="$event.stopPropagation(); actions.goToLabel(item.labels[0])"
                   (contextmenu)="openLabelMenu($event, item.labels[0])">
               <app-icon class="label-icon" [name]="labelIcon(item.labels[0])"
                         [appTooltip]="labelIconTooltip(item.labels[0])"></app-icon>
@@ -296,7 +296,7 @@ type TreeRow =
            (mouseenter)="keepRefs()" (mouseleave)="scheduleHideRefs()">
         @for (label of popover.labels; track label.kind + label.name) {
           <span class="label small stacked" [class.head-label]="label.isHead"
-                (dblclick)="actions.checkoutLabel(label)" (contextmenu)="openLabelMenu($event, label)">
+                (dblclick)="actions.goToLabel(label)" (contextmenu)="openLabelMenu($event, label)">
             <app-icon class="label-icon" [name]="labelIcon(label)" [appTooltip]="labelIconTooltip(label)"></app-icon>
             @if (label.remotes.length > 0) {
               <app-icon class="label-icon" name="mdiCloudOutline" [appTooltip]="label.remotes.join(', ')"></app-icon>
@@ -544,6 +544,11 @@ export class GitGraphComponent {
     });
     return items;
   });
+  /** The row the selection stands for, named as `rowKey` names it. */
+  private selectedRow(): string {
+    const selection = this.view.selection();
+    return selection.kind === "wip" ? WIP_ROW : selection.sha;
+  }
   /** The graph column follows the lanes unless the user dragged it. */
   private readonly graphWidth = computed(() => {
     const lanes = this.repository
@@ -592,6 +597,32 @@ export class GitGraphComponent {
       };
       requestAnimationFrame(focus);
     });
+    // A row the person selects comes into view: it moves with the arrow keys,
+    // and a tree that takes a diff's place again starts where the selection
+    // is. Scrolls just far enough, and not at all for a row that is seen.
+    // Follows what the person chose, not the row it stands for: that one
+    // changes by itself between the work in progress and HEAD whenever the
+    // working tree gets dirty or clean, and must not take the tree away from
+    // where the person reads.
+    effect((onCleanup) => {
+      this.view.choice();
+      const viewport = this.viewport();
+      if (!viewport) return;
+      // Once the viewport knows its size, which it does not while it is created.
+      const frame = requestAnimationFrame(() => {
+        const visibleHeight = viewport.getViewportSize();
+        const selected = this.selectedRow();
+        const index = this.items().findIndex((item) => rowKey(item) === selected);
+        if (index === -1 || visibleHeight === 0) return;
+        const top = index * this.rowHeight;
+        const visibleTop = viewport.measureScrollOffset("top");
+        if (top < visibleTop) viewport.scrollToOffset(top);
+        else if (top + this.rowHeight > visibleTop + visibleHeight) {
+          viewport.scrollToOffset(top + this.rowHeight - visibleHeight);
+        }
+      });
+      onCleanup(() => cancelAnimationFrame(frame));
+    });
     effect(() => {
       const sha = this.view.reveal();
       const items = this.items();
@@ -606,12 +637,7 @@ export class GitGraphComponent {
     });
   }
 
-  trackByRow = (_index: number, item: TreeRow) =>
-    item.kind === "wip"
-      ? "wip"
-      : item.kind === "worktree-wip"
-        ? `wip:${item.worktree.path}`
-        : item.commit.sha;
+  trackByRow = (_index: number, item: TreeRow) => rowKey(item);
 
   folder(path: string): string {
     return folderName(path);
@@ -758,4 +784,12 @@ export class GitGraphComponent {
       if (tag) this.actions.openTagMenu(event, tag);
     }
   }
+}
+
+const WIP_ROW = "wip";
+
+/** What names a row of the tree: a commit's sha, or which work in progress it is. */
+function rowKey(item: TreeRow): string {
+  if (item.kind === "wip") return WIP_ROW;
+  return item.kind === "worktree-wip" ? `wip:${item.worktree.path}` : item.commit.sha;
 }

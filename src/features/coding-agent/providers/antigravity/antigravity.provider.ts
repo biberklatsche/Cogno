@@ -20,7 +20,7 @@ import {
 } from "./antigravity.config";
 
 /** Of Antigravity's hook payloads only `modelName`, sent on every hook, is read. */
-export function interpretAntigravityHook(
+function interpretAntigravityHook(
   _hookEvent: string,
   status: AgentStatus,
   payload: unknown,

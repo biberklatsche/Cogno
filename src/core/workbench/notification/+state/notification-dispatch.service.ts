@@ -170,7 +170,7 @@ function hasStringHeader(
   return typeof notificationPayloadCandidate.header === "string";
 }
 
-export type NotificationPayload = {
+type NotificationPayload = {
   readonly body?: string;
   readonly channels?: Partial<NotificationChannelsContract>;
   readonly event?: NotificationEventRefContract;

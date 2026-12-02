@@ -7,9 +7,9 @@ import {
 } from "@angular/core";
 import { ContextMenuComponent } from "./context-menu.component";
 
-export type Point = { x: number; y: number };
+type Point = { x: number; y: number };
 type ContextMenuHorizontalAlign = "left" | "right";
-export type ContextMenuOpenOptions = {
+type ContextMenuOpenOptions = {
   horizontalAlign?: ContextMenuHorizontalAlign;
   /**
    * For a menu a click on its element opens (`openAtElement`): the next click
@@ -156,6 +156,15 @@ export class ContextMenuOverlayService {
       point.x = rect.right;
     }
     return this.open(point, inputs, options, toggleAnchor);
+  }
+
+  /**
+   * Whether a menu is open. It acts on what it was opened for: while it is
+   * open, whoever handles keys for what is behind it asks here and leaves
+   * them alone.
+   */
+  isOpen(): boolean {
+    return this.current !== undefined;
   }
 
   close() {

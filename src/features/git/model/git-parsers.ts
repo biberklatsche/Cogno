@@ -362,7 +362,7 @@ export function cloneDirectoryName(url: string): string {
 }
 
 /** One version of a conflicted file in the index. */
-export type GitConflictStage = { readonly mode: string; readonly blob: string };
+type GitConflictStage = { readonly mode: string; readonly blob: string };
 
 /** 1 the common base, 2 the current side, 3 the incoming one. */
 export type GitConflictStages = ReadonlyMap<1 | 2 | 3, GitConflictStage>;

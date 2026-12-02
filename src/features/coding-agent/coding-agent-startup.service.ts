@@ -4,7 +4,7 @@ import { ICodingAgentProvider } from "@cogno/features/coding-agent/ports";
 import { ConfirmDialogComponent, ConfirmDialogData, DialogService } from "@cogno/shared/ui";
 import { CodingAgentProviderRegistry } from "./coding-agent-provider-registry.service";
 
-export type InstalledProviderEntry = {
+type InstalledProviderEntry = {
   readonly provider: ICodingAgentProvider;
   readonly hasHook: boolean;
 };

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CommandRunner } from "@cogno/core/api/command-runner-port";
-import type { QueryContext } from "@cogno/core/session/autocomplete/suggestor.contracts";
+import type { QueryContext } from "@cogno/core/session/autocomplete/autocomplete.types";
 import type { Filesystem } from "@cogno/core/session/exec/filesystem";
 import { describe, expect, it, vi } from "vitest";
 import { CommandListSpecProvider } from "./spec/providers/command-list.spec-provider";

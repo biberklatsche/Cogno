@@ -2,11 +2,12 @@ import { computed, effect, Injectable, signal } from "@angular/core";
 import { GitDiffSource } from "./git-diff.service";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitHostId } from "./hosts/git-hosts";
+import { nextStop } from "./model/git-list-walk";
 import { GitPullMode } from "./model/git-model";
 import { GitRowMarks } from "./ui/git-row-marks";
 
 /** What the detail panel on the right shows. */
-export type GitSelection =
+type GitSelection =
   | { readonly kind: "wip" }
   | { readonly kind: "commit"; readonly sha: string }
   | { readonly kind: "stash"; readonly sha: string; readonly ref: string };
@@ -56,6 +57,11 @@ export class GitViewState {
   readonly wipVisible = computed(
     () => this.repository.changeCount() > 0 || this.repository.head().sha === null,
   );
+  /**
+   * What the person selected, as they did. Changes when they select and never
+   * by itself; `selection` is what it stands for.
+   */
+  readonly choice = this.chosen.asReadonly();
   /**
    * What is selected. A chosen "work in progress" stands for HEAD while the row
    * is hidden, so it is back in place as soon as there are changes again.
@@ -115,6 +121,28 @@ export class GitViewState {
   select(selection: GitSelection): void {
     this.chosen.set(selection);
     this.diff.set(null);
+  }
+
+  /**
+   * An arrow key in the tree: selects the row above or below the selected
+   * one, in the order listed - the work in progress while it is shown, then
+   * the commits. From a selection that is no row of the tree (a stash, a
+   * commit not loaded) there is no row above or below.
+   */
+  stepSelection(step: 1 | -1): void {
+    const rows: GitSelection[] = [
+      ...(this.wipVisible() ? [{ kind: "wip" as const }] : []),
+      ...this.repository.commits().map((commit) => ({ kind: "commit" as const, sha: commit.sha })),
+    ];
+    const selection = this.selection();
+    const current = rows.findIndex((row) =>
+      row.kind === "commit"
+        ? selection.kind !== "wip" && row.sha === selection.sha
+        : selection.kind === "wip",
+    );
+    if (current === -1) return;
+    const next = nextStop(rows, current, step);
+    if (next) this.select(next);
   }
 
   /** Select a commit and bring it into view in the graph. */

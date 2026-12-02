@@ -39,5 +39,3 @@ export const ScrollbarSchema = z.strictObject({
     .optional()
     .describe("How many times faster the terminal scrolls while you hold Alt."),
 });
-
-export type Scrollbar = z.infer<typeof ScrollbarSchema>;

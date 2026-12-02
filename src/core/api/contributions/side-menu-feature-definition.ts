@@ -3,7 +3,7 @@ import { Icon } from "@cogno/shared/ui";
 import { SideMenuFeatureHandleContract } from "./side-menu-feature-handle";
 import { SideMenuFeatureLifecycleContract } from "./side-menu-feature-lifecycle";
 
-export type SideMenuFeatureLifecycleFactory = (
+type SideMenuFeatureLifecycleFactory = (
   injector: Injector,
   sideMenuFeatureHandle: SideMenuFeatureHandleContract,
 ) => SideMenuFeatureLifecycleContract;

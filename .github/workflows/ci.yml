@@ -31,8 +31,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # lint (biome, architecture, generated files), typecheck and vitest
-      - run: pnpm check
+      # lint (biome, architecture, fallow, generated files), typecheck and vitest
+      - run: pnpm verify:web
 
   backend:
     name: Rust tests (${{ matrix.os }})

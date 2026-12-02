@@ -1,6 +1,6 @@
 import { AgentStatus } from "../../agent-status";
 
-export type CursorHookEntry = { readonly eventName: string; readonly status: AgentStatus };
+type CursorHookEntry = { readonly eventName: string; readonly status: AgentStatus };
 
 type CursorHook = {
   command: string;

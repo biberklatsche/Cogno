@@ -6,7 +6,7 @@
  * endings, so a resolution writes the file back byte for byte as chosen.
  */
 
-export type GitConflict = {
+type GitConflict = {
   readonly kind: "conflict";
   readonly ours: string;
   readonly theirs: string;
@@ -110,7 +110,7 @@ export function conflictsOf(segments: ReadonlyArray<GitConflictSegment>): GitCon
   return segments.filter((segment): segment is GitConflict => segment.kind === "conflict");
 }
 
-export type GitConflictResolution = {
+type GitConflictResolution = {
   readonly text: string;
   /** Where each conflict's taken text starts in `text`, for jumping to it. */
   readonly starts: ReadonlyArray<number>;

@@ -34,7 +34,7 @@ export function unwrapZod(schema: z.ZodType | undefined): z.ZodType | undefined 
 }
 
 /** The `.meta()` of a schema and of the wrappers around it; an outer wrapper wins. */
-export function zodMeta(schema: z.ZodType | undefined): Readonly<Record<string, unknown>> {
+function zodMeta(schema: z.ZodType | undefined): Readonly<Record<string, unknown>> {
   const layers: Record<string, unknown>[] = [];
   let current = schema;
   for (let guard = 0; guard < 10 && current; guard++) {

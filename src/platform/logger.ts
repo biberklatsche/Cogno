@@ -7,7 +7,7 @@ import {
   warn as tauriWarn,
 } from "@tauri-apps/plugin-log";
 
-export interface LogOptions extends TauriLogOptions {}
+interface LogOptions extends TauriLogOptions {}
 
 let loggerInitialization: Promise<void> | undefined;
 

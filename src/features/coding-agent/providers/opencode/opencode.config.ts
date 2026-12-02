@@ -1,7 +1,7 @@
 import { AgentStatus } from "../../agent-status";
 import { CODING_AGENT_HOOK_COMMAND } from "../_shared/hook-command";
 
-export type OpenCodeEventEntry = { readonly eventName: string; readonly status: AgentStatus };
+type OpenCodeEventEntry = { readonly eventName: string; readonly status: AgentStatus };
 
 /**
  * What the plugin reports. Most are events of `ctx.event.subscribe()`

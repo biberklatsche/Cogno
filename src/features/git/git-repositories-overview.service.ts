@@ -35,7 +35,7 @@ export type GitRepositoryTile = Omit<TerminalRepository, "terminalId"> & {
 };
 
 /** A tab of a tile, and the tile's terminals in it: a choice of the tab goes to one of them. */
-export type GitRepositoryTab = TerminalPlacement & {
+type GitRepositoryTab = TerminalPlacement & {
   readonly terminalIds: ReadonlyArray<TerminalId>;
 };
 

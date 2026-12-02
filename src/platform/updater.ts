@@ -3,11 +3,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Observable } from "rxjs";
 import { fromTauriListener } from "./tauri-listener";
+import { listenInThisWindow } from "./window-events";
 
 const UPDATER_STATE_EVENT = "updater-state";
 const UPDATER_ANNOUNCEMENT_EVENT = "updater-announcement";
 
-export type UpdaterPhase =
+type UpdaterPhase =
   | "idle"
   | "checking"
   | "upToDate"
@@ -41,7 +42,7 @@ export class Updater {
    * only in the window Rust picked for it (the focused one).
    */
   readonly announcement$: Observable<UpdaterState> = fromTauriListener<UpdaterState>((emit) =>
-    listen<UpdaterState>(UPDATER_ANNOUNCEMENT_EVENT, ({ payload }) => emit(payload)),
+    listenInThisWindow<UpdaterState>(UPDATER_ANNOUNCEMENT_EVENT, emit),
   );
 
   /**

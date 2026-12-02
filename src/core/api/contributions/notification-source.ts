@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** A further key of an event, next to `enabled`: its schema and its default, as the file spells it. */
-export interface NotificationEventSettingContract {
+interface NotificationEventSettingContract {
   readonly schema: z.ZodType;
   readonly default: string;
 }
@@ -12,7 +12,7 @@ export interface NotificationEventSettingContract {
  * off by default - a user switches on what they want to hear about.
  * `settings` are the event's own further keys under the same path.
  */
-export interface NotificationEventContract {
+interface NotificationEventContract {
   readonly id: string;
   /** What the settings page shows: "Agent becomes ready". */
   readonly label: string;

@@ -4,7 +4,7 @@
  * lines can be staged, unstaged or discarded without touching the rest.
  */
 
-export type GitHunkLineKind = "context" | "add" | "del";
+type GitHunkLineKind = "context" | "add" | "del";
 
 export type GitHunkLine = {
   readonly kind: GitHunkLineKind;

@@ -67,7 +67,7 @@ export const baseConfigSchemaShape = {
     .describe("Local HTTP server used by the CLI."),
 } satisfies z.ZodRawShape;
 
-export const ConfigSchema = z
+const ConfigSchema = z
   .object({
     ...baseConfigSchemaShape,
   })

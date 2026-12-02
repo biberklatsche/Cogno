@@ -27,5 +27,3 @@ export const CursorSchema = z.strictObject({
     .optional()
     .describe("Alt+click moves the shell cursor to the clicked position."),
 });
-
-export type Cursor = z.infer<typeof CursorSchema>;

@@ -32,13 +32,13 @@ export type SettingRow = {
   readonly searchText: string;
 };
 
-export type DescriptionPart = { readonly text: string; readonly code: boolean };
+type DescriptionPart = { readonly text: string; readonly code: boolean };
 
 /**
  * Rows that stand together: those of the innermost named group they share, or
  * the rows that stand in no named group.
  */
-export type SettingBlock = {
+type SettingBlock = {
   /** The key of its first row. */
   readonly key: string;
   /** Above the block: the section while searching, then each group of groups it opens. */
@@ -60,9 +60,9 @@ export type SettingsView = {
   readonly terms: ReadonlyArray<string>;
 };
 
-export type TextPiece = { readonly text: string; readonly hit: boolean };
+type TextPiece = { readonly text: string; readonly hit: boolean };
 
-export type SettingHeading = {
+type SettingHeading = {
   readonly key: string;
   readonly title: string;
   readonly description?: string;

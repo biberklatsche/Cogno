@@ -5,7 +5,7 @@ import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-lis
 import { WorkspaceHostApplicationService } from "@cogno/core/workbench/workspace/workspace-host-application.service";
 import { Subscription } from "rxjs";
 
-export interface NotificationTargetRuntime {
+interface NotificationTargetRuntime {
   readonly workspaceId: string;
   readonly tabId: string;
   readonly terminalId?: string;

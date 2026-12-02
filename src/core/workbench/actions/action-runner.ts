@@ -5,7 +5,7 @@ import { ActionNameRegistry } from "./action-name-registry";
 import { toKnownCoreAction } from "./catalog";
 
 /** The three-stage outcome of running an action by name (CLI/HTTP). */
-export type ActionRunStatus = "unknown" | "inactive" | "dispatched";
+type ActionRunStatus = "unknown" | "inactive" | "dispatched";
 
 /**
  * Classifies and runs a catalogue action requested by name from outside the app

@@ -6,7 +6,7 @@ import { FeatureModeContract } from "@cogno/shared/domain";
  * A feature's runtime status (ARCHITECTURE.md 6.1). `failed` means registering
  * its contributions threw; it stays failed until the app restarts.
  */
-export type FeatureRuntimeStatus = "inactive" | "active" | "failed";
+type FeatureRuntimeStatus = "inactive" | "active" | "failed";
 
 /**
  * Where a feature's contributions are announced and withdrawn. The consumers

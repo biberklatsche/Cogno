@@ -3,6 +3,7 @@ import {
   SideMenuFeatureHandleContract,
   SideMenuFeatureLifecycleContract,
 } from "@cogno/core/api/contributions";
+import { GitArrowKeys } from "./git-arrow-keys.service";
 import { GitRepositoriesOverviewService } from "./git-repositories-overview.service";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitViewState } from "./git-view-state.service";
@@ -13,6 +14,7 @@ export class GitSideMenuLifecycle {
     private readonly repository: GitRepositoryService,
     private readonly overview: GitRepositoriesOverviewService,
     private readonly view: GitViewState,
+    private readonly arrowKeys: GitArrowKeys,
   ) {}
 
   create(sideMenuFeatureHandle: SideMenuFeatureHandleContract): SideMenuFeatureLifecycleContract {
@@ -36,6 +38,13 @@ export class GitSideMenuLifecycle {
           else if (this.view.diff()) this.view.closeDiff();
           else sideMenuFeatureHandle.dismiss();
         });
+        // The arrow keys walk the tree and the files, but only where they
+        // are the panel's: a field keeps its own.
+        sideMenuFeatureHandle.registerKeybindListener(
+          GitArrowKeys.keys,
+          (event) => this.arrowKeys.press(event),
+          (event) => this.arrowKeys.takes(event),
+        );
       },
     };
   }

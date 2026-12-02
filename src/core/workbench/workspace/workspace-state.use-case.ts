@@ -2,26 +2,26 @@ import { GridConfig, TabConfig } from "@cogno/core/workbench/grid-layout";
 import { WorkspaceConfiguration, WorkspaceState } from "./workspace.model";
 import { defaultWorkspaceIdContract } from "./workspace-entry";
 
-export interface WorkspaceActivationPlan {
+interface WorkspaceActivationPlan {
   readonly shouldRestoreRuntime: boolean;
   readonly workspaceList: WorkspaceState[];
   readonly workspaceToActivate?: WorkspaceState;
 }
 
-export interface WorkspaceClosePlan {
+interface WorkspaceClosePlan {
   /** Unset when there was nothing to close: unknown, the default or not open. */
   readonly closedWorkspace?: WorkspaceState;
   readonly workspaceList: WorkspaceState[];
   readonly workspaceToActivateId?: string;
 }
 
-export interface WorkspaceDeletePlan {
+interface WorkspaceDeletePlan {
   readonly deletedWorkspace?: WorkspaceState;
   readonly workspaceList: WorkspaceState[];
   readonly workspaceToActivateId?: string;
 }
 
-export interface WorkspaceUpsertPlan {
+interface WorkspaceUpsertPlan {
   readonly wasExisting: boolean;
   readonly workspaceEntry?: WorkspaceState;
   readonly workspaceList: WorkspaceState[];

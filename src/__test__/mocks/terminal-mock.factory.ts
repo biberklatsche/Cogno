@@ -1,7 +1,7 @@
 import type { IBuffer, IBufferCell, IBufferLine, Terminal } from "@xterm/xterm";
 import { vi } from "vitest";
 
-export interface TerminalMockOptions {
+interface TerminalMockOptions {
   cursorX?: number;
   cursorY?: number;
   viewportY?: number;
@@ -20,7 +20,7 @@ export interface TerminalMockOptions {
   onRender?: (callback: (event: { start: number; end: number }) => void) => { dispose: () => void };
 }
 
-export interface BufferMockOptions {
+interface BufferMockOptions {
   cursorX?: number;
   cursorY?: number;
   viewportY?: number;
@@ -28,7 +28,7 @@ export interface BufferMockOptions {
   length?: number;
 }
 
-export interface CellMockOptions {
+interface CellMockOptions {
   width?: number;
   isCombined?: boolean;
 }
@@ -195,9 +195,5 @@ export class TerminalMockFactory {
       isBgDefault: () => true,
       isAttributeDefault: () => true,
     } as unknown as IBufferCell;
-  }
-
-  static createLineWithContent(content: string, _cursorPosition?: number): IBufferLine {
-    return TerminalMockFactory.createLine(content);
   }
 }

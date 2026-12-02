@@ -3,7 +3,7 @@ import { Fs } from "@cogno/platform/fs";
 import { Paths } from "@cogno/platform/path";
 import { BackendOsContract, ShellTypeContract } from "@cogno/shared/domain";
 
-export type ShellHistoryEntry = {
+type ShellHistoryEntry = {
   command: string;
   timestamp: number;
 };

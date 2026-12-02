@@ -1,7 +1,7 @@
 import { Injectable } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
 
-export interface HttpServerConfig {
+interface HttpServerConfig {
   enabled: boolean;
   port: number;
   autoNextPort: boolean;

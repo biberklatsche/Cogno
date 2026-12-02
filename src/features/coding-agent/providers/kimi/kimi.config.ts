@@ -1,7 +1,7 @@
 import { AgentStatus } from "../../agent-status";
 import { CLAUDE_STYLE_HOOK_EVENT } from "../_shared/hook-events";
 
-export type KimiHookEntry = { readonly eventName: string; readonly status: AgentStatus };
+type KimiHookEntry = { readonly eventName: string; readonly status: AgentStatus };
 
 type KimiHook = {
   event: string;

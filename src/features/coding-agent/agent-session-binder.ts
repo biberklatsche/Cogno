@@ -7,13 +7,13 @@ import type { TerminalProcess } from "@cogno/core/api/terminal-processes-port";
 const START_TIME_TOLERANCE_MS = 60_000;
 
 /** What is known about a session that has no terminal yet. */
-export type UnboundSession = {
+type UnboundSession = {
   readonly cwd?: string;
   /** Unix milliseconds of the session's first event. */
   readonly firstSeenAt: number;
 };
 
-export type BindingResult =
+type BindingResult =
   /** Exactly one terminal runs the agent in the session's folder. */
   | { readonly kind: "bound"; readonly terminalId: string }
   /**

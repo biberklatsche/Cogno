@@ -3,7 +3,7 @@ import { DragPreviewService } from "./drag-preview.service";
 /** How far the pointer has to travel from the press before it counts as a drag. */
 const DRAG_START_DISTANCE_IN_PIXELS = 4;
 
-export interface PointerDragHandlers {
+interface PointerDragHandlers {
   /** Asked on every pointer move; while it answers false the move is ignored. */
   isActive?(): boolean;
   /** The pointer crossed the threshold: the press turned into a drag. */

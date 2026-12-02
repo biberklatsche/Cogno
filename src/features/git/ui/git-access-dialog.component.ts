@@ -7,19 +7,26 @@ import {
   signal,
   WritableSignal,
 } from "@angular/core";
-import { ClipboardAccess, Opener } from "@cogno/platform";
+import { ClipboardAccess, Opener, SignInProvider } from "@cogno/platform";
 import { DIALOG_DATA, DialogRef } from "@cogno/shared/ui";
 import { accessOptions, accessSummary } from "../hosts/git-host-access";
 import {
+  browserSignIn,
   GIT_HOSTS,
   GitAccessOption,
   GitAccessSituation,
   GitHostId,
+  gitHost,
   isGitHostId,
 } from "../hosts/git-hosts";
+import { GitSignInComponent } from "./git-sign-in.component";
 
 export type GitAccessDialogData = {
   readonly situation: GitAccessSituation;
+  /** The origin git asks credentials for at this remote; null where it asks for none, as over ssh. */
+  readonly origin: string | null;
+  /** Git just reported the credential it used for the host as rejected. */
+  readonly rejected: boolean;
   /** The host is nobody's: the person says what is behind it, and it is remembered. */
   readonly askProvider: boolean;
   readonly onProvider: (provider: GitHostId) => void;
@@ -35,6 +42,7 @@ export type GitAccessDialogData = {
 @Component({
   selector: "app-git-access-dialog",
   standalone: true,
+  imports: [GitSignInComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="access">
@@ -48,7 +56,25 @@ export type GitAccessDialogData = {
           </select>
         </label>
       }
-      <p class="summary">{{ summary() }}</p>
+      @if (data.rejected) {
+        <p class="refusal">{{ situation().host }} rejected the credentials git used.</p>
+      }
+      @if (signIn(); as signIn) {
+        <section class="option">
+          <h3 class="title">Sign in in the browser</h3>
+          <p class="detail">
+            Cogno signs in to {{ hostLabel() }}, keeps the token in your system's keychain and hands
+            it to git - in this panel and in the terminal alike.
+          </p>
+          <app-git-sign-in
+            [origin]="signIn.origin"
+            [label]="hostLabel()"
+            [provider]="signIn.provider"
+          ></app-git-sign-in>
+        </section>
+      } @else {
+        <p class="summary">{{ summary() }}</p>
+      }
       @for (option of options(); track option.title) {
         <section class="option">
           <h3 class="title">{{ option.title }}</h3>
@@ -160,7 +186,7 @@ export type GitAccessDialogData = {
         font-size: 0.9em;
       }
       .refusal {
-        color: var(--error-color, inherit);
+        color: var(--color-red);
       }
     `,
   ],
@@ -170,6 +196,9 @@ export class GitAccessDialogComponent {
   readonly situation: WritableSignal<GitAccessSituation>;
   readonly summary: Signal<string>;
   readonly options: Signal<ReadonlyArray<GitAccessOption>>;
+  /** How Cogno signs in to this host itself, and under which origin; null where it does not. */
+  readonly signIn: Signal<{ readonly origin: string; readonly provider: SignInProvider } | null>;
+  readonly hostLabel: Signal<string>;
   /** Why the last command did not reach the terminal. */
   readonly refusal = signal<string | null>(null);
 
@@ -182,6 +211,13 @@ export class GitAccessDialogComponent {
     this.situation = signal(data.situation);
     this.summary = computed(() => accessSummary(this.situation()));
     this.options = computed(() => accessOptions(this.situation()));
+    this.signIn = computed(() => {
+      const { provider, host } = this.situation();
+      const origin = data.origin;
+      const signIn = browserSignIn(gitHost(provider), host, origin);
+      return origin && signIn ? { origin, provider: signIn } : null;
+    });
+    this.hostLabel = computed(() => gitHost(this.situation().provider).label);
   }
 
   chooseProvider(value: string): void {

@@ -34,7 +34,7 @@ export interface IRenderer {
   setVisible(visible: boolean): void;
 }
 
-export interface WebglGivenUp {
+interface WebglGivenUp {
   readonly reason: "unavailable" | "lost";
   readonly error: unknown;
 }

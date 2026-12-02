@@ -14,5 +14,3 @@ export const SelectionSchema = z.strictObject({
     .optional()
     .describe("Right-click selects the word under the pointer."),
 });
-
-export type Selection = z.infer<typeof SelectionSchema>;

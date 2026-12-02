@@ -10,7 +10,7 @@ export type ActionDefinition = {
 };
 export type ShortcutDefinition = { shortcut: string; steps: string[] };
 
-export type KeybindDefinition = {
+type KeybindDefinition = {
   actionDefinition: ActionDefinition;
   shortcutDefinition: ShortcutDefinition;
 };

@@ -20,7 +20,7 @@ export const HIDDEN_UNPARSED_BUDGET_BYTES = 16 * 1024 * 1024;
  * turning these into notifications, panes or activity indicators is session
  * and workbench work (ARCHITECTURE.md 2.1).
  */
-export type PtyHandlerListener = {
+type PtyHandlerListener = {
   /** The shell process is up; nothing has been parsed yet. */
   readonly onSpawned?: () => void;
   /** The shell could not be started. */

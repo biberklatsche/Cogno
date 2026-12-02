@@ -3,10 +3,13 @@ import {
   Component,
   computed,
   ElementRef,
+  effect,
   OnDestroy,
   signal,
+  viewChild,
 } from "@angular/core";
 import { IconComponent } from "@cogno/shared/ui";
+import { GitArrowKeys } from "./git-arrow-keys.service";
 import { GitOperationsService } from "./git-operations.service";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitUiActions } from "./git-ui-actions.service";
@@ -305,6 +308,9 @@ export class GitSideComponent implements OnDestroy {
       : `${what} - resolved, ready to continue`;
   });
 
+  private readonly commitPanel = viewChild(GitCommitPanelComponent);
+  private readonly wipPanel = viewChild(GitWipPanelComponent);
+
   private readonly resizeObserver: ResizeObserver;
   private readonly resizing = new PointerResize<GitSidePanel>();
   /** How wide the dragged panel may get before the middle falls below its minimum. */
@@ -316,7 +322,10 @@ export class GitSideComponent implements OnDestroy {
     readonly actions: GitUiActions,
     readonly view: GitViewState,
     private readonly host: ElementRef<HTMLElement>,
+    private readonly arrowKeys: GitArrowKeys,
   ) {
+    // The arrow keys reach the files through whichever panel lists them.
+    effect(() => this.arrowKeys.walkFilesWith(this.commitPanel() ?? this.wipPanel() ?? null));
     this.resizeObserver = new ResizeObserver(([entry]) => {
       const narrow = (entry?.contentRect.width ?? 0) < NARROW_WIDTH_PX;
       if (narrow === this.narrow()) return;
@@ -328,6 +337,7 @@ export class GitSideComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.arrowKeys.walkFilesWith(null);
     this.resizeObserver.disconnect();
   }
 

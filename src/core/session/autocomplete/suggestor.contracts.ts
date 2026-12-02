@@ -21,7 +21,7 @@ export type AutocompleteSuggestionContract = {
   liveCollapsedFrom?: string[];
 };
 
-export type BaseAutocompleteQueryContextContract = {
+type BaseAutocompleteQueryContextContract = {
   beforeCursor: string;
   inputText: string;
   cursorIndex: number;
@@ -36,7 +36,7 @@ export type CdAutocompleteQueryContextContract = BaseAutocompleteQueryContextCon
   fragment: string;
 };
 
-export type CommandAutocompleteQueryContextContract = BaseAutocompleteQueryContextContract & {
+type CommandAutocompleteQueryContextContract = BaseAutocompleteQueryContextContract & {
   mode: "command";
   query: string;
 };
@@ -44,8 +44,6 @@ export type CommandAutocompleteQueryContextContract = BaseAutocompleteQueryConte
 export type AutocompleteQueryContextContract =
   | CdAutocompleteQueryContextContract
   | CommandAutocompleteQueryContextContract;
-
-export type QueryContext = AutocompleteQueryContextContract;
 
 export interface TerminalAutocompleteSuggestorContract {
   readonly id: string;

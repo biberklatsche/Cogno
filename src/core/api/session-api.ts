@@ -10,7 +10,7 @@ import { SessionInsertResult, SessionRunRequest, SessionRunResult } from "./sess
  * is no longer the live session or the context is unknown/remote - the same
  * guard as `run` (ARCHITECTURE.md 3).
  */
-export interface BoundSessionFs {
+interface BoundSessionFs {
   readTextFile(path: string): Promise<string>;
   normalizePath(path: string): string;
   /** `path`, in Cogno's form or as the operating system names it, as the session's shell writes it. */
