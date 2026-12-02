@@ -34,6 +34,12 @@ export class LinkHandler implements ITerminalHandler {
   private static readonly URL_PATTERN = /\bhttps?:\/\/[^\s<>"'`]+/gi;
   private static readonly PATH_PATTERN =
     /(?:[A-Za-z]:(?:\\|\/)[^\s<>"'`]+|(?:\\\\|\/\/)[^\s<>"'`]+|\/[A-Za-z]:(?:\/[^\n<>"'`]+)+|\/[^\s<>"'`]+|(?:\.\.?(?:\\|\/))[^\s<>"'`]+|(?:[^/\\\s<>"'`:()[\]{},;=]+(?:[\\/][^\s<>"'`:()[\]{},;=]+)+))/g;
+  /**
+   * Where in the file a compiler or grep points: `(213,13)`, `(213):`, `:213:13`. It
+   * ends the path. A lone `(1)` without a colon stays: copies of files are named so.
+   */
+  private static readonly POSITION_PATTERN =
+    /(?:\(\d+[,-][\d,-]*\)|\(\d+\)(?=:)|:\d+(?::\d+)?)(?=:|[.,;!?)\]]*$)/;
   /** A path with spaces is only recognisable by its quotes. */
   private static readonly QUOTED_PATTERN = /(["'`])([^"'`]*\s[^"'`]*)\1/g;
   /**
@@ -291,7 +297,7 @@ export class LinkHandler implements ITerminalHandler {
   private collect(pattern: RegExp, lineText: string, kind: "url" | "path"): LinkMatch[] {
     const out: LinkMatch[] = [];
     for (const raw of lineText.matchAll(pattern)) {
-      const token = raw[0];
+      const token = kind === "path" ? this.withoutPosition(raw[0]) : raw[0];
       const start = raw.index ?? -1;
       if (start < 0) continue;
       const cleaned = this.trimToken(token);
@@ -304,6 +310,11 @@ export class LinkHandler implements ITerminalHandler {
       });
     }
     return out;
+  }
+
+  private withoutPosition(token: string): string {
+    const position = token.search(LinkHandler.POSITION_PATTERN);
+    return position < 0 ? token : token.slice(0, position);
   }
 
   private trimToken(token: string): { text: string; leadingTrim: number; trailingTrim: number } {
