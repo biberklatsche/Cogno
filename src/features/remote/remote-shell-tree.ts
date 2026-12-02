@@ -63,16 +63,21 @@ function underHost(host: RemoteHost, shells: HostShells | undefined): RemoteTree
     case "failed":
       return [failureNode(host.id, host.failure?.message ?? "Could not connect.")];
   }
+  return underConnectedHost(host.id, shells);
+}
+
+/** What stands under a host that is reached: its shells, or why there are none. */
+function underConnectedHost(host: string, shells: HostShells | undefined): RemoteTreeNode[] {
   if (!shells || shells.status === "loading") {
-    return [statusNode(host.id, "Looking for shells...")];
+    return [statusNode(host, "Looking for shells...")];
   }
   if (shells.status === "failed") {
-    return [failureNode(host.id, shells.reason)];
+    return [failureNode(host, shells.reason)];
   }
   if (shells.shells.length === 0) {
-    return [statusNode(host.id, "No shells are running.")];
+    return [statusNode(host, "No shells are running.")];
   }
-  return workspaceNodes(host.id, shells.shells);
+  return workspaceNodes(host, shells.shells);
 }
 
 /**

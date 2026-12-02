@@ -409,7 +409,47 @@ export class SessionHost {
       }),
     );
 
-    const listener: PtyHandlerListener = {
+    this.ptyHandler = new PtyHandler(terminalId, this.pty, spawnProfile, {
+      mode: running ? "attach" : "spawn",
+      listener: this.ptyListener(spawnProfile),
+    });
+    // A restored session defers the shell spawn to its first attach: the saved
+    // scrollback must be written into an open, final-sized terminal before the
+    // shell (ConPTY on Windows especially) paints, so it paints below the
+    // scrollback, not over it.
+    if (!this._pendingRestore) {
+      this.disposables.push(this.renderer.register(this.ptyHandler));
+    }
+
+    this.focusHandler = new FocusHandler((focused) => this.onFocusChanged(focused));
+    this.disposables.push(this.renderer.register(new TerminalTitleHandler(this.model)));
+    this.disposables.push(
+      this.renderer.register(new TerminalNotificationHandler(this.model, this.machine)),
+    );
+    this.disposables.push(
+      this.renderer.register(new FullScreenAppHandler(this.model, this.machine)),
+    );
+    this.disposables.push(this.renderer.register(this.focusHandler));
+    const selectionHandler = new SelectionHandler(this.machine);
+    this.selectionHandler = selectionHandler;
+    this.disposables.push(this.renderer.register(selectionHandler));
+    this.searchHandler = new TerminalSearchHandler(this.model, this.configService);
+    this.disposables.push(this.renderer.register(this.searchHandler));
+    this.disposables.push(this.renderer.register(new CursorHandler(this.machine)));
+    this.disposables.push(this.renderer.register(new ScrollStateHandler(this.machine)));
+    this.disposables.push(
+      this.renderer.register(new LinkHandler(this.clipboard, this.model, this.opener, this.os)),
+    );
+    this.disposables.push(
+      this.renderer.register(new ResumeLinkHandler(this.clipboard, this.pty, this.os)),
+    );
+
+    this.registerCommandLine(shellProfile, selectionHandler);
+  }
+
+  /** What the session does with what its shell's start and end report. */
+  private ptyListener(spawnProfile: ShellProfile): PtyHandlerListener {
+    return {
       onSpawned: (mode) => {
         this.setRuntime({ status: "running" });
         // A shell that already runs made its handshake long ago; the host
@@ -434,40 +474,13 @@ export class SessionHost {
       },
       onOutput: () => this.hostFacts.next({ type: "outputReceived" }),
     };
-    this.ptyHandler = new PtyHandler(terminalId, this.pty, spawnProfile, {
-      mode: running ? "attach" : "spawn",
-      listener,
-    });
-    // A restored session defers the shell spawn to its first attach: the saved
-    // scrollback must be written into an open, final-sized terminal before the
-    // shell (ConPTY on Windows especially) paints, so it paints below the
-    // scrollback, not over it.
-    if (!this._pendingRestore) {
-      this.disposables.push(this.renderer.register(this.ptyHandler));
-    }
+  }
 
-    this.focusHandler = new FocusHandler((focused) => this.onFocusChanged(focused));
-    this.disposables.push(this.renderer.register(new TerminalTitleHandler(this.model)));
-    this.disposables.push(
-      this.renderer.register(new TerminalNotificationHandler(this.model, this.machine)),
-    );
-    this.disposables.push(
-      this.renderer.register(new FullScreenAppHandler(this.model, this.machine)),
-    );
-    this.disposables.push(this.renderer.register(this.focusHandler));
-    this.selectionHandler = new SelectionHandler(this.machine);
-    this.disposables.push(this.renderer.register(this.selectionHandler));
-    this.searchHandler = new TerminalSearchHandler(this.model, this.configService);
-    this.disposables.push(this.renderer.register(this.searchHandler));
-    this.disposables.push(this.renderer.register(new CursorHandler(this.machine)));
-    this.disposables.push(this.renderer.register(new ScrollStateHandler(this.machine)));
-    this.disposables.push(
-      this.renderer.register(new LinkHandler(this.clipboard, this.model, this.opener, this.os)),
-    );
-    this.disposables.push(
-      this.renderer.register(new ResumeLinkHandler(this.clipboard, this.pty, this.os)),
-    );
-
+  /** Wires what reads and writes the command line: clipboard, input, editor. */
+  private registerCommandLine(
+    shellProfile: ShellProfile,
+    selectionHandler: SelectionHandler,
+  ): void {
     const shellDefinition = shellProfile.enable_shell_integration
       ? shellDefinitions.find(
           (definition) => definition.support.shellType === shellProfile.shell_type,
@@ -495,7 +508,7 @@ export class SessionHost {
       this.model,
       this.pty,
       this.configService,
-      this.selectionHandler,
+      selectionHandler,
       commandLineBuffer,
       inputWriter,
     );

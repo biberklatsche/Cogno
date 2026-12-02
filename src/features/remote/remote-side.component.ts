@@ -21,6 +21,14 @@ type OpenForm = { readonly kind: "pair" } | { readonly kind: "host"; readonly ho
 /** What the button next to a remote does. */
 type NextStep = "connect" | "cancel" | "disconnect" | "remove";
 
+/** How the button of each step reads. */
+const STEP_BUTTONS: Record<NextStep, { readonly label: string; readonly tooltip: string }> = {
+  connect: { label: "Connect", tooltip: "" },
+  cancel: { label: "Cancel", tooltip: "" },
+  disconnect: { label: "Disconnect", tooltip: "Its shells run on; the ones shown here close" },
+  remove: { label: "Remove", tooltip: "" },
+};
+
 /** What the action buttons of a line said. */
 type RowAction = "copy" | "edit" | "delete";
 
@@ -95,46 +103,15 @@ type RowAction = "copy" | "edit" | "delete";
                   class="row-action"
                   (onEvent)="onHostAction($event, node.host)"
                 ></app-copy-edit-delete>
-                @switch (nextStep(node.host)) {
-                  @case ("disconnect") {
-                    <button
-                      type="button"
-                      class="button text-button"
-                      appTooltip="Its shells run on; the ones shown here close"
-                      (click)="panel.disconnect(node.host.id)"
-                    >
-                      Disconnect
-                    </button>
-                  }
-                  @case ("cancel") {
-                    <button
-                      type="button"
-                      class="button text-button"
-                      (click)="panel.disconnect(node.host.id)"
-                    >
-                      Cancel
-                    </button>
-                  }
-                  @case ("connect") {
-                    <button
-                      type="button"
-                      class="button text-button"
-                      (click)="panel.connect(node.host.id)"
-                    >
-                      Connect
-                    </button>
-                  }
-                  @case ("remove") {
-                    <!-- The other machine removed the pairing: nothing reaches it any more. -->
-                    <button
-                      type="button"
-                      class="button text-button"
-                      (click)="panel.removeHost(node.host)"
-                    >
-                      Remove
-                    </button>
-                  }
-                }
+                @let step = nextStep(node.host);
+                <button
+                  type="button"
+                  class="button text-button"
+                  [appTooltip]="stepButtons[step].tooltip"
+                  (click)="take(step, node.host)"
+                >
+                  {{ stepButtons[step].label }}
+                </button>
               </div>
             }
             @case ("workspace") {
@@ -372,6 +349,7 @@ type RowAction = "copy" | "edit" | "delete";
 export class RemoteSideComponent {
   readonly failure = this.panel.failure;
   readonly form = signal<OpenForm | null>(null);
+  protected readonly stepButtons = STEP_BUTTONS;
 
   /** The tree the panel shows: the hosts with what runs on them. */
   readonly nodes = computed(() => hostNodes(this.panel.hosts(), this.panel.shells()));
@@ -402,6 +380,20 @@ export class RemoteSideComponent {
         return host.failure?.worthRetrying === false ? "remove" : "connect";
       default:
         return "connect";
+    }
+  }
+
+  protected take(step: NextStep, host: RemoteHost): void {
+    switch (step) {
+      case "connect":
+        this.panel.connect(host.id);
+        break;
+      case "remove":
+        // The other machine removed the pairing: nothing reaches it any more.
+        void this.panel.removeHost(host);
+        break;
+      default:
+        void this.panel.disconnect(host.id);
     }
   }
 
