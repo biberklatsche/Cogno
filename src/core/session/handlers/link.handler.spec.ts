@@ -272,6 +272,36 @@ describe("LinkHandler", () => {
     vi.mocked(terminal.buffer.active.getLine).mockImplementation((row: number) => lines[row]);
   }
 
+  describe("positions in a file", () => {
+    it.each([
+      ["C:\\src\\Key.cs(213,13): error CS0023", "C:\\src\\Key.cs"],
+      ["C:\\src\\Key.cs(213): error", "C:\\src\\Key.cs"],
+      ["C:\\src\\Key.cs(213,13,213,20): error", "C:\\src\\Key.cs"],
+      ["C:\\src\\key.ts:213:13 - error TS2304", "C:\\src\\key.ts"],
+      ["C:\\src\\key.ts:213:const key = 1;", "C:\\src\\key.ts"],
+      ["at run (C:\\src\\key.ts:213:13)", "C:\\src\\key.ts"],
+      ["C:\\src\\copy(1).txt", "C:\\src\\copy(1).txt"],
+      ["C:\\src\\point(1,2).txt", "C:\\src\\point(1,2).txt"],
+    ])("links the file in %s", (text, path) => {
+      createScenario("PowerShell", "windows", "C:\\work");
+      vi.mocked(terminal.buffer.active.getLine).mockReturnValue(
+        TerminalMockFactory.createLine(text),
+      );
+
+      let links: any[] | undefined;
+      provider.provideLinks(1, (result: any[] | undefined) => {
+        links = result;
+      });
+
+      const start = text.indexOf(path) + 1;
+      expect(links?.[0].text).toBe(path);
+      expect(links?.[0].range.start.x).toBe(start);
+      expect(links?.[0].range.end.x).toBe(start + path.length - 1);
+      links?.[0].activate(new MouseEvent("click", { ctrlKey: true }), links?.[0].text);
+      expect(openPathSpy).toHaveBeenCalledWith(path);
+    });
+  });
+
   describe("quoted paths", () => {
     it("links a quoted path with spaces without its quotes", () => {
       createScenario("PowerShell", "windows", "C:\\work");
