@@ -25,8 +25,8 @@ function outline(nodes: readonly RemoteTreeNode[]): unknown[] {
     const name =
       node.kind === "host"
         ? node.host.name
-        : node.kind === "shell"
-          ? node.shell.terminalId
+        : node.kind === "shells" && node.children.length === 0
+          ? node.shells[0]?.terminalId
           : node.kind === "status"
             ? `(${node.text})`
             : node.name;
@@ -71,7 +71,7 @@ describe("hostNodes", () => {
     );
 
     expect(outline(nodes)).toEqual([
-      "off",
+      ["off", ["(Click to connect)"]],
       ["dialing", ["(Connecting to dialing...)"]],
       ["refused", ["(Permission denied)"]],
       ["asking", ["(Looking for shells...)"]],
@@ -82,7 +82,7 @@ describe("hostNodes", () => {
     expect(nodes[3]?.children[0]).toMatchObject({ kind: "status", failure: false });
   });
 
-  it("puts shells into workspace and tab, in the order they come", () => {
+  it("puts shells under workspace and tab in the order they come; a tab is one line", () => {
     const nodes = treeOf(
       shell("t3", { workspace: named("Site"), tab: titled("dev") }),
       shell("t1", { workspace: named("Cogno"), tab: titled("build") }),
@@ -91,20 +91,14 @@ describe("hostNodes", () => {
     );
 
     expect(outline(nodes)).toEqual([
-      [
-        "office",
-        [
-          ["Site", [["dev", ["t3"]]]],
-          [
-            "Cogno",
-            [
-              ["build", ["t1", "t2"]],
-              ["agent", ["t4"]],
-            ],
-          ],
-        ],
-      ],
+      ["office", ["Site", "t3", "Cogno", ["build", ["t1", "t2"]], "t4"]],
     ]);
+    // A click on the tab shows all of it.
+    expect(nodes[0]?.children[3]).toMatchObject({
+      kind: "shells",
+      host: "office",
+      shells: [{ terminalId: "t1" }, { terminalId: "t2" }],
+    });
   });
 
   it("tells workspaces and tabs of the same name apart", () => {
@@ -114,54 +108,23 @@ describe("hostNodes", () => {
       shell("t3", { workspace: named("Cogno", "b"), tab: titled("zsh", "z") }),
     );
 
-    expect(outline(nodes)).toEqual([
-      [
-        "office",
-        [
-          [
-            "Cogno",
-            [
-              ["zsh", ["t1"]],
-              ["zsh", ["t2"]],
-            ],
-          ],
-          ["Cogno", [["zsh", ["t3"]]]],
-        ],
-      ],
-    ]);
+    expect(outline(nodes)).toEqual([["office", ["Cogno", "t1", "t2", "Cogno", "t3"]]]);
   });
 
-  it("names each shell and knows its host", () => {
-    const shellNode = treeOf(shell("t1", { workspace: named("Cogno"), title: "vim" }))[0]
-      ?.children[0]?.children[0];
-
-    expect(shellNode).toMatchObject({ kind: "shell", host: "office", name: "vim" });
-  });
-
-  it("puts shells without a tab under their workspace, and without one under 'No workspace'", () => {
-    const nodes = treeOf(
-      shell("t1", { workspace: named("Cogno"), tab: titled("build") }),
-      shell("t2", { workspace: named("Cogno") }),
+  it("calls a tab by its title, and a shell without a tab by its own", () => {
+    const [officeNode] = treeOf(
+      shell("t1", { workspace: named("Cogno"), tab: titled("editor"), title: "vim" }),
+      shell("t2", { workspace: named("Cogno"), title: "htop" }),
       shell("t3"),
     );
 
-    expect(outline(nodes)).toEqual([
-      [
-        "office",
-        [
-          ["Cogno", [["build", ["t1"]], "t2"]],
-          ["No workspace", ["t3"]],
-        ],
-      ],
+    expect(officeNode?.children.map((node) => ("name" in node ? node.name : node.kind))).toEqual([
+      "Cogno",
+      "editor",
+      "htop",
+      "No workspace",
+      "t3",
     ]);
-  });
-
-  it("leaves a shell in its workspace that nothing shows right now", () => {
-    const nodes = treeOf(
-      shell("t1", { workspace: named("Cogno"), tab: titled("build"), shown: "nowhere" }),
-    );
-
-    expect(outline(nodes)).toEqual([["office", [["Cogno", [["build", ["t1"]]]]]]]);
   });
 
   it("tells every line from every other, also the same names on two hosts", () => {
@@ -187,6 +150,6 @@ describe("hostNodes", () => {
     collect(nodes);
 
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toHaveLength(8);
+    expect(keys).toHaveLength(6);
   });
 });

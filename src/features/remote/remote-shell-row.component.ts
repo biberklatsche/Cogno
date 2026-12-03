@@ -6,7 +6,7 @@ import { RemotePanelService } from "./remote-panel.service";
 /** What the action buttons of the line said. */
 type RowAction = "copy" | "edit" | "delete";
 
-/** A shell of a remote in the panel's tree: a click shows it in this window. */
+/** A tab of a remote in the panel's tree, or a shell of it: a click shows it in this window. */
 @Component({
   selector: "app-remote-shell-row",
   standalone: true,
@@ -16,16 +16,20 @@ type RowAction = "copy" | "edit" | "delete";
     <button
       type="button"
       class="shell"
-      [appTooltip]="shell.directory ?? ''"
-      (click)="panel.show(host, shell)"
+      [appTooltip]="tooltip()"
+      (click)="panel.show(host, shells)"
     >
-      <app-icon class="shell-icon" name="mdiConsole"></app-icon>
+      <app-icon
+        class="shell-icon"
+        [name]="shells.length > 1 ? 'mdiViewSplitVertical' : 'mdiConsole'"
+      ></app-icon>
       <span class="name">{{ name }}</span>
+      <span class="detail">{{ detail() }}</span>
       @if (shownWhere(); as where) {
-        <span class="shown" [class.this-window]="shell.shown === 'thisWindow'">{{ where }}</span>
+        <span class="shown" [class.elsewhere]="elsewhere()">{{ where }}</span>
       }
     </button>
-    @if (shell.shown === "nowhere") {
+    @if (shells.length === 1 && shells[0].shown === "nowhere") {
       <!-- Ends the shell and what runs in it; asks once more. -->
       <app-copy-edit-delete
         class="row-action"
@@ -68,7 +72,7 @@ type RowAction = "copy" | "edit" | "delete";
     }
 
     .name {
-      flex: 1;
+      flex: 0 1 auto;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -76,18 +80,29 @@ type RowAction = "copy" | "edit" | "delete";
       text-align: left;
     }
 
+    .detail {
+      flex: 1 1 0;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: left;
+      font-size: 0.8rem;
+      opacity: 0.55;
+    }
+
     .shown {
       flex: none;
       font-size: 0.75rem;
       padding: 0 6px;
       border-radius: 999px;
-      color: var(--color-yellow);
-      background: color-mix(in srgb, var(--color-yellow) 14%, transparent);
+      background: color-mix(in srgb, var(--foreground-color) 10%, transparent);
     }
 
-    .shown.this-window {
-      color: inherit;
-      background: color-mix(in srgb, var(--foreground-color) 10%, transparent);
+    /* A click takes it from there. */
+    .shown.elsewhere {
+      color: var(--color-yellow);
+      background: color-mix(in srgb, var(--color-yellow) 14%, transparent);
     }
 
     .row-action {
@@ -102,29 +117,44 @@ type RowAction = "copy" | "edit" | "delete";
   `,
 })
 export class RemoteShellRowComponent {
-  /** The id of the machine the shell runs on. */
+  /** The id of the machine the shells run on. */
   @Input({ required: true }) host!: string;
-  @Input({ required: true }) shell!: RemoteShell;
-  /** What the shell is called in the tree. */
+  /** One shell, or all of a tab. */
+  @Input({ required: true }) shells!: readonly RemoteShell[];
+  /** What the line is called in the tree. */
   @Input({ required: true }) name!: string;
 
   constructor(protected readonly panel: RemotePanelService) {}
 
-  /** Where the shell is shown right now, in words; none for one nothing shows. */
+  protected detail(): string {
+    return this.shells.length > 1
+      ? `${this.shells.length} shells`
+      : (this.shells[0].directory ?? "");
+  }
+
+  protected elsewhere(): RemoteShell | undefined {
+    return this.shells.find(({ shown }) => shown === "otherCogno");
+  }
+
+  /**
+   * Where the shells are shown right now, in words, where that says
+   * something: not for those only their own Cogno shows, or nothing.
+   */
   protected shownWhere(): string | undefined {
-    switch (this.shell.shown) {
-      case "thisWindow":
-        return "This window";
-      case "otherWindow":
-        return "Other window";
-      case "otherCogno":
-        return `On ${this.shell.shownBy ?? "another Cogno"}`;
-      default:
-        return undefined;
-    }
+    const elsewhere = this.elsewhere();
+    if (elsewhere) return `on ${elsewhere.shownBy ?? "another Cogno"}`;
+    if (this.shells.some(({ shown }) => shown === "thisWindow")) return "here";
+    if (this.shells.some(({ shown }) => shown === "otherWindow")) return "other window";
+    return undefined;
+  }
+
+  protected tooltip(): string {
+    const elsewhere = this.elsewhere();
+    if (elsewhere) return `A click takes it over from ${elsewhere.shownBy ?? "another Cogno"}`;
+    return this.detail();
   }
 
   protected onAction(action: RowAction): void {
-    if (action === "delete") void this.panel.end(this.host, this.shell);
+    if (action === "delete") void this.panel.end(this.host, this.shells[0]);
   }
 }

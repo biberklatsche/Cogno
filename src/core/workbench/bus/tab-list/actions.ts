@@ -1,5 +1,5 @@
 import { ActionBase } from "@cogno/core/workbench/bus/message-base";
-import { TabId } from "@cogno/core/workbench/grid-layout";
+import { PaneConfig, TabId } from "@cogno/core/workbench/grid-layout";
 import { TerminalId } from "@cogno/shared/domain";
 
 export type SelectTabAction = ActionBase<"SelectTab", TabId>;
@@ -21,5 +21,7 @@ export type CreateTabAction = ActionBase<
      * shows it. Without, a pane that finds its shell shown elsewhere says so.
      */
     takeOver?: boolean;
+    /** The tab's panes, when it opens with more than one. */
+    panes?: PaneConfig;
   }
 >;

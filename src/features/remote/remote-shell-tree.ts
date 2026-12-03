@@ -1,21 +1,22 @@
 import { HostShells, RemoteHost, RemoteShell } from "@cogno/core/api/remote-shells-port";
 
 /**
- * A line of the panel's tree: a host, under it its workspaces, their tabs
- * and the shells - or a line that says why there is nothing to show yet.
+ * A line of the panel's tree: a host, under it a heading per workspace and
+ * the tabs - with their shells under them, where there are several - or a
+ * line that says why there is nothing to show yet.
  */
 export type RemoteTreeNode = {
   readonly key: string;
   readonly children: readonly RemoteTreeNode[];
 } & (
   | { readonly kind: "host"; readonly host: RemoteHost }
-  | { readonly kind: "workspace" | "tab"; readonly name: string }
+  | { readonly kind: "workspace"; readonly name: string }
   | {
-      readonly kind: "shell";
-      /** The id of the machine the shell runs on. */
+      /** One shell, or all of a tab. */
+      readonly kind: "shells";
+      /** The id of the machine they run on. */
       readonly host: string;
-      readonly shell: RemoteShell;
-      /** What the shell is called in the tree. */
+      readonly shells: readonly RemoteShell[];
       readonly name: string;
     }
   | { readonly kind: "status"; readonly text: string; readonly failure: boolean }
@@ -51,7 +52,7 @@ export function hostNodes(
 function underHost(host: RemoteHost, shells: HostShells | undefined): RemoteTreeNode[] {
   switch (host.connection) {
     case "disconnected":
-      return [];
+      return [statusNode(host.id, "Click to connect")];
     case "connecting":
       return [statusNode(host.id, `Connecting to ${host.name}...`)];
     case "failed":
@@ -75,41 +76,48 @@ function underConnectedHost(host: string, shells: HostShells | undefined): Remot
 }
 
 /**
- * A host's shells under workspace and tab, in the order they come: the one
- * of the Cogno they belong to. A shell that said no tab stands under its
- * workspace directly. A shell that nothing shows right now stays where it
- * was: its Cogno let it go.
+ * A host's shells by workspace and tab, in the order they come: the one of
+ * the Cogno they belong to. A shell that said no tab has a line of its own.
+ * A shell that nothing shows right now stays where it was: its Cogno let it
+ * go.
  */
 function workspaceNodes(host: string, shells: readonly RemoteShell[]): RemoteTreeNode[] {
-  return grouped(shells, (shell) => shell.workspace?.id).map(([workspaceId, inWorkspace]) => ({
-    kind: "workspace",
-    key: keyOf("workspace", host, workspaceId),
-    name: inWorkspace[0]?.workspace?.name ?? UNNAMED_WORKSPACE,
-    children: grouped(inWorkspace, (shell) => shell.tab?.id).flatMap(
-      ([tabId, inTab]): RemoteTreeNode[] =>
-        tabId === undefined
-          ? shellNodes(host, inTab)
-          : [
-              {
-                kind: "tab",
-                key: keyOf("tab", host, workspaceId, tabId),
-                name: inTab[0]?.tab?.title || inTab.map(shellName).join(", "),
-                children: shellNodes(host, inTab),
-              },
-            ],
+  return grouped(shells, (shell) => shell.workspace?.id).flatMap(([workspaceId, inWorkspace]) => [
+    {
+      kind: "workspace",
+      key: keyOf("workspace", host, workspaceId),
+      name: inWorkspace[0]?.workspace?.name ?? UNNAMED_WORKSPACE,
+      children: [],
+    },
+    ...grouped(inWorkspace, (shell) => shell.tab?.id).flatMap(([tabId, inTab]) =>
+      tabId === undefined
+        ? inTab.map((shell) => shellNode(host, shell))
+        : [tabNode(host, keyOf("tab", host, workspaceId, tabId), inTab)],
     ),
-  }));
+  ]);
 }
 
-function shellNodes(host: string, shells: readonly RemoteShell[]): RemoteTreeNode[] {
-  return shells.map((shell) => ({
-    kind: "shell",
+/** A tab: one line, whose shells stand under it where there are several. */
+function tabNode(host: string, key: string, shells: readonly RemoteShell[]): RemoteTreeNode {
+  return {
+    kind: "shells",
+    key,
+    host,
+    shells,
+    name: shells[0]?.tab?.title || shells.map(shellName).join(", "),
+    children: shells.length > 1 ? shells.map((shell) => shellNode(host, shell)) : [],
+  };
+}
+
+function shellNode(host: string, shell: RemoteShell): RemoteTreeNode {
+  return {
+    kind: "shells",
     key: keyOf("shell", host, shell.terminalId),
     host,
-    shell,
+    shells: [shell],
     name: shellName(shell),
     children: [],
-  }));
+  };
 }
 
 /** A line that says how far getting the host's shells is. */

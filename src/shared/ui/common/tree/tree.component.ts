@@ -67,7 +67,7 @@ export class TreeDetailDirective<T> {
  * It is a list that folds, not an ARIA tree: each line keeps its own buttons
  * in the tab order, and the arrow says whether its branch is open.
  *
- * Every branch is open at first. A node keeps its state by its key, so the
+ * Every branch is open at first, unless `closedAtFirst` says otherwise. A node keeps its state by its key, so the
  * tree can be rebuilt from new data without folding or opening anything.
  */
 @Component({
@@ -196,20 +196,24 @@ export class TreeComponent<T> {
   @ContentChild(TreeDetailDirective, { read: TemplateRef })
   protected detailTemplate?: TemplateRef<TreeRowContext<T>>;
 
-  private readonly collapsed = signal<ReadonlySet<string | number>>(new Set());
+  /** The branches that are closed until they are opened. */
+  @Input() closedAtFirst: (node: T) => boolean = () => false;
+
+  /** The branches that are not as they were at first. */
+  private readonly toggled = signal<ReadonlySet<string | number>>(new Set());
 
   protected hasChildren(node: T): boolean {
     return this.childrenOf(node).length > 0;
   }
 
   protected isOpen(node: T): boolean {
-    return this.expandAll || !this.collapsed().has(this.keyOf(node));
+    return this.expandAll || this.toggled().has(this.keyOf(node)) === this.closedAtFirst(node);
   }
 
   protected toggle(node: T): void {
     const key = this.keyOf(node);
-    this.collapsed.update((collapsed) => {
-      const next = new Set(collapsed);
+    this.toggled.update((toggled) => {
+      const next = new Set(toggled);
       if (!next.delete(key)) next.add(key);
       return next;
     });

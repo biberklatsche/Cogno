@@ -201,6 +201,9 @@ pub enum Attached {
     /// To another client, by the name it gave itself (`ClientHello::name`).
     OtherClient {
         by: Option<String>,
+        /// Whether it is the one the session belongs to: its own Cogno.
+        #[serde(default)]
+        owner: bool,
     },
     /// What a later version says and this one does not know.
     #[serde(other)]
@@ -837,10 +840,11 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&Attached::OtherClient {
-                by: Some("laptop".into())
+                by: Some("laptop".into()),
+                owner: false
             })
             .unwrap(),
-            r#"{"to":"otherClient","by":"laptop"}"#
+            r#"{"to":"otherClient","by":"laptop","owner":false}"#
         );
     }
 }

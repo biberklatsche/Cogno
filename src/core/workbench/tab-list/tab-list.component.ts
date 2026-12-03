@@ -20,6 +20,7 @@ import { ColorSelectComponent } from "@cogno/core/workbench/color/color-select.c
 import { DragPreviewService } from "@cogno/core/workbench/drag-preview/drag-preview.service";
 import { trackPointerDrag } from "@cogno/core/workbench/drag-preview/pointer-drag";
 import { StackId, TabId } from "@cogno/core/workbench/grid-layout";
+import { MachineNames } from "@cogno/core/workbench/hosts/machine-names.service";
 import { IdCreator } from "@cogno/core/workbench/id-creator";
 import {
   flatTabs,
@@ -72,6 +73,7 @@ export class TabListComponent implements OnDestroy {
 
   private readonly animationCountCache = new Map<string, Observable<number>>();
   private readonly stackBusyCache = new Map<string, Observable<TabId | undefined>>();
+  private readonly machinesCache = new Map<TabId, Observable<string>>();
 
   readonly slots: Signal<TabList>;
   readonly showRename: Signal<TabId | StackId | undefined>;
@@ -100,6 +102,7 @@ export class TabListComponent implements OnDestroy {
     private menu: ContextMenuOverlayService,
     private dragPreviewService: DragPreviewService,
     readonly busyIndicatorService: BusyIndicatorService,
+    private readonly machineNames: MachineNames,
   ) {
     this.slots = toSignal(this.tabListService.slots$, { initialValue: [] });
     this.showRename = this.tabListService.showRename$;
@@ -119,6 +122,9 @@ export class TabListComponent implements OnDestroy {
       ]);
       for (const key of this.animationCountCache.keys()) {
         if (!currentKeys.has(key)) this.animationCountCache.delete(key);
+      }
+      for (const key of this.machinesCache.keys()) {
+        if (!currentKeys.has(key)) this.machinesCache.delete(key);
       }
       for (const key of this.stackBusyCache.keys()) {
         if (!currentKeys.has(key)) this.stackBusyCache.delete(key);
@@ -195,6 +201,16 @@ export class TabListComponent implements OnDestroy {
       this.animationCountCache.set(tabId, obs);
     }
     return obs;
+  }
+
+  /** The other machines the tab's shells run on; empty for this one. */
+  getTabMachines$(tabId: TabId): Observable<string> {
+    let names = this.machinesCache.get(tabId);
+    if (!names) {
+      names = this.machineNames.forTab$(tabId);
+      this.machinesCache.set(tabId, names);
+    }
+    return names;
   }
 
   /**

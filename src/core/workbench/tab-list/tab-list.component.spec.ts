@@ -40,6 +40,7 @@ describe("TabListComponent", () => {
           TestBed.inject(ContextMenuOverlayService),
           TestBed.inject(DragPreviewService),
           TestBed.inject(BusyIndicatorService),
+          { forTab$: vi.fn() } as never,
         ),
     );
   }

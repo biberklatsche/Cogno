@@ -12,7 +12,7 @@ type Node = { name: string; children?: Node[] };
   standalone: true,
   imports: [TreeComponent, TreeRowDirective, TreeDetailDirective],
   template: `
-    <app-tree [nodes]="nodes()" [childrenOf]="childrenOf" [keyOf]="keyOf" [expandAll]="expandAll()">
+    <app-tree [nodes]="nodes()" [childrenOf]="childrenOf" [keyOf]="keyOf" [expandAll]="expandAll()" [closedAtFirst]="closedAtFirst()">
       <ng-template appTreeRow [appTreeRowOf]="nodes()" let-node let-open="open" let-toggle="toggle">
         <button class="name" [attr.data-open]="open" (click)="toggle()">
           {{ node.name }}
@@ -32,6 +32,7 @@ class HostComponent {
     { name: "README.md" },
   ]);
   readonly expandAll = signal(false);
+  readonly closedAtFirst = signal<(node: Node) => boolean>(() => false);
   readonly childrenOf = (node: Node) => node.children ?? [];
   readonly keyOf = (node: Node) => node.name;
 }
@@ -63,6 +64,16 @@ describe("TreeComponent", () => {
   it("shows every node at first, each line as the caller draws it", () => {
     expect(names()).toEqual(["src", "app", "main.ts", "README.md"]);
     expect(element.querySelector(".detail")?.textContent).toBe("3 files");
+  });
+
+  it("keeps a branch closed that is closed at first, until it is opened", async () => {
+    fixture.componentInstance.closedAtFirst.set((node) => node.name === "app");
+    await fixture.whenStable();
+    expect(names()).toEqual(["src", "app", "README.md"]);
+
+    arrowOf("app")?.click();
+    await fixture.whenStable();
+    expect(names()).toEqual(["src", "app", "main.ts", "README.md"]);
   });
 
   it("gives an arrow only to a node that has something under it, and says if it is open", () => {

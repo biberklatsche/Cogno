@@ -2,7 +2,11 @@ import { ChangeDetectionStrategy, Component, computed, signal } from "@angular/c
 import { RemoteHost } from "@cogno/core/api/remote-shells-port";
 import { Opener } from "@cogno/platform";
 import {
-  CopyEditDeleteComponent,
+  ConfirmDialogComponent,
+  ConfirmDialogData,
+  ContextMenuItem,
+  ContextMenuOverlayService,
+  DialogService,
   IconComponent,
   TooltipDirective,
   TreeComponent,
@@ -19,25 +23,14 @@ const DOCUMENTATION_URL = "https://cogno.rocks/docs/remote-hosts/";
 /** The form that is open: one to pair with a machine, or one to rename `host`. */
 type OpenForm = { readonly kind: "pair" } | { readonly kind: "host"; readonly host: RemoteHost };
 
-/** What the button next to a remote does. */
-type NextStep = "connect" | "cancel" | "disconnect" | "remove";
-
-/** How the button of each step reads. */
-const STEP_BUTTONS: Record<NextStep, { readonly label: string; readonly tooltip: string }> = {
-  connect: { label: "Connect", tooltip: "" },
-  cancel: { label: "Cancel", tooltip: "" },
-  disconnect: { label: "Disconnect", tooltip: "Its shells run on; the ones shown here close" },
-  remove: { label: "Remove", tooltip: "" },
-};
-
-/** What the action buttons of a line said. */
-type RowAction = "copy" | "edit" | "delete";
+/** How wide the question is, and how wide at most in a narrow window. */
+const DIALOG_WIDTH = "32rem";
+const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
 
 @Component({
   selector: "app-remote-side",
   standalone: true,
   imports: [
-    CopyEditDeleteComponent,
     IconComponent,
     RemoteHostFormComponent,
     RemotePairFormComponent,
@@ -97,52 +90,48 @@ type RowAction = "copy" | "edit" | "delete";
           </div>
         }
 
-        <!-- Host, workspace, tab, shell. -->
-        <app-tree class="hosts" [nodes]="nodes()" [childrenOf]="childrenOf" [keyOf]="keyOf">
+        <!-- Host, its tabs by workspace, and the shells of a tab with several. -->
+        <app-tree
+          class="hosts"
+          [nodes]="nodes()"
+          [childrenOf]="childrenOf"
+          [keyOf]="keyOf"
+          [closedAtFirst]="closedAtFirst"
+        >
           <ng-template appTreeRow [appTreeRowOf]="nodes()" let-node let-toggle="toggle" let-open="open">
             @switch (node.kind) {
               @case ("host") {
                 <div class="host-row">
-                  <span class="connection" [class]="node.host.connection"></span>
-                  <span class="name">{{ node.host.name }}</span>
-                  <!-- Removing asks once more, as everywhere in the side panels. -->
-                  <app-copy-edit-delete
-                    class="row-action"
-                    (onEvent)="onHostAction($event, node.host)"
-                  ></app-copy-edit-delete>
-                  @let step = nextStep(node.host);
                   <button
                     type="button"
-                    class="button text-button"
-                    [appTooltip]="stepButtons[step].tooltip"
-                    (click)="take(step, node.host)"
+                    class="host-name"
+                    [attr.aria-expanded]="open"
+                    (click)="onHost(node.host, toggle)"
                   >
-                    {{ stepButtons[step].label }}
+                    <span class="connection" [class]="node.host.connection"></span>
+                    <span class="name">{{ node.host.name }}</span>
+                  </button>
+                  <button
+                    #menuButton
+                    type="button"
+                    class="button icon-button"
+                    appTooltip="More"
+                    (click)="openMenu(node.host, menuButton)"
+                  >
+                    <app-icon name="mdiDotsHorizontal"></app-icon>
                   </button>
                 </div>
               }
               @case ("workspace") {
-                <button
-                  type="button"
-                  class="branch workspace-name"
-                  [attr.aria-expanded]="open"
-                  (click)="toggle()"
-                >
-                  {{ node.name }}
-                </button>
-              }
-              @case ("tab") {
-                <button type="button" class="branch" [attr.aria-expanded]="open" (click)="toggle()">
-                  {{ node.name }}
-                </button>
+                <span class="workspace-name">{{ node.name }}</span>
               }
               @case ("status") {
                 <div class="status" [class.failure]="node.failure">{{ node.text }}</div>
               }
-              @case ("shell") {
+              @case ("shells") {
                 <app-remote-shell-row
                   [host]="node.host"
-                  [shell]="node.shell"
+                  [shells]="node.shells"
                   [name]="node.name"
                 ></app-remote-shell-row>
               }
@@ -213,8 +202,20 @@ type RowAction = "copy" | "edit" | "delete";
       min-height: 26px;
     }
 
-    .host-row > .name {
+    .host-name {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
       font-weight: 600;
+      text-align: left;
+      padding: 2px 0;
+      cursor: pointer;
     }
 
     .name {
@@ -247,39 +248,12 @@ type RowAction = "copy" | "edit" | "delete";
       background: var(--color-red);
     }
 
-    .text-button {
-      flex: none;
-      padding: 1px 8px;
-      font-size: 0.85rem;
-    }
-
-    .row-action {
-      flex: none;
-      visibility: hidden;
-    }
-
-    .host-row:hover > .row-action,
-    .host-row:focus-within > .row-action {
-      visibility: visible;
-    }
-
-    /* A workspace or a tab: its name opens and closes what is under it. */
-    button.branch {
-      flex: 1;
+    .workspace-name {
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      text-align: left;
-      border: 0;
-      background: transparent;
-      color: inherit;
-      font: inherit;
-      padding: 2px 0;
-      cursor: pointer;
-    }
-
-    button.branch.workspace-name {
+      padding-top: 6px;
       font-size: 0.85rem;
       opacity: 0.7;
     }
@@ -288,7 +262,6 @@ type RowAction = "copy" | "edit" | "delete";
 export class RemoteSideComponent {
   readonly failure = this.panel.failure;
   readonly form = signal<OpenForm | null>(null);
-  protected readonly stepButtons = STEP_BUTTONS;
   /** What the open form is called, above it. */
   protected readonly formTitle = computed(() => {
     const open = this.form();
@@ -299,10 +272,14 @@ export class RemoteSideComponent {
   readonly nodes = computed(() => hostNodes(this.panel.hosts(), this.panel.shells()));
   readonly childrenOf = (node: RemoteTreeNode): readonly RemoteTreeNode[] => node.children;
   readonly keyOf = (node: RemoteTreeNode): string => node.key;
+  /** A tab is one line until its shells are asked for. */
+  readonly closedAtFirst = (node: RemoteTreeNode): boolean => node.kind === "shells";
 
   constructor(
     protected readonly panel: RemotePanelService,
     private readonly opener: Opener,
+    private readonly menu: ContextMenuOverlayService,
+    private readonly dialogs: DialogService,
   ) {}
 
   openDocumentation(): void {
@@ -313,37 +290,53 @@ export class RemoteSideComponent {
     this.form.set({ kind: "host", host });
   }
 
-  protected nextStep(host: RemoteHost): NextStep {
-    switch (host.connection) {
-      case "connected":
-        return "disconnect";
-      case "connecting":
-        return "cancel";
-      case "failed":
-        // It fails for good only when it is not paired any more.
-        return host.failure?.worthRetrying === false ? "remove" : "connect";
-      default:
-        return "connect";
-    }
+  /** A click on a machine connects it; on one that is connected, it folds its shells. */
+  protected onHost(host: RemoteHost, toggle: () => void): void {
+    if (host.connection === "connected") toggle();
+    else if (this.canConnect(host)) this.panel.connect(host.id);
   }
 
-  protected take(step: NextStep, host: RemoteHost): void {
-    switch (step) {
-      case "connect":
-        this.panel.connect(host.id);
-        break;
-      case "remove":
-        // The other machine removed the pairing: nothing reaches it any more.
-        void this.panel.removeHost(host);
-        break;
-      default:
-        void this.panel.disconnect(host.id);
-    }
+  /** Not a machine that is not paired any more: connecting fails for good. */
+  private canConnect(host: RemoteHost): boolean {
+    if (host.connection === "failed") return host.failure?.worthRetrying !== false;
+    return host.connection === "disconnected";
   }
 
-  /** Removing a remote asks once more, as everywhere in the side panels. */
-  protected onHostAction(action: RowAction, host: RemoteHost): void {
-    if (action === "edit") this.edit(host);
-    if (action === "delete") void this.panel.removeHost(host);
+  protected openMenu(host: RemoteHost, button: HTMLElement): void {
+    this.menu.openAtElement(
+      button,
+      { items: this.menuOf(host) },
+      { horizontalAlign: "right", toggle: true },
+    );
+  }
+
+  protected menuOf(host: RemoteHost): ContextMenuItem[] {
+    return [
+      ...this.connectionItems(host),
+      { label: "Rename", action: () => this.edit(host) },
+      { label: "Remove", action: () => void this.remove(host) },
+    ];
+  }
+
+  private connectionItems(host: RemoteHost): ContextMenuItem[] {
+    const hangUp = () => void this.panel.disconnect(host.id);
+    if (host.connection === "connected") return [{ label: "Disconnect", action: hangUp }];
+    if (host.connection === "connecting") return [{ label: "Cancel", action: hangUp }];
+    if (!this.canConnect(host)) return [];
+    return [{ label: "Connect", action: () => this.panel.connect(host.id) }];
+  }
+
+  private async remove(host: RemoteHost): Promise<void> {
+    const dialog = this.dialogs.open<ConfirmDialogData, boolean>(ConfirmDialogComponent, {
+      title: "Remote",
+      data: {
+        message: `Remove ${host.name}? To reach it again, the two machines have to be paired anew.`,
+        confirmLabel: "Remove",
+        cancelLabel: "Cancel",
+      },
+      width: DIALOG_WIDTH,
+      maxWidth: DIALOG_MAX_WIDTH,
+    });
+    if (await dialog.result) await this.panel.removeHost(host);
   }
 }

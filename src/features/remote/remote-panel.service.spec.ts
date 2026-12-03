@@ -64,8 +64,8 @@ describe("RemotePanelService", () => {
   });
 
   it("shows and ends a shell", async () => {
-    await service.show("office", shell("t1"));
-    expect(port.show).toHaveBeenCalledWith("office", "t1");
+    await service.show("office", [shell("t1"), shell("t2")]);
+    expect(port.show).toHaveBeenCalledWith("office", ["t1", "t2"]);
 
     await service.end("office", shell("t1"));
     expect(port.end).toHaveBeenCalledWith("office", "t1");

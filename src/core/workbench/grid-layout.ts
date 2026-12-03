@@ -50,6 +50,16 @@ export type TabStackConfig = PersistedTabStackConfigurationContract;
 export type GridConfig = PersistedGridConfigurationContract;
 export type PaneConfig = PersistedPaneConfigurationContract;
 
+/** The shells of a tab's panes, as far as they name one. */
+export function terminalIdsOf(pane: PaneConfig): string[] {
+  if (pane.splitDirection) {
+    return [pane.leftChild, pane.rightChild].flatMap((child) =>
+      child ? terminalIdsOf(child) : [],
+    );
+  }
+  return pane.terminalId ? [pane.terminalId] : [];
+}
+
 /**
  * A pane leaf that does not show the shell it was saved with: it starts a new
  * one on this machine, under `terminalId` or one made up when it opens. What

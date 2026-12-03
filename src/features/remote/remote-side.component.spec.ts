@@ -7,11 +7,11 @@ import { RemoteSideComponent } from "./remote-side.component";
 
 /** The component's own decisions, without its template. */
 class TestableRemoteSide extends RemoteSideComponent {
-  override nextStep(host: RemoteHost) {
-    return super.nextStep(host);
+  override onHost(host: RemoteHost, toggle: () => void): void {
+    super.onHost(host, toggle);
   }
-  override onHostAction(action: "copy" | "edit" | "delete", host: RemoteHost): void {
-    super.onHostAction(action, host);
+  override menuOf(host: RemoteHost) {
+    return super.menuOf(host);
   }
 }
 
@@ -25,7 +25,10 @@ describe("RemoteSideComponent", () => {
     shells: ReturnType<typeof signal<ReadonlyMap<string, HostShells>>>;
     failure: ReturnType<typeof signal<string | undefined>>;
     removeHost: ReturnType<typeof vi.fn>;
+    connect: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
   };
+  let confirmed: boolean;
   let component: TestableRemoteSide;
 
   beforeEach(() => {
@@ -34,33 +37,69 @@ describe("RemoteSideComponent", () => {
       shells: signal<ReadonlyMap<string, HostShells>>(new Map()),
       failure: signal<string | undefined>(undefined),
       removeHost: vi.fn().mockResolvedValue(undefined),
+      connect: vi.fn(),
+      disconnect: vi.fn(),
     };
     component = new TestableRemoteSide(
       panel as unknown as RemotePanelService,
       { openUrl: vi.fn() } as unknown as Opener,
+      {} as never,
+      { open: () => ({ result: Promise.resolve(confirmed) }) } as never,
     );
   });
 
-  it("offers to cancel a connection that is being set up", () => {
-    expect(component.nextStep(office({ connection: "connecting" }))).toBe("cancel");
-    expect(component.nextStep(office({ connection: "connected" }))).toBe("disconnect");
-    expect(component.nextStep(office({ connection: "disconnected" }))).toBe("connect");
+  const labels = (host: RemoteHost) => component.menuOf(host).map(({ label }) => label);
+  const choose = (host: RemoteHost, label: string) =>
+    component
+      .menuOf(host)
+      .find((item) => item.label === label)
+      ?.action?.();
+  const failed = (worthRetrying: boolean) =>
+    office({ connection: "failed", failure: { message: "No", worthRetrying } });
+
+  it("connects a machine with a click, and folds one that is connected", () => {
+    const toggle = vi.fn();
+
+    component.onHost(office({ connection: "disconnected" }), toggle);
+    component.onHost(failed(true), toggle);
+    expect(panel.connect).toHaveBeenCalledTimes(2);
+    expect(toggle).not.toHaveBeenCalled();
+
+    component.onHost(office(), toggle);
+    expect(toggle).toHaveBeenCalledOnce();
+
+    // On its way already, or paired no more: nothing to connect.
+    component.onHost(office({ connection: "connecting" }), toggle);
+    component.onHost(failed(false), toggle);
+    expect(panel.connect).toHaveBeenCalledTimes(2);
+    expect(toggle).toHaveBeenCalledOnce();
   });
 
-  it("offers to connect again where that can help, else to remove a machine no longer paired", () => {
-    const failed = (worthRetrying: boolean) =>
-      office({ connection: "failed", failure: { message: "No", worthRetrying } });
-
-    expect(component.nextStep(failed(true))).toBe("connect");
-    expect(component.nextStep(failed(false))).toBe("remove");
+  it("offers in the menu what can be done with the machine now", () => {
+    expect(labels(office())).toEqual(["Disconnect", "Rename", "Remove"]);
+    expect(labels(office({ connection: "connecting" }))).toEqual(["Cancel", "Rename", "Remove"]);
+    expect(labels(office({ connection: "disconnected" }))).toEqual(["Connect", "Rename", "Remove"]);
+    expect(labels(failed(true))).toEqual(["Connect", "Rename", "Remove"]);
+    expect(labels(failed(false))).toEqual(["Rename", "Remove"]);
   });
 
-  it("opens the form for a host to edit, and removes one to delete", () => {
-    component.onHostAction("edit", office());
+  it("hangs up, and opens the form to rename", () => {
+    choose(office(), "Disconnect");
+    expect(panel.disconnect).toHaveBeenCalledWith("office-id");
+
+    choose(office(), "Rename");
     expect(component.form()).toEqual({ kind: "host", host: office() });
+  });
+
+  it("removes a machine only when that is confirmed", async () => {
+    confirmed = false;
+    choose(office(), "Remove");
+    await Promise.resolve();
+    await Promise.resolve();
     expect(panel.removeHost).not.toHaveBeenCalled();
 
-    component.onHostAction("delete", office());
-    expect(panel.removeHost).toHaveBeenCalledWith(office());
+    confirmed = true;
+    choose(office(), "Remove");
+    await vi.waitFor(() => expect(panel.removeHost).toHaveBeenCalledWith(office()));
   });
 });
