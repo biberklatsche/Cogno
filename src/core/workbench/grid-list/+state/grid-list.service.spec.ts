@@ -53,7 +53,7 @@ describe("GridListService", () => {
 
       bus.publish({
         type: "TabAdded",
-        payload: { tabId, workingDir, isActive: true },
+        payload: { tabId, pane: { workingDir }, isActive: true },
       } as TabAddedEvent);
 
       let grids: Grid[] = [];
@@ -70,7 +70,7 @@ describe("GridListService", () => {
     it("tells the sessions that a tab opened to show a shell here takes it over", () => {
       bus.publish({
         type: "TabAdded",
-        payload: { tabId: "tab-1", isActive: true, terminalId: "t1", host: "office" },
+        payload: { tabId: "tab-1", isActive: true, pane: { terminalId: "t1", host: "office" } },
       } as TabAddedEvent);
       expect(paneSessionManager.takeOverWhenOpened).not.toHaveBeenCalled();
 
@@ -79,8 +79,7 @@ describe("GridListService", () => {
         payload: {
           tabId: "tab-2",
           isActive: true,
-          terminalId: "t2",
-          host: "office",
+          pane: { terminalId: "t2", host: "office" },
           takeOver: true,
         },
       } as TabAddedEvent);
@@ -531,7 +530,7 @@ describe("GridListService", () => {
       const tabId = "tab-1";
       bus.publish({
         type: "TabAdded",
-        payload: { tabId, workingDir: "/home", isActive: true },
+        payload: { tabId, pane: { workingDir: "/home" }, isActive: true },
       } as TabAddedEvent);
 
       const configs = service.getGridConfigs();

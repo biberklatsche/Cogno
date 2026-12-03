@@ -107,14 +107,17 @@ describe("TabListService", () => {
 
       bus.publish({
         type: "CreateTab",
-        payload: { tabId: "remote-tab", terminalId: "t1", host: "office", takeOver: true },
+        payload: {
+          tabId: "remote-tab",
+          pane: { terminalId: "t1", host: "office" },
+          takeOver: true,
+        },
       });
 
       expect(added).toEqual([
         expect.objectContaining({
           tabId: "remote-tab",
-          terminalId: "t1",
-          host: "office",
+          pane: { terminalId: "t1", host: "office" },
           takeOver: true,
         }),
       ]);
@@ -177,7 +180,7 @@ describe("TabListService", () => {
           systemTitle: "Shell",
           activeShellType: "PowerShell",
         }),
-        { shellName: "test" },
+        { pane: { shellName: "test" } },
       );
       expect(event.performed).toBe(true);
       expect(event.defaultPrevented).toBe(true);
@@ -195,7 +198,7 @@ describe("TabListService", () => {
           type: "TabAdded",
           payload: expect.objectContaining({
             tabId: "new-shell-tab",
-            shellName: "test",
+            pane: { shellName: "test" },
           }),
         }),
       );
@@ -213,7 +216,7 @@ describe("TabListService", () => {
           type: "TabAdded",
           payload: expect.objectContaining({
             tabId: "slot-1-tab",
-            shellName: "test",
+            pane: { shellName: "test" },
           }),
         }),
       );

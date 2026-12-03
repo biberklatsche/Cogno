@@ -74,9 +74,9 @@ export class TerminalPlacementAdapterService extends TerminalPlacementPort {
   private onAnotherMachine(terminalId: TerminalId): TerminalPlacement | undefined {
     const host = this.remoteTerminals.hostOf(terminalId);
     if (host === undefined) return undefined;
-    const machine = this.pairing.labelOf(host);
     const said = this.remoteTerminals.sessionOf(host, terminalId)?.placement;
-    if (!said) return { ...workspaceOn(host, machine, undefined), ...tabOf({}), machine };
+    if (!said) return undefined;
+    const machine = this.pairing.labelOf(host);
     return { ...workspaceOn(host, machine, said.workspace ?? undefined), ...tabOf(said), machine };
   }
 }

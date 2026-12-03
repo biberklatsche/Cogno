@@ -34,13 +34,9 @@ export class SessionPlacementPublisher {
     private readonly pty: PtyTransport,
     destroyRef: DestroyRef,
   ) {
-    // Also what is known of other machines: a shell opened there from here is
-    // known as that only once the machine said so.
-    const subscription = merge(
-      this.changed,
-      this.placement.changes$,
-      this.remoteTerminals.sessions$,
-    )
+    // Also with what is known of other machines (part of `changes$`): a shell
+    // opened there from here is known as that only once the machine said so.
+    const subscription = merge(this.changed, this.placement.changes$)
       .pipe(debounceTime(SETTLE_MS))
       .subscribe(() => this.publish());
     subscription.add(this.sessions.changes$.subscribe(() => this.forgetGoneSessions()));

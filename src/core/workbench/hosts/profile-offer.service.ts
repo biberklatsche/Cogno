@@ -6,7 +6,7 @@ import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
 import { INTEGRATION_VERSION } from "@cogno/core/session/shells/shell-integration.writer";
 import { OfferedProfileContract } from "@cogno/platform";
 import { Hosts } from "@cogno/platform/hosts";
-import { distinctUntilChanged, map } from "rxjs";
+import { concatMap, distinctUntilChanged, map } from "rxjs";
 
 type Offer = { readonly profiles: OfferedProfileContract[]; readonly default?: string };
 
@@ -28,7 +28,9 @@ export class ProfileOffer {
         distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
         takeUntilDestroyed(destroyRef),
       )
-      .subscribe((offer) => void this.say(offer));
+      // One after the other: the host keeps what came last.
+      .pipe(concatMap((offer) => this.say(offer)))
+      .subscribe();
   }
 
   private async say(offer: Offer): Promise<void> {

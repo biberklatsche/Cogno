@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
 import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
 import { Hosts } from "@cogno/platform/hosts";
-import { distinctUntilChanged, map } from "rxjs";
+import { concatMap, distinctUntilChanged, map } from "rxjs";
 
 /**
  * Tells this machine's host whether paired machines may follow the agents that
@@ -16,12 +16,14 @@ export class AgentSharing {
       .pipe(
         map(({ remote }) => remote?.share_agents === "on"),
         distinctUntilChanged(),
+        // One after the other: the host keeps what came last.
+        concatMap((on) =>
+          hosts.shareAgents(on).catch((error: unknown) => {
+            ErrorReporter.reportException({ error, handled: true, source: "AgentSharing" });
+          }),
+        ),
         takeUntilDestroyed(destroyRef),
       )
-      .subscribe((on) => {
-        hosts.shareAgents(on).catch((error: unknown) => {
-          ErrorReporter.reportException({ error, handled: true, source: "AgentSharing" });
-        });
-      });
+      .subscribe();
   }
 }

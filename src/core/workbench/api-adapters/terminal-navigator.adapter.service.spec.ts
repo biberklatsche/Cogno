@@ -40,22 +40,18 @@ describe("TerminalNavigatorAdapterService", () => {
     expect(bus.publish).toHaveBeenCalledWith({
       type: "CreateTab",
       payload: expect.objectContaining({
-        shellName: "Git Bash",
-        workingDir: "C:/repo-feature",
+        pane: { shellName: "Git Bash", workingDir: "C:/repo-feature" },
         isActive: true,
       }),
     });
   });
 
-  it("opens the tab on the machine the terminal runs on", async () => {
+  it("opens no tab here for a folder of another machine", async () => {
     const { navigator, gridListService, bus } = navigatorTo();
     gridListService.findHostByTerminalId.mockReturnValue("build-server");
 
-    await navigator.openTabAt("/srv/repo-feature", "terminal-7");
+    await expect(navigator.openTabAt("/srv/repo-feature", "terminal-7")).rejects.toThrow();
 
-    expect(bus.publish).toHaveBeenCalledWith({
-      type: "CreateTab",
-      payload: expect.objectContaining({ host: "build-server", workingDir: "/srv/repo-feature" }),
-    });
+    expect(bus.publish).not.toHaveBeenCalled();
   });
 });

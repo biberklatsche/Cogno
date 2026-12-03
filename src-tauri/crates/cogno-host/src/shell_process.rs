@@ -133,6 +133,19 @@ impl ShellProcess {
         self.master.process_group_leader()
     }
 
+    /// Whether the shell itself is in the terminal's foreground.
+    #[cfg(unix)]
+    pub fn is_in_front(&self) -> bool {
+        let shell = self.pid().and_then(|pid| i32::try_from(pid).ok());
+        shell.is_some() && self.foreground_process_group() == shell
+    }
+
+    /// Windows knows no foreground.
+    #[cfg(windows)]
+    pub fn is_in_front(&self) -> bool {
+        false
+    }
+
     /// Makes the program in the foreground draw its screen again. Setting a
     /// size that did not change tells it nothing, so a client that attaches
     /// to a full-screen program at the session's size would see an empty

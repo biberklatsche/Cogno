@@ -40,12 +40,25 @@ describe("ProfileOffer", () => {
     );
   });
 
-  it("offers none while they are off, also when the config does not say", () => {
+  it("offers the next only when the last has arrived", async () => {
+    let arrived!: () => void;
+    offerProfiles.mockImplementationOnce(() => new Promise<void>((resolve) => (arrived = resolve)));
+    config$.next(config("on"));
+    config$.next(config("off"));
+    expect(offerProfiles).toHaveBeenCalledTimes(1);
+
+    arrived();
+    await vi.waitFor(() => expect(offerProfiles).toHaveBeenCalledTimes(2));
+    expect(offerProfiles).toHaveBeenLastCalledWith([], undefined);
+  });
+
+  it("offers none while they are off, also when the config does not say", async () => {
     config$.next(config(undefined));
     expect(offerProfiles).toHaveBeenLastCalledWith([], undefined);
 
     config$.next(config("on"));
     config$.next(config("off"));
+    await vi.waitFor(() => expect(offerProfiles).toHaveBeenCalledTimes(3));
     expect(offerProfiles).toHaveBeenLastCalledWith([], undefined);
   });
 

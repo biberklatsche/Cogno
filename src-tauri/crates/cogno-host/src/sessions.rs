@@ -401,21 +401,6 @@ impl Sessions {
         Ok(attached.info)
     }
 
-    /// Detaches `client` from a session, which goes on without one. Whoever
-    /// it was taken from is told that it is free again. A client that no
-    /// longer shows it (another took it in the meantime) changes nothing.
-    pub fn detach(&self, client: ClientId, terminal_id: &TerminalId) -> Result<(), HostError> {
-        let shared = self.table().get(terminal_id)?.shared.clone();
-        if let Some((attachment, taken_from)) = shared.detach(client) {
-            attachment.end();
-            if let Some(taken_from) = taken_from {
-                taken_from.tell_handed_back(terminal_id);
-            }
-            self.readers.tell();
-        }
-        Ok(())
-    }
-
     /// Notes where the session sits in the Cogno it belongs to. Whom it
     /// belongs to says so, whoever shows it.
     pub fn place(
@@ -568,23 +553,28 @@ impl Sessions {
         self.readers.tell();
     }
 
-    /// `owner` shows the session no more, if it did.
-    fn let_go(&self, owner: &Owner, terminal_id: &TerminalId) {
-        let shown = self
+    /// `owner` shows the session no more, if it did: it goes on, and whoever it
+    /// was taken from is told that it is free again.
+    pub fn let_go(&self, owner: &Owner, terminal_id: &TerminalId) {
+        let shared = self
             .table()
             .live
             .get(terminal_id)
-            .is_some_and(|session| session.shared.is_shown_by(owner));
-        if shown {
-            let _ = self.detach(owner.client, terminal_id);
+            .map(|session| session.shared.clone());
+        let Some((attachment, taken_from)) = shared.and_then(|shared| shared.detach(owner)) else {
+            return;
+        };
+        attachment.end();
+        if let Some(taken_from) = taken_from {
+            taken_from.tell_handed_back(terminal_id);
         }
+        self.readers.tell();
     }
 
-    /// The client's acknowledgement that it has taken in every piece of
-    /// output up to and including `seq`. Acks for sessions that already
-    /// ended are expected (output was still on its way) and accepted.
-    /// The client has taken in output `seq` of `stream`. With that all that
-    /// was played back to it: the program in the foreground is asked to draw
+    /// The client has taken in every piece of output of `stream` up to and
+    /// including `seq`. Acks for sessions that already ended are expected
+    /// (output was still on its way) and accepted. Once that is all that was
+    /// played back to it, the program in the foreground is asked to draw
     /// again, behind the replay and for the size the client has by now.
     pub fn acknowledge(&self, client: ClientId, terminal_id: &str, stream: StreamId, seq: u32) {
         let shared = self
@@ -716,17 +706,17 @@ impl Sessions {
     /// passes it on to the client that shows that session, if one does: that
     /// client. `None` for a terminal of no session here.
     pub fn take_hook(&self, terminal_id: &str, hook: &AgentHook) -> Option<Option<ClientId>> {
-        let shared = {
+        let (shared, in_front) = {
             let table = self.table();
             match table.live.get(terminal_id) {
-                Some(session) => session.shared.clone(),
+                Some(session) => (session.shared.clone(), !session.shell.is_in_front()),
                 None => {
                     log::debug!(target: "host", "terminal_id={terminal_id}: a hook of no session here");
                     return None;
                 }
             }
         };
-        let attachment = shared.take_hook(hook);
+        let attachment = shared.take_hook(hook, in_front);
         let shown_by = attachment.as_ref().map(|attachment| attachment.client);
         if let Some(attachment) = attachment {
             attachment.send_hook(hook.clone());
@@ -759,17 +749,14 @@ impl Sessions {
             .collect()
     }
 
-    /// The shell is in the foreground of its own terminal.
+    /// The shell is in front again, after another program was.
     #[cfg(unix)]
     fn idle_shells_with_hooks(&self) -> Vec<(TerminalId, Arc<SharedSession>)> {
         self.table()
             .live
             .iter()
             .filter(|(_, session)| {
-                let shell = session.shell.pid().and_then(|pid| i32::try_from(pid).ok());
-                session.shared.has_hooks()
-                    && shell.is_some()
-                    && session.shell.foreground_process_group() == shell
+                session.shared.had_an_agent_in_front() && session.shell.is_in_front()
             })
             .map(|(terminal_id, session)| (terminal_id.clone(), session.shared.clone()))
             .collect()
@@ -960,9 +947,9 @@ fn pump_output(mut reader: Box<dyn Read + Send>, shared: &SharedSession) {
             continue;
         };
         if !attachment.send(&buffer[..read]) {
-            // Detached, taken over, or its client is gone. The piece is
-            // kept, so whoever attaches next gets it.
-            shared.forget(&attachment);
+            // Detached, taken over, or its client is gone - which its
+            // departure takes care of. The piece is kept, so whoever attaches
+            // next gets it.
         }
     }
 }

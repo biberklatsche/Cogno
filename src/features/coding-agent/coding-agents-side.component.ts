@@ -6,6 +6,7 @@ import { groupByWorkspace } from "@cogno/shared/domain";
 import {
   CopyEditDeleteComponent,
   IconComponent,
+  MachineBadgeComponent,
   StatusIndicator,
   StatusIndicatorComponent,
   TabChipComponent,
@@ -57,6 +58,7 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
     TileComponent,
     TabChipComponent,
     WorkspaceGroupComponent,
+    MachineBadgeComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -146,7 +148,7 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
                       [tooltip]="agent.cwd ?? ''"
                     ></app-tab-chip>
                     @if (agent.placement?.machine; as machine) {
-                      <span class="agent-machine">{{ machine }}</span>
+                      <app-machine-badge [name]="machine"></app-machine-badge>
                     }
                   } @else {
                     <span class="agent-folder" [appTooltip]="unplacedTooltip(agent)">
@@ -389,20 +391,6 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
     }
 
     /* A session whose terminal is not settled shows its folder where the tab would be. */
-    /* On which other machine it runs; as on its tab. */
-    .agent-machine {
-      flex: none;
-      max-width: 45%;
-      padding: 0 6px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      border-radius: 999px;
-      font-size: 0.75rem;
-      color: var(--highlight-color);
-      background: color-mix(in srgb, var(--highlight-color) 16%, transparent);
-    }
-
     .agent-folder {
       display: inline-flex;
       align-items: center;

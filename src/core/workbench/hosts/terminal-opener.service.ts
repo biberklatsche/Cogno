@@ -53,7 +53,7 @@ export class TerminalOpener {
       type: "CreateTab",
       payload: {
         tabId: IdCreator.newTabId(),
-        panes: panesOf(host, placed),
+        pane: panesOf(host, placed),
         isActive: true,
         takeOver: true,
       },
@@ -68,7 +68,12 @@ export class TerminalOpener {
     }
     this.bus.publish({
       type: "CreateTab",
-      payload: { tabId: IdCreator.newTabId(), terminalId, isActive: true, takeOver: true },
+      payload: {
+        tabId: IdCreator.newTabId(),
+        pane: { terminalId },
+        isActive: true,
+        takeOver: true,
+      },
     });
   }
 

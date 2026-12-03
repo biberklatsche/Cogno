@@ -7,14 +7,20 @@ import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-
 import { DragPreviewService } from "@cogno/core/workbench/drag-preview/drag-preview.service";
 import { trackPointerDrag } from "@cogno/core/workbench/drag-preview/pointer-drag";
 import { MachineNames } from "@cogno/core/workbench/hosts/machine-names.service";
-import { IconComponent, TooltipDirective } from "@cogno/shared/ui";
+import { IconComponent, MachineBadgeComponent, TooltipDirective } from "@cogno/shared/ui";
 import { switchMap } from "rxjs";
 import { GridListService } from "../+state/grid-list.service";
 
 @Component({
   selector: "app-pane-header",
   standalone: true,
-  imports: [IconComponent, BusyIndicatorComponent, TooltipDirective, ActionKeybindingPipe],
+  imports: [
+    IconComponent,
+    MachineBadgeComponent,
+    BusyIndicatorComponent,
+    TooltipDirective,
+    ActionKeybindingPipe,
+  ],
   template: `
     @if (shouldShow()) {
       <div class="pane-header" (mousedown)="startPaneSwapDrag($event)">
@@ -25,7 +31,7 @@ import { GridListService } from "../+state/grid-list.service";
         }
         <span class="title">{{ title() }}</span>
         @if (machine(); as machine) {
-          <span class="machine">{{ machine }}</span>
+          <app-machine-badge [name]="machine"></app-machine-badge>
         }
         <div class="buttons">
           <button class="button icon-button" type="button" [class.maximized]="isMaximized()"
@@ -71,20 +77,9 @@ import { GridListService } from "../+state/grid-list.service";
       text-overflow: ellipsis;
     }
 
-    /* On which other machine the shell runs. */
-    .machine {
-      flex: none;
+    app-machine-badge {
       max-width: 40%;
       margin-left: 8px;
-      padding: 0 6px;
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-      border-radius: 999px;
-      font-size: 0.75rem;
-      line-height: 17px;
-      color: var(--highlight-color);
-      background: color-mix(in srgb, var(--highlight-color) 16%, transparent);
     }
 
     .busy-indicator {

@@ -21,8 +21,8 @@ export function isWorthRetrying(failure: ConnectFailure): boolean {
  * so is how far each is: this window reads it again whenever the app says
  * it changed, and keeps nothing of its own.
  *
- * Nothing is installed there: Cogno only shows shells that run on the other
- * machine, started by the Cogno there with its own shell integration.
+ * Nothing is installed there: the shells on the other machine are started
+ * by the Cogno there, with its own profiles and shell integration.
  */
 @Injectable({ providedIn: "root" })
 export class RemoteHostsService {

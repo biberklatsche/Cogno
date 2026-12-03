@@ -35,11 +35,13 @@ describe("a shell shown anew, in a real terminal", () => {
   let write: ReturnType<typeof vi.fn>;
   let ack: ReturnType<typeof vi.fn>;
   let onReplayed: ReturnType<typeof vi.fn<() => void>>;
+  let hidden: boolean;
   let handler: PtyHandler;
   let receive: (chunk: PtyChunkContract) => void;
 
   beforeEach(async () => {
     terminal = new Terminal({ cols: NARROW, rows: ROWS, allowProposedApi: true });
+    hidden = false;
     write = vi.fn();
     ack = vi.fn();
     onReplayed = vi.fn<() => void>(() => terminal.resize(NARROW, ROWS));
@@ -58,6 +60,7 @@ describe("a shell shown anew, in a real terminal", () => {
     handler = new PtyHandler("t1", pty, {} as PtyShellProfileContract, {
       mode: "attach",
       listener: { onReplayed },
+      isWindowHidden: () => hidden,
     });
     handler.registerTerminal(terminal);
     await Promise.resolve();
@@ -105,6 +108,17 @@ describe("a shell shown anew, in a real terminal", () => {
 
     expect(handler.isReplaying).toBe(false);
     expect(onReplayed.mock.invocationCallOrder[0]).toBeLessThan(ack.mock.invocationCallOrder[0]);
+  });
+
+  it("is not taken in before it is parsed, also in a hidden window", async () => {
+    hidden = true;
+    replayed(0, "before", WIDE, true);
+    await Promise.resolve();
+    expect(ack).not.toHaveBeenCalled();
+
+    await parsed();
+    await Promise.resolve();
+    expect(ack).toHaveBeenCalledOnce();
   });
 
   it("is over with the first output of now, should the last piece be lost", async () => {

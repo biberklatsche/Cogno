@@ -88,6 +88,8 @@ type SessionState = {
   shown: boolean;
   /** When the newest status event applied was sent; older ones are stale. */
   lastSentAt: number;
+  /** When the newest event of any kind was sent. */
+  newestSentAt: number;
   /**
    * The newest status event was played back, not lived: what it changes is
    * shown, but nobody is notified of it (`AgentSessionEvent.replayed`) - as
@@ -222,11 +224,7 @@ export class CodingAgentStatusService {
 
   private onSessionEvent(provider: ICodingAgentProvider, event: AgentSessionEvent): void {
     const key = this.keyOf(provider, event);
-    const foreignUntil = this.foreign.get(key);
-    if (foreignUntil !== undefined) {
-      if (foreignUntil > Date.now()) return;
-      this.foreign.delete(key);
-    }
+    if (this.isForeign(key)) return;
     // A terminal from the hook's environment counts only when this window has
     // it: a daemon's environment may name a terminal of an earlier launch.
     const terminalId =
@@ -236,10 +234,37 @@ export class CodingAgentStatusService {
     // An agent that always names its terminal runs outside Cogno's when it names none.
     if (!terminalId && provider.processNames.length === 0) return;
 
+    if (!this.isNews(this.states.get(key), event)) return;
+
     const hook = event.event;
     if (hook.kind === "subagent") this.onSubagentEvent(key, provider, event, terminalId, hook);
     else if (hook.kind === "model") this.onModelSwitch(key, hook.model);
     else this.onAgentStatus(key, provider, event, terminalId, hook);
+  }
+
+  /** Hooks run as parallel processes: a status overtaken by a later one is stale. */
+  private isInOrder(state: SessionState, sentAt: number): boolean {
+    if (sentAt <= 0) return true;
+    if (sentAt < state.lastSentAt) return false;
+    state.lastSentAt = sentAt;
+    return true;
+  }
+
+  /** Whether the session turned out to run in another program's terminal, not long ago. */
+  private isForeign(key: string): boolean {
+    const until = this.foreign.get(key);
+    if (until === undefined) return false;
+    if (until > Date.now()) return true;
+    this.foreign.delete(key);
+    return false;
+  }
+
+  /** What is played back says nothing new to who lived it, or had it played back before. */
+  private isNews(state: SessionState | undefined, event: AgentSessionEvent): boolean {
+    if (!state) return true;
+    if (event.replayed && event.sentAt > 0 && event.sentAt <= state.newestSentAt) return false;
+    state.newestSentAt = Math.max(state.newestSentAt, event.sentAt);
+    return true;
   }
 
   /** A model switch changes only the model; a session never seen stays unknown. */
@@ -297,19 +322,10 @@ export class CodingAgentStatusService {
     const existing = this.states.get(key);
     const shownBefore = existing?.agent.status;
     const state = existing ?? this.createState(key, provider, event, terminalId, hook.status);
-    if (event.sentAt > 0 && event.sentAt < state.lastSentAt) return;
-    if (event.sentAt > 0) state.lastSentAt = event.sentAt;
+    if (!this.isInOrder(state, event.sentAt)) return;
     state.quiet = event.replayed === true || event.silent === true;
 
-    // A user's prompt also starts over: a subagent whose stop never came (the
-    // turn was interrupted, a hook failed) must not keep the card working. A
-    // subagent that still runs then ends uncounted.
-    if (hook.sessionBoundary || hook.details.task !== undefined) {
-      state.subagentIds.clear();
-      state.readyDeferred = false;
-    }
-    const subagentsRunning = state.subagentIds.size > 0;
-    if (hook.status === "ready" && subagentsRunning) state.readyDeferred = true;
+    const subagentsRunning = this.takeInSubagents(state, hook);
 
     const shown = resolveShownStatus(hook.status, subagentsRunning, shownBefore);
     this.clearReadyTimer(state);
@@ -332,9 +348,26 @@ export class CodingAgentStatusService {
     this.registerAnimation(state);
     this.publish();
 
-    if (state.shown && !state.quiet && shownBefore !== undefined && shownBefore !== shown.status) {
-      this.notifyStatusChanged(state, shown.status);
+    if (existing && shownBefore !== shown.status) this.notifyUnlessQuiet(state, shown.status);
+  }
+
+  /**
+   * What a status means for the subagents; whether any still run. A user's
+   * prompt starts over: a subagent whose stop never came (the turn was
+   * interrupted, a hook failed) must not keep the card working. A subagent
+   * that still runs then ends uncounted.
+   */
+  private takeInSubagents(
+    state: SessionState,
+    hook: Extract<AgentHookEvent, { kind: "status" }>,
+  ): boolean {
+    if (hook.sessionBoundary || hook.details.task !== undefined) {
+      state.subagentIds.clear();
+      state.readyDeferred = false;
     }
+    const running = state.subagentIds.size > 0;
+    if (hook.status === "ready" && running) state.readyDeferred = true;
+    return running;
   }
 
   /** The grace period passed without new work: the task is done. */
@@ -350,7 +383,7 @@ export class CodingAgentStatusService {
     state.agent = { ...state.agent, status: "ready", statusSince: Date.now() };
     this.registerAnimation(state);
     this.publish();
-    if (state.shown && !state.quiet) this.notifyStatusChanged(state, "ready");
+    this.notifyUnlessQuiet(state, "ready");
   }
 
   /**
@@ -404,6 +437,7 @@ export class CodingAgentStatusService {
       firstSeenAt: Date.now(),
       shown: terminalId !== undefined,
       lastSentAt: 0,
+      newestSentAt: event.sentAt,
       quiet: false,
       subagentIds: new Set(),
       readyDeferred: false,
@@ -569,6 +603,10 @@ export class CodingAgentStatusService {
     this._activeAgents.set(
       [...this.states.values()].filter((state) => state.shown).map((state) => state.agent),
     );
+  }
+
+  private notifyUnlessQuiet(state: SessionState, status: AgentStatus): void {
+    if (state.shown && !state.quiet) this.notifyStatusChanged(state, status);
   }
 
   private notifyStatusChanged({ provider, agent }: SessionState, status: AgentStatus): void {

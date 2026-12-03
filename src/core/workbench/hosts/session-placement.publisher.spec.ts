@@ -49,7 +49,6 @@ describe("SessionPlacementPublisher", () => {
   let registryRuntimes: Subject<{ terminalId: string; runtime: { status: string } }>;
   let placementChanges: Subject<void>;
   let placement: Partial<TerminalPlacement> | undefined;
-  let remoteSessions: Subject<void>;
   let openedBy: { byYou: boolean } | null;
   let place: ReturnType<typeof vi.fn>;
 
@@ -66,7 +65,6 @@ describe("SessionPlacementPublisher", () => {
     placementChanges = new Subject();
     placement = placedIn("Cogno");
     openedBy = null;
-    remoteSessions = new Subject();
     place = vi.fn().mockResolvedValue(undefined);
     new SessionPlacementPublisher(
       {
@@ -80,7 +78,7 @@ describe("SessionPlacementPublisher", () => {
       } as never,
       { getPlacement: () => placement, changes$: placementChanges } as never,
       { findTabIdByTerminalId: () => "tab-1", findSplitsByTerminalId: () => [split] } as never,
-      { sessions$: remoteSessions, sessionOf: () => ({ openedBy }) } as never,
+      { sessionOf: () => ({ openedBy }) } as never,
       { place } as never,
       { onDestroy: vi.fn() } as never,
     );
@@ -189,7 +187,7 @@ describe("SessionPlacementPublisher", () => {
 
     // The machine says only now whose it is.
     openedBy = { byYou: true };
-    remoteSessions.next();
+    placementChanges.next();
     vi.advanceTimersByTime(1000);
 
     expect(place).toHaveBeenCalledExactlyOnceWith(

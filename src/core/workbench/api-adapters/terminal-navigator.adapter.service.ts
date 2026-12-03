@@ -20,16 +20,20 @@ export class TerminalNavigatorAdapterService extends TerminalNavigator {
   }
 
   async openTabAt(cwd: string, besideTerminalId: string): Promise<void> {
+    // A new tab is always local, and a folder of another machine is not here.
+    if (this.gridListService.findHostByTerminalId(besideTerminalId) !== undefined) {
+      throw new Error("The folder is on another machine");
+    }
     // A new tab lands in the shown workspace, so that is the terminal's.
     await this.opener.showWorkspaceOf(besideTerminalId);
     this.bus.publish({
       type: "CreateTab",
       payload: {
         tabId: IdCreator.newTabId(),
-        shellName: this.gridListService.findShellNameByTerminalId(besideTerminalId),
-        // The folder is on the terminal's machine: the tab opens there too.
-        host: this.gridListService.findHostByTerminalId(besideTerminalId),
-        workingDir: cwd,
+        pane: {
+          shellName: this.gridListService.findShellNameByTerminalId(besideTerminalId),
+          workingDir: cwd,
+        },
         isActive: true,
       },
     });

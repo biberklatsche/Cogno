@@ -762,14 +762,7 @@ pub enum Event {
     SessionsChanged,
     /// What an agent's hook said. `replayed`: it was kept, and comes now
     /// because the client attached or began to follow - it is not news.
-    AgentHook {
-        hook: AgentHook,
-        replayed: bool,
-        /// To a client that follows; one that shows the session gets it
-        /// because it does.
-        #[serde(default)]
-        following: bool,
-    },
+    AgentHook { hook: AgentHook, replayed: bool },
     /// The agent whose hooks were kept for the terminal is gone: its shell is
     /// back at its prompt.
     AgentGone { terminal_id: TerminalId },
@@ -856,11 +849,10 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&Event::AgentHook {
                 hook,
-                replayed: true,
-                following: false
+                replayed: true
             })
             .unwrap(),
-            r#"{"type":"agentHook","hook":{"terminal_id":"t1","provider":"codex","event":"Stop","sent_at":7,"payload":"{}"},"replayed":true,"following":false}"#
+            r#"{"type":"agentHook","hook":{"terminal_id":"t1","provider":"codex","event":"Stop","sent_at":7,"payload":"{}"},"replayed":true}"#
         );
         assert_eq!(
             serde_json::to_string(&Request::Ask {

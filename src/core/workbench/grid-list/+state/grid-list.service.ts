@@ -178,12 +178,7 @@ export class GridListService implements PaneLayoutLookup {
       .subscribe((event: TabAddedEvent) => {
         const payload = event.payload;
         if (!payload) return;
-        const pane = payload.panes ?? {
-          workingDir: payload.workingDir,
-          shellName: payload.shellName,
-          terminalId: payload.terminalId,
-          host: payload.host,
-        };
+        const { pane = {} } = payload;
         // Said before the panes exist: their sessions start with them.
         if (payload.takeOver) {
           for (const terminalId of terminalIdsOf(pane)) {

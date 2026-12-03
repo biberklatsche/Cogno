@@ -116,6 +116,8 @@ export class Pty implements IPty {
   private readonly faults$$ = new Subject<TerminalMachineFault>();
   private state: PtyState = { kind: "idle" };
   private _pendingResize?: TerminalDimensions;
+  /** Whether output came since the last open. */
+  private _outputCame = false;
   private _unlisten: (() => void) | undefined = undefined;
   private _exit: PtyExitEventContract | undefined = undefined;
   private readonly _exitListeners = new Set<PtyExitListener>();
@@ -192,6 +194,7 @@ export class Pty implements IPty {
     this.closeOutput();
     this.state = { kind: "opening", terminalId };
     this._pendingResize = undefined;
+    this._outputCame = false;
     this._exit = undefined;
     this._unlisten?.();
     this._unlisten = undefined;
@@ -204,7 +207,10 @@ export class Pty implements IPty {
     }
     this._unlisten = unlisten;
     const output = start({
-      onChunk: onData,
+      onChunk: (chunk) => {
+        this._outputCame = true;
+        onData(chunk);
+      },
       onChunksLost: (fromSeq, toSeq) => this.reportLostChunks(terminalId, fromSeq, toSeq),
     });
     this.state = { kind: "opening", terminalId, output };
@@ -327,12 +333,17 @@ export class Pty implements IPty {
 
   resize(dimensions: TerminalDimensions) {
     if (!isValidTerminalDimensions(dimensions)) return;
-    if (this.state.kind === "opening") {
+    const state = this.state;
+    if (state.kind !== "opening" && state.kind !== "live") return;
+    // With output the shell is there, though its host has not answered yet:
+    // like an ack, a size comes before what it is for - the redraw the host
+    // asks for with the ack of a replay.
+    if (state.kind === "opening" && !this._outputCame) {
       this._pendingResize = dimensions;
       return;
     }
-    if (this.state.kind !== "live") return;
-    this.sendResize(this.state.terminalId, dimensions, "resize");
+    this._pendingResize = undefined;
+    this.sendResize(state.terminalId, dimensions, "resize");
   }
 
   private flushPendingResize(): void {

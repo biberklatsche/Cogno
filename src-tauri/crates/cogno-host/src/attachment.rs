@@ -102,10 +102,6 @@ impl Attachment {
         }
     }
 
-    pub fn is(&self, other: &Attachment) -> bool {
-        Arc::ptr_eq(&self.flow, &other.flow)
-    }
-
     /// Sends what the shell wrote, counted against the flow control: waits
     /// for the client while it is behind. False once the attachment is over:
     /// closed, or the client is gone.
@@ -138,12 +134,18 @@ impl Attachment {
         }
     }
 
+    /// What the agent's hooks said and still waits is kept no longer.
+    pub fn forget_hooks(&self) {
+        if let Some(waiting) = lock(&self.after_replay).as_mut() {
+            waiting.hooks.clear();
+        }
+    }
+
     fn send_replayed(&self, hooks: Vec<AgentHook>) {
         for hook in hooks {
             self.sink.event(Event::AgentHook {
                 hook,
                 replayed: true,
-                following: false,
             });
         }
     }
@@ -204,7 +206,7 @@ impl Attachment {
         if let Some(waiting) = waiting.as_mut() {
             self.send_held(waiting);
         }
-        self.sink.agent_hook(&hook, false);
+        self.sink.agent_hook(&hook);
     }
 
     /// Tells the client that the session ended.

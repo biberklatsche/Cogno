@@ -734,8 +734,9 @@ impl Pairing {
             paired.retain(|machine| machine.endpoint_id != peer);
             paired.len() != before
         });
-        self.cut_off(peer);
+        // Anyone may say so: one that was not paired has nothing to cut off.
         if matches!(forgotten, Ok(true)) {
+            self.cut_off(peer);
             self.0.events.changed();
         }
     }
