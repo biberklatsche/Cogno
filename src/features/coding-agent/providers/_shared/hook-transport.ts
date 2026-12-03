@@ -1,4 +1,5 @@
 import { TerminalIpcPort } from "@cogno/core/api/terminal-ipc-port";
+import type { TerminalIpcMessage } from "@cogno/shared/domain";
 import { filter, map, Observable } from "rxjs";
 import { AgentStatus } from "../../agent-status";
 import { AgentHookEvent, AgentSessionEvent } from "../../ports";
@@ -12,6 +13,10 @@ export type HookMessage = {
   readonly sentAt: number;
   /** Played back by the host when this Cogno began to show the terminal. */
   readonly replayed?: boolean;
+  /** The paired machine the agent runs on; none for this one. */
+  readonly host?: string;
+  /** Another window notifies of it. */
+  readonly silent?: boolean;
   readonly payload: unknown;
 };
 
@@ -53,20 +58,28 @@ export function hookSessionEvents$(
 ): Observable<AgentSessionEvent> {
   return ipc.messages$.pipe(
     filter((m) => m.command === CODING_AGENT_HOOK_COMMAND && m.args?.[0] === providerId),
-    map((m) =>
-      toSessionEvent(
-        {
-          hookEvent: m.args?.[2] ?? "",
-          ...(m.terminalId ? { terminalId: m.terminalId } : {}),
-          sentAt: Number(m.args?.[1] ?? 0) || 0,
-          ...(m.args?.[3] === REPLAYED ? { replayed: true } : {}),
-          payload: m.payload,
-        },
-        reading,
-      ),
-    ),
+    map((m) => toSessionEvent(hookMessageOf(m), reading)),
     filter((event): event is AgentSessionEvent => event !== undefined),
   );
+}
+
+function hookMessageOf({
+  args,
+  terminalId,
+  payload,
+  host,
+  notify,
+}: TerminalIpcMessage): HookMessage {
+  const [, sentAt, hookEvent = "", replayed] = args ?? [];
+  return {
+    hookEvent,
+    sentAt: Number(sentAt) || 0,
+    payload,
+    ...(terminalId ? { terminalId } : {}),
+    ...(replayed === REPLAYED ? { replayed: true } : {}),
+    ...(host ? { host } : {}),
+    ...(notify === false ? { silent: true } : {}),
+  };
 }
 
 export function toSessionEvent(
@@ -89,6 +102,8 @@ export function toSessionEvent(
     ...(session.cwd ? { cwd: session.cwd } : {}),
     sentAt: message.sentAt,
     ...(message.replayed ? { replayed: true } : {}),
+    ...(message.host ? { host: message.host } : {}),
+    ...(message.silent ? { silent: true } : {}),
     event,
   };
 }

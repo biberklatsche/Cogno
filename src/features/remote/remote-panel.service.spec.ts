@@ -67,6 +67,7 @@ describe("RemotePanelService", () => {
     service = new RemotePanelService(
       { hosts$, shells$, openedHere$, ...port } as unknown as RemoteShellsPort,
       { dispatch } as never,
+      { indicators$: new BehaviorSubject(new Map()) } as never,
       { onDestroy: vi.fn() } as unknown as DestroyRef,
     );
   });

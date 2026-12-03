@@ -431,10 +431,19 @@ pub enum Request {
     },
     /// What an agent's hook said (a post): the session of its terminal keeps
     /// it for whoever attaches later, and the client that shows it gets it
-    /// now. Without a terminal, every other client that shows a session
-    /// gets it.
+    /// now, as do those that follow (`FollowHooks`). Without a terminal, all
+    /// that follow get it.
     AgentHook {
         hook: AgentHook,
+    },
+    /// The caller gets what agents' hooks say in every session from now on,
+    /// and first what was kept of it - a paired machine only while this one
+    /// shares its agents, which it hears as `AgentsShared`.
+    FollowHooks,
+    /// Whether paired machines may follow the agents here. For as long as the
+    /// caller is connected.
+    ShareAgents {
+        on: bool,
     },
     /// A question for another client (a request): the host passes it on to
     /// `to` and answers with `Answered` once that client did. `NoAddressee`
@@ -486,6 +495,8 @@ impl Request {
             | Request::OfferProfiles { .. }
             | Request::ListProfiles
             | Request::StartShell { .. }
+            | Request::FollowHooks
+            | Request::ShareAgents { .. }
             | Request::ListShells
             | Request::InstallShellIntegration { .. }
             | Request::AgentHook { .. }
@@ -508,6 +519,7 @@ impl Request {
         match self {
             Request::PtySpawn { .. }
             | Request::OfferProfiles { .. }
+            | Request::ShareAgents { .. }
             | Request::InstallShellIntegration { .. }
             | Request::ListShells
             | Request::AgentHook { .. }
@@ -516,6 +528,7 @@ impl Request {
             | Request::DisownPrompts { .. } => true,
             Request::PtyAttach { .. }
             | Request::PtyPlace { .. }
+            | Request::FollowHooks
             | Request::ListProfiles
             | Request::StartShell { .. }
             | Request::PtyWrite { .. }
@@ -558,6 +571,8 @@ impl Request {
             | Request::PtyAck { .. }
             | Request::PtyPlace { .. }
             | Request::OfferProfiles { .. }
+            | Request::FollowHooks
+            | Request::ShareAgents { .. }
             | Request::ListProfiles
             | Request::WindowClosed { .. }
             | Request::ListSessions
@@ -746,8 +761,20 @@ pub enum Event {
     /// `ListSessions`, and again only when the client has read them again.
     SessionsChanged,
     /// What an agent's hook said. `replayed`: it was kept, and comes now
-    /// because the client attached - it is not news.
-    AgentHook { hook: AgentHook, replayed: bool },
+    /// because the client attached or began to follow - it is not news.
+    AgentHook {
+        hook: AgentHook,
+        replayed: bool,
+        /// To a client that follows; one that shows the session gets it
+        /// because it does.
+        #[serde(default)]
+        following: bool,
+    },
+    /// The agent whose hooks were kept for the terminal is gone: its shell is
+    /// back at its prompt.
+    AgentGone { terminal_id: TerminalId },
+    /// To a paired machine that follows: whether this one shares its agents.
+    AgentsShared { shared: bool },
     /// A question for this client, as `to` named it; it answers with
     /// `Request::Answer` under `relay`.
     Asked {
@@ -829,10 +856,11 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&Event::AgentHook {
                 hook,
-                replayed: true
+                replayed: true,
+                following: false
             })
             .unwrap(),
-            r#"{"type":"agentHook","hook":{"terminal_id":"t1","provider":"codex","event":"Stop","sent_at":7,"payload":"{}"},"replayed":true}"#
+            r#"{"type":"agentHook","hook":{"terminal_id":"t1","provider":"codex","event":"Stop","sent_at":7,"payload":"{}"},"replayed":true,"following":false}"#
         );
         assert_eq!(
             serde_json::to_string(&Request::Ask {

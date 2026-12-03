@@ -713,28 +713,96 @@ impl Sessions {
     }
 
     /// Keeps what an agent's hook said in the session of its terminal and
-    /// passes it on to the client that shows that session, if one does. A
-    /// terminal of no session here is not this host's: the hook is dropped.
-    pub fn take_hook(&self, terminal_id: &str, hook: AgentHook) {
-        let Ok(shared) = self
-            .table()
-            .get(terminal_id)
-            .map(|session| session.shared.clone())
-        else {
-            log::debug!(target: "host", "terminal_id={terminal_id}: a hook of no session here");
-            return;
+    /// passes it on to the client that shows that session, if one does: that
+    /// client. `None` for a terminal of no session here.
+    pub fn take_hook(&self, terminal_id: &str, hook: &AgentHook) -> Option<Option<ClientId>> {
+        let shared = {
+            let table = self.table();
+            match table.live.get(terminal_id) {
+                Some(session) => session.shared.clone(),
+                None => {
+                    log::debug!(target: "host", "terminal_id={terminal_id}: a hook of no session here");
+                    return None;
+                }
+            }
         };
-        if let Some(attachment) = shared.take_hook(&hook) {
-            attachment.send_hook(hook);
+        let attachment = shared.take_hook(hook);
+        let shown_by = attachment.as_ref().map(|attachment| attachment.client);
+        if let Some(attachment) = attachment {
+            attachment.send_hook(hook.clone());
         }
+        Some(shown_by)
     }
 
-    /// The clients that show a session.
-    pub fn showing_clients(&self) -> HashSet<ClientId> {
-        self.table()
+    /// What was kept of the hooks in the sessions `client` does not show.
+    pub fn kept_hooks(&self, client: ClientId) -> Vec<AgentHook> {
+        let sessions: Vec<Arc<SharedSession>> = self
+            .table()
             .live
             .values()
-            .filter_map(|session| session.shared.attached_client())
+            .map(|session| session.shared.clone())
+            .filter(|shared| shared.attached_client() != Some(client))
+            .collect();
+        sessions
+            .iter()
+            .flat_map(|shared| shared.kept_hooks())
+            .collect()
+    }
+
+    /// The sessions whose agents are gone - their shells are back at the
+    /// prompt -, with who shows them; what the hooks said is kept no longer.
+    pub fn take_gone_agents(&self) -> Vec<(TerminalId, Option<ClientId>)> {
+        let idle = self.idle_shells_with_hooks();
+        idle.into_iter()
+            .filter(|(_, shared)| shared.forget_hooks())
+            .map(|(terminal_id, shared)| (terminal_id, shared.attached_client()))
+            .collect()
+    }
+
+    /// The shell is in the foreground of its own terminal.
+    #[cfg(unix)]
+    fn idle_shells_with_hooks(&self) -> Vec<(TerminalId, Arc<SharedSession>)> {
+        self.table()
+            .live
+            .iter()
+            .filter(|(_, session)| {
+                let shell = session.shell.pid().and_then(|pid| i32::try_from(pid).ok());
+                session.shared.has_hooks()
+                    && shell.is_some()
+                    && session.shell.foreground_process_group() == shell
+            })
+            .map(|(terminal_id, session)| (terminal_id.clone(), session.shared.clone()))
+            .collect()
+    }
+
+    /// Windows knows no foreground: nothing runs under the shell.
+    #[cfg(windows)]
+    fn idle_shells_with_hooks(&self) -> Vec<(TerminalId, Arc<SharedSession>)> {
+        let with_hooks: Vec<(TerminalId, u32, Arc<SharedSession>)> = self
+            .table()
+            .live
+            .iter()
+            .filter(|(_, session)| session.shared.has_hooks())
+            .filter_map(|(terminal_id, session)| {
+                let pid = session.shell.pid()?;
+                Some((terminal_id.clone(), pid, session.shared.clone()))
+            })
+            .collect();
+        if with_hooks.is_empty() {
+            return Vec::new();
+        }
+        let shells: Vec<(TerminalId, u32)> = with_hooks
+            .iter()
+            .map(|(terminal_id, pid, _)| (terminal_id.clone(), *pid))
+            .collect();
+        let busy: HashSet<TerminalId> = crate::processes::list_terminal_processes(&shells)
+            .into_iter()
+            .map(|process| process.terminal_id)
+            .collect();
+        with_hooks
+            .into_iter()
+            .filter(|(terminal_id, _, _)| !busy.contains(terminal_id))
+            .map(|(terminal_id, _, shared)| (terminal_id, shared))
             .collect()
     }
 

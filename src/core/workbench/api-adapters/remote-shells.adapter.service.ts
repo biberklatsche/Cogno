@@ -89,6 +89,8 @@ function toRemoteHost(
     id: machine.endpointId,
     name: machine.name,
     connection: connection?.status ?? "disconnected",
+    agentsShared:
+      connection?.status === "connected" ? (connection.agentsShared ?? undefined) : undefined,
     failure:
       connection?.status === "failed"
         ? {

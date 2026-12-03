@@ -8,6 +8,7 @@ pub mod console;
 pub mod env_vars;
 mod environment_builder;
 mod flow_control;
+mod followers;
 mod host;
 pub mod identity;
 mod kept_hooks;

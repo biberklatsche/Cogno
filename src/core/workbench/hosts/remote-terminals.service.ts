@@ -42,6 +42,12 @@ export class RemoteTerminals {
     return [...this.sessions.value.keys()].find((host) => this.sessionOf(host, terminalId));
   }
 
+  /** Whether the shells of `host` are known; `undefined` when it is not connected. */
+  knows(host: string): boolean | undefined {
+    const known = this.sessions.value.get(host);
+    return known && known.status === "loaded";
+  }
+
   /** What `host` said of the shell. */
   sessionOf(host: string, terminalId: TerminalId): SeenSessionContract | undefined {
     const known = this.sessions.value.get(host);

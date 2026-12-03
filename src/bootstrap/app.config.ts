@@ -21,6 +21,7 @@ import { TerminalNavigator } from "@cogno/core/api/terminal-navigator-port";
 import { TerminalPlacementPort } from "@cogno/core/api/terminal-placement-port";
 import { TerminalProcessesPort } from "@cogno/core/api/terminal-processes-port";
 import { TerminalSearchApi } from "@cogno/core/api/terminal-search-api";
+import { TerminalStatusPort } from "@cogno/core/api/terminal-status-port";
 import { ApplicationConfigurationPortAdapterService } from "@cogno/core/infrastructure/config/application-configuration-port.adapter.service";
 import { ConfigService, RealConfigService } from "@cogno/core/infrastructure/config/config.service";
 import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
@@ -43,6 +44,7 @@ import { TerminalNavigatorAdapterService } from "@cogno/core/workbench/api-adapt
 import { TerminalPlacementAdapterService } from "@cogno/core/workbench/api-adapters/terminal-placement.adapter.service";
 import { TerminalProcessesAdapterService } from "@cogno/core/workbench/api-adapters/terminal-processes.adapter.service";
 import { TerminalSearchApiService } from "@cogno/core/workbench/api-adapters/terminal-search-api.service";
+import { TerminalStatusAdapterService } from "@cogno/core/workbench/api-adapters/terminal-status.adapter.service";
 import { ConfigBootstrapAdapter } from "@cogno/core/workbench/config-bootstrap/config-bootstrap.adapter";
 import { ErrorReportingRuntimeService } from "@cogno/core/workbench/error/error-reporting-runtime.service";
 import { CliActionService } from "@cogno/core/workbench/external/cli-action.service";
@@ -52,6 +54,7 @@ import { FEATURE_DEFINITIONS } from "@cogno/core/workbench/feature-host/feature-
 import { FeatureHost } from "@cogno/core/workbench/feature-host/feature-host";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { PaneLayoutLookup } from "@cogno/core/workbench/grid-list/+state/pane-layout-lookup";
+import { AgentSharing } from "@cogno/core/workbench/hosts/agent-sharing.service";
 import { PairingService } from "@cogno/core/workbench/hosts/pairing.service";
 import { ProfileOffer } from "@cogno/core/workbench/hosts/profile-offer.service";
 import { SessionPlacementPublisher } from "@cogno/core/workbench/hosts/session-placement.publisher";
@@ -95,6 +98,7 @@ export const appConfig: ApplicationConfig = {
     { provide: PaneLayoutLookup, useExisting: GridListService },
     { provide: TerminalMonitorPort, useExisting: TerminalMonitorAdapterService },
     { provide: TerminalAnimationPort, useExisting: TerminalAnimationAdapterService },
+    { provide: TerminalStatusPort, useExisting: TerminalStatusAdapterService },
     { provide: TerminalNavigator, useExisting: TerminalNavigatorAdapterService },
     { provide: TerminalPlacementPort, useExisting: TerminalPlacementAdapterService },
     { provide: TerminalProcessesPort, useExisting: TerminalProcessesAdapterService },
@@ -160,6 +164,7 @@ export const appConfig: ApplicationConfig = {
         eager(WorkspaceShortcutActionService);
         eager(SessionPlacementPublisher);
         eager(ProfileOffer);
+        eager(AgentSharing);
 
         // Construct the tab-list so its actions register, then verify every core
         // action has a handler (a catalog action nothing handles is a bug).

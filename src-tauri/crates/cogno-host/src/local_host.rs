@@ -12,7 +12,7 @@ use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -54,6 +54,18 @@ fn invalid(message: &str) -> io::Error {
 
 fn read_endpoint(path: &Path) -> io::Result<Endpoint> {
     serde_json::from_slice(&std::fs::read(path)?).map_err(|error| invalid(&error.to_string()))
+}
+
+/// How often it is looked for agents that are gone.
+const AGENTS_LOOKED_AT_EVERY: Duration = Duration::from_secs(3);
+
+/// Tells of agents that are gone, for as long as the host lives.
+fn watch_agents(host: Weak<Host>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(AGENTS_LOOKED_AT_EVERY);
+        let Some(host) = host.upgrade() else { return };
+        host.look_for_gone_agents();
+    });
 }
 
 /// Writes the endpoint so that only its owner can read it, and nobody reads
@@ -200,6 +212,7 @@ impl LocalHost {
                 }
             });
         }
+        watch_agents(Arc::downgrade(&host));
         Ok(Self {
             host,
             clients,

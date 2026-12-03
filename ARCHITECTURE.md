@@ -274,7 +274,7 @@ außen öffnet die App für gekoppelte Rechner (2.7.3), und dort spricht sie nur
 mit Rechnern ihrer Liste. Wer die Datei lesen
 kann, kann ohnehin alles, was der Nutzer kann. Ein Hook, der kein Terminal
 nennt (der Hintergrunddienst eines Agents, 3.2), geht an jeden Cogno des
-Rechners: Das Schlimmste ist eine falsche Agent-Karte. `cogno action run`
+Rechners und, wenn er seine Agenten teilt, an gekoppelte (2.7.1): Das Schlimmste ist eine falsche Agent-Karte. `cogno action run`
 geht nur an den Cogno, der das Terminal zeigt, in dem es getippt wurde; der
 beantwortet es aus den Aktionen, die gerade laufen (`set_runnable_actions`).
 Eine Shell erbt kein `COGNO_*` aus der Umgebung, mit der Cogno gestartet
@@ -1514,13 +1514,25 @@ Profils), sonst den seines Builds. Läuft Cogno nicht, gibt es niemanden, dem
 er etwas sagen könnte:
 
 - **Hooks** (`Request::AgentHook`, ohne Antwort): Nennt der Hook sein
-  Terminal, behält die Sitzung ihn (die letzten 256 KiB, `kept_hooks.rs`) und
-  gibt ihn dem Client, der sie zeigt (`Event::AgentHook`). Wer später
-  andockt, bekommt die behaltenen als `replayed` - erst, wenn er die
-  abgespielte Ausgabe quittiert hat: Beim Parsen geht er durch jeden Befehl,
-  der damals endete, und ein Hook davor endete mit ihnen. Ohne Terminal geht
-  ein Hook an jeden anderen Client, der eine Sitzung zeigt - nicht an die,
-  die nur eine Sache zu sagen haben.
+  Terminal, behält die Sitzung ihn (die letzten 256 KiB, `kept_hooks.rs`). Er
+  geht an den Client, der die Sitzung zeigt, und an jeden, der **folgt**
+  (`FollowHooks`, `followers.rs`); niemand bekommt ihn zweimal. Wer zu folgen
+  beginnt, bekommt die behaltenen nachgespielt, ohne etwas zu übernehmen. Ein
+  kurzer Client, der nur etwas zu sagen hat, folgt nicht. Dockt ein Client an,
+  kommen die behaltenen Hooks nach der abgespielten Ausgabe, wenn er sie
+  verarbeitet hat: Beim Verarbeiten geht er durch jedes Kommando, das damals
+  endete, und ein Hook davor endete mit ihnen. Ohne Terminal geht ein Hook an
+  alle, die folgen.
+- **Ein anderer Rechner folgt nur, solange dieser es erlaubt** (`ShareAgents`,
+  nur von diesem Rechner; die App setzt es nach `remote.share_agents`, sonst
+  aus). Ist es aus, bekommt er nur die Hooks der Sitzungen, die er zeigt. Jede
+  Änderung sagt der Host den Folgenden (`AgentsShared`), samt Nachspielen beim
+  Einschalten.
+- **Der Host sagt, wann ein Agent fort ist** (`AgentGone`). Für Sitzungen mit
+  behaltenen Hooks prüft er alle drei Sekunden, ob die Shell wieder im
+  Vordergrund ist (Unix: ihre eigene Prozessgruppe; Windows: nichts läuft
+  unter ihr), und verwirft dann auch die Hooks. Wer zu diesem Agenten später
+  kommt, bekommt keinen alten Stand.
 - **Fragen mit Antwort** (`Request::Ask`, `Event::Asked`, `Request::Answer`):
   Der Host liest nur den Empfänger (`Addressee`): `Terminal` geht an den
   Client, der das Terminal zeigt, `TerminalOwner` an den, dem die Sitzung
@@ -1539,8 +1551,13 @@ Das Format der Fragen und Antworten gehört der App (`relayed.rs`: `RunAction`,
 `Prompt`, `Credential` und ihre Antworten), auf beiden Seiten: der Kommandozeile, die
 fragt, und der App, die antwortet. `hosts/questions.rs` beantwortet sie, auch
 eine unbekannte (`Answer::Unknown`), damit niemand vergeblich wartet. Hooks
-gehen als Cogno-Nachricht (`cogno_message.rs`) an das Fenster ihres
-Terminals; ihre Form prüfen App und Feature an derselben Datei
+gehen als Cogno-Nachricht (`cogno_message.rs`), die ihren Host nennt, an das
+Fenster ihres Terminals. Zeigt kein Fenster es, gehen sie an alle, und nur das
+zuletzt fokussierte benachrichtigt (`notify`); ohne Terminal und von diesem
+Rechner an das zuletzt fokussierte. Die eines anderen Rechners reicht Core
+(`CognoMessageAdapterService`) erst weiter, wenn dessen Shells bekannt sind
+(`RemoteTerminals`), und nur für Terminals, die er hat: Kein Rechner verändert
+die Karten eines anderen. Ihre Form prüfen App und Feature an derselben Datei
 (`hook-message.contract.json`). OpenCodes Plugin startet je Ereignis einen
 Prozess, und zwar erst, wenn der vorige seinen Hook abgegeben hat: ein
 später gestarteter kann einen früheren nicht überholen.
@@ -1828,7 +1845,7 @@ Features importieren, und besteht **nur aus Verträgen**:
 - **Ports** (Core → Feature): `SessionApi`, `TerminalMonitorPort`,
   `ApplicationConfigurationPort`,
   `TerminalIpcPort`, `TerminalAnimationPort`, `TerminalSearchApi`, `NotificationCenterPort`,
-  `TerminalNavigator`, `TerminalPlacementPort`, `TerminalProcessesPort`,
+  `TerminalNavigator`, `TerminalPlacementPort`, `TerminalProcessesPort`, `TerminalStatusPort`,
   `RemoteShellsPort`,
   `ActionCatalog`/`ActionDispatcher`, `CommandRunner`.
 - **Contributions** (Feature → Core, `core/api/contributions/`):
@@ -1865,7 +1882,11 @@ Session-Identität und Capability. Damit kann eine verspätete asynchrone Antwor
 nach einem Fokuswechsel nicht in das falsche Terminal schreiben.
 
 **Übergreifende Features** bekommen `TerminalMonitorPort` (Aktivität, Ende und
-cwd je Terminal), `TerminalNavigator.navigateToTerminal(id)` (Workspace,
+cwd je Terminal; er und `TerminalPlacementPort` kennen auch die Terminals
+verbundener Rechner, die hier nicht offen sind, und der Platz nennt dann den
+Rechner), `TerminalStatusPort` (was der Status jedes Terminals zeigt; das
+Remote-Panel zeigt ihn, ohne die Agenten zu kennen),
+`TerminalNavigator.navigateToTerminal(id)` (Workspace,
 Tab und Fokus auf ein Terminal bringen), `TerminalNavigator.showTerminal(id)`
 (dasselbe für ein Panel, das mit dem Terminal weiterarbeitet: ein Side-Panel,
 das die Tastatur hat, behält sie), `TerminalNavigator.openTabAt(cwd, id)`

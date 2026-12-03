@@ -33,6 +33,15 @@ pub struct Spawned {
     pub shell_process_id: Option<u32>,
 }
 
+/// A process under a terminal's shell, and the host that runs it.
+#[derive(Debug, serde::Serialize)]
+pub struct HostProcess {
+    /// None for this machine's.
+    host: Option<String>,
+    #[serde(flatten)]
+    process: TerminalProcess,
+}
+
 /// How long a host is given to say which processes run under its shells: the
 /// ones that answer are shown without waiting for one that does not.
 const PROCESSES_PATIENCE: Duration = Duration::from_secs(2);
@@ -74,7 +83,10 @@ impl Hosts {
             let endpoint = crate::host_endpoint::own_host_endpoint().map_err(not_started)?;
             let stream = cogno_host::local_host::connect(&endpoint)
                 .map_err(|error| not_started(error.to_string()))?;
-            HostConnection::to_this_machine(stream, self.events.of(None), self.on_lost(None))
+            let connection =
+                HostConnection::to_this_machine(stream, self.events.of(None), self.on_lost(None))?;
+            connection.post(Request::FollowHooks)?;
+            Ok(connection)
         })
     }
 
@@ -123,21 +135,29 @@ impl Hosts {
     /// The processes under every terminal's shell, on every machine, every
     /// host asked at once: a slow one must not hold up the others, and one
     /// that does not answer in time has none to show.
-    fn terminal_processes(&self) -> Vec<TerminalProcess> {
-        let connections = self.connections.all();
+    fn terminal_processes(&self) -> Vec<HostProcess> {
+        let connections = self.connections.all_by_host();
         std::thread::scope(|scope| {
             let asked: Vec<_> = connections
                 .iter()
-                .map(|connection| {
-                    scope.spawn(|| {
-                        connection.request_within(Request::TerminalProcesses, PROCESSES_PATIENCE)
+                .map(|(host, connection)| {
+                    scope.spawn(move || {
+                        let answer = connection
+                            .request_within(Request::TerminalProcesses, PROCESSES_PATIENCE);
+                        (host, answer)
                     })
                 })
                 .collect();
             asked
                 .into_iter()
                 .filter_map(|answer| match answer.join() {
-                    Ok(Some(Ok(Response::TerminalProcesses { processes }))) => Some(processes),
+                    Ok((host, Some(Ok(Response::TerminalProcesses { processes })))) => {
+                        let on_host = move |process| HostProcess {
+                            host: host.clone(),
+                            process,
+                        };
+                        Some(processes.into_iter().map(on_host))
+                    }
                     _ => None,
                 })
                 .flatten()
@@ -237,7 +257,10 @@ impl HostState {
             },
             |dialing| {
                 let host = Some(id.to_string());
-                dialing.introduce(hosts.events.of(host.clone()), hosts.on_lost(host))
+                let connection =
+                    dialing.introduce(hosts.events.of(host.clone()), hosts.on_lost(host))?;
+                connection.post(Request::FollowHooks)?;
+                Ok(connection)
             },
         )
     }
@@ -450,8 +473,21 @@ impl HostState {
         .map(|_| ())
     }
 
+    /// What was kept of agents' hooks comes again, for a window that has just
+    /// begun.
+    pub fn replay_hooks(&self) {
+        for connection in self.0.connections.all() {
+            let _ = connection.post(Request::FollowHooks);
+        }
+    }
+
+    /// The machine `id` says whether it shares its agents.
+    fn agents_shared(&self, id: &str, shared: bool) {
+        self.0.connections.agents_shared(id, shared);
+    }
+
     /// The processes under every terminal's shell, on every machine.
-    pub async fn terminal_processes(&self) -> CommandResult<Vec<TerminalProcess>> {
+    pub async fn terminal_processes(&self) -> CommandResult<Vec<HostProcess>> {
         let hosts = self.0.clone();
         blocking(move || Ok(hosts.terminal_processes())).await
     }

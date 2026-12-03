@@ -76,6 +76,8 @@ const ANONYMOUS_SUBAGENT_PREFIX = "anonymous-";
 type SessionState = {
   agent: ActiveAgent;
   provider: ICodingAgentProvider;
+  /** The paired machine it runs on; none for this one. */
+  readonly host?: string;
   /** Unix milliseconds of the first event. */
   firstSeenAt: number;
   /**
@@ -88,9 +90,10 @@ type SessionState = {
   lastSentAt: number;
   /**
    * The newest status event was played back, not lived: what it changes is
-   * shown, but nobody is notified of it (`AgentSessionEvent.replayed`).
+   * shown, but nobody is notified of it (`AgentSessionEvent.replayed`) - as
+   * of what another window notifies of (`AgentSessionEvent.silent`).
    */
-  replaying: boolean;
+  quiet: boolean;
   subagentIds: Set<string>;
   /** The main agent reported "ready" while subagents were still running. */
   readyDeferred: boolean;
@@ -218,7 +221,7 @@ export class CodingAgentStatusService {
   }
 
   private onSessionEvent(provider: ICodingAgentProvider, event: AgentSessionEvent): void {
-    const key = this.keyOf(provider, event.sessionId);
+    const key = this.keyOf(provider, event);
     const foreignUntil = this.foreign.get(key);
     if (foreignUntil !== undefined) {
       if (foreignUntil > Date.now()) return;
@@ -296,7 +299,7 @@ export class CodingAgentStatusService {
     const state = existing ?? this.createState(key, provider, event, terminalId, hook.status);
     if (event.sentAt > 0 && event.sentAt < state.lastSentAt) return;
     if (event.sentAt > 0) state.lastSentAt = event.sentAt;
-    state.replaying = event.replayed === true;
+    state.quiet = event.replayed === true || event.silent === true;
 
     const subagentsRunning = this.countSubagents(state, hook);
 
@@ -321,13 +324,8 @@ export class CodingAgentStatusService {
     this.registerAnimation(state);
     this.publish();
 
-    if (
-      state.shown &&
-      !state.replaying &&
-      shownBefore !== undefined &&
-      shownBefore !== shown.status
-    ) {
-      this.notifyStatusChanged(provider.name, shown.status);
+    if (state.shown && !state.quiet && shownBefore !== undefined && shownBefore !== shown.status) {
+      this.notifyStatusChanged(state, shown.status);
     }
   }
 
@@ -362,7 +360,7 @@ export class CodingAgentStatusService {
     state.agent = { ...state.agent, status: "ready", statusSince: Date.now() };
     this.registerAnimation(state);
     this.publish();
-    if (state.shown && !state.replaying) this.notifyStatusChanged(state.provider.name, "ready");
+    if (state.shown && !state.quiet) this.notifyStatusChanged(state, "ready");
   }
 
   /**
@@ -412,10 +410,11 @@ export class CodingAgentStatusService {
         subagentCount: 0,
       },
       provider,
+      host: event.host,
       firstSeenAt: Date.now(),
       shown: terminalId !== undefined,
       lastSentAt: 0,
-      replaying: false,
+      quiet: false,
       subagentIds: new Set(),
       readyDeferred: false,
     };
@@ -480,7 +479,8 @@ export class CodingAgentStatusService {
     for (const [key, state] of this.states) {
       if (state.agent.terminalId !== undefined) continue;
       const session = { cwd: state.agent.cwd, firstSeenAt: state.firstSeenAt };
-      const binding = bindSession(processes, session, state.provider.processNames, taken);
+      const onItsMachine = processes.filter(({ host }) => host === state.host);
+      const binding = bindSession(onItsMachine, session, state.provider.processNames, taken);
       if (binding.kind === "bound") {
         this.bindTo(state, binding.terminalId);
         taken.add(binding.terminalId);
@@ -532,8 +532,9 @@ export class CodingAgentStatusService {
     this.publish();
   }
 
-  private keyOf(provider: ICodingAgentProvider, sessionId: string): string {
-    return `${provider.id}:${sessionId}`;
+  /** No machine speaks for a session of another. */
+  private keyOf(provider: ICodingAgentProvider, { host, sessionId }: AgentSessionEvent): string {
+    return `${host ?? ""}:${provider.id}:${sessionId}`;
   }
 
   private placementOf(terminalId: string | undefined): TerminalPlacement | undefined {
@@ -580,11 +581,12 @@ export class CodingAgentStatusService {
     );
   }
 
-  private notifyStatusChanged(providerName: string, status: AgentStatus): void {
+  private notifyStatusChanged({ provider, agent }: SessionState, status: AgentStatus): void {
+    const machine = agent.placement?.machine;
     this.notificationCenterPort.dispatch({
       event: { source: CODING_AGENT_NOTIFICATION_SOURCE_ID, id: status },
       header: STATUS_NOTIFICATION_HEADERS[status],
-      body: providerName || undefined,
+      body: machine ? `${provider.name} on ${machine}` : provider.name || undefined,
       type: this.getNotificationType(status),
       timestamp: new Date(),
     });

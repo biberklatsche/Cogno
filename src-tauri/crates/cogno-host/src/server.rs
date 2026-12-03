@@ -64,7 +64,7 @@ impl EventSink for ClientWriter {
         self.send(HostMessage::Event(event));
     }
 
-    fn agent_hook(&self, hook: &AgentHook) {
+    fn agent_hook(&self, hook: &AgentHook, following: bool) {
         let bytes = hook.payload.len() + HOOK_FRAME_BYTES;
         if self.queued_hook_bytes.fetch_add(bytes, Ordering::AcqRel) + bytes > MAX_QUEUED_HOOK_BYTES
         {
@@ -75,6 +75,7 @@ impl EventSink for ClientWriter {
         let event = Event::AgentHook {
             hook: hook.clone(),
             replayed: false,
+            following,
         };
         if self
             .sender

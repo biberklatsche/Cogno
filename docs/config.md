@@ -901,6 +901,12 @@ Whether paired machines may open new shells on this one, by its shell profiles, 
 
 **Type:** `on` | `off` · **Default:** `off`
 
+### `remote.share_agents`
+
+Whether paired machines see the coding agents that run on this one, with their prompts and answers, while they are connected.
+
+**Type:** `on` | `off` · **Default:** `off`
+
 ### `remote.relay`
 
 The relay server through which paired machines in other networks find and reach each other. It only passes on encrypted data. `off` reaches paired machines in your local network only.

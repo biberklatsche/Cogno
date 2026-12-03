@@ -11,12 +11,12 @@ use cogno_host::sync::lock;
 use cogno_host::wire::{Output, Replayed};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use super::questions;
 use super::routes::TerminalRoutes;
 use crate::cogno_message::{CognoMessage, COGNO_MESSAGE_EVENT};
-use crate::commands::window_registry::route;
+use crate::commands::window_registry::{route, WindowRegistry};
 use crate::host_connection::{Answers, HostEvents};
 
 /// Largest framed chunk ever handed to the webview channel in one message.
@@ -58,6 +58,8 @@ pub const HOST_CONNECTIONS_CHANGED_EVENT: &str = "host-connections-changed";
 /// To every window: the sessions of a host are others than were read; with
 /// the host's id, none for this machine's.
 const HOST_SESSIONS_CHANGED_EVENT: &str = "host-sessions-changed";
+/// To every window: the agent of a terminal is gone.
+const AGENT_GONE_EVENT: &str = "agent-gone";
 
 fn terminal_event(name: &str, terminal_id: &str) -> String {
     format!("{name}:{terminal_id}")
@@ -92,6 +94,14 @@ impl From<ExitReason> for TerminalExit {
 #[derive(Clone, Serialize)]
 struct ExitPayload {
     reason: TerminalExit,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentGonePayload {
+    terminal_id: String,
+    /// None for this machine's host.
+    host: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -277,11 +287,13 @@ fn terminal_of(event: &Event) -> Option<&str> {
     match event {
         Event::PtyExit { terminal_id, .. }
         | Event::PtyHandedBack { terminal_id, .. }
-        | Event::PtyTakenOver { terminal_id, .. } => Some(terminal_id),
+        | Event::PtyTakenOver { terminal_id, .. }
+        | Event::AgentGone { terminal_id } => Some(terminal_id),
         Event::AgentHook { hook, .. } => hook.terminal_id.as_deref(),
         // Streams and questions are judged where they are taken.
         Event::PtyStreamEnded { .. }
         | Event::SessionsChanged
+        | Event::AgentsShared { .. }
         | Event::Asked { .. }
         | Event::Unknown => None,
     }
@@ -303,6 +315,19 @@ impl HostEvents for EventsOf {
 }
 
 impl WebviewEvents {
+    /// Every window hears `message`; the last focused one notifies of it.
+    fn tell_all_windows(&self, message: CognoMessage) {
+        let focused = self.app.state::<WindowRegistry>().last_focused();
+        for label in self.app.webview_windows().into_keys() {
+            let notify = focused.as_ref().is_none_or(|focused| *focused == label);
+            let message = CognoMessage {
+                notify,
+                ..message.clone()
+            };
+            let _ = self.app.emit_to(label, COGNO_MESSAGE_EVENT, message);
+        }
+    }
+
     /// Takes in what `host` reports.
     fn take(&self, host: Option<&str>, event: Event, answers: &Answers) {
         match event {
@@ -344,16 +369,45 @@ impl WebviewEvents {
             Event::SessionsChanged => {
                 let _ = self.app.emit(HOST_SESSIONS_CHANGED_EVENT, host);
             }
-            // A coding agent's hook, in a terminal this app shows - or, naming
-            // none, in whichever terminal its session runs.
-            Event::AgentHook { hook, replayed } => {
+            // A coding agent's hook, in a terminal this app shows: to its
+            // window. One that names none is this machine's last focused
+            // window's to place; of every other terminal all windows hear.
+            Event::AgentHook {
+                hook,
+                replayed,
+                following: _,
+            } => {
+                let shown = hook
+                    .terminal_id
+                    .as_deref()
+                    .is_some_and(|id| self.routes.window_of(id).is_some());
+                let unplaced_here = hook.terminal_id.is_none() && host.is_none();
                 let terminal_id = hook.terminal_id.clone();
-                route(
-                    &self.app,
-                    COGNO_MESSAGE_EVENT,
-                    CognoMessage::of_agent_hook(hook, replayed),
-                    terminal_id.as_deref(),
-                );
+                let message = CognoMessage::of_agent_hook(hook, replayed, host.map(str::to_string));
+                if shown || unplaced_here {
+                    route(
+                        &self.app,
+                        COGNO_MESSAGE_EVENT,
+                        message,
+                        terminal_id.as_deref(),
+                    );
+                } else {
+                    self.tell_all_windows(message);
+                }
+            }
+            Event::AgentGone { terminal_id } => {
+                let gone = AgentGonePayload {
+                    terminal_id,
+                    host: host.map(str::to_string),
+                };
+                let _ = self.app.emit(AGENT_GONE_EVENT, gone);
+            }
+            Event::AgentsShared { shared } => {
+                if let Some(host) = host {
+                    self.app
+                        .state::<super::HostState>()
+                        .agents_shared(host, shared);
+                }
             }
             Event::Asked {
                 relay,

@@ -240,6 +240,24 @@ impl SharedSession {
         state.attached.clone()
     }
 
+    /// What the agent's hooks said, oldest first.
+    pub fn kept_hooks(&self) -> Vec<AgentHook> {
+        self.state().hooks.iter().cloned().collect()
+    }
+
+    pub fn has_hooks(&self) -> bool {
+        self.state().hooks.iter().next().is_some()
+    }
+
+    /// The agent is gone: what its hooks said is kept no longer. Whether
+    /// there was anything.
+    pub fn forget_hooks(&self) -> bool {
+        let mut state = self.state();
+        let any = state.hooks.iter().next().is_some();
+        state.hooks = KeptHooks::default();
+        any
+    }
+
     /// Takes `attachment` off, unless another one has taken its place.
     pub fn forget(&self, attachment: &Attachment) {
         let mut state = self.state();

@@ -3,6 +3,8 @@ import { TerminalId } from "@cogno/shared/domain";
 /** A process running under a terminal's shell. */
 export type TerminalProcess = {
   readonly terminalId: TerminalId;
+  /** The paired machine it runs on, by its id; none for this one. */
+  readonly host?: string;
   /** The executable's name, as the OS reports it (`codex`, `codex.exe`). */
   readonly name: string;
   readonly cwd?: string;

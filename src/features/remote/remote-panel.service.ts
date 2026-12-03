@@ -8,6 +8,8 @@ import {
   RemoteShell,
   RemoteShellsPort,
 } from "@cogno/core/api/remote-shells-port";
+import { TerminalStatusPort } from "@cogno/core/api/terminal-status-port";
+import type { StatusIndicator } from "@cogno/shared/ui";
 import { Subscription } from "rxjs";
 
 /** How long a menu waits for what a machine offers. */
@@ -28,7 +30,11 @@ export class RemotePanelService {
   private readonly failureSignal = signal<string | undefined>(undefined);
 
   private readonly openedHereSignal = signal<readonly OpenedHere[]>([]);
+  private readonly indicatorsSignal = signal<ReadonlyMap<string, StatusIndicator>>(new Map());
   private looking?: Subscription;
+
+  /** What goes on in the terminals something goes on in. */
+  readonly indicators = this.indicatorsSignal.asReadonly();
 
   /** The shells paired machines opened on this one; known while the panel is open. */
   readonly openedHere = this.openedHereSignal.asReadonly();
@@ -41,8 +47,12 @@ export class RemotePanelService {
   constructor(
     private readonly port: RemoteShellsPort,
     private readonly notifications: NotificationCenterPort,
+    terminalStatus: TerminalStatusPort,
     destroyRef: DestroyRef,
   ) {
+    terminalStatus.indicators$
+      .pipe(takeUntilDestroyed(destroyRef))
+      .subscribe((indicators) => this.indicatorsSignal.set(indicators));
     this.port.hosts$
       .pipe(takeUntilDestroyed(destroyRef))
       .subscribe((hosts) => this.hostsSignal.set(hosts));

@@ -409,6 +409,8 @@ export class PtyTransport {
 }
 
 type TerminalProcessContract = {
+  /** The paired machine it runs on, by its id; null for this one. */
+  host: string | null;
   terminalId: string;
   name: string;
   currentWorkingDirectory: string | null;

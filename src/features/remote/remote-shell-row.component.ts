@@ -1,16 +1,28 @@
 import { ChangeDetectionStrategy, Component, Input } from "@angular/core";
 import { RemoteShell } from "@cogno/core/api/remote-shells-port";
-import { CopyEditDeleteComponent, IconComponent, TooltipDirective } from "@cogno/shared/ui";
+import {
+  CopyEditDeleteComponent,
+  IconComponent,
+  StatusIndicator,
+  StatusIndicatorComponent,
+  TooltipDirective,
+} from "@cogno/shared/ui";
 import { RemotePanelService } from "./remote-panel.service";
 
 /** What the action buttons of the line said. */
 type RowAction = "copy" | "edit" | "delete";
 
+/** An agent before a command; of agents the one that failed or asks. */
+function urgency({ motif, mood }: StatusIndicator): number {
+  const moods = ["calm", "busy", "asking", "failed"];
+  return motif === "face" ? 10 + moods.indexOf(mood) : moods.indexOf(mood);
+}
+
 /** A tab of a remote in the panel's tree, or a shell of it: a click shows it in this window. */
 @Component({
   selector: "app-remote-shell-row",
   standalone: true,
-  imports: [CopyEditDeleteComponent, IconComponent, TooltipDirective],
+  imports: [CopyEditDeleteComponent, IconComponent, StatusIndicatorComponent, TooltipDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <button
@@ -19,10 +31,14 @@ type RowAction = "copy" | "edit" | "delete";
       [appTooltip]="tooltip()"
       (click)="show()"
     >
+      @if (indicator(); as indicator) {
+        <app-status-indicator class="status-icon" [indicator]="indicator"></app-status-indicator>
+      } @else {
       <app-icon
         class="shell-icon"
         [name]="shells.length > 1 ? 'mdiViewSplitVertical' : 'mdiConsole'"
       ></app-icon>
+      }
       <span class="name">{{ name }}</span>
       <span class="detail">{{ detail() }}</span>
       @if (shownWhere(); as where) {
@@ -69,6 +85,11 @@ type RowAction = "copy" | "edit" | "delete";
       width: 16px;
       height: 16px;
       opacity: 0.7;
+    }
+
+    .status-icon {
+      flex: none;
+      margin: 0 1px;
     }
 
     .name {
@@ -130,6 +151,13 @@ export class RemoteShellRowComponent {
     return this.shells.length > 1
       ? `${this.shells.length} shells`
       : (this.shells[0].directory ?? "");
+  }
+
+  /** What goes on in the shells; of several, what needs the user most. */
+  protected indicator(): StatusIndicator | undefined {
+    const indicators = this.panel.indicators();
+    const shown = this.shells.flatMap(({ terminalId }) => indicators.get(terminalId) ?? []);
+    return shown.sort((a, b) => urgency(b) - urgency(a))[0];
   }
 
   protected elsewhere(): RemoteShell | undefined {
