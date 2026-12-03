@@ -65,7 +65,12 @@ export type SessionInfoContract = {
   profile: PtyShellProfileContract;
   size: TerminalSizeContract;
   attached: AttachedContract;
+  /** Set for a shell a paired machine opened on its host. */
+  openedBy: OpenedByContract | null;
 };
+
+/** The paired machine a shell belongs to, by its id; `byYou`: this one. */
+type OpenedByContract = { machine: string; byYou: boolean };
 
 /** A shell that runs on a host, as this window sees it. */
 export type SeenSessionContract = SessionInfoContract & {

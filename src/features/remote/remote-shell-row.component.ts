@@ -17,7 +17,7 @@ type RowAction = "copy" | "edit" | "delete";
       type="button"
       class="shell"
       [appTooltip]="tooltip()"
-      (click)="panel.show(host, shells)"
+      (click)="show()"
     >
       <app-icon
         class="shell-icon"
@@ -29,7 +29,7 @@ type RowAction = "copy" | "edit" | "delete";
         <span class="shown" [class.elsewhere]="elsewhere()">{{ where }}</span>
       }
     </button>
-    @if (shells.length === 1 && shells[0].shown === "nowhere") {
+    @if (canEnd()) {
       <!-- Ends the shell and what runs in it; asks once more. -->
       <app-copy-edit-delete
         class="row-action"
@@ -117,8 +117,8 @@ type RowAction = "copy" | "edit" | "delete";
   `,
 })
 export class RemoteShellRowComponent {
-  /** The id of the machine the shells run on. */
-  @Input({ required: true }) host!: string;
+  /** The id of the machine the shells run on; none for this one. */
+  @Input({ required: true }) host!: string | undefined;
   /** One shell, or all of a tab. */
   @Input({ required: true }) shells!: readonly RemoteShell[];
   /** What the line is called in the tree. */
@@ -133,7 +133,9 @@ export class RemoteShellRowComponent {
   }
 
   protected elsewhere(): RemoteShell | undefined {
-    return this.shells.find(({ shown }) => shown === "otherCogno");
+    // A shell opened here is shown by the machine it belongs to.
+    const where = this.host === undefined ? ["itsCogno", "otherCogno"] : ["otherCogno"];
+    return this.shells.find(({ shown }) => where.includes(shown));
   }
 
   /**
@@ -154,7 +156,24 @@ export class RemoteShellRowComponent {
     return this.detail();
   }
 
+  protected show(): void {
+    if (this.host !== undefined) void this.panel.show(this.host, this.shells);
+    else void this.panel.showOpenedHere(this.shells[0]);
+  }
+
+  /**
+   * One nobody shows; of those a paired machine opened here any, since that
+   * machine may be out of reach.
+   */
+  protected canEnd(): boolean {
+    return (
+      this.shells.length === 1 && (this.host === undefined || this.shells[0].shown === "nowhere")
+    );
+  }
+
   protected onAction(action: RowAction): void {
-    if (action === "delete") void this.panel.end(this.host, this.shells[0]);
+    if (action !== "delete") return;
+    if (this.host !== undefined) void this.panel.end(this.host, this.shells[0]);
+    else void this.panel.endOpenedHere(this.shells[0]);
   }
 }

@@ -3,21 +3,24 @@
 
 use std::num::NonZeroU64;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use crate::attachment::Owner;
+use crate::attachment::{Attachment, Owner, SessionOwner};
+use crate::env_vars;
 use crate::processes::{
     get_process_tree_snapshot, list_terminal_processes, terminate_process_tree,
 };
 use crate::protocol::{
-    Addressee, AgentHook, Event, HostError, HostErrorCode, Reply, Request, Response,
+    Addressee, AgentHook, Event, HostError, HostErrorCode, OfferedProfile, Reply, Request,
+    Response, SpawnOptions, TerminalSize,
 };
 use crate::relay::{no_addressee, Relay};
-use crate::sessions::{Sessions, Spawned};
+use crate::sessions::{NewSession, Sessions, Spawned};
 use crate::shared_session::Departure;
 use crate::shell_integration;
 use crate::shell_spawner::ShellSpawner;
 use crate::shells::detect_shells;
+use crate::sync::lock;
 use crate::wire::Output;
 
 /// Where what a host tells one client goes.
@@ -51,14 +54,28 @@ impl ClientId {
 }
 
 /// Where a client's connection comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Origin {
     /// This machine, over loopback: the app and the processes that have
     /// something to tell it.
     ThisMachine,
-    /// A Cogno on a paired machine, handed in by the app. It borrows
-    /// sessions: it starts none, and none belongs to it.
-    OtherMachine,
+    /// A Cogno on a paired machine, handed in by the app with the id that
+    /// machine has proven. It borrows sessions, and owns those it started by
+    /// a profile offered here.
+    OtherMachine(MachineId),
+}
+
+/// What a paired machine is known by.
+pub type MachineId = Arc<str>;
+
+impl Client {
+    /// The machine the client is on; none for this one.
+    pub fn machine(&self) -> Option<&MachineId> {
+        match &self.origin {
+            Origin::ThisMachine => None,
+            Origin::OtherMachine(machine) => Some(machine),
+        }
+    }
 }
 
 /// Who talks to the host: one connection, as its hello introduced it.
@@ -72,10 +89,28 @@ pub struct Client {
     pub sink: Arc<dyn EventSink>,
 }
 
+/// The size a shell starts with that nobody shows yet.
+const START_SIZE: TerminalSize = TerminalSize { cols: 80, rows: 24 };
+
+/// The profiles another machine may start a shell by.
+struct Offer {
+    by: ClientId,
+    profiles: Vec<OfferedProfile>,
+    default: Option<String>,
+}
+
+impl Offer {
+    fn names(&self) -> impl Iterator<Item = String> + '_ {
+        self.profiles.iter().map(|offered| offered.name.clone())
+    }
+}
+
 pub struct Host {
     sessions: Sessions,
     /// What the clients have for each other.
     relay: Relay,
+    /// What the app of this machine lets paired ones start.
+    offer: Mutex<Option<Offer>>,
     /// The Cogno home the host belongs to.
     home: PathBuf,
     /// The host's endpoint file: its shells learn it (`COGNO_HOST`), so a
@@ -91,6 +126,7 @@ impl Host {
         Self {
             sessions: Sessions::default(),
             relay: Relay::default(),
+            offer: Mutex::new(None),
             home,
             endpoint,
             bootstrap_log_dir,
@@ -101,7 +137,7 @@ impl Host {
     /// a shell, closing a ConPTY, walking the machine's processes): never
     /// call this on a thread that must not block (`Request::may_block`).
     pub fn handle(&self, client: &Client, request: Request) -> Reply {
-        if client.origin == Origin::OtherMachine && request.only_from_this_machine() {
+        if client.machine().is_some() && request.only_from_this_machine() {
             return Err(not_for_another_machine());
         }
         let done = |_| Response::Done;
@@ -114,8 +150,17 @@ impl Host {
                 let integration =
                     shell_integration::root(&self.home, &options.integration_version)?;
                 let spawner = ShellSpawner::new(integration, self.bootstrap_log_dir.clone());
+                let window = Owner {
+                    client: client.id,
+                    window,
+                };
+                let session = NewSession {
+                    attachment: Some(Attachment::new(client, window.window.clone(), stream)),
+                    owner: SessionOwner::Window(window),
+                    starter: client.id,
+                };
                 self.sessions
-                    .spawn(client, &spawner, options, window, stream, &self.endpoint)
+                    .spawn(&spawner, options, session, &self.endpoint)
                     .map(|spawned| match spawned {
                         Spawned::Started { shell_process_id } => {
                             Response::Spawned { shell_process_id }
@@ -133,9 +178,25 @@ impl Host {
                 .map(|session| Response::Attached {
                     session: Box::new(session),
                 }),
-            Request::PtyDetach { terminal_id } => {
-                self.sessions.detach(client.id, &terminal_id).map(done)
+            Request::OfferProfiles { profiles, default } => {
+                *lock(&self.offer) = Some(Offer {
+                    by: client.id,
+                    profiles,
+                    default,
+                });
+                Ok(Response::Done)
             }
+            Request::ListProfiles => {
+                let offer = lock(&self.offer);
+                Ok(Response::Profiles {
+                    names: offer.iter().flat_map(Offer::names).collect(),
+                    default: offer.as_ref().and_then(|offer| offer.default.clone()),
+                })
+            }
+            Request::StartShell {
+                profile,
+                working_dir,
+            } => self.start_shell(client, profile, working_dir),
             Request::PtyPlace {
                 terminal_id,
                 window,
@@ -143,6 +204,7 @@ impl Host {
             } => self
                 .sessions
                 .place(
+                    client,
                     &Owner {
                         client: client.id,
                         window,
@@ -188,6 +250,7 @@ impl Host {
                 window,
             } => {
                 self.sessions.pane_closed(
+                    client,
                     &Owner {
                         client: client.id,
                         window,
@@ -208,7 +271,7 @@ impl Host {
             }),
             Request::GetSession { terminal_id } => {
                 self.sessions
-                    .get(client.id, &terminal_id)
+                    .get(client, &terminal_id)
                     .map(|session| Response::Session {
                         session: Box::new(session),
                     })
@@ -294,13 +357,19 @@ impl Host {
     /// Never blocks.
     pub fn ask(&self, client: &Client, id: u64, to: Addressee, question: String) {
         // A question is asked by a process of this machine.
-        if client.origin == Origin::OtherMachine {
+        if client.machine().is_some() {
             client.sink.reply(id, Err(not_for_another_machine()));
             return;
         }
         let answerer = match &to {
             Addressee::Terminal { terminal_id } => self.sessions.shown_by(terminal_id),
-            Addressee::TerminalOwner { terminal_id } => self.sessions.owned_by(terminal_id),
+            // One another machine started belongs, as far as this machine is
+            // concerned, to the Cogno that let it.
+            Addressee::TerminalOwner { terminal_id } => {
+                self.sessions.owned_by(terminal_id).and_then(|owner| {
+                    owner.or_else(|| lock(&self.offer).as_ref().map(|offer| offer.by))
+                })
+            }
             Addressee::PromptSession { session } => self.relay.prompt_owner(session),
             Addressee::Unknown => {
                 client.sink.reply(
@@ -330,6 +399,9 @@ impl Host {
 
     /// `client` is connected: what others have for it can reach it.
     pub fn client_came(&self, client: &Client) {
+        if let Some(machine) = client.machine() {
+            self.sessions.machine_came(machine);
+        }
         self.relay.came(client);
     }
 
@@ -337,7 +409,93 @@ impl Host {
     /// the ones it borrowed go back to their windows.
     pub fn client_gone(&self, client: ClientId) {
         self.relay.gone(client);
+        lock(&self.offer).take_if(|offer| offer.by == client);
         self.sessions.depart(Departure::Client(client));
+    }
+
+    /// `machine` is not paired any more: the shells it started here end.
+    pub fn machine_gone(&self, machine: MachineId) {
+        self.sessions.depart(Departure::Machine(machine));
+    }
+
+    /// Starts a shell for another machine, by a profile this one offers: what
+    /// runs, and with which environment, is this machine's to say.
+    fn start_shell(
+        &self,
+        client: &Client,
+        profile: Option<String>,
+        working_dir: Option<String>,
+    ) -> Result<Response, HostError> {
+        let Some(machine) = client.machine() else {
+            return Err(HostError::new(
+                HostErrorCode::InvalidRequest,
+                "A shell of this machine is started by PtySpawn",
+            ));
+        };
+        let offered = self.offered(profile)?;
+        let integration = shell_integration::root(&self.home, &offered.integration_version)?;
+        let spawner = ShellSpawner::new(integration, self.bootstrap_log_dir.clone());
+        let mut profile = offered.profile;
+        // What the shell's integration vouches for what it says with.
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        profile
+            .env
+            .get_or_insert_default()
+            .insert(env_vars::COGNO_SESSION_TOKEN.to_string(), token);
+        if let Some(folder) = working_dir.filter(|folder| std::path::Path::new(folder).is_dir()) {
+            profile.working_dir = Some(folder);
+        }
+        let options = SpawnOptions {
+            terminal_id: uuid::Uuid::new_v4().to_string(),
+            size: START_SIZE,
+            profile,
+            integration_version: offered.integration_version,
+        };
+        let terminal_id = options.terminal_id.clone();
+        let spawned = self.sessions.spawn(
+            &spawner,
+            options,
+            NewSession {
+                owner: SessionOwner::Machine(machine.clone()),
+                starter: client.id,
+                attachment: None,
+            },
+            &self.endpoint,
+        )?;
+        match spawned {
+            Spawned::Started { .. } => Ok(Response::Started { terminal_id }),
+            Spawned::ShellAlreadyRuns => Err(HostError::new(
+                HostErrorCode::SpawnFailed,
+                "A shell already runs under a new id",
+            )),
+        }
+    }
+
+    /// The offered profile `name`, or the default one.
+    fn offered(&self, name: Option<String>) -> Result<OfferedProfile, HostError> {
+        let offer = lock(&self.offer);
+        let off = || {
+            HostError::new(
+                HostErrorCode::NewShellsOff,
+                "This machine lets others open no new shells",
+            )
+        };
+        let offer = offer
+            .as_ref()
+            .filter(|offer| !offer.profiles.is_empty())
+            .ok_or_else(off)?;
+        let name = name.or_else(|| offer.default.clone());
+        offer
+            .profiles
+            .iter()
+            .find(|offered| name.as_ref().is_none_or(|name| *name == offered.name))
+            .cloned()
+            .ok_or_else(|| {
+                HostError::new(
+                    HostErrorCode::InvalidRequest,
+                    "This machine offers no profile of that name",
+                )
+            })
     }
 
     /// Ends every shell: what the app does on its way out.
@@ -528,7 +686,11 @@ mod tests {
 
     /// A Cogno on another machine that calls itself `name`.
     fn other_machine(id: u64, name: Option<&str>) -> (Client, Arc<RecordingSink>) {
-        client_of(id, Origin::OtherMachine, name)
+        client_of(
+            id,
+            Origin::OtherMachine(format!("machine-{id}").into()),
+            name,
+        )
     }
 
     fn client_of(id: u64, origin: Origin, name: Option<&str>) -> (Client, Arc<RecordingSink>) {
@@ -570,12 +732,6 @@ mod tests {
             terminal_id: terminal_id.to_string(),
             window: window.to_string(),
             stream: StreamId(stream),
-        }
-    }
-
-    fn detach_request(terminal_id: &str) -> Request {
-        Request::PtyDetach {
-            terminal_id: terminal_id.to_string(),
         }
     }
 
@@ -745,7 +901,7 @@ mod tests {
             sink.output_of(1).contains("ready")
         });
 
-        assert!(host.handle(&me, detach_request("t1")).is_ok());
+        assert!(host.sessions.detach(me.id, &"t1".to_string()).is_ok());
         assert_eq!(sink.ended_streams(), [1]);
         assert_eq!(sessions_of(&host, &me), [("t1".to_string(), false)]);
 
@@ -846,6 +1002,261 @@ mod tests {
         host.shut_down_all();
     }
 
+    /// A profile that waits, as this machine's app offers it.
+    fn offer(host: &Host, app: &Client, names: &[&str]) {
+        let Request::PtySpawn { options, .. } = spawn_request("any", 0, WAITING) else {
+            unreachable!()
+        };
+        let profiles = names
+            .iter()
+            .map(|name| OfferedProfile {
+                name: name.to_string(),
+                profile: options.profile.clone(),
+                integration_version: "test".to_string(),
+            })
+            .collect();
+        let default = names.first().map(|name| name.to_string());
+        host.handle(app, Request::OfferProfiles { profiles, default })
+            .unwrap();
+    }
+
+    fn start(profile: Option<&str>) -> Request {
+        Request::StartShell {
+            profile: profile.map(str::to_string),
+            working_dir: None,
+        }
+    }
+
+    /// The shell `client` starts by the default profile.
+    fn started(host: &Host, client: &Client) -> String {
+        match host.handle(client, start(None)) {
+            Ok(Response::Started { terminal_id }) => terminal_id,
+            other => panic!("not started: {other:?}"),
+        }
+    }
+
+    fn runs(host: &Host, terminal_id: &str) -> bool {
+        host.sessions
+            .list(&client(99).0)
+            .iter()
+            .any(|session| session.terminal_id == terminal_id)
+    }
+
+    /// The same machine, connected anew.
+    fn again(machine: &Client, id: u64) -> Client {
+        Client {
+            origin: machine.origin.clone(),
+            ..client(id).0
+        }
+    }
+
+    #[test]
+    fn another_machine_starts_shells_only_by_the_profiles_offered_here() {
+        let (office, _) = client(1);
+        let (laptop, _) = other_machine(2, Some("laptop"));
+        let host = host();
+        let code = |request| host.handle(&laptop, request).unwrap_err().code;
+
+        // Nothing is offered: no new shells.
+        assert_eq!(code(start(None)), HostErrorCode::NewShellsOff);
+        offer(&host, &office, &["zsh", "bash"]);
+        assert!(matches!(
+            host.handle(&laptop, Request::ListProfiles),
+            Ok(Response::Profiles { names, default })
+                if names == ["zsh", "bash"] && default.as_deref() == Some("zsh")
+        ));
+        assert_eq!(code(start(Some("fish"))), HostErrorCode::InvalidRequest);
+        // Nothing of its own: neither profiles nor a program.
+        let own = Request::OfferProfiles {
+            profiles: vec![],
+            default: None,
+        };
+        assert!(host.handle(&laptop, own).is_err());
+        assert!(host
+            .handle(&laptop, spawn_request("t1", 1, WAITING))
+            .is_err());
+
+        let terminal_id = started(&host, &laptop);
+        let sessions = host.sessions.list(&laptop);
+        let session = &sessions[0];
+        assert_eq!(session.terminal_id, terminal_id);
+        assert_eq!(session.attached, Attached::Nowhere);
+        assert!(session.opened_by.as_ref().is_some_and(|by| by.by_you));
+        let env = session.profile.env.as_ref().unwrap();
+        assert!(!env[env_vars::COGNO_SESSION_TOKEN].is_empty());
+
+        // Switched off again, or the app that offered them gone.
+        offer(&host, &office, &[]);
+        assert_eq!(code(start(None)), HostErrorCode::NewShellsOff);
+        offer(&host, &office, &["zsh"]);
+        host.client_gone(office.id);
+        assert_eq!(code(start(None)), HostErrorCode::NewShellsOff);
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn this_machine_starts_no_shell_by_the_profiles_for_others() {
+        let (office, _) = client(1);
+        let host = host();
+        offer(&host, &office, &["zsh"]);
+
+        assert!(host.handle(&office, start(None)).is_err());
+    }
+
+    #[test]
+    fn a_shell_another_machine_started_ends_with_the_pane_there() {
+        let (office, _) = client(1);
+        let (laptop, _) = other_machine(2, Some("laptop"));
+        let (tablet, _) = other_machine(3, Some("tablet"));
+        let host = host();
+        offer(&host, &office, &["zsh"]);
+        let id = started(&host, &laptop);
+        host.handle(&laptop, attach_request(&id, 5)).unwrap();
+
+        // Not with a pane of anybody who does not own it, shown or not.
+        for other in [&office, &tablet] {
+            host.handle(other, pane_closed(&id, WINDOW)).unwrap();
+            assert!(runs(&host, &id));
+        }
+        host.handle(&laptop, pane_closed(&id, WINDOW)).unwrap();
+        assert!(!runs(&host, &id));
+    }
+
+    #[test]
+    fn a_shell_another_machine_started_outlives_its_windows_and_connections() {
+        let (office, _) = client(1);
+        let (laptop, _) = other_machine(2, Some("laptop"));
+        let host = host();
+        offer(&host, &office, &["zsh"]);
+        let id = started(&host, &laptop);
+        host.handle(&laptop, attach_request(&id, 5)).unwrap();
+
+        host.handle(
+            &laptop,
+            Request::WindowClosed {
+                window: WINDOW.to_string(),
+            },
+        )
+        .unwrap();
+        host.client_gone(laptop.id);
+        assert!(runs(&host, &id));
+
+        // It finds it again, on another connection, and ends it.
+        let back = again(&laptop, 7);
+        let found = host.sessions.get(&back, &id).unwrap();
+        assert!(found.opened_by.is_some_and(|by| by.by_you));
+        host.handle(&back, attach_request(&id, 5)).unwrap();
+        host.handle(&back, pane_closed(&id, WINDOW)).unwrap();
+        assert!(!runs(&host, &id));
+    }
+
+    #[test]
+    fn a_shell_another_machine_started_is_lent_to_this_one_and_goes_back() {
+        let (office, _) = client(1);
+        let (laptop, on_the_laptop) = other_machine(2, Some("laptop"));
+        let host = host();
+        offer(&host, &office, &["zsh"]);
+        let id = started(&host, &laptop);
+        host.handle(&laptop, attach_request(&id, 5)).unwrap();
+
+        host.handle(&office, attach_request(&id, 6)).unwrap();
+        let seen = host.sessions.get(&office, &id).unwrap();
+        assert!(seen.opened_by.is_some_and(|by| !by.by_you));
+        // Shown elsewhere now: closing the pane on the laptop ends nothing.
+        host.handle(&laptop, pane_closed(&id, WINDOW)).unwrap();
+        assert!(runs(&host, &id));
+
+        host.handle(&office, pane_closed(&id, WINDOW)).unwrap();
+        assert!(runs(&host, &id));
+        assert_eq!(
+            on_the_laptop.0.lock().unwrap().handed_back,
+            [(id.clone(), WINDOW.to_string())]
+        );
+        // Nor does it end with a window of this machine that showed it.
+        host.handle(&office, attach_request(&id, 6)).unwrap();
+        host.client_gone(office.id);
+        assert!(runs(&host, &id));
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn the_shells_a_machine_started_end_when_it_is_unpaired() {
+        let (office, _) = client(1);
+        let (laptop, _) = other_machine(2, Some("laptop"));
+        let (tablet, _) = other_machine(3, Some("tablet"));
+        let host = host();
+        offer(&host, &office, &["zsh"]);
+        for machine in [&laptop, &tablet] {
+            host.client_came(machine);
+        }
+        let of_the_laptop = started(&host, &laptop);
+        let of_the_tablet = started(&host, &tablet);
+
+        host.machine_gone(laptop.machine().unwrap().clone());
+        assert!(!runs(&host, &of_the_laptop));
+        assert!(runs(&host, &of_the_tablet));
+        // A start that was on its way comes too late.
+        assert!(host.handle(&laptop, start(None)).is_err());
+
+        // Paired again, it may.
+        let back = again(&laptop, 7);
+        host.client_came(&back);
+        started(&host, &back);
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn a_shell_another_machine_started_is_placed_by_that_machine_alone() {
+        let (office, _) = client(1);
+        let (laptop, _) = other_machine(2, Some("laptop"));
+        let (tablet, _) = other_machine(3, Some("tablet"));
+        let host = host();
+        offer(&host, &office, &["zsh"]);
+        let id = started(&host, &laptop);
+        let place = |client: &Client| {
+            host.handle(
+                client,
+                Request::PtyPlace {
+                    terminal_id: id.clone(),
+                    window: WINDOW.to_string(),
+                    placement: SessionPlacement::default(),
+                },
+            )
+        };
+
+        assert!(place(&laptop).is_ok());
+        assert!(place(&tablet).is_err());
+        assert!(place(&office).is_err());
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn what_git_asks_in_a_shell_another_machine_started_goes_to_this_machines_app() {
+        let (office, at_the_office) = client(1);
+        let (laptop, on_the_laptop) = other_machine(2, Some("laptop"));
+        let (git, _) = client(3);
+        let host = host();
+        for client in [&office, &laptop, &git] {
+            host.client_came(client);
+        }
+        offer(&host, &office, &["zsh"]);
+        let id = started(&host, &laptop);
+        host.handle(&laptop, attach_request(&id, 5)).unwrap();
+
+        host.ask(
+            &git,
+            1,
+            Addressee::TerminalOwner {
+                terminal_id: id.clone(),
+            },
+            QUESTION.to_string(),
+        );
+
+        assert_eq!(asked_of(&at_the_office).len(), 1);
+        assert!(asked_of(&on_the_laptop).is_empty());
+        host.shut_down_all();
+    }
+
     #[test]
     fn who_read_the_sessions_hears_once_that_they_changed() {
         let (office, _) = client(1);
@@ -892,7 +1303,7 @@ mod tests {
         host.handle(&laptop, attach_request("t1", 5)).unwrap();
         assert_eq!(heard(), 3);
         read();
-        host.handle(&laptop, detach_request("t1")).unwrap();
+        host.sessions.detach(laptop.id, &"t1".to_string()).unwrap();
         assert_eq!(heard(), 4);
         read();
         host.handle(&office, spawn_request("t2", 2, WAITING))
@@ -1045,7 +1456,8 @@ mod tests {
 
         taken
             .host
-            .handle(&taken.laptop, detach_request("t1"))
+            .sessions
+            .detach(taken.laptop.id, &"t1".to_string())
             .unwrap();
 
         assert_eq!(handed_back(&taken.at_the_office), t1_of_window_1());
@@ -1090,7 +1502,8 @@ mod tests {
         for _ in 0..2 {
             taken
                 .host
-                .handle(&taken.office, detach_request("t1"))
+                .sessions
+                .detach(taken.office.id, &"t1".to_string())
                 .unwrap();
         }
 
@@ -1107,7 +1520,11 @@ mod tests {
 
         // A third machine takes it from the laptop, then lets it go.
         taken.host.handle(&tablet, attach_request("t1", 6)).unwrap();
-        taken.host.handle(&tablet, detach_request("t1")).unwrap();
+        taken
+            .host
+            .sessions
+            .detach(tablet.id, &"t1".to_string())
+            .unwrap();
 
         assert_eq!(handed_back(&taken.at_the_office), t1_of_window_1());
         assert!(handed_back(&taken.on_the_laptop).is_empty());
@@ -1160,7 +1577,8 @@ mod tests {
     fn only_the_window_a_session_belongs_to_ends_it_by_closing_a_pane() {
         let taken = taken_over_by_the_laptop();
 
-        // Another window of the office, and the laptop that borrowed it.
+        // Another window of the office; and the laptop that borrowed it, which
+        // lets it go.
         taken
             .host
             .handle(&taken.office, pane_closed("t1", "window-2"))
@@ -1172,7 +1590,7 @@ mod tests {
 
         assert_eq!(
             sessions_of(&taken.host, &taken.office),
-            [("t1".to_string(), true)]
+            [("t1".to_string(), false)]
         );
         taken.host.shut_down_all();
     }
@@ -1246,7 +1664,8 @@ mod tests {
         // The office's request crossed the takeover.
         taken
             .host
-            .handle(&taken.office, detach_request("t1"))
+            .sessions
+            .detach(taken.office.id, &"t1".to_string())
             .unwrap();
 
         assert_eq!(
@@ -1331,10 +1750,10 @@ mod tests {
         let host = host();
         host.handle(&me, spawn_request("t1", 1, WAITING)).unwrap();
         // Its window lets it go; the session runs on with nobody showing it.
-        host.handle(&me, detach_request("t1")).unwrap();
+        host.sessions.detach(me.id, &"t1".to_string()).unwrap();
 
         host.handle(&laptop, attach_request("t1", 5)).unwrap();
-        host.handle(&laptop, detach_request("t1")).unwrap();
+        host.sessions.detach(laptop.id, &"t1".to_string()).unwrap();
 
         assert!(handed_back(&sink).is_empty());
         assert!(handed_back(&on_the_laptop).is_empty());
@@ -1684,7 +2103,7 @@ mod tests {
         host.client_came(&cli);
         host.handle(&office, spawn_request("t1", 1, WAITING))
             .unwrap();
-        host.handle(&office, detach_request("t1")).unwrap();
+        host.sessions.detach(office.id, &"t1".to_string()).unwrap();
 
         host.ask(&cli, 1, terminal("t1"), QUESTION.to_string());
         host.ask(&cli, 2, terminal("unknown"), QUESTION.to_string());

@@ -2,7 +2,7 @@ import { Injectable } from "@angular/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { HostErrorCode, invokeHost, toHostError } from "./host-error";
 import { OsType } from "./os";
-import { SeenSessionContract } from "./session-contracts";
+import { PtyShellProfileContract, SeenSessionContract } from "./session-contracts";
 
 /** What a connected host on another machine says about itself. */
 export type HostInfo = {
@@ -20,6 +20,14 @@ export type HostConnectionContract =
 
 /** Why a connection failed: a host's or the app's code, and words for the user. */
 export type ConnectFailure = { code: HostErrorCode; message: string };
+
+/** A profile of this machine a paired one may start a shell by. */
+export type OfferedProfileContract = {
+  name: string;
+  profile: PtyShellProfileContract;
+  /** The version of the shell integration the shell sources. */
+  integrationVersion: string;
+};
 
 /** To every window: what `connections` returns changed. */
 const HOST_CONNECTIONS_CHANGED_EVENT = "host-connections-changed";
@@ -72,9 +80,39 @@ export class Hosts {
     });
   }
 
-  /** Ends a shell on the host `host` on another machine, whoever shows it. */
-  killSession(host: string, terminalId: string): Promise<void> {
-    return invokeHost("host_kill_session", { host, terminalId });
+  /** Ends a shell on `host`, this machine when none is named, whoever shows it. */
+  killSession(host: string | undefined, terminalId: string): Promise<void> {
+    return invokeHost("host_kill_session", { host: host ?? null, terminalId });
+  }
+
+  /**
+   * The profiles paired machines may start shells by on this one, instead of
+   * those offered before; none switches that off.
+   */
+  offerProfiles(profiles: OfferedProfileContract[], defaultName?: string): Promise<void> {
+    return invokeHost("host_offer_profiles", { profiles, default: defaultName ?? null });
+  }
+
+  /**
+   * What the profiles are called by which a shell may be started on the
+   * paired machine `host`, its default one first; none when it lets nobody.
+   */
+  profiles(host: string): Promise<string[]> {
+    return invokeHost<string[]>("host_profiles", { host });
+  }
+
+  /**
+   * Starts a shell on the paired machine `host`, by a profile of that one -
+   * its default when none is named - in `workingDir`, if that is a folder
+   * there. Nobody shows it yet; returns the id it runs under. Rejects with
+   * `newShellsOff` when that machine lets nobody.
+   */
+  startShell(host: string, start: { profile?: string; workingDir?: string }): Promise<string> {
+    return invokeHost<string>("host_start_shell", {
+      host,
+      profile: start.profile ?? null,
+      workingDir: start.workingDir ?? null,
+    });
   }
 
   /**
@@ -99,11 +137,11 @@ export class Hosts {
     return connections;
   }
 
-  /** The shells of the paired machine `host` are others than were read. */
-  onSessionsChanged(listener: (host: string) => void): Promise<UnlistenFn> {
-    return listen<string | null>(HOST_SESSIONS_CHANGED_EVENT, ({ payload }) => {
-      if (payload !== null) listener(payload);
-    });
+  /** The shells on `host`, this machine when none is named, are others than were read. */
+  onSessionsChanged(listener: (host: string | undefined) => void): Promise<UnlistenFn> {
+    return listen<string | null>(HOST_SESSIONS_CHANGED_EVENT, ({ payload }) =>
+      listener(payload ?? undefined),
+    );
   }
 
   /** What `connections` returns changed, whichever window caused it. */

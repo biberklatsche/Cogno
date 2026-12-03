@@ -1,4 +1,6 @@
-use cogno_host::protocol::{Request, SessionInfo, SessionPlacement, SpawnOptions, TerminalSize};
+use cogno_host::protocol::{
+    Request, SessionInfo, SessionPlacement, ShellProfile, SpawnOptions, TerminalSize,
+};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, State};
 
@@ -7,6 +9,18 @@ use crate::hosts::{HostState, Spawned};
 
 /// Starts a shell on this machine; on another one, Cogno only shows what
 /// runs there.
+/// A `git push` typed in the shell uses a sign-in made in Cogno: git includes
+/// Cogno's config file and asks this binary (sign_ins/git_config.rs). Behind
+/// config the profile or the app's own environment already brings.
+pub(crate) fn add_sign_ins(app: &AppHandle, profile: &mut ShellProfile) {
+    let env = profile.env.get_or_insert_default();
+    let existing = env
+        .get("GIT_CONFIG_COUNT")
+        .cloned()
+        .or_else(|| std::env::var("GIT_CONFIG_COUNT").ok());
+    env.extend(crate::sign_ins::git_config::environment_for(app, existing.as_deref()).variables);
+}
+
 #[tauri::command]
 pub async fn pty_spawn(
     app: AppHandle,
@@ -15,16 +29,7 @@ pub async fn pty_spawn(
     mut options: SpawnOptions,
     on_data: Channel<InvokeResponseBody>,
 ) -> CommandResult<Spawned> {
-    // A `git push` typed in the shell uses a sign-in made in Cogno: git
-    // includes Cogno's config file and asks this binary
-    // (sign_ins/git_config.rs). Behind config the profile or the app's own
-    // environment already brings.
-    let env = options.profile.env.get_or_insert_default();
-    let existing = env
-        .get("GIT_CONFIG_COUNT")
-        .cloned()
-        .or_else(|| std::env::var("GIT_CONFIG_COUNT").ok());
-    env.extend(crate::sign_ins::git_config::environment_for(&app, existing.as_deref()).variables);
+    add_sign_ins(&app, &mut options.profile);
     hosts
         .spawn(options, window.label().to_string(), on_data)
         .await
@@ -52,11 +57,12 @@ pub async fn pty_attach(
 pub async fn pty_place(
     window: tauri::WebviewWindow,
     hosts: State<'_, HostState>,
+    host: Option<String>,
     terminal_id: String,
     placement: SessionPlacement,
 ) -> CommandResult<()> {
     hosts
-        .place(window.label().to_string(), terminal_id, placement)
+        .place(host, window.label().to_string(), terminal_id, placement)
         .await
 }
 
@@ -104,33 +110,18 @@ pub fn pty_resize(
     hosts.post(window.label(), Request::PtyResize { terminal_id, size })
 }
 
-/// Stops showing a shell, which runs on: for one that belongs to the Cogno of
-/// another machine.
-#[tauri::command]
-pub async fn pty_detach(
-    window: tauri::WebviewWindow,
-    hosts: State<'_, HostState>,
-    terminal_id: String,
-) -> CommandResult<()> {
-    hosts
-        .request(
-            window.label().to_string(),
-            Request::PtyDetach { terminal_id },
-        )
-        .await
-        .map(|_| ())
-}
-
-/// The pane of a shell of this machine is gone for good: the shell ends if
-/// it belongs to the calling window, also while another machine shows it.
+/// The pane of a shell on `host` (this machine when none is named) is gone for
+/// good: the shell ends if it belongs to this window or machine, and is let
+/// go if it was borrowed.
 #[tauri::command]
 pub async fn pty_pane_closed(
     window: tauri::WebviewWindow,
     hosts: State<'_, HostState>,
+    host: Option<String>,
     terminal_id: String,
 ) -> CommandResult<()> {
     hosts
-        .pane_closed(window.label().to_string(), terminal_id)
+        .pane_closed(host, window.label().to_string(), terminal_id)
         .await
 }
 

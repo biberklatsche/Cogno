@@ -4,21 +4,22 @@
 //! detaching and ending decide in one step: two clients that attach at once
 //! never leave the session belonging to one and attached to the other.
 //!
-//! A session belongs to a window of this machine's app and ends with it. A
-//! Cogno on another machine only borrows it: it shows the session, and when
-//! it lets go or is gone, the window gets it back.
+//! A session belongs to a window of this machine's app and ends with it, or
+//! to the paired machine that started it here. Everybody else borrows it:
+//! shows the session, and when they let go or are gone, whom it belongs to
+//! gets it back.
 
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::attachment::{Attachment, Owner, TakenFrom};
-use crate::host::ClientId;
+use crate::attachment::{Attachment, Owner, SessionOwner, TakenFrom};
+use crate::host::{Client, ClientId, MachineId};
 use crate::kept_hooks::KeptHooks;
 use crate::kept_output::KeptOutput;
 use crate::protocol::{
-    AgentHook, Attached, SessionInfo, SessionPlacement, ShellProfile, StreamId, TerminalId,
-    TerminalSize,
+    AgentHook, Attached, OpenedBy, SessionInfo, SessionPlacement, ShellProfile, StreamId,
+    TerminalId, TerminalSize,
 };
 use crate::sync::lock;
 
@@ -28,8 +29,7 @@ struct SessionState {
     hooks: KeptHooks,
     /// Who shows it now: its owner, or a Cogno on another machine.
     attached: Option<Attachment>,
-    /// The window of this machine's app it belongs to and ends with.
-    owner: Owner,
+    owner: SessionOwner,
     /// Whom whoever shows it took it from, while that still matters.
     taken_from: Option<TakenFrom>,
     /// Where it sits in the Cogno it belongs to, as that Cogno last said.
@@ -43,15 +43,29 @@ struct SessionState {
 pub(crate) enum Departure {
     Window(Owner),
     Client(ClientId),
+    /// A machine that is not paired any more.
+    Machine(MachineId),
 }
 
 impl Departure {
-    /// Whether `owner` is the window that leaves, or one of the client that
+    /// Whether `window` is the one that leaves, or one of the client that
     /// does.
-    pub fn owns(&self, owner: &Owner) -> bool {
+    pub fn takes_along(&self, window: &Owner) -> bool {
         match self {
-            Departure::Window(window) => owner == window,
-            Departure::Client(client) => owner.client == *client,
+            Departure::Window(leaves) => window == leaves,
+            Departure::Client(client) => window.client == *client,
+            // Its clients leave with their connections.
+            Departure::Machine(_) => false,
+        }
+    }
+
+    /// Whether a session of `owner` ends. One that another machine started
+    /// outlives that machine's windows and connections.
+    fn ends(&self, owner: &SessionOwner) -> bool {
+        match (owner, self) {
+            (SessionOwner::Window(window), _) => self.takes_along(window),
+            (SessionOwner::Machine(machine), Departure::Machine(leaves)) => machine == leaves,
+            (SessionOwner::Machine(_), _) => false,
         }
     }
 }
@@ -101,7 +115,7 @@ pub(crate) struct SharedSession {
 impl SharedSession {
     pub fn new(
         profile: ShellProfile,
-        owner: Owner,
+        owner: SessionOwner,
         size: TerminalSize,
         attachment: Option<Attachment>,
     ) -> Arc<Self> {
@@ -141,9 +155,36 @@ impl SharedSession {
         state.attached.take()
     }
 
-    /// Whether the session belongs to `owner`.
-    pub fn is_owned_by(&self, owner: &Owner) -> bool {
-        self.state().owner == *owner
+    /// Whether the session belongs to `window` of `client`.
+    pub fn is_owned_by(&self, client: &Client, window: &Owner) -> bool {
+        match &self.state().owner {
+            SessionOwner::Window(owner) => owner == window,
+            SessionOwner::Machine(machine) => client.machine() == Some(machine),
+        }
+    }
+
+    /// Whether the session ends when `window` of `client` closes its pane:
+    /// it belongs to it - and, where it belongs to another machine, nobody
+    /// else shows it.
+    pub fn ends_with_pane(&self, client: &Client, window: &Owner) -> bool {
+        let state = self.state();
+        match &state.owner {
+            SessionOwner::Window(owner) => owner == window,
+            SessionOwner::Machine(machine) => {
+                client.machine() == Some(machine)
+                    && state
+                        .attached
+                        .as_ref()
+                        .is_none_or(|attached| attached.client == client.id)
+            }
+        }
+    }
+
+    pub fn is_shown_by(&self, window: &Owner) -> bool {
+        self.state()
+            .attached
+            .as_ref()
+            .is_some_and(|attached| attached.owner() == *window)
     }
 
     /// The client attached now, if any.
@@ -155,14 +196,21 @@ impl SharedSession {
         self.closed.load(Ordering::Acquire)
     }
 
-    /// The client it belongs to: always one of this machine.
-    pub fn owner_client(&self) -> ClientId {
-        self.state().owner.client
+    /// The client of this machine it belongs to; none for one another machine
+    /// started.
+    pub fn owner_client(&self) -> Option<ClientId> {
+        match &self.state().owner {
+            SessionOwner::Window(owner) => Some(owner.client),
+            SessionOwner::Machine(_) => None,
+        }
     }
 
     #[cfg(test)]
-    pub fn owner(&self) -> Owner {
-        self.state().owner.clone()
+    pub fn owner(&self) -> Option<Owner> {
+        match &self.state().owner {
+            SessionOwner::Window(owner) => Some(owner.clone()),
+            SessionOwner::Machine(_) => None,
+        }
     }
 
     /// What the attached client has not acknowledged yet.
@@ -209,8 +257,8 @@ impl SharedSession {
     /// reader's next piece comes after it; sending only queues (`server`), so
     /// that is quick.
     ///
-    /// A window of this machine's app that attaches owns the session from
-    /// then on; a Cogno on another machine borrows it. `None` for a session
+    /// Among the windows of this machine's app, the one that attaches owns the
+    /// session from then on; everybody else borrows it. `None` for a session
     /// that has ended.
     pub fn attach(&self, terminal_id: &TerminalId, attachment: Attachment) -> Option<AttachedNow> {
         let mut state = self.state();
@@ -233,7 +281,7 @@ impl SharedSession {
             // The owner gets it back once it is let go. One that only
             // borrowed it does not: it goes back to whom that one took it
             // from.
-            if previous.owner() == state.owner {
+            if previous.is_of(&state.owner) {
                 state.taken_from = Some(TakenFrom::of(previous));
             }
         }
@@ -245,14 +293,15 @@ impl SharedSession {
         {
             state.taken_from = None;
         }
-        if attachment.of_this_machine {
-            state.owner = shower;
+        if attachment.machine.is_none() && matches!(state.owner, SessionOwner::Window(_)) {
+            state.owner = SessionOwner::Window(shower);
         }
         attachment.replay(state.kept.replay(), state.hooks.iter().cloned().collect());
         let client = attachment.client;
+        let machine = attachment.machine.clone();
         self.put_on(&mut state, attachment);
         Some(AttachedNow {
-            info: self.info_of(&state, terminal_id, client),
+            info: self.info_of(&state, terminal_id, client, machine.as_ref()),
             previous,
             passed_on,
         })
@@ -272,21 +321,21 @@ impl SharedSession {
     /// What `departure` does to this session.
     pub fn depart(&self, departure: &Departure) -> Left {
         let mut state = self.state();
-        if departure.owns(&state.owner) {
+        if departure.ends(&state.owner) {
             return Left::Ends;
         }
         // Nothing waits for a session any more on the departing one's behalf.
         if state
             .taken_from
             .as_ref()
-            .is_some_and(|taken_from| departure.owns(&taken_from.owner))
+            .is_some_and(|taken_from| departure.takes_along(&taken_from.owner))
         {
             state.taken_from = None;
         }
         let borrowed = state
             .attached
             .as_ref()
-            .is_some_and(|attached| departure.owns(&attached.owner()));
+            .is_some_and(|attached| departure.takes_along(&attached.owner()));
         if !borrowed {
             return Left::Untouched;
         }
@@ -352,8 +401,8 @@ impl SharedSession {
     }
 
     /// The session as `client` sees it.
-    pub fn info(&self, terminal_id: &TerminalId, client: ClientId) -> SessionInfo {
-        self.info_of(&self.state(), terminal_id, client)
+    pub fn info(&self, terminal_id: &TerminalId, client: &Client) -> SessionInfo {
+        self.info_of(&self.state(), terminal_id, client.id, client.machine())
     }
 
     fn info_of(
@@ -361,13 +410,17 @@ impl SharedSession {
         state: &SessionState,
         terminal_id: &TerminalId,
         client: ClientId,
+        machine: Option<&MachineId>,
     ) -> SessionInfo {
         let attached = match &state.attached {
             None => Attached::Nowhere,
             Some(attachment) if attachment.client == client => Attached::ThisClient,
             Some(attachment) => Attached::OtherClient {
                 by: attachment.client_name.clone(),
-                owner: attachment.client == state.owner.client,
+                owner: match &state.owner {
+                    SessionOwner::Window(owner) => attachment.client == owner.client,
+                    SessionOwner::Machine(_) => attachment.is_of(&state.owner),
+                },
             },
         };
         SessionInfo {
@@ -376,6 +429,13 @@ impl SharedSession {
             profile: self.profile.clone(),
             size: state.size,
             attached,
+            opened_by: match &state.owner {
+                SessionOwner::Window(_) => None,
+                SessionOwner::Machine(owner) => Some(OpenedBy {
+                    machine: owner.to_string(),
+                    by_you: machine == Some(owner),
+                }),
+            },
         }
     }
 }

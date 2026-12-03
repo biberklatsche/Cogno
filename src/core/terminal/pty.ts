@@ -109,6 +109,7 @@ const RACED_AN_END: readonly HostErrorCode[] = [
   "sessionNotFound",
   "attachedElsewhere",
   "connectionLost",
+  "notConnected",
 ];
 
 export class Pty implements IPty {
@@ -312,23 +313,15 @@ export class Pty implements IPty {
   }
 
   /**
-   * This terminal is done with the session. A shell of this machine ends
-   * with its terminal. One of another machine belongs to the Cogno there
-   * and is only let go: it runs on, for that Cogno or this one to show again.
+   * This terminal is done with the session. What becomes of the shell its
+   * host decides: one that belongs to this window, or was opened there from
+   * this machine, ends; a borrowed one runs on.
    */
   private letGo(terminalId: string): void {
-    if (this._options.host === undefined) {
-      this._transport
-        .paneClosed(terminalId)
-        .catch((error) =>
-          this.reportUnlessRaced({ operation: "paneClosed", error, context: { terminalId } }),
-        );
-      return;
-    }
     this._transport
-      .detach(terminalId)
+      .paneClosed(terminalId, this._options.host)
       .catch((error) =>
-        this.reportUnlessRaced({ operation: "detach", error, context: { terminalId } }),
+        this.reportUnlessRaced({ operation: "paneClosed", error, context: { terminalId } }),
       );
   }
 

@@ -5,7 +5,8 @@ import { BehaviorSubject } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TauriMockFactory } from "../../../__test__/mocks/tauri-mock.factory";
 import type { RemoteHostsService } from "./remote-hosts.service";
-import { RemoteSessions, RemoteTerminals } from "./remote-terminals.service";
+import { RemoteTerminals } from "./remote-terminals.service";
+import type { KnownSessions } from "./sessions-reading";
 
 function session(terminalId: string): SeenSessionContract {
   return TauriMockFactory.createSessionInfo(terminalId) as SeenSessionContract;
@@ -14,9 +15,9 @@ function session(terminalId: string): SeenSessionContract {
 describe("RemoteTerminals", () => {
   let connections$: BehaviorSubject<ReadonlyMap<string, HostConnectionContract>>;
   let sessions: ReturnType<typeof vi.fn<(host: string) => Promise<SeenSessionContract[]>>>;
-  let changed: (host: string) => void;
+  let changed: (host: string | undefined) => void;
   let service: RemoteTerminals;
-  let known: ReadonlyMap<string, RemoteSessions>;
+  let known: ReadonlyMap<string, KnownSessions>;
 
   const connect = (...hosts: string[]) =>
     connections$.next(new Map(hosts.map((host) => [host, { status: "connected" }])));

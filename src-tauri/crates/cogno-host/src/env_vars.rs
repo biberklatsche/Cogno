@@ -19,6 +19,9 @@ pub const COGNO_TERMINAL_ID: &str = "COGNO_TERMINAL_ID";
 pub const COGNO_HOST: &str = "COGNO_HOST";
 /// Set only with shell integration: where its scripts lie.
 pub const COGNO_INTEGRATION_ROOT: &str = "COGNO_INTEGRATION_ROOT";
+/// What a shell's integration vouches for what it says with; the app knows it
+/// by the same name (`SESSION_TOKEN_VARIABLE`).
+pub const COGNO_SESSION_TOKEN: &str = "COGNO_SESSION_TOKEN";
 pub const COGNO_LOG_DIR: &str = "COGNO_LOG_DIR";
 pub const COGNO_ALLOW_USER_RC: &str = "COGNO_ALLOW_USER_RC";
 pub const COGNO_LOGIN_PATH: &str = "COGNO_LOGIN_PATH";

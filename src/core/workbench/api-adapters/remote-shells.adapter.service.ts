@@ -1,6 +1,7 @@
 import { Injectable } from "@angular/core";
 import {
   HostShells,
+  OpenedHere,
   RemoteHost,
   RemoteShell,
   RemoteShellsPort,
@@ -10,11 +11,11 @@ import {
   isWorthRetrying,
   RemoteHostsService,
 } from "@cogno/core/workbench/hosts/remote-hosts.service";
-import {
-  RemoteSessions,
-  RemoteTerminals,
-} from "@cogno/core/workbench/hosts/remote-terminals.service";
+import { RemoteShellStarter } from "@cogno/core/workbench/hosts/remote-shell-starter.service";
+import { RemoteTerminals } from "@cogno/core/workbench/hosts/remote-terminals.service";
 import { shownByOtherCogno } from "@cogno/core/workbench/hosts/running-shell";
+import { KnownSessions } from "@cogno/core/workbench/hosts/sessions-reading";
+import { ShellsOpenedHere } from "@cogno/core/workbench/hosts/shells-opened-here.service";
 import { TerminalOpener } from "@cogno/core/workbench/hosts/terminal-opener.service";
 import { isHostError, PairedMachineContract, Pairing, SeenSessionContract } from "@cogno/platform";
 import { HostConnectionContract, Hosts } from "@cogno/platform/hosts";
@@ -43,6 +44,7 @@ function toRemoteShell(session: SeenSessionContract): RemoteShell {
     tab: placement.tab ?? undefined,
     title: placement.title ?? undefined,
     directory: placement.directory ?? undefined,
+    openedFrom: session.openedBy ? (session.openedBy.byYou ? "here" : "elsewhere") : undefined,
     shown: shownWhere(session),
     shownBy: shownByOtherCogno(attached),
   };
@@ -72,7 +74,7 @@ function inOrder(sessions: readonly SeenSessionContract[]): SeenSessionContract[
   );
 }
 
-function toHostShells(known: RemoteSessions): HostShells {
+function toHostShells(known: KnownSessions): HostShells {
   return known.status === "loaded"
     ? { status: "loaded", shells: inOrder(known.sessions).map(toRemoteShell) }
     : known;
@@ -101,6 +103,7 @@ function toRemoteHost(
 export class RemoteShellsAdapterService extends RemoteShellsPort {
   readonly hosts$: Observable<readonly RemoteHost[]>;
   readonly shells$: Observable<ReadonlyMap<string, HostShells>>;
+  readonly openedHere$: Observable<readonly OpenedHere[]>;
 
   constructor(
     private readonly remoteHosts: RemoteHostsService,
@@ -108,7 +111,9 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
     private readonly pairing: Pairing,
     private readonly hosts: Hosts,
     private readonly opener: TerminalOpener,
+    private readonly starter: RemoteShellStarter,
     remoteTerminals: RemoteTerminals,
+    shellsOpenedHere: ShellsOpenedHere,
   ) {
     super();
     this.hosts$ = combineLatest([
@@ -122,6 +127,10 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
     this.shells$ = remoteTerminals.sessions$.pipe(
       map((hosts) => new Map([...hosts].map(([id, known]) => [id, toHostShells(known)]))),
     );
+    this.openedHere$ = combineLatest([
+      shellsOpenedHere.sessions$,
+      this.pairingService.machines$,
+    ]).pipe(map(([sessions]) => this.byMachine(sessions)));
   }
 
   renameHost(host: string, name: string): Promise<void> {
@@ -150,7 +159,40 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
     return this.opener.showOf(host, terminalIds);
   }
 
-  async end(host: string, terminalId: TerminalId): Promise<void> {
+  profiles(host: string): Promise<readonly string[]> {
+    return this.hosts.profiles(host);
+  }
+
+  open(host: string, profile?: string): Promise<void> {
+    return this.starter.open(host, profile);
+  }
+
+  showOpenedHere(terminalId: TerminalId): Promise<void> {
+    return this.opener.showHere(terminalId);
+  }
+
+  endOpenedHere(terminalId: TerminalId): Promise<void> {
+    return this.endOn(undefined, terminalId);
+  }
+
+  end(host: string, terminalId: TerminalId): Promise<void> {
+    return this.endOn(host, terminalId);
+  }
+
+  private byMachine(sessions: readonly SeenSessionContract[]): OpenedHere[] {
+    const machines = new Map<string, RemoteShell[]>();
+    for (const session of sessions) {
+      const machine = session.openedBy?.machine;
+      if (machine === undefined) continue;
+      machines.set(machine, [...(machines.get(machine) ?? []), toRemoteShell(session)]);
+    }
+    return [...machines].map(([machine, shells]) => ({
+      machine: this.pairingService.labelOf(machine),
+      shells,
+    }));
+  }
+
+  private async endOn(host: string | undefined, terminalId: TerminalId): Promise<void> {
     try {
       await this.hosts.killSession(host, terminalId);
     } catch (error) {

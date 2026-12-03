@@ -268,7 +268,7 @@ describe("PtyTransport", () => {
       ["pty_ack", { terminalId: "t1", channel: 3, seq: 7 }],
       ["pty_write", { terminalId: "t1", data: "ls" }],
       ["pty_resize", { terminalId: "t1", size: { cols: 100, rows: 30 } }],
-      ["pty_pane_closed", { terminalId: "t1" }],
+      ["pty_pane_closed", { host: null, terminalId: "t1" }],
       [
         "pty_execute_line_editor_action",
         { terminalId: "t1", action: "clearLine", payloadJson: JSON.stringify({ start: 0 }) },

@@ -1,4 +1,6 @@
-use cogno_host::protocol::{Attached, IntegrationFile, Request, Response, SessionInfo, ShellInfo};
+use cogno_host::protocol::{
+    Attached, IntegrationFile, OfferedProfile, Request, Response, SessionInfo, ShellInfo,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
@@ -107,15 +109,68 @@ pub async fn host_session(
     }
 }
 
-/// Ends a shell on a host on another machine - also one that no window of
-/// this Cogno shows.
+/// Ends a shell on a host, this machine when none is named - also one that no
+/// window of this Cogno shows.
 #[tauri::command]
 pub async fn host_kill_session(
     hosts: State<'_, HostState>,
-    host: String,
+    host: Option<String>,
     terminal_id: String,
 ) -> CommandResult<()> {
     hosts.kill_session(host, terminal_id).await
+}
+
+/// The profiles paired machines may start shells by on this one; none switches
+/// that off.
+#[tauri::command]
+pub async fn host_offer_profiles(
+    app: AppHandle,
+    hosts: State<'_, HostState>,
+    mut profiles: Vec<OfferedProfile>,
+    default: Option<String>,
+) -> CommandResult<()> {
+    for offered in &mut profiles {
+        crate::commands::pty::add_sign_ins(&app, &mut offered.profile);
+    }
+    hosts
+        .request_on(None, Request::OfferProfiles { profiles, default })
+        .await
+        .map(|_| ())
+}
+
+/// What the profiles are called by which a shell may be started on a paired
+/// machine, the default one first.
+#[tauri::command]
+pub async fn host_profiles(
+    hosts: State<'_, HostState>,
+    host: String,
+) -> CommandResult<Vec<String>> {
+    match hosts.request_on(Some(host), Request::ListProfiles).await? {
+        Response::Profiles { mut names, default } => {
+            names.sort_by_key(|name| Some(name) != default.as_ref());
+            Ok(names)
+        }
+        _ => Err(CommandError::unexpected_reply()),
+    }
+}
+
+/// Starts a shell on a paired machine, by a profile of that one; returns the
+/// id it runs under.
+#[tauri::command]
+pub async fn host_start_shell(
+    hosts: State<'_, HostState>,
+    host: String,
+    profile: Option<String>,
+    working_dir: Option<String>,
+) -> CommandResult<String> {
+    let start = Request::StartShell {
+        profile,
+        working_dir,
+    };
+    match hosts.request_on(Some(host), start).await? {
+        Response::Started { terminal_id } => Ok(terminal_id),
+        _ => Err(CommandError::unexpected_reply()),
+    }
 }
 
 /// Hangs up on a host on another machine, or gives up connecting to it.

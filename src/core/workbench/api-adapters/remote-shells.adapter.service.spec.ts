@@ -1,5 +1,5 @@
 import { HostShells, RemoteHost } from "@cogno/core/api/remote-shells-port";
-import { RemoteSessions } from "@cogno/core/workbench/hosts/remote-terminals.service";
+import { KnownSessions } from "@cogno/core/workbench/hosts/sessions-reading";
 import {
   HostError,
   PairedMachineContract,
@@ -20,9 +20,12 @@ describe("RemoteShellsAdapterService", () => {
   let rename: ReturnType<typeof vi.fn>;
   let removePaired: ReturnType<typeof vi.fn>;
   let disconnect: ReturnType<typeof vi.fn>;
-  let sessions$: BehaviorSubject<ReadonlyMap<string, RemoteSessions>>;
+  let sessions$: BehaviorSubject<ReadonlyMap<string, KnownSessions>>;
   let killSession: ReturnType<typeof vi.fn>;
   let showOf: ReturnType<typeof vi.fn>;
+  let showHere: ReturnType<typeof vi.fn>;
+  let open: ReturnType<typeof vi.fn>;
+  let openedHere$: BehaviorSubject<readonly SeenSessionContract[]>;
   let adapter: RemoteShellsAdapterService;
 
   beforeEach(() => {
@@ -31,21 +34,27 @@ describe("RemoteShellsAdapterService", () => {
     rename = vi.fn().mockResolvedValue(undefined);
     removePaired = vi.fn().mockResolvedValue(true);
     disconnect = vi.fn().mockResolvedValue(undefined);
-    sessions$ = new BehaviorSubject<ReadonlyMap<string, RemoteSessions>>(new Map());
+    sessions$ = new BehaviorSubject<ReadonlyMap<string, KnownSessions>>(new Map());
     killSession = vi.fn().mockResolvedValue(undefined);
     showOf = vi.fn().mockResolvedValue(undefined);
+    showHere = vi.fn().mockResolvedValue(undefined);
+    open = vi.fn().mockResolvedValue(undefined);
+    openedHere$ = new BehaviorSubject<readonly SeenSessionContract[]>([]);
     adapter = new RemoteShellsAdapterService(
       { connections$, connect: vi.fn(), disconnect } as never,
       {
         machines$,
+        labelOf: (id: string) => machines$.value.find((m) => m.endpointId === id)?.name,
         get machines() {
           return machines$.value;
         },
       } as never,
       { rename, remove: removePaired } as never,
       { killSession } as never,
-      { showOf } as never,
+      { showOf, showHere } as never,
+      { open } as never,
       { sessions$ } as never,
+      { sessions$: openedHere$ } as never,
     );
   });
 
@@ -129,6 +138,7 @@ describe("RemoteShellsAdapterService", () => {
         },
         size: { cols: 80, rows: 24 },
         attached: { to: "nowhere" },
+        openedBy: null,
         shownInThisWindow: false,
         ...overrides,
       };
@@ -199,6 +209,40 @@ describe("RemoteShellsAdapterService", () => {
       expect(shells.map(({ shown }) => shown)).toEqual(["itsCogno", "otherCogno"]);
     });
 
+    it("say whether they were opened from here or from yet another machine", () => {
+      const by = (byYou: boolean) => ({ openedBy: { machine: "m", byYou } });
+      const shells = shellsOf(
+        session("t1"),
+        session("t2", {}, by(true)),
+        session("t3", {}, by(false)),
+      );
+
+      expect(shells.map(({ openedFrom }) => openedFrom)).toEqual([undefined, "here", "elsewhere"]);
+    });
+
+    it("that paired machines opened here come by machine, as those are called", async () => {
+      machines$.next([office, laptop]);
+      const of = (machine: string) => ({ openedBy: { machine, byYou: false } });
+      openedHere$.next([
+        session("t1", {}, of("laptop-id")),
+        session("t2", {}, of("office-id")),
+        session("t3", {}, of("laptop-id")),
+      ]);
+      let opened: readonly { machine: string; shells: readonly { terminalId: string }[] }[] = [];
+      adapter.openedHere$.subscribe((next) => (opened = next));
+
+      expect(
+        opened.map(({ machine, shells }) => [machine, shells.map((shell) => shell.terminalId)]),
+      ).toEqual([
+        ["laptop", ["t1", "t3"]],
+        ["office", ["t2"]],
+      ]);
+      await adapter.showOpenedHere("t1");
+      expect(showHere).toHaveBeenCalledWith("t1");
+      await adapter.endOpenedHere("t1");
+      expect(killSession).toHaveBeenCalledWith(undefined, "t1");
+    });
+
     it("tell this window from the other windows of this Cogno", () => {
       // The app says which of its windows shows a shell.
       const here = { attached: { to: "thisClient" as const } };
@@ -209,6 +253,12 @@ describe("RemoteShellsAdapterService", () => {
 
       expect(shells.map(({ shown }) => shown)).toEqual(["thisWindow", "otherWindow"]);
     });
+  });
+
+  it("opens a new shell by a profile", async () => {
+    await adapter.open("office", "zsh");
+
+    expect(open).toHaveBeenCalledWith("office", "zsh");
   });
 
   it("shows shells here, whoever shows them now", async () => {

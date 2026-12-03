@@ -49,6 +49,8 @@ describe("SessionPlacementPublisher", () => {
   let registryRuntimes: Subject<{ terminalId: string; runtime: { status: string } }>;
   let placementChanges: Subject<void>;
   let placement: Partial<TerminalPlacement> | undefined;
+  let remoteSessions: Subject<void>;
+  let openedBy: { byYou: boolean } | null;
   let place: ReturnType<typeof vi.fn>;
 
   function start(session: FakeSession): void {
@@ -63,6 +65,8 @@ describe("SessionPlacementPublisher", () => {
     registryChanges = new Subject();
     placementChanges = new Subject();
     placement = placedIn("Cogno");
+    openedBy = null;
+    remoteSessions = new Subject();
     place = vi.fn().mockResolvedValue(undefined);
     new SessionPlacementPublisher(
       {
@@ -76,6 +80,7 @@ describe("SessionPlacementPublisher", () => {
       } as never,
       { getPlacement: () => placement, changes$: placementChanges } as never,
       { findTabIdByTerminalId: () => "tab-1", findSplitsByTerminalId: () => [split] } as never,
+      { sessions$: remoteSessions, sessionOf: () => ({ openedBy }) } as never,
       { place } as never,
       { onDestroy: vi.fn() } as never,
     );
@@ -102,13 +107,17 @@ describe("SessionPlacementPublisher", () => {
     start(session);
     vi.advanceTimersByTime(1000);
 
-    expect(place).toHaveBeenCalledExactlyOnceWith("t1", {
-      workspace: { id: "ws-Cogno", name: "Cogno", position: 1 },
-      tab: { id: "tab-1", title: "build", position: 2 },
-      splits: [split],
-      title: undefined,
-      directory: "/home/lars/cogno",
-    });
+    expect(place).toHaveBeenCalledExactlyOnceWith(
+      "t1",
+      {
+        workspace: { id: "ws-Cogno", name: "Cogno", position: 1 },
+        tab: { id: "tab-1", title: "build", position: 2 },
+        splits: [split],
+        title: undefined,
+        directory: "/home/lars/cogno",
+      },
+      undefined,
+    );
   });
 
   it("says it again when title, directory or place changed, and only then", () => {
@@ -119,12 +128,20 @@ describe("SessionPlacementPublisher", () => {
 
     registryFacts.next({ terminalId: "t1", fact: { type: "titleChanged", title: "vim" } });
     vi.advanceTimersByTime(1000);
-    expect(place).toHaveBeenLastCalledWith("t1", expect.objectContaining({ title: "vim" }));
+    expect(place).toHaveBeenLastCalledWith(
+      "t1",
+      expect.objectContaining({ title: "vim" }),
+      undefined,
+    );
 
     session.host.state.cwd = "/tmp";
     registryFacts.next({ terminalId: "t1", fact: { type: "cwdReported", cwd: "/tmp" } });
     vi.advanceTimersByTime(1000);
-    expect(place).toHaveBeenLastCalledWith("t1", expect.objectContaining({ directory: "/tmp" }));
+    expect(place).toHaveBeenLastCalledWith(
+      "t1",
+      expect.objectContaining({ directory: "/tmp" }),
+      undefined,
+    );
 
     placement = placedIn("Other");
     placementChanges.next();
@@ -132,6 +149,7 @@ describe("SessionPlacementPublisher", () => {
     expect(place).toHaveBeenLastCalledWith(
       "t1",
       expect.objectContaining({ workspace: { id: "ws-Other", name: "Other", position: 1 } }),
+      undefined,
     );
     expect(place).toHaveBeenCalledTimes(3);
 
@@ -160,6 +178,25 @@ describe("SessionPlacementPublisher", () => {
     vi.advanceTimersByTime(1000);
 
     expect(place).not.toHaveBeenCalled();
+  });
+
+  it("says title and directory of a shell it opened on another machine, no more", () => {
+    const session = add(fakeSession("t1", "office"));
+    session.host.state.cwd = "/srv";
+    start(session);
+    vi.advanceTimersByTime(1000);
+    expect(place).not.toHaveBeenCalled();
+
+    // The machine says only now whose it is.
+    openedBy = { byYou: true };
+    remoteSessions.next();
+    vi.advanceTimersByTime(1000);
+
+    expect(place).toHaveBeenCalledExactlyOnceWith(
+      "t1",
+      { splits: [], title: undefined, directory: "/srv" },
+      "office",
+    );
   });
 
   it("says a placement again that did not arrive", async () => {

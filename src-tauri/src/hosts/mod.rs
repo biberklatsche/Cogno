@@ -313,13 +313,17 @@ impl HostState {
         blocking(move || hosts.connection(host.as_deref())?.request(request)).await
     }
 
-    /// Ends the shell `terminal_id` on the paired machine `id`, whether this app
-    /// shows it or not. A window of this app that shows it learns that it
+    /// Ends the shell `terminal_id` on `host` (this machine when `None`),
+    /// whether this app shows it or not. A window of this app that shows it learns that it
     /// ended - the host tells only other clients - once it did.
-    pub async fn kill_session(&self, id: String, terminal_id: TerminalId) -> CommandResult<()> {
+    pub async fn kill_session(
+        &self,
+        host: Option<String>,
+        terminal_id: TerminalId,
+    ) -> CommandResult<()> {
         let killed = self
             .request_on(
-                Some(id),
+                host,
                 Request::PtyKill {
                     terminal_id: terminal_id.clone(),
                 },
@@ -389,29 +393,24 @@ impl HostState {
     }
 
     /// Asks about a terminal of `window` and waits for the answer on a
-    /// blocking worker. A terminal that is killed or let go is no longer
-    /// this window's afterwards, whatever the answer; another window of this
-    /// app that showed it meanwhile keeps its route.
+    /// blocking worker.
     pub async fn request(&self, window: WindowLabel, request: Request) -> CommandResult<Response> {
         let hosts = self.0.clone();
         blocking(move || {
             let terminal_id = terminal_of(&request)?.to_string();
             let (_, connection) = hosts.route(&terminal_id, &window)?;
-            let gone = matches!(request, Request::PtyDetach { .. });
-            let reply = connection.request(request);
-            if gone {
-                hosts.routes.remove_of_window(&terminal_id, &window);
-            }
-            reply
+            connection.request(request)
         })
         .await
     }
 
-    /// The pane of `window` for a shell of this machine is gone for good: the
-    /// host ends the shell if it belongs to that window. Not through the
-    /// terminal's route: a window whose shell another machine shows has none.
+    /// The pane of `window` for a shell on `host` (this machine when `None`)
+    /// is gone for good: what becomes of the shell, that host decides. Not
+    /// through the terminal's route: a window whose shell another machine
+    /// shows has none.
     pub async fn pane_closed(
         &self,
+        host: Option<String>,
         window: WindowLabel,
         terminal_id: TerminalId,
     ) -> CommandResult<()> {
@@ -419,25 +418,28 @@ impl HostState {
         // Off the thread of the UI: the connection may have to be set up.
         blocking(move || {
             hosts.routes.remove_of_window(&terminal_id, &window);
-            hosts.local()?.post(Request::PaneClosed {
-                terminal_id,
-                window,
-            })
+            hosts
+                .connection(host.as_deref())?
+                .post(Request::PaneClosed {
+                    terminal_id,
+                    window,
+                })
         })
         .await
     }
 
-    /// Says where a shell of this machine that belongs to `window` sits. Not
-    /// through the terminal's route: it belongs to the window also while
+    /// Says where a shell on `host` (this machine when `None`) sits that
+    /// belongs to `window`, or there to this machine. Not through the terminal's route: it belongs to the window also while
     /// another machine shows it.
     pub async fn place(
         &self,
+        host: Option<String>,
         window: WindowLabel,
         terminal_id: TerminalId,
         placement: SessionPlacement,
     ) -> CommandResult<()> {
         self.request_on(
-            None,
+            host,
             Request::PtyPlace {
                 terminal_id,
                 window,

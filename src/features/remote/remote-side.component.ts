@@ -16,7 +16,7 @@ import { RemoteHostFormComponent } from "./remote-host-form.component";
 import { RemotePairFormComponent } from "./remote-pair-form.component";
 import { RemotePanelService } from "./remote-panel.service";
 import { RemoteShellRowComponent } from "./remote-shell-row.component";
-import { hostNodes, RemoteTreeNode } from "./remote-shell-tree";
+import { hostNodes, openedHereNodes, RemoteTreeNode } from "./remote-shell-tree";
 
 const DOCUMENTATION_URL = "https://cogno.rocks/docs/remote-hosts/";
 
@@ -112,6 +112,15 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
                     <span class="name">{{ node.host.name }}</span>
                   </button>
                   <button
+                    type="button"
+                    class="button icon-button"
+                    [appTooltip]="'New shell on ' + node.host.name"
+                    (click)="panel.openShell(node.host.id)"
+                    (contextmenu)="openProfiles($event, node.host)"
+                  >
+                    <app-icon name="mdiPlus"></app-icon>
+                  </button>
+                  <button
                     #menuButton
                     type="button"
                     class="button icon-button"
@@ -122,8 +131,8 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
                   </button>
                 </div>
               }
-              @case ("workspace") {
-                <span class="workspace-name">{{ node.name }}</span>
+              @case ("heading") {
+                <span class="heading">{{ node.name }}</span>
               }
               @case ("status") {
                 <div class="status" [class.failure]="node.failure">{{ node.text }}</div>
@@ -248,7 +257,7 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
       background: var(--color-red);
     }
 
-    .workspace-name {
+    .heading {
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -268,8 +277,11 @@ export class RemoteSideComponent {
     return open?.kind === "host" ? `Rename ${open.host.name}` : "Pair with a machine";
   });
 
-  /** The tree the panel shows: the hosts with what runs on them. */
-  readonly nodes = computed(() => hostNodes(this.panel.hosts(), this.panel.shells()));
+  /** The tree the panel shows: the hosts with what runs on them, and what they opened here. */
+  readonly nodes = computed(() => [
+    ...hostNodes(this.panel.hosts(), this.panel.shells()),
+    ...openedHereNodes(this.panel.openedHere()),
+  ]);
   readonly childrenOf = (node: RemoteTreeNode): readonly RemoteTreeNode[] => node.children;
   readonly keyOf = (node: RemoteTreeNode): string => node.key;
   /** A tab is one line until its shells are asked for. */
@@ -302,20 +314,36 @@ export class RemoteSideComponent {
     return host.connection === "disconnected";
   }
 
-  protected openMenu(host: RemoteHost, button: HTMLElement): void {
-    this.menu.openAtElement(
-      button,
-      { items: this.menuOf(host) },
-      { horizontalAlign: "right", toggle: true },
-    );
+  protected async openMenu(host: RemoteHost, button: HTMLElement): Promise<void> {
+    const items = this.menuOf(host, await this.panel.profiles(host));
+    this.menu.openAtElement(button, { items }, { horizontalAlign: "right", toggle: true });
   }
 
-  protected menuOf(host: RemoteHost): ContextMenuItem[] {
+  /** The profiles to open a shell by; the default one opens with a plain click. */
+  protected async openProfiles(event: MouseEvent, host: RemoteHost): Promise<void> {
+    event.preventDefault();
+    const button = event.currentTarget as HTMLElement;
+    const items = this.profileItems(host, await this.panel.profiles(host));
+    if (items.length === 0) return;
+    this.menu.openAtElement(button, { items }, { horizontalAlign: "right" });
+  }
+
+  protected menuOf(host: RemoteHost, profiles: readonly string[]): ContextMenuItem[] {
+    const newShells = this.profileItems(host, profiles);
     return [
+      ...newShells,
+      ...(newShells.length > 0 ? [{ separator: true }] : []),
       ...this.connectionItems(host),
       { label: "Rename", action: () => this.edit(host) },
       { label: "Remove", action: () => void this.remove(host) },
     ];
+  }
+
+  private profileItems(host: RemoteHost, profiles: readonly string[]): ContextMenuItem[] {
+    return profiles.map((profile) => ({
+      label: `New ${profile} shell`,
+      action: () => void this.panel.openShell(host.id, profile),
+    }));
   }
 
   private connectionItems(host: RemoteHost): ContextMenuItem[] {

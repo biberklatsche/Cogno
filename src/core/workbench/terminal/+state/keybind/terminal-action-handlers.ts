@@ -2,7 +2,9 @@ import { Injectable } from "@angular/core";
 import { ShellLineEditorActionContract } from "@cogno/core/session/shells/shell-definition";
 import { ActionHandler, ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
 import { CoreActionName } from "@cogno/core/workbench/actions/catalog";
+import { SplitDirection } from "@cogno/core/workbench/grid-list/+model/model";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
+import { RemoteShellStarter } from "@cogno/core/workbench/hosts/remote-shell-starter.service";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
 import { Logger } from "@cogno/platform/logger";
 import { TerminalId } from "@cogno/shared/domain";
@@ -45,23 +47,24 @@ export class TerminalActionHandlers {
     actions: ActionHandlers,
     private readonly gridListService: GridListService,
     private readonly terminalSessionRegistry: TerminalSessionRegistry,
+    private readonly remoteShells: RemoteShellStarter,
   ) {
     const grid = this.gridListService;
     actions.handle(
       "split_right",
-      this.onPane((id) => grid.split(id, "vertical", "r")),
+      this.onPane((id) => this.split(id, "vertical", "r")),
     );
     actions.handle(
       "split_left",
-      this.onPane((id) => grid.split(id, "vertical", "l")),
+      this.onPane((id) => this.split(id, "vertical", "l")),
     );
     actions.handle(
       "split_down",
-      this.onPane((id) => grid.split(id, "horizontal", "r")),
+      this.onPane((id) => this.split(id, "horizontal", "r")),
     );
     actions.handle(
       "split_up",
-      this.onPane((id) => grid.split(id, "horizontal", "l")),
+      this.onPane((id) => this.split(id, "horizontal", "l")),
     );
     actions.handle(
       "select_next_pane",
@@ -159,6 +162,15 @@ export class TerminalActionHandlers {
    */
   private onRunningSession(run: (terminalId: TerminalId) => void): ActionHandler {
     return this.onTerminal(run, (id) => this.hostOf(id)?.runtime.status === "running");
+  }
+
+  /** The new pane's shell runs where the split one's does. */
+  private split(id: TerminalId, direction: SplitDirection, side: "l" | "r"): void {
+    if (this.gridListService.findHostByTerminalId(id) === undefined) {
+      this.gridListService.split(id, direction, side);
+    } else {
+      void this.remoteShells.split(id, direction, side);
+    }
   }
 
   /** A layout action: its pane has to be in the tab that is showing. */

@@ -8,6 +8,12 @@ class TestableRemoteShellRow extends RemoteShellRowComponent {
   override shownWhere() {
     return super.shownWhere();
   }
+  override show(): void {
+    super.show();
+  }
+  override canEnd() {
+    return super.canEnd();
+  }
   override tooltip() {
     return super.tooltip();
   }
@@ -20,7 +26,12 @@ class TestableRemoteShellRow extends RemoteShellRowComponent {
 }
 
 describe("RemoteShellRowComponent", () => {
-  let panel: { end: ReturnType<typeof vi.fn> };
+  let panel: {
+    end: ReturnType<typeof vi.fn>;
+    endOpenedHere: ReturnType<typeof vi.fn>;
+    show: ReturnType<typeof vi.fn>;
+    showOpenedHere: ReturnType<typeof vi.fn>;
+  };
   let component: TestableRemoteShellRow;
 
   function showing(...shells: RemoteShell[]): void {
@@ -29,7 +40,12 @@ describe("RemoteShellRowComponent", () => {
   }
 
   beforeEach(() => {
-    panel = { end: vi.fn().mockResolvedValue(undefined) };
+    panel = {
+      end: vi.fn().mockResolvedValue(undefined),
+      endOpenedHere: vi.fn().mockResolvedValue(undefined),
+      show: vi.fn().mockResolvedValue(undefined),
+      showOpenedHere: vi.fn().mockResolvedValue(undefined),
+    };
     component = new TestableRemoteShellRow(panel as unknown as RemotePanelService);
   });
 
@@ -61,6 +77,22 @@ describe("RemoteShellRowComponent", () => {
     expect(component.detail()).toBe("2 shells");
     expect(component.shownWhere()).toBe("on tablet");
     expect(component.tooltip()).toBe("A click takes it over from tablet");
+  });
+
+  it("shows and ends what another machine opened here, also while it is shown there", () => {
+    const shell: RemoteShell = { terminalId: "t1", shown: "itsCogno", shownBy: "laptop" };
+    showing(shell);
+    expect(component.canEnd()).toBe(false);
+
+    component.host = undefined;
+    expect(component.canEnd()).toBe(true);
+    expect(component.shownWhere()).toBe("on laptop");
+    component.show();
+    component.onAction("delete");
+    expect(panel.showOpenedHere).toHaveBeenCalledWith(shell);
+    expect(panel.endOpenedHere).toHaveBeenCalledWith(shell);
+    expect(panel.show).not.toHaveBeenCalled();
+    expect(panel.end).not.toHaveBeenCalled();
   });
 
   it("ends the shell only when its deletion is confirmed", () => {
