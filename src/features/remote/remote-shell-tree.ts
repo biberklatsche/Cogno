@@ -1,10 +1,4 @@
-import { RemoteHost, RemoteShell } from "@cogno/core/api/remote-shells-port";
-
-/** What is known of the shells of one host. */
-export type HostShells =
-  | { readonly status: "loading" }
-  | { readonly status: "loaded"; readonly shells: readonly RemoteShell[] }
-  | { readonly status: "failed"; readonly reason: string };
+import { HostShells, RemoteHost, RemoteShell } from "@cogno/core/api/remote-shells-port";
 
 /**
  * A line of the panel's tree: a host, under it its workspaces, their tabs
@@ -32,7 +26,7 @@ const UNNAMED_WORKSPACE = "No workspace";
 
 /** What a shell is called in the tree: its title, else where it is, else its id. */
 export function shellName(shell: RemoteShell): string {
-  return shell.title || lastSegment(shell.directory) || shell.tab || shell.terminalId;
+  return shell.title || lastSegment(shell.directory) || shell.tab?.title || shell.terminalId;
 }
 
 function lastSegment(directory: string | undefined): string | undefined {
@@ -81,51 +75,41 @@ function underConnectedHost(host: string, shells: HostShells | undefined): Remot
 }
 
 /**
- * A host's shells under workspace and tab, the way the Cogno they belong to
- * shows them, each level sorted by name. A shell that said no tab stands
- * under its workspace directly. A shell that nothing shows right now stays
- * where it was: its Cogno is closed, or it let the shell go.
+ * A host's shells under workspace and tab, in the order they come: the one
+ * of the Cogno they belong to. A shell that said no tab stands under its
+ * workspace directly. A shell that nothing shows right now stays where it
+ * was: its Cogno let it go.
  */
 function workspaceNodes(host: string, shells: readonly RemoteShell[]): RemoteTreeNode[] {
-  const workspaces = new Map<string | undefined, Map<string | undefined, RemoteShell[]>>();
-  for (const shell of shells) {
-    const tabs = getOrAdd(workspaces, shell.workspace, () => new Map());
-    getOrAdd(tabs, shell.tab, () => []).push(shell);
-  }
-  return sortedByName(workspaces, "unnamedLast").map(([workspace, tabs]) => ({
+  return grouped(shells, (shell) => shell.workspace?.id).map(([workspaceId, inWorkspace]) => ({
     kind: "workspace",
-    key: keyOf("workspace", host, workspace),
-    name: workspace ?? UNNAMED_WORKSPACE,
-    children: sortedByName(tabs, "unnamedFirst").flatMap(([tab, tabShells]): RemoteTreeNode[] =>
-      tab === undefined
-        ? shellNodes(host, tabShells)
-        : [
-            {
-              kind: "tab",
-              key: keyOf("tab", host, workspace, tab),
-              name: tab,
-              children: shellNodes(host, tabShells),
-            },
-          ],
+    key: keyOf("workspace", host, workspaceId),
+    name: inWorkspace[0]?.workspace?.name ?? UNNAMED_WORKSPACE,
+    children: grouped(inWorkspace, (shell) => shell.tab?.id).flatMap(
+      ([tabId, inTab]): RemoteTreeNode[] =>
+        tabId === undefined
+          ? shellNodes(host, inTab)
+          : [
+              {
+                kind: "tab",
+                key: keyOf("tab", host, workspaceId, tabId),
+                name: inTab[0]?.tab?.title || inTab.map(shellName).join(", "),
+                children: shellNodes(host, inTab),
+              },
+            ],
     ),
   }));
 }
 
 function shellNodes(host: string, shells: readonly RemoteShell[]): RemoteTreeNode[] {
-  return shells
-    .map((shell) => ({ shell, name: shellName(shell) }))
-    .sort(
-      (a, b) =>
-        a.name.localeCompare(b.name) || a.shell.terminalId.localeCompare(b.shell.terminalId),
-    )
-    .map(({ shell, name }) => ({
-      kind: "shell",
-      key: keyOf("shell", host, shell.terminalId),
-      host,
-      shell,
-      name,
-      children: [],
-    }));
+  return shells.map((shell) => ({
+    kind: "shell",
+    key: keyOf("shell", host, shell.terminalId),
+    host,
+    shell,
+    name: shellName(shell),
+    children: [],
+  }));
 }
 
 /** A line that says how far getting the host's shells is. */
@@ -143,29 +127,15 @@ function keyOf(...path: (string | undefined)[]): string {
   return JSON.stringify(path.map((segment) => segment ?? null));
 }
 
-function getOrAdd<K, V>(map: Map<K, V>, key: K, create: () => V): V {
-  let value = map.get(key);
-  if (value === undefined) {
-    value = create();
-    map.set(key, value);
+/** By what `idOf` says, in the order each comes first. */
+function grouped(
+  shells: readonly RemoteShell[],
+  idOf: (shell: RemoteShell) => string | undefined,
+): [string | undefined, RemoteShell[]][] {
+  const groups = new Map<string | undefined, RemoteShell[]>();
+  for (const shell of shells) {
+    const id = idOf(shell);
+    groups.set(id, [...(groups.get(id) ?? []), shell]);
   }
-  return value;
-}
-
-/**
- * By name. What has no name stands apart: last among workspaces (the shells
- * no workspace claims), first among the tabs of one (the shells right under
- * it).
- */
-function sortedByName<V>(
-  map: Map<string | undefined, V>,
-  unnamed: "unnamedFirst" | "unnamedLast",
-): [string | undefined, V][] {
-  const unnamedOrder = unnamed === "unnamedFirst" ? -1 : 1;
-  return [...map.entries()].sort(([a], [b]) => {
-    if (a === b) return 0;
-    if (a === undefined) return unnamedOrder;
-    if (b === undefined) return -unnamedOrder;
-    return a.localeCompare(b);
-  });
+  return [...groups];
 }

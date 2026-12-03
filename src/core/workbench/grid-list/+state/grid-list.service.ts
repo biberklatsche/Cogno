@@ -16,7 +16,7 @@ import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/t
 import { defaultWorkspaceIdContract } from "@cogno/core/workbench/workspace/workspace-entry";
 import { TerminalId } from "@cogno/shared/domain";
 import { BehaviorSubject, distinctUntilChanged, map, Observable } from "rxjs";
-import { Grid, GridList, Pane, SplitDirection } from "../+model/model";
+import { Grid, GridList, Pane, PaneSplit, SplitDirection } from "../+model/model";
 
 /** What one workspace owns here. It is activated, moved and removed as one. */
 type WorkspaceGrids = {
@@ -91,6 +91,16 @@ export class GridListService implements PaneLayoutLookup {
 
   findTabIdByTerminalId(terminalId: TerminalId): TabId | undefined {
     return this.locate(terminalId)?.tabId;
+  }
+
+  /** The way from its tab to the terminal's pane, split by split. */
+  findSplitsByTerminalId(terminalId: TerminalId): PaneSplit[] {
+    const located = this.locate(terminalId);
+    if (!located) return [];
+    return located.grid.tree.branchesTo(located.node.key).flatMap(({ data, second }) => {
+      const direction = data?.splitDirection;
+      return direction ? [{ direction, ratio: data.ratio ?? 0.5, second }] : [];
+    });
   }
 
   /** The shell the terminal's pane was opened with; undefined for the default one. */

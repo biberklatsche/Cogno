@@ -338,8 +338,11 @@ impl SharedSession {
         attached.acknowledge(seq).then_some(state.size)
     }
 
-    pub fn place(&self, placement: SessionPlacement) {
-        self.state().placement = placement;
+    /// Notes where the session sits; whether that is elsewhere than before.
+    pub fn place(&self, placement: SessionPlacement) -> bool {
+        let mut state = self.state();
+        let before = std::mem::replace(&mut state.placement, placement);
+        before != state.placement
     }
 
     pub fn resized(&self, size: TerminalSize) {

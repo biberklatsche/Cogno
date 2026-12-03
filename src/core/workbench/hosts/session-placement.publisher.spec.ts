@@ -29,6 +29,19 @@ function fakeSession(terminalId: string, remoteHost?: string): FakeSession {
   };
 }
 
+const split = { direction: "vertical", ratio: 0.5, second: true };
+
+/** In the workspace `name`, in the third tab of it. */
+function placedIn(name: string): Partial<TerminalPlacement> {
+  return {
+    workspaceId: `ws-${name}`,
+    workspaceName: name,
+    workspacePosition: 1,
+    tabTitle: "build",
+    tabIndex: 2,
+  };
+}
+
 describe("SessionPlacementPublisher", () => {
   let entries: FakeSession[];
   let registryChanges: Subject<void>;
@@ -49,7 +62,7 @@ describe("SessionPlacementPublisher", () => {
     registryRuntimes = new Subject();
     registryChanges = new Subject();
     placementChanges = new Subject();
-    placement = { workspaceName: "Cogno", tabTitle: "build" };
+    placement = placedIn("Cogno");
     place = vi.fn().mockResolvedValue(undefined);
     new SessionPlacementPublisher(
       {
@@ -62,6 +75,7 @@ describe("SessionPlacementPublisher", () => {
         runtimes$: registryRuntimes,
       } as never,
       { getPlacement: () => placement, changes$: placementChanges } as never,
+      { findTabIdByTerminalId: () => "tab-1", findSplitsByTerminalId: () => [split] } as never,
       { place } as never,
       { onDestroy: vi.fn() } as never,
     );
@@ -89,8 +103,9 @@ describe("SessionPlacementPublisher", () => {
     vi.advanceTimersByTime(1000);
 
     expect(place).toHaveBeenCalledExactlyOnceWith("t1", {
-      workspace: "Cogno",
-      tab: "build",
+      workspace: { id: "ws-Cogno", name: "Cogno", position: 1 },
+      tab: { id: "tab-1", title: "build", position: 2 },
+      splits: [split],
       title: undefined,
       directory: "/home/lars/cogno",
     });
@@ -111,16 +126,33 @@ describe("SessionPlacementPublisher", () => {
     vi.advanceTimersByTime(1000);
     expect(place).toHaveBeenLastCalledWith("t1", expect.objectContaining({ directory: "/tmp" }));
 
-    placement = { workspaceName: "Other", tabTitle: "build" };
+    placement = placedIn("Other");
     placementChanges.next();
     vi.advanceTimersByTime(1000);
-    expect(place).toHaveBeenLastCalledWith("t1", expect.objectContaining({ workspace: "Other" }));
+    expect(place).toHaveBeenLastCalledWith(
+      "t1",
+      expect.objectContaining({ workspace: { id: "ws-Other", name: "Other", position: 1 } }),
+    );
     expect(place).toHaveBeenCalledTimes(3);
 
     // Something moved, but not this shell.
     placementChanges.next();
     vi.advanceTimersByTime(1000);
     expect(place).toHaveBeenCalledTimes(3);
+  });
+
+  it("goes on placing a shell that another machine shows: it belongs here", () => {
+    const session = add(fakeSession("t1"));
+    start(session);
+    vi.advanceTimersByTime(1000);
+    session.host.runtime$.next({ status: "takenOver" });
+    place.mockClear();
+
+    placement = placedIn("Renamed");
+    placementChanges.next();
+    vi.advanceTimersByTime(1000);
+
+    expect(place).toHaveBeenCalledOnce();
   });
 
   it("leaves the placement of a shell of another machine to the Cogno it belongs to", () => {

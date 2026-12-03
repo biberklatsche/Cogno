@@ -25,9 +25,12 @@ type RemoteHostFailure = {
 /** A shell that runs on a machine. */
 export type RemoteShell = {
   readonly terminalId: TerminalId;
-  /** Where it sits in the Cogno it belongs to, as far as that Cogno said. */
-  readonly workspace?: string;
-  readonly tab?: string;
+  /**
+   * Where it sits in the Cogno it belongs to, as far as that Cogno said.
+   * Told apart by their ids: names may be alike.
+   */
+  readonly workspace?: { readonly id: string; readonly name: string };
+  readonly tab?: { readonly id: string; readonly title: string };
   readonly title?: string;
   readonly directory?: string;
   /** Who shows it right now: nobody, this window, another window of this Cogno or another Cogno. */
@@ -36,6 +39,13 @@ export type RemoteShell = {
   readonly shownBy?: string;
 };
 
+/** What is known of the shells of a connected machine. */
+export type HostShells =
+  | { readonly status: "loading" }
+  /** In the order of the Cogno they belong to. */
+  | { readonly status: "loaded"; readonly shells: readonly RemoteShell[] }
+  | { readonly status: "failed"; readonly reason: string };
+
 /**
  * The machines whose shells Cogno can show - the ones paired with this
  * machine - and the shells that run on them. `host` is a machine's id.
@@ -43,12 +53,8 @@ export type RemoteShell = {
 export abstract class RemoteShellsPort {
   /** The paired machines; again whenever one changes. */
   abstract readonly hosts$: Observable<readonly RemoteHost[]>;
-  /**
-   * Which shells this window shows changed: it began or stopped showing one,
-   * or lost one to another Cogno. What a machine says of its shells is worth
-   * reading again then.
-   */
-  abstract readonly shownInThisWindowChanged$: Observable<void>;
+  /** The shells of every connected machine, by its id; again whenever they change. */
+  abstract readonly shells$: Observable<ReadonlyMap<string, HostShells>>;
 
   /** Calls the machine `name` from now on. Rejects with a text for the user. */
   abstract renameHost(host: string, name: string): Promise<void>;
@@ -65,8 +71,6 @@ export abstract class RemoteShellsPort {
   /** Hangs up. The machine's shells shown here close; they run on there. */
   abstract disconnect(host: string): Promise<void>;
 
-  /** The shells that run on `host` now; a machine not connected rejects. */
-  abstract shells(host: string): Promise<readonly RemoteShell[]>;
   /**
    * Shows the shell in this window: goes to the pane that shows it, takes it
    * back from another Cogno, or opens a tab for it.

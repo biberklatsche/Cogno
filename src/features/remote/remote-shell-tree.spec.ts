@@ -1,10 +1,14 @@
-import { RemoteHost, RemoteShell } from "@cogno/core/api/remote-shells-port";
+import { HostShells, RemoteHost, RemoteShell } from "@cogno/core/api/remote-shells-port";
 import { describe, expect, it } from "vitest";
-import { HostShells, hostNodes, RemoteTreeNode, shellName } from "./remote-shell-tree";
+import { hostNodes, RemoteTreeNode, shellName } from "./remote-shell-tree";
 
 function shell(terminalId: string, overrides: Partial<RemoteShell> = {}): RemoteShell {
   return { terminalId, shown: "otherCogno", ...overrides };
 }
+
+/** A workspace and a tab whose ids are their names. */
+const named = (name: string, id = name) => ({ id, name });
+const titled = (title: string, id = title) => ({ id, title });
 
 function host(name: string, connection: RemoteHost["connection"], failure?: string): RemoteHost {
   return {
@@ -43,7 +47,7 @@ describe("shellName", () => {
     expect(shellName(shell("t1", { title: "vim", directory: "/home/lars" }))).toBe("vim");
     expect(shellName(shell("t1", { directory: "C:\\dev\\cogno\\" }))).toBe("cogno");
     expect(shellName(shell("t1", { directory: "/" }))).toBe("/");
-    expect(shellName(shell("t1", { tab: "build" }))).toBe("build");
+    expect(shellName(shell("t1", { tab: titled("build") }))).toBe("build");
     expect(shellName(shell("t1"))).toBe("t1");
   });
 });
@@ -78,12 +82,36 @@ describe("hostNodes", () => {
     expect(nodes[3]?.children[0]).toMatchObject({ kind: "status", failure: false });
   });
 
-  it("sorts shells into workspace and tab, each by name", () => {
+  it("puts shells into workspace and tab, in the order they come", () => {
     const nodes = treeOf(
-      shell("t3", { workspace: "Site", tab: "dev", title: "pnpm" }),
-      shell("t1", { workspace: "Cogno", tab: "build", title: "cargo" }),
-      shell("t2", { workspace: "Cogno", tab: "build", title: "bash" }),
-      shell("t4", { workspace: "Cogno", tab: "agent", title: "claude" }),
+      shell("t3", { workspace: named("Site"), tab: titled("dev") }),
+      shell("t1", { workspace: named("Cogno"), tab: titled("build") }),
+      shell("t4", { workspace: named("Cogno"), tab: titled("agent") }),
+      shell("t2", { workspace: named("Cogno"), tab: titled("build") }),
+    );
+
+    expect(outline(nodes)).toEqual([
+      [
+        "office",
+        [
+          ["Site", [["dev", ["t3"]]]],
+          [
+            "Cogno",
+            [
+              ["build", ["t1", "t2"]],
+              ["agent", ["t4"]],
+            ],
+          ],
+        ],
+      ],
+    ]);
+  });
+
+  it("tells workspaces and tabs of the same name apart", () => {
+    const nodes = treeOf(
+      shell("t1", { workspace: named("Cogno", "a"), tab: titled("zsh", "x") }),
+      shell("t2", { workspace: named("Cogno", "a"), tab: titled("zsh", "y") }),
+      shell("t3", { workspace: named("Cogno", "b"), tab: titled("zsh", "z") }),
     );
 
     expect(outline(nodes)).toEqual([
@@ -93,27 +121,27 @@ describe("hostNodes", () => {
           [
             "Cogno",
             [
-              ["agent", ["t4"]],
-              ["build", ["t2", "t1"]],
+              ["zsh", ["t1"]],
+              ["zsh", ["t2"]],
             ],
           ],
-          ["Site", [["dev", ["t3"]]]],
+          ["Cogno", [["zsh", ["t3"]]]],
         ],
       ],
     ]);
   });
 
   it("names each shell and knows its host", () => {
-    const shellNode = treeOf(shell("t1", { workspace: "Cogno", title: "vim" }))[0]?.children[0]
-      ?.children[0];
+    const shellNode = treeOf(shell("t1", { workspace: named("Cogno"), title: "vim" }))[0]
+      ?.children[0]?.children[0];
 
     expect(shellNode).toMatchObject({ kind: "shell", host: "office", name: "vim" });
   });
 
   it("puts shells without a tab under their workspace, and without one under 'No workspace'", () => {
     const nodes = treeOf(
-      shell("t1", { workspace: "Cogno", tab: "build" }),
-      shell("t2", { workspace: "Cogno" }),
+      shell("t1", { workspace: named("Cogno"), tab: titled("build") }),
+      shell("t2", { workspace: named("Cogno") }),
       shell("t3"),
     );
 
@@ -121,7 +149,7 @@ describe("hostNodes", () => {
       [
         "office",
         [
-          ["Cogno", ["t2", ["build", ["t1"]]]],
+          ["Cogno", [["build", ["t1"]], "t2"]],
           ["No workspace", ["t3"]],
         ],
       ],
@@ -129,7 +157,9 @@ describe("hostNodes", () => {
   });
 
   it("leaves a shell in its workspace that nothing shows right now", () => {
-    const nodes = treeOf(shell("t1", { workspace: "Cogno", tab: "build", shown: "nowhere" }));
+    const nodes = treeOf(
+      shell("t1", { workspace: named("Cogno"), tab: titled("build"), shown: "nowhere" }),
+    );
 
     expect(outline(nodes)).toEqual([["office", [["Cogno", [["build", ["t1"]]]]]]]);
   });
@@ -137,7 +167,7 @@ describe("hostNodes", () => {
   it("tells every line from every other, also the same names on two hosts", () => {
     const shells: HostShells = {
       status: "loaded",
-      shells: [shell("t1", { workspace: "Cogno", tab: "Cogno" })],
+      shells: [shell("t1", { workspace: named("Cogno"), tab: titled("Cogno") })],
     };
     const nodes = hostNodes(
       [host("office", "connected"), host("Cogno", "connected")],

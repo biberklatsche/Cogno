@@ -1,9 +1,8 @@
 import { signal } from "@angular/core";
-import type { RemoteHost } from "@cogno/core/api/remote-shells-port";
+import type { HostShells, RemoteHost } from "@cogno/core/api/remote-shells-port";
 import type { Opener } from "@cogno/platform";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RemotePanelService } from "./remote-panel.service";
-import type { HostShells } from "./remote-shell-tree";
 import { RemoteSideComponent } from "./remote-side.component";
 
 /** The component's own decisions, without its template. */

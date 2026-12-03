@@ -25,3 +25,12 @@ export type Pane = {
 };
 
 export type SplitDirection = "horizontal" | "vertical";
+
+/** A split a pane lies behind. */
+export type PaneSplit = {
+  readonly direction: SplitDirection;
+  /** The share of the first half. */
+  readonly ratio: number;
+  /** Whether the pane lies in the second half. */
+  readonly second: boolean;
+};
