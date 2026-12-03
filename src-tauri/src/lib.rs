@@ -50,6 +50,11 @@ pub fn run(cli: Cli) {
                 .level(log_level)
                 // Suppress tao's harmless Windows event loop ordering warnings (known tao/winit issue on Windows, not fixable from userland)
                 .level_for("tao", tauri_plugin_log::log::LevelFilter::Error)
+                // iroh and what it stands on log packets and the addresses they
+                // go to at info; that is nobody's to find in a log file.
+                .level_for("iroh", tauri_plugin_log::log::LevelFilter::Warn)
+                .level_for("swarm_discovery", tauri_plugin_log::log::LevelFilter::Warn)
+                .level_for("tracing", tauri_plugin_log::log::LevelFilter::Warn)
                 .targets([
                     tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Webview),
                     tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::LogDir {
