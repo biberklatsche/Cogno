@@ -20,7 +20,9 @@ describe("RemoteTerminals", () => {
   let known: ReadonlyMap<string, KnownSessions>;
 
   const connect = (...hosts: string[]) =>
-    connections$.next(new Map(hosts.map((host) => [host, { status: "connected" }])));
+    connections$.next(
+      new Map(hosts.map((host) => [host, { status: "connected", agentsShared: null }])),
+    );
   const passed = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
   beforeEach(() => {

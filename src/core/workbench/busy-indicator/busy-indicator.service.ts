@@ -19,6 +19,9 @@ export class BusyIndicatorService {
   private readonly _map = new Map<string, BusyIndicatorRegistration>();
   private readonly _registrations$ = new BehaviorSubject<BusyIndicatorRegistration[]>([]);
 
+  readonly all$: Observable<readonly BusyIndicatorRegistration[]> =
+    this._registrations$.asObservable();
+
   constructor(
     private readonly bus: AppBus,
     private readonly gridListService: GridListService,

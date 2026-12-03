@@ -11,6 +11,8 @@ export type RemoteHost = {
   /** What the user calls it; free to change. */
   readonly name: string;
   readonly connection: "disconnected" | "connecting" | "connected" | "failed";
+  /** Whether it shows its agents to this machine; only while `connected`, once it said so. */
+  readonly agentsShared?: boolean;
   /** Why the connection failed; only while `failed`. */
   readonly failure?: RemoteHostFailure;
 };

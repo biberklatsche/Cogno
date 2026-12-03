@@ -20,11 +20,16 @@ pub struct CognoMessage {
     pub terminal_id: Option<String>,
     /// The agent's payload, parsed; the webview's adapters read it.
     pub payload: serde_json::Value,
+    /// The host it comes from; none for this machine's.
+    pub host: Option<String>,
+    /// Whether the window it goes to is the one to notify the user of it: of
+    /// a terminal no window shows all windows hear.
+    pub notify: bool,
 }
 
 impl CognoMessage {
     /// A coding agent's hook: `[provider, sentAt, event, replayed?]`.
-    pub fn of_agent_hook(hook: AgentHook, replayed: bool) -> Self {
+    pub fn of_agent_hook(hook: AgentHook, replayed: bool, host: Option<String>) -> Self {
         let mut args = vec![hook.provider, hook.sent_at.to_string(), hook.event];
         if replayed {
             args.push(REPLAYED.to_string());
@@ -34,6 +39,8 @@ impl CognoMessage {
             args,
             terminal_id: hook.terminal_id,
             payload: serde_json::from_str(&hook.payload).unwrap_or(serde_json::Value::Null),
+            host,
+            notify: true,
         }
     }
 }
@@ -58,7 +65,12 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(
-            serde_json::to_value(CognoMessage::of_agent_hook(hook, true)).unwrap(),
+            serde_json::to_value(CognoMessage::of_agent_hook(
+                hook,
+                true,
+                Some("office-id".into())
+            ))
+            .unwrap(),
             contract
         );
     }

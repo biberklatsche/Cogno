@@ -247,6 +247,7 @@ export const defaultSettings = {
   },
   remote: {
     new_shells: "off",
+    share_agents: "off",
     relay: "https://relay.cogno.rocks",
   },
   clipboard: {

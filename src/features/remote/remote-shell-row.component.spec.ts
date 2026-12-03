@@ -1,4 +1,5 @@
 import type { RemoteShell } from "@cogno/core/api/remote-shells-port";
+import type { StatusIndicator } from "@cogno/shared/ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RemotePanelService } from "./remote-panel.service";
 import { RemoteShellRowComponent } from "./remote-shell-row.component";
@@ -14,6 +15,9 @@ class TestableRemoteShellRow extends RemoteShellRowComponent {
   override canEnd() {
     return super.canEnd();
   }
+  override indicator() {
+    return super.indicator();
+  }
   override tooltip() {
     return super.tooltip();
   }
@@ -26,7 +30,9 @@ class TestableRemoteShellRow extends RemoteShellRowComponent {
 }
 
 describe("RemoteShellRowComponent", () => {
+  let indicators: Map<string, StatusIndicator>;
   let panel: {
+    indicators: () => ReadonlyMap<string, StatusIndicator>;
     end: ReturnType<typeof vi.fn>;
     endOpenedHere: ReturnType<typeof vi.fn>;
     show: ReturnType<typeof vi.fn>;
@@ -40,7 +46,9 @@ describe("RemoteShellRowComponent", () => {
   }
 
   beforeEach(() => {
+    indicators = new Map();
     panel = {
+      indicators: () => indicators,
       end: vi.fn().mockResolvedValue(undefined),
       endOpenedHere: vi.fn().mockResolvedValue(undefined),
       show: vi.fn().mockResolvedValue(undefined),
@@ -93,6 +101,18 @@ describe("RemoteShellRowComponent", () => {
     expect(panel.endOpenedHere).toHaveBeenCalledWith(shell);
     expect(panel.show).not.toHaveBeenCalled();
     expect(panel.end).not.toHaveBeenCalled();
+  });
+
+  it("shows what goes on in the shells; of several, what needs the user most", () => {
+    showing({ terminalId: "t1", shown: "nowhere" }, { terminalId: "t2", shown: "nowhere" });
+    expect(component.indicator()).toBeUndefined();
+
+    indicators.set("t1", { motif: "equalizer", mood: "busy" });
+    expect(component.indicator()).toEqual({ motif: "equalizer", mood: "busy" });
+    indicators.set("t2", { motif: "face", mood: "calm" });
+    expect(component.indicator()).toEqual({ motif: "face", mood: "calm" });
+    indicators.set("t1", { motif: "face", mood: "asking" });
+    expect(component.indicator()).toEqual({ motif: "face", mood: "asking" });
   });
 
   it("ends the shell only when its deletion is confirmed", () => {

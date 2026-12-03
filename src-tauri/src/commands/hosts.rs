@@ -138,6 +138,22 @@ pub async fn host_offer_profiles(
         .map(|_| ())
 }
 
+/// Whether paired machines see the agents that run on this one.
+#[tauri::command]
+pub async fn host_share_agents(hosts: State<'_, HostState>, on: bool) -> CommandResult<()> {
+    hosts
+        .request_on(None, Request::ShareAgents { on })
+        .await
+        .map(|_| ())
+}
+
+/// What was kept of agents' hooks comes again, as Cogno messages: for a
+/// window that has just begun.
+#[tauri::command]
+pub fn host_replay_hooks(hosts: State<'_, HostState>) {
+    hosts.replay_hooks();
+}
+
 /// What the profiles are called by which a shell may be started on a paired
 /// machine, the default one first.
 #[tauri::command]

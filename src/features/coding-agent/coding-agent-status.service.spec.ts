@@ -588,4 +588,60 @@ describe("CodingAgentStatusService", () => {
       expect(notificationCenter.dispatch).not.toHaveBeenCalled();
     });
   });
+
+  describe("with agents on other machines", () => {
+    beforeEach(() => service.start());
+
+    /** A hook of Claude Code in terminal t-9, which runs on `host`. */
+    function remotePing(status: AgentStatus, hookEvent: string, extra: object = {}): void {
+      claudeEvents.next({
+        sessionId: "s-1",
+        terminalId: "t-9",
+        cwd: "/repo",
+        sentAt: 0,
+        host: "office",
+        event: interpretClaudeStyleHook(hookEvent, status, undefined),
+        ...extra,
+      });
+    }
+
+    it("keeps sessions of different machines apart, though they name themselves alike", () => {
+      ping("working", "UserPromptSubmit");
+      remotePing("question", "Notification");
+
+      expect(service.activeAgents().map(({ status }) => status)).toEqual(["working", "question"]);
+    });
+
+    it("leaves the notification to the window that is to notify", () => {
+      remotePing("working", "UserPromptSubmit");
+      remotePing("question", "Notification", { silent: true });
+
+      expect(agent()?.status).toBe("question");
+      expect(notificationCenter.dispatch).not.toHaveBeenCalled();
+    });
+
+    it("matches a session without a terminal only with processes of its machine", async () => {
+      processes = [codexProcess("t-1")];
+      codexEvents.next({
+        sessionId: "c-9",
+        cwd: "/repo",
+        sentAt: 0,
+        host: "office",
+        event: interpretClaudeStyleHook("UserPromptSubmit", "working", undefined),
+      });
+      await settle();
+      expect(service.activeAgents()).toEqual([]);
+
+      processes = [codexProcess("t-1"), codexProcess("t-9", { host: "office" })];
+      codexEvents.next({
+        sessionId: "c-10",
+        cwd: "/repo",
+        sentAt: 0,
+        host: "office",
+        event: interpretClaudeStyleHook("UserPromptSubmit", "working", undefined),
+      });
+      await settle();
+      expect(agent()?.terminalId).toBe("t-9");
+    });
+  });
 });

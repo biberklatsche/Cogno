@@ -144,6 +144,8 @@ pub fn run(cli: Cli) {
             crate::commands::hosts::host_kill_session,
             crate::commands::hosts::host_offer_profiles,
             crate::commands::hosts::host_profiles,
+            crate::commands::hosts::host_share_agents,
+            crate::commands::hosts::host_replay_hooks,
             crate::commands::hosts::host_start_shell,
             crate::commands::hosts::host_disconnect,
             crate::commands::hosts::host_install_shell_integration,

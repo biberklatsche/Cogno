@@ -208,6 +208,7 @@ mod tests {
             Event::AgentHook {
                 hook: got,
                 replayed,
+                ..
             } => {
                 assert_eq!(got, hook);
                 assert!(!replayed);

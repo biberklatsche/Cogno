@@ -15,8 +15,15 @@ use crate::host_connection::{Ending, HangUp, HostConnection};
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum RemoteState {
     Connecting,
-    Connected,
-    Failed { failure: CommandError },
+    Connected {
+        /// Whether that machine shares its agents with this one; not known
+        /// before it said so.
+        #[serde(rename = "agentsShared")]
+        agents_shared: Option<bool>,
+    },
+    Failed {
+        failure: CommandError,
+    },
 }
 
 pub struct Connections {
@@ -40,6 +47,9 @@ struct Remote {
     connection: Option<Arc<HostConnection>>,
     /// How far the connection is, as the windows show it.
     state: Option<RemoteState>,
+    /// What the machine said of its agents, over the connection that stands
+    /// or is being set up.
+    agents_shared: Option<bool>,
     /// Held while a connection to the host is set up: two panes of one host
     /// restored together share a connection instead of each starting one.
     /// A turn per machine: one that is not reached holds up no other.
@@ -189,6 +199,7 @@ impl Connections {
         if given_up() {
             return Err(hung_up());
         }
+        self.with(id, |remote| remote.agents_shared = None);
         let (starting, ender) = start()?;
         // Hung up on before the ender was there to be called.
         let too_late = self.with(id, |remote| {
@@ -216,7 +227,9 @@ impl Connections {
                 return false;
             }
             remote.connection = Some(connection.clone());
-            remote.state = Some(RemoteState::Connected);
+            remote.state = Some(RemoteState::Connected {
+                agents_shared: remote.agents_shared,
+            });
             true
         });
         if in_place {
@@ -227,6 +240,16 @@ impl Connections {
         }
         connection.hang_up();
         Err(hung_up())
+    }
+
+    /// The machine `id` says whether it shares its agents.
+    pub fn agents_shared(&self, id: &str, shared: bool) {
+        self.with(id, |remote| {
+            remote.agents_shared = Some(shared);
+            if let Some(RemoteState::Connected { agents_shared }) = &mut remote.state {
+                *agents_shared = Some(shared);
+            }
+        });
     }
 
     /// The connection `connection` to `host` ended (`None` is this
@@ -289,14 +312,22 @@ impl Connections {
         self.hang_up(|host| host == id);
     }
 
+    /// Every connection that stands, by its host: `None` for this machine's.
+    pub fn all_by_host(&self) -> Vec<(Option<String>, Arc<HostConnection>)> {
+        let mut connections: Vec<_> = lock(&self.remotes)
+            .iter()
+            .filter_map(|(id, remote)| Some((Some(id.clone()), remote.connection.clone()?)))
+            .collect();
+        connections.extend(lock(&self.local).clone().map(|local| (None, local)));
+        connections
+    }
+
     /// Every connection that stands, this machine's included.
     pub fn all(&self) -> Vec<Arc<HostConnection>> {
-        let mut connections: Vec<Arc<HostConnection>> = lock(&self.remotes)
-            .values()
-            .filter_map(|remote| remote.connection.clone())
-            .collect();
-        connections.extend(lock(&self.local).clone());
-        connections
+        self.all_by_host()
+            .into_iter()
+            .map(|(_, connection)| connection)
+            .collect()
     }
 
     /// Hangs up on every host, and gives up on every connection being set
@@ -406,7 +437,12 @@ mod tests {
         let connected = connections
             .connect_remote("office", || Ok(setting()), |_| Ok(a_standing_connection()))
             .unwrap();
-        assert_eq!(state("office"), Some(RemoteState::Connected));
+        assert_eq!(
+            state("office"),
+            Some(RemoteState::Connected {
+                agents_shared: None
+            })
+        );
         // Connecting, failed, connecting, connected.
         assert_eq!(told.load(Ordering::SeqCst), 4);
 
@@ -418,7 +454,12 @@ mod tests {
 
         // An older connection that ends is none of the host's business.
         assert!(!connections.ended(Some("office"), connected.id() + 1, Ending::Lost));
-        assert_eq!(state("office"), Some(RemoteState::Connected));
+        assert_eq!(
+            state("office"),
+            Some(RemoteState::Connected {
+                agents_shared: None
+            })
+        );
         assert!(connections.ended(Some("office"), connected.id(), Ending::Lost));
         assert!(matches!(state("office"), Some(RemoteState::Failed { .. })));
         assert!(connections.remote("office").is_err());

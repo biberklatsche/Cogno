@@ -143,6 +143,7 @@ impl Attachment {
             self.sink.event(Event::AgentHook {
                 hook,
                 replayed: true,
+                following: false,
             });
         }
     }
@@ -203,7 +204,7 @@ impl Attachment {
         if let Some(waiting) = waiting.as_mut() {
             self.send_held(waiting);
         }
-        self.sink.agent_hook(&hook);
+        self.sink.agent_hook(&hook, false);
     }
 
     /// Tells the client that the session ended.

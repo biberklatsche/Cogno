@@ -77,17 +77,11 @@ impl Relay {
         }
     }
 
-    /// Hands every connected client `to` picks to `send`.
-    pub fn broadcast(&self, to: impl Fn(ClientId) -> bool, send: impl Fn(&dyn EventSink)) {
-        let picked: Vec<Arc<dyn EventSink>> = self
-            .state()
-            .clients
-            .iter()
-            .filter(|(id, _)| to(**id))
-            .map(|(_, sink)| sink.clone())
-            .collect();
-        for sink in picked {
-            send(sink.as_ref());
+    /// Tells `client`, if it is connected.
+    pub fn tell(&self, client: ClientId, event: Event) {
+        let sink = self.state().clients.get(&client).cloned();
+        if let Some(sink) = sink {
+            sink.event(event);
         }
     }
 

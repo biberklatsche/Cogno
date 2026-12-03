@@ -56,6 +56,10 @@ export type AgentSessionEvent = {
    * says how things stand, not what just happened, so nobody is notified.
    */
   readonly replayed?: boolean;
+  /** The paired machine the agent runs on, by its id; none for this one. */
+  readonly host?: string;
+  /** Another window of this Cogno notifies of it. */
+  readonly silent?: boolean;
   readonly event: AgentHookEvent;
 };
 

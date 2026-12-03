@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::attachment::{Attachment, Owner, SessionOwner};
 use crate::env_vars;
+use crate::followers::Followers;
 use crate::processes::{
     get_process_tree_snapshot, list_terminal_processes, terminate_process_tree,
 };
@@ -29,10 +30,12 @@ pub trait EventSink: Send + Sync + 'static {
     /// What an agent's hook said, now. Unlike output it is not paced by the
     /// client's acknowledgements, and anyone on the machine can post hooks:
     /// a sink may drop it while the client is far behind.
-    fn agent_hook(&self, hook: &AgentHook) {
+    /// `following`: the client follows hooks, and does not show the session.
+    fn agent_hook(&self, hook: &AgentHook, following: bool) {
         self.event(Event::AgentHook {
             hook: hook.clone(),
             replayed: false,
+            following,
         });
     }
     /// The answer to the client's request `id`, when it comes later than the
@@ -111,6 +114,7 @@ pub struct Host {
     relay: Relay,
     /// What the app of this machine lets paired ones start.
     offer: Mutex<Option<Offer>>,
+    followers: Followers,
     /// The Cogno home the host belongs to.
     home: PathBuf,
     /// The host's endpoint file: its shells learn it (`COGNO_HOST`), so a
@@ -127,6 +131,7 @@ impl Host {
             sessions: Sessions::default(),
             relay: Relay::default(),
             offer: Mutex::new(None),
+            followers: Followers::default(),
             home,
             endpoint,
             bootstrap_log_dir,
@@ -300,17 +305,30 @@ impl Host {
                 shell_integration::install(&self.home, &version, &files).map(done)
             }
             Request::AgentHook { hook } => {
-                match hook.terminal_id.clone() {
-                    Some(terminal_id) => self.sessions.take_hook(&terminal_id, hook),
-                    // No terminal names whose it is: every Cogno that shows
-                    // one looks.
-                    None => {
-                        let showing = self.sessions.showing_clients();
-                        self.relay.broadcast(
-                            |to| to != client.id && showing.contains(&to),
-                            |sink| sink.agent_hook(&hook),
-                        );
+                // No terminal names whose it is: everyone that follows looks.
+                let shown_by = match hook.terminal_id.clone() {
+                    Some(terminal_id) => match self.sessions.take_hook(&terminal_id, &hook) {
+                        Some(shown_by) => shown_by,
+                        // A terminal of no session here.
+                        None => return Ok(Response::Done),
+                    },
+                    None => None,
+                };
+                self.followers.tell(|follower| {
+                    if Some(follower.id) != shown_by {
+                        follower.sink.agent_hook(&hook, true);
                     }
+                });
+                Ok(Response::Done)
+            }
+            Request::FollowHooks => {
+                self.followers.add(client);
+                self.replay_hooks_to(client);
+                Ok(Response::Done)
+            }
+            Request::ShareAgents { on } => {
+                for follower in self.followers.share(client.id, on) {
+                    self.replay_hooks_to(&follower);
                 }
                 Ok(Response::Done)
             }
@@ -410,7 +428,48 @@ impl Host {
     pub fn client_gone(&self, client: ClientId) {
         self.relay.gone(client);
         lock(&self.offer).take_if(|offer| offer.by == client);
+        for follower in self.followers.gone(client) {
+            follower.sink.event(Event::AgentsShared { shared: false });
+        }
         self.sessions.depart(Departure::Client(client));
+    }
+
+    /// What was kept of the hooks in sessions `follower` does not show, and -
+    /// to another machine - whether it may have it.
+    fn replay_hooks_to(&self, follower: &Client) {
+        let shared = self.followers.may_follow(follower);
+        if follower.machine().is_some() {
+            follower.sink.event(Event::AgentsShared { shared });
+        }
+        if !shared {
+            return;
+        }
+        for hook in self.sessions.kept_hooks(follower.id) {
+            follower.sink.event(Event::AgentHook {
+                hook,
+                replayed: true,
+                following: true,
+            });
+        }
+    }
+
+    /// Tells of the agents that are gone: their shells are back at the prompt.
+    /// What their hooks said is kept no longer. Walks processes on Windows:
+    /// not on a thread that must not block.
+    pub fn look_for_gone_agents(&self) {
+        for (terminal_id, shown_by) in self.sessions.take_gone_agents() {
+            let gone = || Event::AgentGone {
+                terminal_id: terminal_id.clone(),
+            };
+            if let Some(shown_by) = shown_by {
+                self.relay.tell(shown_by, gone());
+            }
+            self.followers.tell(|follower| {
+                if Some(follower.id) != shown_by {
+                    follower.sink.event(gone());
+                }
+            });
+        }
     }
 
     /// `machine` is not paired any more: the shells it started here end.
@@ -595,6 +654,10 @@ mod tests {
         sessions_changed: usize,
         /// Event and `replayed` of every agent hook passed on.
         hooks: Vec<(String, bool)>,
+        /// The same, got by following.
+        followed: Vec<(String, bool)>,
+        agents_gone: Vec<String>,
+        agents_shared: Vec<bool>,
         /// Every question passed on to this client, with whom it named.
         asked: Vec<(RelayId, Addressee, String)>,
         /// Every reply that came later than its request: what was answered,
@@ -627,7 +690,16 @@ mod tests {
                     terminal_id,
                     window,
                 } => recorded.handed_back.push((terminal_id, window)),
-                Event::AgentHook { hook, replayed } => recorded.hooks.push((hook.event, replayed)),
+                Event::AgentHook {
+                    hook,
+                    replayed,
+                    following: false,
+                } => recorded.hooks.push((hook.event, replayed)),
+                Event::AgentHook { hook, replayed, .. } => {
+                    recorded.followed.push((hook.event, replayed))
+                }
+                Event::AgentGone { terminal_id } => recorded.agents_gone.push(terminal_id),
+                Event::AgentsShared { shared } => recorded.agents_shared.push(shared),
                 Event::Asked {
                     relay,
                     to,
@@ -1962,6 +2034,176 @@ mod tests {
         host.shut_down_all();
     }
 
+    fn followed(sink: &RecordingSink) -> Vec<(String, bool)> {
+        sink.0.lock().unwrap().followed.clone()
+    }
+
+    fn shared_with(sink: &RecordingSink) -> Vec<bool> {
+        sink.0.lock().unwrap().agents_shared.clone()
+    }
+
+    #[test]
+    fn who_follows_gets_the_hooks_of_every_session_once_also_what_was_kept() {
+        let (office, at_the_office) = client(1);
+        let (second, at_the_second) = client(2);
+        let (agent, _) = client(3);
+        let host = host();
+        for client in [&office, &second, &agent] {
+            host.client_came(client);
+        }
+        host.handle(&office, spawn_request("t1", 1, WAITING))
+            .unwrap();
+        host.handle(&agent, hook(Some("t1"), "UserPromptSubmit"))
+            .unwrap();
+        assert!(followed(&at_the_second).is_empty());
+
+        for client in [&office, &second] {
+            host.handle(client, Request::FollowHooks).unwrap();
+        }
+        host.handle(&agent, hook(Some("t1"), "Stop")).unwrap();
+        host.handle(&agent, hook(Some("nowhere"), "Stop")).unwrap();
+        host.handle(&agent, hook(None, "SessionStart")).unwrap();
+
+        assert_eq!(
+            followed(&at_the_second),
+            [
+                ("UserPromptSubmit".to_string(), true),
+                ("Stop".to_string(), false),
+                ("SessionStart".to_string(), false)
+            ]
+        );
+        // It shows the session: what names it comes for that, once.
+        assert_eq!(
+            hooks_of(&at_the_office),
+            [
+                ("UserPromptSubmit".to_string(), false),
+                ("Stop".to_string(), false)
+            ]
+        );
+        assert_eq!(
+            followed(&at_the_office),
+            [("SessionStart".to_string(), false)]
+        );
+        host.client_gone(second.id);
+        host.handle(&agent, hook(Some("t1"), "Stop")).unwrap();
+        assert_eq!(followed(&at_the_second).len(), 3);
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn another_machine_follows_only_while_this_one_shares_its_agents() {
+        let (office, _) = client(1);
+        let (laptop, on_the_laptop) = other_machine(2, Some("laptop"));
+        let (agent, _) = client(3);
+        let host = host();
+        for client in [&office, &laptop, &agent] {
+            host.client_came(client);
+        }
+        host.handle(&office, spawn_request("t1", 1, WAITING))
+            .unwrap();
+        let say = |event: &str| host.handle(&agent, hook(Some("t1"), event)).unwrap();
+        let share = |on| host.handle(&office, Request::ShareAgents { on }).unwrap();
+        say("UserPromptSubmit");
+
+        host.handle(&laptop, Request::FollowHooks).unwrap();
+        say("Notification");
+        host.handle(&agent, hook(None, "SessionStart")).unwrap();
+        assert_eq!(shared_with(&on_the_laptop), [false]);
+        assert!(followed(&on_the_laptop).is_empty());
+        // It does not share them itself.
+        assert!(host
+            .handle(&laptop, Request::ShareAgents { on: true })
+            .is_err());
+
+        share(true);
+        share(true);
+        assert_eq!(shared_with(&on_the_laptop), [false, true]);
+        assert_eq!(
+            followed(&on_the_laptop),
+            [
+                ("UserPromptSubmit".to_string(), true),
+                ("Notification".to_string(), true)
+            ]
+        );
+        share(false);
+        say("Stop");
+        assert_eq!(shared_with(&on_the_laptop), [false, true, false]);
+        assert_eq!(followed(&on_the_laptop).len(), 2);
+
+        // Nor once the app that shared them is gone.
+        share(true);
+        host.client_gone(office.id);
+        assert_eq!(shared_with(&on_the_laptop).last(), Some(&false));
+        host.handle(&agent, hook(None, "SessionStart")).unwrap();
+        assert_eq!(followed(&on_the_laptop).len(), 5);
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn a_borrowed_session_brings_its_own_hooks_and_no_others() {
+        let (office, _) = client(1);
+        let (laptop, on_the_laptop) = other_machine(2, Some("laptop"));
+        let (agent, _) = client(3);
+        let host = host();
+        for client in [&office, &laptop, &agent] {
+            host.client_came(client);
+        }
+        for (id, stream) in [("t1", 1), ("t2", 2)] {
+            host.handle(&office, spawn_request(id, stream, WAITING))
+                .unwrap();
+        }
+        host.handle(&laptop, attach_request("t1", 5)).unwrap();
+        host.handle(&laptop, Request::FollowHooks).unwrap();
+
+        host.handle(&agent, hook(Some("t1"), "Stop")).unwrap();
+        host.handle(&agent, hook(Some("t2"), "Stop")).unwrap();
+        // Names no session: it may be any.
+        host.handle(&agent, hook(None, "Stop")).unwrap();
+
+        assert_eq!(hooks_of(&on_the_laptop), [("Stop".to_string(), false)]);
+        assert!(followed(&on_the_laptop).is_empty());
+        host.shut_down_all();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_agent_is_gone_once_its_shell_is_in_the_foreground_again() {
+        let (office, at_the_office) = client(1);
+        let (second, at_the_second) = client(2);
+        let (agent, _) = client(3);
+        let host = host();
+        for client in [&office, &second, &agent] {
+            host.client_came(client);
+        }
+        host.handle(&second, Request::FollowHooks).unwrap();
+        // The shell has job control: the "agent" is in the foreground for a
+        // while, then the shell is.
+        let script = "set -m; echo ready; sleep 1; echo back; read line";
+        host.handle(&office, spawn_request("t1", 1, script))
+            .unwrap();
+        wait_until("the agent runs", || {
+            at_the_office.output_of(1).contains("ready")
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        host.handle(&agent, hook(Some("t1"), "UserPromptSubmit"))
+            .unwrap();
+        host.look_for_gone_agents();
+        assert!(at_the_second.0.lock().unwrap().agents_gone.is_empty());
+
+        wait_until("the shell is back", || {
+            at_the_office.output_of(1).contains("back")
+        });
+        host.look_for_gone_agents();
+        host.look_for_gone_agents();
+
+        // Once, to who shows it and who follows; nothing is kept of it.
+        for sink in [&at_the_office, &at_the_second] {
+            assert_eq!(sink.0.lock().unwrap().agents_gone, ["t1".to_string()]);
+        }
+        assert!(host.sessions.kept_hooks(second.id).is_empty());
+        host.shut_down_all();
+    }
+
     #[test]
     fn hooks_held_for_a_replay_come_before_a_newer_one() {
         let (office, at_the_office) = client(1);
@@ -1990,39 +2232,6 @@ mod tests {
                 ("Stop".to_string(), false)
             ]
         );
-        host.shut_down_all();
-    }
-
-    #[test]
-    fn a_hook_that_names_no_terminal_goes_to_every_other_client_that_shows_one() {
-        let (office, at_the_office) = client(1);
-        let (laptop, on_the_laptop) = client(2);
-        let (agent, from_the_agent) = client(3);
-        let (cli, from_the_cli) = client(4);
-        let host = host();
-        for client in [&office, &laptop, &agent, &cli] {
-            host.client_came(client);
-        }
-        host.handle(&office, spawn_request("t1", 1, WAITING))
-            .unwrap();
-        host.handle(&laptop, spawn_request("t2", 1, WAITING))
-            .unwrap();
-        host.handle(&agent, spawn_request("t3", 1, WAITING))
-            .unwrap();
-
-        host.handle(&agent, hook(None, "session.idle")).unwrap();
-
-        assert_eq!(
-            hooks_of(&at_the_office),
-            [("session.idle".to_string(), false)]
-        );
-        assert_eq!(
-            hooks_of(&on_the_laptop),
-            [("session.idle".to_string(), false)]
-        );
-        assert!(hooks_of(&from_the_agent).is_empty());
-        // A process that only asked or told something shows nothing.
-        assert!(hooks_of(&from_the_cli).is_empty());
         host.shut_down_all();
     }
 
