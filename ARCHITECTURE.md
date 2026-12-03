@@ -1644,10 +1644,12 @@ Daran hängen zwei Dinge:
 
 - **Nichts von dort wird hier geöffnet oder gestartet.** Pfade eines solchen
   Kontexts gehören dem anderen Rechner. `CommandRunnerHostService` und
-  `FilesystemHostService` (`core/session/exec/`), die einzigen Stellen, die
+  `FilesystemHostService` (`core/session/exec/`), die Stellen, die
   im Sitzungskontext diesen Rechner anfassen, lehnen ihn ab; die
   Sitzungs-API weist `run`, `insertInput` und `fs` mit `unknown-context`
-  zurück, wie bei einer fremden Shell. Der History-Import liest die Datei
+  zurück, wie bei einer fremden Shell. Ein Link auf einen Pfad wird dort nur
+  kopiert, nie geöffnet (`LinkHandler`); Web-Adressen öffnen sich wie überall.
+  Der History-Import liest die Datei
   dieses Rechners und läuft für einen Host nicht. `run` und Dateien über den
   Host zu leiten ist der nächste Ausbau; bis dahin zeigen Features in einer
   solchen Sitzung „nicht verfügbar". Prozess-Info geht schon, weil sie über
