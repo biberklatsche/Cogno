@@ -227,7 +227,8 @@ impl LocalHost {
     }
 
     /// Serves a Cogno on another machine over the two streams until it hangs
-    /// up: a client that borrows sessions and starts none. Blocks.
+    /// up: a client that borrows sessions, and starts
+    /// shells only by the profiles offered to it. Blocks.
     pub fn serve_other_machine(
         &self,
         machine: &str,

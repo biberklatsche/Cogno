@@ -30,12 +30,10 @@ pub trait EventSink: Send + Sync + 'static {
     /// What an agent's hook said, now. Unlike output it is not paced by the
     /// client's acknowledgements, and anyone on the machine can post hooks:
     /// a sink may drop it while the client is far behind.
-    /// `following`: the client follows hooks, and does not show the session.
-    fn agent_hook(&self, hook: &AgentHook, following: bool) {
+    fn agent_hook(&self, hook: &AgentHook) {
         self.event(Event::AgentHook {
             hook: hook.clone(),
             replayed: false,
-            following,
         });
     }
     /// The answer to the client's request `id`, when it comes later than the
@@ -71,16 +69,6 @@ pub enum Origin {
 /// What a paired machine is known by.
 pub type MachineId = Arc<str>;
 
-impl Client {
-    /// The machine the client is on; none for this one.
-    pub fn machine(&self) -> Option<&MachineId> {
-        match &self.origin {
-            Origin::ThisMachine => None,
-            Origin::OtherMachine(machine) => Some(machine),
-        }
-    }
-}
-
 /// Who talks to the host: one connection, as its hello introduced it.
 #[derive(Clone)]
 pub struct Client {
@@ -90,6 +78,16 @@ pub struct Client {
     pub name: Option<String>,
     /// Where what this client's sessions report goes.
     pub sink: Arc<dyn EventSink>,
+}
+
+impl Client {
+    /// The machine the client is on; none for this one.
+    pub fn machine(&self) -> Option<&MachineId> {
+        match &self.origin {
+            Origin::ThisMachine => None,
+            Origin::OtherMachine(machine) => Some(machine),
+        }
+    }
 }
 
 /// The size a shell starts with that nobody shows yet.
@@ -316,7 +314,7 @@ impl Host {
                 };
                 self.followers.tell(|follower| {
                     if Some(follower.id) != shown_by {
-                        follower.sink.agent_hook(&hook, true);
+                        follower.sink.agent_hook(&hook);
                     }
                 });
                 Ok(Response::Done)
@@ -448,7 +446,6 @@ impl Host {
             follower.sink.event(Event::AgentHook {
                 hook,
                 replayed: true,
-                following: true,
             });
         }
     }
@@ -574,7 +571,7 @@ impl Host {
 fn not_for_another_machine() -> HostError {
     HostError::new(
         HostErrorCode::InvalidRequest,
-        "A Cogno on another machine only shows the shells that run here",
+        "This is not for a Cogno on another machine to ask",
     )
 }
 
@@ -652,10 +649,10 @@ mod tests {
         /// Terminal id and window of every session that came free again.
         handed_back: Vec<(String, String)>,
         sessions_changed: usize,
+        /// Takes no more output: its connection broke.
+        deaf: bool,
         /// Event and `replayed` of every agent hook passed on.
         hooks: Vec<(String, bool)>,
-        /// The same, got by following.
-        followed: Vec<(String, bool)>,
         agents_gone: Vec<String>,
         agents_shared: Vec<bool>,
         /// Every question passed on to this client, with whom it named.
@@ -690,14 +687,7 @@ mod tests {
                     terminal_id,
                     window,
                 } => recorded.handed_back.push((terminal_id, window)),
-                Event::AgentHook {
-                    hook,
-                    replayed,
-                    following: false,
-                } => recorded.hooks.push((hook.event, replayed)),
-                Event::AgentHook { hook, replayed, .. } => {
-                    recorded.followed.push((hook.event, replayed))
-                }
+                Event::AgentHook { hook, replayed } => recorded.hooks.push((hook.event, replayed)),
                 Event::AgentGone { terminal_id } => recorded.agents_gone.push(terminal_id),
                 Event::AgentsShared { shared } => recorded.agents_shared.push(shared),
                 Event::Asked {
@@ -720,11 +710,11 @@ mod tests {
         }
 
         fn output(&self, output: Output) -> bool {
-            self.0
-                .lock()
-                .unwrap()
-                .output
-                .push((output.stream, output.bytes));
+            let mut recorded = self.0.lock().unwrap();
+            if recorded.deaf {
+                return false;
+            }
+            recorded.output.push((output.stream, output.bytes));
             true
         }
     }
@@ -805,6 +795,15 @@ mod tests {
             window: window.to_string(),
             stream: StreamId(stream),
         }
+    }
+
+    /// `client` shows t1 no more, which goes on.
+    fn let_go(host: &Host, client: &Client) {
+        let window = Owner {
+            client: client.id,
+            window: WINDOW.to_string(),
+        };
+        host.sessions.let_go(&window, &"t1".to_string());
     }
 
     fn kill_request(terminal_id: &str) -> Request {
@@ -973,7 +972,7 @@ mod tests {
             sink.output_of(1).contains("ready")
         });
 
-        assert!(host.sessions.detach(me.id, &"t1".to_string()).is_ok());
+        let_go(&host, &me);
         assert_eq!(sink.ended_streams(), [1]);
         assert_eq!(sessions_of(&host, &me), [("t1".to_string(), false)]);
 
@@ -1375,7 +1374,7 @@ mod tests {
         host.handle(&laptop, attach_request("t1", 5)).unwrap();
         assert_eq!(heard(), 3);
         read();
-        host.sessions.detach(laptop.id, &"t1".to_string()).unwrap();
+        let_go(&host, &laptop);
         assert_eq!(heard(), 4);
         read();
         host.handle(&office, spawn_request("t2", 2, WAITING))
@@ -1526,11 +1525,7 @@ mod tests {
         let taken = taken_over_by_the_laptop();
         assert!(handed_back(&taken.at_the_office).is_empty());
 
-        taken
-            .host
-            .sessions
-            .detach(taken.laptop.id, &"t1".to_string())
-            .unwrap();
+        let_go(&taken.host, &taken.laptop);
 
         assert_eq!(handed_back(&taken.at_the_office), t1_of_window_1());
         // The one that let it go knows that already.
@@ -1572,11 +1567,7 @@ mod tests {
             .handle(&taken.office, attach_request("t1", 2))
             .unwrap();
         for _ in 0..2 {
-            taken
-                .host
-                .sessions
-                .detach(taken.office.id, &"t1".to_string())
-                .unwrap();
+            let_go(&taken.host, &taken.office);
         }
 
         // The laptop only borrowed it: it does not go back there.
@@ -1592,11 +1583,7 @@ mod tests {
 
         // A third machine takes it from the laptop, then lets it go.
         taken.host.handle(&tablet, attach_request("t1", 6)).unwrap();
-        taken
-            .host
-            .sessions
-            .detach(tablet.id, &"t1".to_string())
-            .unwrap();
+        let_go(&taken.host, &tablet);
 
         assert_eq!(handed_back(&taken.at_the_office), t1_of_window_1());
         assert!(handed_back(&taken.on_the_laptop).is_empty());
@@ -1734,11 +1721,7 @@ mod tests {
         let taken = taken_over_by_the_laptop();
 
         // The office's request crossed the takeover.
-        taken
-            .host
-            .sessions
-            .detach(taken.office.id, &"t1".to_string())
-            .unwrap();
+        let_go(&taken.host, &taken.office);
 
         assert_eq!(
             sessions_of(&taken.host, &taken.office),
@@ -1822,10 +1805,10 @@ mod tests {
         let host = host();
         host.handle(&me, spawn_request("t1", 1, WAITING)).unwrap();
         // Its window lets it go; the session runs on with nobody showing it.
-        host.sessions.detach(me.id, &"t1".to_string()).unwrap();
+        let_go(&host, &me);
 
         host.handle(&laptop, attach_request("t1", 5)).unwrap();
-        host.sessions.detach(laptop.id, &"t1".to_string()).unwrap();
+        let_go(&host, &laptop);
 
         assert!(handed_back(&sink).is_empty());
         assert!(handed_back(&on_the_laptop).is_empty());
@@ -2034,10 +2017,6 @@ mod tests {
         host.shut_down_all();
     }
 
-    fn followed(sink: &RecordingSink) -> Vec<(String, bool)> {
-        sink.0.lock().unwrap().followed.clone()
-    }
-
     fn shared_with(sink: &RecordingSink) -> Vec<bool> {
         sink.0.lock().unwrap().agents_shared.clone()
     }
@@ -2055,7 +2034,7 @@ mod tests {
             .unwrap();
         host.handle(&agent, hook(Some("t1"), "UserPromptSubmit"))
             .unwrap();
-        assert!(followed(&at_the_second).is_empty());
+        assert!(hooks_of(&at_the_second).is_empty());
 
         for client in [&office, &second] {
             host.handle(client, Request::FollowHooks).unwrap();
@@ -2065,28 +2044,25 @@ mod tests {
         host.handle(&agent, hook(None, "SessionStart")).unwrap();
 
         assert_eq!(
-            followed(&at_the_second),
+            hooks_of(&at_the_second),
             [
                 ("UserPromptSubmit".to_string(), true),
                 ("Stop".to_string(), false),
                 ("SessionStart".to_string(), false)
             ]
         );
-        // It shows the session: what names it comes for that, once.
+        // It shows the session and follows: every hook comes once.
         assert_eq!(
             hooks_of(&at_the_office),
             [
                 ("UserPromptSubmit".to_string(), false),
-                ("Stop".to_string(), false)
+                ("Stop".to_string(), false),
+                ("SessionStart".to_string(), false)
             ]
-        );
-        assert_eq!(
-            followed(&at_the_office),
-            [("SessionStart".to_string(), false)]
         );
         host.client_gone(second.id);
         host.handle(&agent, hook(Some("t1"), "Stop")).unwrap();
-        assert_eq!(followed(&at_the_second).len(), 3);
+        assert_eq!(hooks_of(&at_the_second).len(), 3);
         host.shut_down_all();
     }
 
@@ -2109,7 +2085,7 @@ mod tests {
         say("Notification");
         host.handle(&agent, hook(None, "SessionStart")).unwrap();
         assert_eq!(shared_with(&on_the_laptop), [false]);
-        assert!(followed(&on_the_laptop).is_empty());
+        assert!(hooks_of(&on_the_laptop).is_empty());
         // It does not share them itself.
         assert!(host
             .handle(&laptop, Request::ShareAgents { on: true })
@@ -2119,7 +2095,7 @@ mod tests {
         share(true);
         assert_eq!(shared_with(&on_the_laptop), [false, true]);
         assert_eq!(
-            followed(&on_the_laptop),
+            hooks_of(&on_the_laptop),
             [
                 ("UserPromptSubmit".to_string(), true),
                 ("Notification".to_string(), true)
@@ -2128,14 +2104,14 @@ mod tests {
         share(false);
         say("Stop");
         assert_eq!(shared_with(&on_the_laptop), [false, true, false]);
-        assert_eq!(followed(&on_the_laptop).len(), 2);
+        assert_eq!(hooks_of(&on_the_laptop).len(), 2);
 
         // Nor once the app that shared them is gone.
         share(true);
         host.client_gone(office.id);
         assert_eq!(shared_with(&on_the_laptop).last(), Some(&false));
         host.handle(&agent, hook(None, "SessionStart")).unwrap();
-        assert_eq!(followed(&on_the_laptop).len(), 5);
+        assert_eq!(hooks_of(&on_the_laptop).len(), 5);
         host.shut_down_all();
     }
 
@@ -2161,7 +2137,69 @@ mod tests {
         host.handle(&agent, hook(None, "Stop")).unwrap();
 
         assert_eq!(hooks_of(&on_the_laptop), [("Stop".to_string(), false)]);
-        assert!(followed(&on_the_laptop).is_empty());
+        host.shut_down_all();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_session_goes_back_also_when_the_borrowers_connection_broke_in_its_output() {
+        let (office, at_the_office) = client(1);
+        let (laptop, on_the_laptop) = other_machine(2, Some("laptop"));
+        let host = host();
+        let script = "echo ready; while :; do echo more; sleep 0.05; done";
+        host.handle(&office, spawn_request("t1", 1, script))
+            .unwrap();
+        host.handle(&laptop, attach_request("t1", 5)).unwrap();
+        wait_until("it shows", || on_the_laptop.output_of(5).contains("more"));
+
+        on_the_laptop.0.lock().unwrap().deaf = true;
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        host.client_gone(laptop.id);
+
+        assert_eq!(handed_back(&at_the_office), t1_of_window_1());
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn closing_a_pane_ends_no_shell_that_another_window_of_the_machine_shows() {
+        let (office, _) = client(1);
+        let (laptop, _) = other_machine(2, Some("laptop"));
+        let host = host();
+        offer(&host, &office, &["zsh"]);
+        let id = started(&host, &laptop);
+        host.handle(&laptop, attach_request_of(&id, "window-2", 5))
+            .unwrap();
+
+        host.handle(&laptop, pane_closed(&id, WINDOW)).unwrap();
+        assert!(runs(&host, &id));
+
+        host.handle(&laptop, pane_closed(&id, "window-2")).unwrap();
+        assert!(!runs(&host, &id));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_agent_in_the_place_of_the_shell_is_not_taken_for_gone() {
+        let (office, at_the_office) = client(1);
+        let (agent, _) = client(2);
+        let host = host();
+        for client in [&office, &agent] {
+            host.client_came(client);
+        }
+        // As `exec claude`: what runs is the shell's own process.
+        host.handle(&office, spawn_request("t1", 1, "echo ready; exec sleep 30"))
+            .unwrap();
+        wait_until("the agent runs", || {
+            at_the_office.output_of(1).contains("ready")
+        });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        host.handle(&agent, hook(Some("t1"), "UserPromptSubmit"))
+            .unwrap();
+
+        host.look_for_gone_agents();
+
+        assert!(at_the_office.0.lock().unwrap().agents_gone.is_empty());
+        assert_eq!(host.sessions.kept_hooks(agent.id).len(), 1);
         host.shut_down_all();
     }
 
@@ -2190,8 +2228,10 @@ mod tests {
         host.look_for_gone_agents();
         assert!(at_the_second.0.lock().unwrap().agents_gone.is_empty());
 
+        // Shown anew meanwhile; what the hooks said waits for the replay.
+        host.handle(&office, attach_request("t1", 9)).unwrap();
         wait_until("the shell is back", || {
-            at_the_office.output_of(1).contains("back")
+            at_the_office.output_of(9).contains("back")
         });
         host.look_for_gone_agents();
         host.look_for_gone_agents();
@@ -2201,6 +2241,17 @@ mod tests {
             assert_eq!(sink.0.lock().unwrap().agents_gone, ["t1".to_string()]);
         }
         assert!(host.sessions.kept_hooks(second.id).is_empty());
+        let before = hooks_of(&at_the_office).len();
+        host.handle(
+            &office,
+            Request::PtyAck {
+                terminal_id: "t1".to_string(),
+                stream: StreamId(9),
+                seq: 0,
+            },
+        )
+        .unwrap();
+        assert_eq!(hooks_of(&at_the_office).len(), before);
         host.shut_down_all();
     }
 
@@ -2312,7 +2363,7 @@ mod tests {
         host.client_came(&cli);
         host.handle(&office, spawn_request("t1", 1, WAITING))
             .unwrap();
-        host.sessions.detach(office.id, &"t1".to_string()).unwrap();
+        let_go(&host, &office);
 
         host.ask(&cli, 1, terminal("t1"), QUESTION.to_string());
         host.ask(&cli, 2, terminal("unknown"), QUESTION.to_string());

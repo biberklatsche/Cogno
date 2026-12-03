@@ -144,7 +144,8 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
    * reached. When not, it learns of it when it connects next time.
    */
   async removeHost(host: string): Promise<boolean> {
-    // The panes of its shells close here; the shells run on there.
+    // The panes of its shells close here; those of that
+    // machine run on there, those opened from here end.
     await this.remoteHosts.disconnect(host);
     return this.pairing.remove(host);
   }

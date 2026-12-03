@@ -177,7 +177,10 @@ export class PtyHandler implements ITerminalHandler {
       if (chunk.replayed?.last !== false) this.endReplay();
       this.parsed(chunk.seq);
     });
-    if (this._isWindowHidden() && this._unparsedBytes <= HIDDEN_UNPARSED_BUDGET_BYTES) {
+    // What is played back holds no reader back, and the host waits for its ack
+    // to ask for a redraw: only once it is parsed.
+    const early = this._isWindowHidden() && this._unparsedBytes <= HIDDEN_UNPARSED_BUDGET_BYTES;
+    if (early && !chunk.replayed) {
       this.parsed(chunk.seq);
     }
   }

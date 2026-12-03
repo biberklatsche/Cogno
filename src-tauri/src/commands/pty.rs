@@ -7,8 +7,6 @@ use tauri::{AppHandle, State};
 use crate::command_error::CommandResult;
 use crate::hosts::{HostState, Spawned};
 
-/// Starts a shell on this machine; on another one, Cogno only shows what
-/// runs there.
 /// A `git push` typed in the shell uses a sign-in made in Cogno: git includes
 /// Cogno's config file and asks this binary (sign_ins/git_config.rs). Behind
 /// config the profile or the app's own environment already brings.
@@ -21,6 +19,7 @@ pub(crate) fn add_sign_ins(app: &AppHandle, profile: &mut ShellProfile) {
     env.extend(crate::sign_ins::git_config::environment_for(app, existing.as_deref()).variables);
 }
 
+/// Starts a shell on this machine (`host_start_shell` does on another).
 #[tauri::command]
 pub async fn pty_spawn(
     app: AppHandle,

@@ -1182,17 +1182,17 @@ Sache überall gleich, in Rust wie in TypeScript:
 | Host | Was auf einem Rechner die Shells hält: die Struktur `Host`, in der App dieses Rechners. Als Feld eines Panes, Backends oder Shell-Kontexts die ID eines Remotes; fehlt sie, ist es dieser Rechner | `Host`, `Pane.host`, `SessionBackend.host` |
 | Sitzung | Eine Shell samt PTY auf einem Host, geschlüsselt nach der Terminal-ID. Im Frontend steuert sie ein `SessionHost`; Variablen, die einen halten, heißen `session` | `Session`, `SharedSession`, `SessionHost`, `TerminalId` |
 | Client | Ein Cogno, das mit einem Host spricht, mit allen seinen Fenstern: eine Verbindung, mit ID und Namen aus ihrem Hello. Es ist die App dieses Rechners oder das Cogno eines anderen | `Client`, `ClientId`, `ClientHello` |
-| Fenster | Das Fenster der App dieses Rechners, dem eine Sitzung gehört; sie endet mit ihm | `WindowLabel`, `Owner`, `WindowClosed` |
-| Leihen | Das Cogno eines anderen Rechners zeigt eine Sitzung; sie gehört weiter ihrem Fenster | `PtyAttach` eines anderen Rechners |
-| Platz | Wo eine Sitzung im Cogno sitzt, dem sie gehört: Workspace, Tab, Titel, Verzeichnis | `SessionPlacement`, `PtyPlace` |
-| Starten | Eine neue Shell beginnen; nur auf diesem Rechner | `PtySpawn`, `spawn` |
+| Besitzer | Wem eine Sitzung gehört: dem Fenster der App dieses Rechners, das sie startete – sie endet mit ihm –, oder dem gekoppelten Rechner, der sie hier startete | `SessionOwner`, `Owner`, `WindowClosed` |
+| Leihen | Das Cogno eines anderen Rechners zeigt eine Sitzung, die ihm nicht gehört; sie bleibt die ihres Fensters | `PtyAttach` eines anderen Rechners |
+| Platz | Wo eine Sitzung im Cogno sitzt, dem sie gehört: Workspace, Tab, Teilungen bis zum Pane, Titel, Verzeichnis | `SessionPlacement`, `PtyPlace` |
+| Starten | Eine neue Shell beginnen: auf diesem Rechner, oder auf einem Remote nach einem Profil, das er anbietet | `PtySpawn`, `StartShell` |
 | Andocken, Abhängen | Ein Client zeigt eine laufende Sitzung, oder nicht mehr; nur im Protokoll. Das Einhängen einer Ansicht ins DOM heißt `mount` | `PtyAttach`, `PaneClosed`, `Attached` |
 | Wer zeigt | Aus Sicht des fragenden Clients: niemand, er selbst, ein anderer. Das Remote-Panel unterscheidet für sich dieses Fenster, ein anderes Fenster dieses Cognos und ein anderes Cogno | `Attached::{Nowhere, ThisClient, OtherClient}`, `RemoteShell.shown` |
 | Zeigen | Was der Nutzer im Remote-Panel will: zum Pane gehen, zurückholen oder einen Tab öffnen | `RemoteShellsPort.show` |
 | Übernommen, zurückgegeben | Ein anderer Client dockte an; der ließ wieder los | `PtyTakenOver`, `PtyHandedBack`, Fakt `handedBack` |
 | Zurückholen | Eine übernommene Sitzung hier wieder zeigen | `takeBack`, `ReattachTerminal` |
 | Beenden | Eine Sitzung auf Wunsch enden lassen, vom Remote-Panel aus | `PtyKill`, `host_kill_session` |
-| Pane geschlossen | Das Pane einer Shell dieses Rechners ist endgültig weg: Sie endet, wenn sie dem Fenster gehört | `PaneClosed`, `pty_pane_closed` |
+| Pane geschlossen | Ein Pane ist endgültig weg. Seine Shell endet, wenn sie dem Fenster oder dem Rechner gehört und niemand sonst sie zeigt; sonst wird sie losgelassen | `PaneClosed`, `pty_pane_closed` |
 | Ende | Eine Sitzung endete, mit Grund | `PtyExit`, `ExitReason`, `TerminalExit` |
 | Auflegen | Die App beendet eine Verbindung selbst, auf Wunsch des Nutzers oder beim Beenden | `HostConnection::hang_up`, `Ending::HungUp`, Ende `hungUp` |
 | Strom | Der Ausgabekanal eines Andockens | `StreamId` |
@@ -1269,7 +1269,7 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   und er bekommt `PtyTakenOver` mit dem Namen des neuen (unten). `PaneClosed`
   eines Clients, der sie nur geliehen hat, hängt ihn ab, die Sitzung läuft
   weiter und gehört weiter ihrem Besitzer. Übernommen wird auch zwischen zwei Fenstern derselben App: Ein
-  Fenster ist Client **und** Name, nur dasselbe Besitzer dockt ohne
+  Fenster ist Client **und** Name; nur dasselbe Fenster dockt ohne
   Meldung erneut an (Neuladen). Darum hört ein Fenster `pty-exit` und
   `pty-taken-over` nur für sich (`platform/pty.ts`); ein gewöhnliches
   `listen` hörte auch, was dem Fenster gesagt wird, das die Shell verlor.
@@ -1432,7 +1432,7 @@ Beenden von Cogno überleben, sind nicht geplant (8).
   geliehen, die die Arbeit tun; ein Test hält das Format von Version 1 fest.
 - Danach laufen in beide Richtungen **Frames** aus Länge, Art und Inhalt.
   Eine `Request` (mit ID) bekommt eine Antwort mit derselben ID; ein `Post`
-  (Getipptes, Größe, Platz, Quittungen) bekommt keine. Ereignisse sind JSON;
+  (Getipptes, Größe, Quittungen) bekommt keine. Ereignisse sind JSON;
   die Ausgabe einer Sitzung ist ein eigener, binärer Frame (Stream, Nummer,
   Bytes eines ganzen Lesevorgangs); ein abgespielter nennt zusätzlich seine
   Größe und ob er der letzte ist. Erst die App schneidet sie für die
@@ -1531,7 +1531,9 @@ er etwas sagen könnte:
 - **Der Host sagt, wann ein Agent fort ist** (`AgentGone`). Für Sitzungen mit
   behaltenen Hooks prüft er alle drei Sekunden, ob die Shell wieder im
   Vordergrund ist (Unix: ihre eigene Prozessgruppe; Windows: nichts läuft
-  unter ihr), und verwirft dann auch die Hooks. Wer zu diesem Agenten später
+  unter ihr), und verwirft dann auch die Hooks, samt denen, die noch auf eine
+  Quittung warten. Unter Unix nur, wenn bei einem Hook ein anderes Programm vorn
+  war: Ein Agent an Stelle der Shell (`exec`) endet mit der Sitzung. Wer zu diesem Agenten später
   kommt, bekommt keinen alten Stand.
 - **Fragen mit Antwort** (`Request::Ask`, `Event::Asked`, `Request::Answer`):
   Der Host liest nur den Empfänger (`Addressee`): `Terminal` geht an den
@@ -1567,8 +1569,9 @@ später gestarteter kann einen früheren nicht überholen.
 **Eine Sitzung läuft auf einem Host.** Das ist dieser Rechner oder ein
 Remote. Den Host nennt das **Pane** (`Pane.host`, mit dem Layout
 gespeichert), nicht das Shell-Profil: Ein anderer Rechner wird ferngesteuert
-— Cogno zeigt Shells, die dort schon laufen, und startet dort keine. Ein
-solches Pane kommt aus dem Remote-Panel (unten). Bekommt ein Pane eine neue
+— Cogno zeigt Shells, die dort laufen; auch eine neue startet der Host dort,
+nach seinem Profil (`RemoteShellStarter`). Ein solches Pane kommt aus dem
+Remote-Panel (unten) oder vom Teilen eines solchen. Bekommt ein Pane eine neue
 Terminal-ID (ein kopierter Workspace, eine doppelte ID), zeigt es nicht mehr
 die Shell, mit der es gespeichert wurde: es startet eine neue auf diesem
 Rechner und verliert Host und Verzeichnis des anderen (`asNewLocalPane`).
@@ -1576,8 +1579,10 @@ Rechner und verliert Host und Verzeichnis des anderen (`asNewLocalPane`).
 Die Zuständigkeiten:
 
 - **`platform/hosts.ts`:** verbinden, auflegen, Sitzungen eines Hosts
-  auflisten, eine erfragen und beenden, Shell-Integration ablegen, den
-  Verbindungsstand erfragen und von seinen Änderungen hören. **`platform/pairing.ts`:** was 2.7.3 beschreibt.
+  auflisten, eine erfragen und beenden, Profile anbieten, die eines Hosts auflisten und
+  danach eine Shell starten, Agenten freigeben, Hooks nachholen,
+  Shell-Integration ablegen, den Verbindungsstand erfragen und von seinen
+  Änderungen hören. **`platform/pairing.ts`:** was 2.7.3 beschreibt.
 - **Workbench (`core/workbench/hosts/`):** Alles zu Hosts, dem dieses
   Rechners wie den entfernten. `RemoteHostsService` verbindet, wenn der
   Nutzer es verlangt oder ein Pane den Host braucht, und gibt den Stand je
@@ -1607,15 +1612,16 @@ Die Zuständigkeiten:
   gekoppelten Rechner, 2.7.3) mit ihrem Verbindungsstand (bei einem
   Fehlschlag mit `worthRetrying`), Umbenennen und Entkoppeln, Verbinden und
   Auflegen, die Shells der verbundenen Remotes als Strom (`shells$`, geordnet
-  wie dort) und zwei Dinge mit einer Shell: hier
-  zeigen (zum Pane gehen, zurückholen oder einen Tab öffnen), beenden. Wer
+  wie dort), die Profile eines Remotes, und was mit einer Shell geht: hier
+  zeigen (zum Pane gehen, zurückholen oder einen Tab öffnen), eine neue öffnen,
+  beenden. Dazu die Shells, die ein anderer Rechner hier geöffnet hat. Wer
   eine Shell zeigt, löst die App für das Fenster auf: Der Host kennt nur die
   App (`thisClient`), sie kennt ihre Fenster und sagt zu jeder Sitzung, ob
   das fragende sie zeigt (`shownInThisWindow`) - auch gleich nach dem
   Neuladen einer Webview, wenn dort nichts mehr davon weiß.
   `features/remote` ist das Panel dazu: je Remote seine Tabs nach Workspace,
-  eine Zeile pro Tab, unter einem mit mehreren Shells auch diese. Dieser Rechner steht dort nicht: Was auf ihm läuft, zeigen seine
-  Tabs. Dazu „Koppeln" (`PairingPort`): die Rechner in der Nähe, anfragen,
+  eine Zeile pro Tab, unter einem mit mehreren Shells auch diese. Von diesem Rechner steht dort nur,
+  was ein anderer hier geöffnet hat: alles Übrige zeigen seine Tabs. Dazu „Koppeln" (`PairingPort`): die Rechner in der Nähe, anfragen,
   und die Prüfzahl bestätigen. Verbindung, Kopplung und Sitzungen bleiben
   Core — das Feature ist nur die Ansicht.
 - **Session:** bekommt als Wert, wo ihre Shell läuft (`SessionBackend`: Host

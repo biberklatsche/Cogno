@@ -395,6 +395,28 @@ describe("Pty", () => {
       expect(pty.isLive).toBe(false);
     });
 
+    it("says its size with the first output already, before the host has answered", async () => {
+      vi.mocked(transport.attach).mockImplementationOnce(() => ({
+        ready: new Promise(() => undefined),
+        channel: 1,
+        closeOutput: vi.fn(),
+      }));
+      void pty.attach(terminalId, noopListener);
+      await vi.waitFor(() => expect(transport.attach).toHaveBeenCalled());
+      pty.resize({ cols: 70, rows: 20 });
+      expect(transport.resize).not.toHaveBeenCalled();
+
+      // The ack of the replay goes out now: the size must not come behind it.
+      const [, { onChunk }] = vi.mocked(transport.attach).mock.calls[0] as unknown as [
+        string,
+        { onChunk: (chunk: unknown) => void },
+      ];
+      onChunk({ seq: 0, data: new Uint8Array() });
+      pty.resize({ cols: 60, rows: 20 });
+
+      expect(transport.resize).toHaveBeenCalledWith(terminalId, { cols: 60, rows: 20 });
+    });
+
     it("tells a listener that subscribes later that it was taken over meanwhile", async () => {
       let attached!: () => void;
       vi.mocked(transport.attach).mockImplementationOnce(() => ({

@@ -315,11 +315,14 @@ impl HostEvents for EventsOf {
 }
 
 impl WebviewEvents {
-    /// Every window hears `message`; the last focused one notifies of it.
+    /// Every window hears `message`. Of this machine one window at most has
+    /// what it is about, and notifies; of another all have, and the last
+    /// focused one does.
     fn tell_all_windows(&self, message: CognoMessage) {
         let focused = self.app.state::<WindowRegistry>().last_focused();
         for label in self.app.webview_windows().into_keys() {
-            let notify = focused.as_ref().is_none_or(|focused| *focused == label);
+            let notify =
+                message.host.is_none() || focused.as_ref().is_none_or(|focused| *focused == label);
             let message = CognoMessage {
                 notify,
                 ..message.clone()
@@ -371,12 +374,9 @@ impl WebviewEvents {
             }
             // A coding agent's hook, in a terminal this app shows: to its
             // window. One that names none is this machine's last focused
-            // window's to place; of every other terminal all windows hear.
-            Event::AgentHook {
-                hook,
-                replayed,
-                following: _,
-            } => {
+            // window's to place. Of every other all windows hear, and each
+            // takes what is of a terminal it has.
+            Event::AgentHook { hook, replayed } => {
                 let shown = hook
                     .terminal_id
                     .as_deref()

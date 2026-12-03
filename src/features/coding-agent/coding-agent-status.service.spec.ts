@@ -666,6 +666,25 @@ describe("CodingAgentStatusService", () => {
       expect(service.activeAgents().map(({ status }) => status)).toEqual(["working", "question"]);
     });
 
+    it("counts nothing again that is played back once more, for another window", () => {
+      const subagent = (sentAt: number, replayed: boolean) =>
+        claudeEvents.next({
+          sessionId: "s-1",
+          terminalId: "t-9",
+          sentAt,
+          host: "office",
+          replayed,
+          event: { kind: "subagent", change: "start" },
+        });
+      remotePing("working", "UserPromptSubmit", { sentAt: 10 });
+      subagent(20, false);
+
+      remotePing("working", "UserPromptSubmit", { sentAt: 10, replayed: true });
+      subagent(20, true);
+
+      expect(agent()?.subagentCount).toBe(1);
+    });
+
     it("leaves the notification to the window that is to notify", () => {
       remotePing("working", "UserPromptSubmit");
       remotePing("question", "Notification", { silent: true });

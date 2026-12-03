@@ -382,7 +382,7 @@ impl HostState {
     }
 
     /// For requests about one terminal that need no answer (what is typed,
-    /// resized, placed): queued, so the calling thread is never held up.
+    /// resized, acknowledged): queued, so the calling thread is never held up.
     pub fn post(&self, window: &str, request: Request) -> CommandResult<()> {
         let terminal_id = terminal_of(&request)?;
         let (_, connection) = self.0.route(terminal_id, window)?;

@@ -27,6 +27,9 @@ struct SessionState {
     kept: KeptOutput,
     /// What the agent in the terminal last said through its hooks.
     hooks: KeptHooks,
+    /// Whether another program than the shell was in front when a hook came:
+    /// an agent that is the shell's own process never leaves it.
+    agent_in_front: bool,
     /// Who shows it now: its owner, or a Cogno on another machine.
     attached: Option<Attachment>,
     owner: SessionOwner,
@@ -124,6 +127,7 @@ impl SharedSession {
             state: Mutex::new(SessionState {
                 kept: KeptOutput::new(size),
                 hooks: KeptHooks::default(),
+                agent_in_front: false,
                 attached: None,
                 owner,
                 taken_from: None,
@@ -175,16 +179,9 @@ impl SharedSession {
                     && state
                         .attached
                         .as_ref()
-                        .is_none_or(|attached| attached.client == client.id)
+                        .is_none_or(|attached| attached.owner() == *window)
             }
         }
-    }
-
-    pub fn is_shown_by(&self, window: &Owner) -> bool {
-        self.state()
-            .attached
-            .as_ref()
-            .is_some_and(|attached| attached.owner() == *window)
     }
 
     /// The client attached now, if any.
@@ -230,13 +227,15 @@ impl SharedSession {
     }
 
     /// Keeps what an agent's hook said and says who is to get it now. Nobody
-    /// for a session that has ended.
-    pub fn take_hook(&self, hook: &AgentHook) -> Option<Attachment> {
+    /// for a session that has ended. `in_front`: another program than the
+    /// shell is.
+    pub fn take_hook(&self, hook: &AgentHook, in_front: bool) -> Option<Attachment> {
         let mut state = self.state();
         if self.is_closed() {
             return None;
         }
         state.hooks.keep(hook);
+        state.agent_in_front |= in_front;
         state.attached.clone()
     }
 
@@ -245,29 +244,30 @@ impl SharedSession {
         self.state().hooks.iter().cloned().collect()
     }
 
+    /// Whether an agent said something that is kept, and was seen at work:
+    /// with another program than the shell in front.
+    #[cfg(unix)]
+    pub fn had_an_agent_in_front(&self) -> bool {
+        let state = self.state();
+        state.agent_in_front && !state.hooks.is_empty()
+    }
+
+    #[cfg(windows)]
     pub fn has_hooks(&self) -> bool {
-        self.state().hooks.iter().next().is_some()
+        !self.state().hooks.is_empty()
     }
 
     /// The agent is gone: what its hooks said is kept no longer. Whether
     /// there was anything.
     pub fn forget_hooks(&self) -> bool {
         let mut state = self.state();
-        let any = state.hooks.iter().next().is_some();
+        let any = !state.hooks.is_empty();
         state.hooks = KeptHooks::default();
-        any
-    }
-
-    /// Takes `attachment` off, unless another one has taken its place.
-    pub fn forget(&self, attachment: &Attachment) {
-        let mut state = self.state();
-        if state
-            .attached
-            .as_ref()
-            .is_some_and(|attached| attached.is(attachment))
-        {
-            self.take_off(&mut state);
+        state.agent_in_front = false;
+        if let Some(attached) = &state.attached {
+            attached.forget_hooks();
         }
+        any
     }
 
     /// Attaches `attachment` and plays it what was kept: the output, then
@@ -325,11 +325,11 @@ impl SharedSession {
         })
     }
 
-    /// Detaches `client`, if it is the one attached, and takes off whom the
-    /// session was taken from: that one may show it again.
-    pub fn detach(&self, client: ClientId) -> Option<(Attachment, Option<TakenFrom>)> {
+    /// Detaches `window`, if it is the one that shows the session, and takes
+    /// off whom the session was taken from: that one may show it again.
+    pub fn detach(&self, window: &Owner) -> Option<(Attachment, Option<TakenFrom>)> {
         let mut state = self.state();
-        if state.attached.as_ref()?.client != client {
+        if state.attached.as_ref()?.owner() != *window {
             return None;
         }
         let attachment = self.take_off(&mut state)?;
@@ -381,9 +381,9 @@ impl SharedSession {
         }
     }
 
-    /// Only the client that shows the session paces it: a late ack from one
-    /// that lost it must not hand its successor credit.
-    /// `client` has taken in output `seq` of `stream`. An ack of a stream
+    /// `client` has taken in output `seq` of `stream`. Only the client that
+    /// shows the session paces it: a late ack from one that lost it must not
+    /// hand its successor credit. An ack of a stream
     /// that is no longer the session's is late: it counts for nothing, nor
     /// releases what waits for the stream that is. The session's size, when
     /// the client has now taken in all that was played back to it.

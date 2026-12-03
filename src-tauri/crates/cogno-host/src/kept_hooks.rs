@@ -51,6 +51,10 @@ impl KeptHooks {
         self.hooks.push_back(hook.clone());
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.hooks.is_empty()
+    }
+
     /// The kept hooks, oldest first.
     pub fn iter(&self) -> impl Iterator<Item = &AgentHook> {
         self.hooks.iter()

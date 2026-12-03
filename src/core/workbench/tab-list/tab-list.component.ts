@@ -38,6 +38,7 @@ import {
   ContextMenuItem,
   ContextMenuOverlayService,
   IconComponent,
+  MachineBadgeComponent,
   StartEllipsisDirective,
   TooltipDirective,
 } from "@cogno/shared/ui";
@@ -63,6 +64,7 @@ const REORDER_EDGE_SHARE = 0.25;
     StartEllipsisDirective,
     BusyIndicatorComponent,
     ColorSelectComponent,
+    MachineBadgeComponent,
   ],
   templateUrl: "./tab-list.component.html",
   styleUrl: "./tab-list.component.scss",

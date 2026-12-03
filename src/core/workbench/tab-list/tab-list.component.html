@@ -118,7 +118,7 @@
         } @else {
             <span class="title" [appStartEllipsis]="displayTitle(tab)"></span>
             @if (getTabMachines$(tab.id) | async; as machines) {
-                <span class="machine">{{ machines }}</span>
+                <app-machine-badge [name]="machines"></app-machine-badge>
             }
         }
         <span class="close" (click)="$event.stopPropagation(); closeTab(tab.id)">

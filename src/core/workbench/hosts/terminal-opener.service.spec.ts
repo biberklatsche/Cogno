@@ -71,7 +71,7 @@ describe("TerminalOpener", () => {
 
     expect(opened()).toEqual([
       expect.objectContaining({
-        panes: { terminalId: "t1", host: "office" },
+        pane: { terminalId: "t1", host: "office" },
         isActive: true,
         takeOver: true,
       }),
@@ -97,7 +97,7 @@ describe("TerminalOpener", () => {
 
     await opener.showOf("office", ["t1", "t2", "t3"]);
 
-    expect(opened()[0].panes).toEqual({
+    expect(opened()[0].pane).toEqual({
       splitDirection: "horizontal",
       ratio: 0.3,
       leftChild: { terminalId: "t2", host: "office" },
@@ -108,9 +108,8 @@ describe("TerminalOpener", () => {
   it("opens a tab for a shell of this machine that no pane has, taking it over", async () => {
     await opener.showHere("t1");
     expect(opened()).toEqual([
-      expect.objectContaining({ terminalId: "t1", isActive: true, takeOver: true }),
+      expect.objectContaining({ pane: { terminalId: "t1" }, isActive: true, takeOver: true }),
     ]);
-    expect(opened()[0].host).toBeUndefined();
 
     open.add("t1");
     await opener.showHere("t1");

@@ -42,10 +42,9 @@ export class RemoteTerminals {
     return [...this.sessions.value.keys()].find((host) => this.sessionOf(host, terminalId));
   }
 
-  /** Whether the shells of `host` are known; `undefined` when it is not connected. */
-  knows(host: string): boolean | undefined {
-    const known = this.sessions.value.get(host);
-    return known && known.status === "loaded";
+  /** What is known of the shells on `host`; nothing when it is not connected. */
+  known(host: string): KnownSessions | undefined {
+    return this.sessions.value.get(host);
   }
 
   /** What `host` said of the shell. */
@@ -56,33 +55,30 @@ export class RemoteTerminals {
   }
 
   private follow(connected: readonly string[]): void {
+    const next = new Map(this.sessions.value);
     for (const [host, reading] of this.readings) {
       if (connected.includes(host)) continue;
       reading.stop();
       this.readings.delete(host);
-      this.set(host, undefined);
+      next.delete(host);
     }
     for (const host of connected) {
-      if (!this.readings.has(host)) {
-        this.readings.set(
-          host,
-          new SessionsReading(
-            () => this.hosts.sessions(host),
-            (read) => this.set(host, read),
-          ),
-        );
-        this.set(host, { status: "loading" });
-      }
-      // Also one that was known: it may have been connected anew meanwhile,
-      // and its host knows nothing of what was read before.
-      this.readings.get(host)?.changed();
+      if (this.readings.has(host)) continue;
+      const reading = new SessionsReading(
+        () => this.hosts.sessions(host),
+        (read) => this.set(host, read),
+      );
+      this.readings.set(host, reading);
+      next.set(host, { status: "loading" });
     }
+    // Told once: who follows sees every machine that came at the same time.
+    this.sessions.next(next);
+    // Also those that were known: one may have been connected anew meanwhile,
+    // and its host knows nothing of what was read before.
+    for (const reading of this.readings.values()) reading.changed();
   }
 
-  private set(host: string, sessions: KnownSessions | undefined): void {
-    const next = new Map(this.sessions.value);
-    if (sessions) next.set(host, sessions);
-    else next.delete(host);
-    this.sessions.next(next);
+  private set(host: string, sessions: KnownSessions): void {
+    this.sessions.next(new Map(this.sessions.value).set(host, sessions));
   }
 }
