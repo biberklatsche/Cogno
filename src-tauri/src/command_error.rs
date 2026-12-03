@@ -38,6 +38,8 @@ pub enum AppErrorCode {
     PairingOff,
     /// The other machine was not reached.
     PairingUnreachable,
+    /// This machine is in another pairing.
+    PairingBusy,
     /// The pairing was not confirmed on both machines: the other machine
     /// does not pair now, a user declined or did not answer in time.
     PairingDeclined,

@@ -71,6 +71,16 @@ pub struct NearbyMachine {
     pub name: String,
 }
 
+/// Another machine asks to pair: this machine's user says whether it goes on.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AskedRequest {
+    /// The `PairRequest` it goes on as has the same.
+    pub id: u64,
+    /// What the other machine is called: as it calls itself.
+    pub name: String,
+}
+
 /// A pairing with another machine waits for this machine's user: both show
 /// `check`, and the user says whether they are the same.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -85,8 +95,11 @@ pub struct PairRequest {
 
 /// Where pairing tells the app what happened.
 pub trait PairingEvents: Send + Sync + 'static {
-    /// Another machine asks to pair: `Pairing::answer` with what the user
-    /// says.
+    /// Another machine asks to pair: `Pairing::answer` with whether the user
+    /// lets it go on.
+    fn asked(&self, request: AskedRequest);
+    /// What the user let go on has a check number: `Pairing::answer` with
+    /// whether it is the same on both machines.
     fn request(&self, request: PairRequest);
     /// The request is over: answered, given up or timed out.
     fn request_ended(&self, id: u64);
@@ -107,6 +120,8 @@ pub enum PairingError {
     NotPaired,
     /// A paired machine was given no name.
     NameMissing,
+    /// This machine is in another pairing.
+    Busy,
     /// The other machine does not pair now, a user declined or did not
     /// answer in time.
     Declined,
@@ -142,6 +157,10 @@ impl From<PairingError> for CommandError {
             PairingError::NameMissing => {
                 CommandError::new(AppErrorCode::NameMissing, "A remote needs a name")
             }
+            PairingError::Busy => CommandError::new(
+                AppErrorCode::PairingBusy,
+                "This machine is in another pairing: finish that one first",
+            ),
             PairingError::Declined => CommandError::new(
                 AppErrorCode::PairingDeclined,
                 "The pairing was not confirmed on both machines",
@@ -181,6 +200,12 @@ struct Inner {
     /// The connections of paired machines handed to the host: cut off when
     /// their machine is unpaired.
     passed: Mutex<Vec<iroh::endpoint::Connection>>,
+    /// Held by the one pairing this machine is in, asked or asking: each
+    /// check number costs its user an answer (`handshake`).
+    in_pairing: tokio::sync::Mutex<()>,
+    /// Told when pairing closes: whoever waits for the other machine's user
+    /// waits no longer.
+    closed: tokio::sync::Notify,
     /// The pairings that wait for this machine's user.
     requests: Mutex<HashMap<u64, oneshot::Sender<bool>>>,
     next_request: AtomicU64,
@@ -195,6 +220,8 @@ impl Pairing {
             switching: tokio::sync::Mutex::new(()),
             running: Mutex::new(None),
             passed: Mutex::new(Vec::new()),
+            in_pairing: tokio::sync::Mutex::new(()),
+            closed: tokio::sync::Notify::new(),
             requests: Mutex::new(HashMap::new()),
             next_request: AtomicU64::new(1),
         }))
@@ -356,7 +383,7 @@ impl Pairing {
         if let Some(watching) = running.watching_nearby {
             watching.abort();
         }
-        lock(&self.0.requests).clear();
+        self.give_up_waiting();
         running.endpoint.close().await;
         self.0.events.changed();
     }
@@ -404,11 +431,17 @@ impl Pairing {
             running.endpoint.set_user_data_for_address_lookup(name);
         }
         if !open {
-            // Whoever waits for the user here waits no longer.
-            lock(&self.0.requests).clear();
+            self.give_up_waiting();
         }
         self.0.events.changed();
         Ok(())
+    }
+
+    /// Pairing closed: whoever waits for a user, here or there, waits no
+    /// longer.
+    fn give_up_waiting(&self) {
+        lock(&self.0.requests).clear();
+        self.0.closed.notify_waiters();
     }
 
     /// Asks the machine with `id` to pair: one nearby, or one in another
@@ -429,24 +462,53 @@ impl Pairing {
         to: EndpointAddr,
         on_request: impl FnOnce(PairRequest),
     ) -> Result<PairedMachine, PairingError> {
+        let closed = self.0.closed.notified();
         let endpoint = self.endpoint()?;
-        let pending = handshake::ask_to_pair(&endpoint, to, Some(own_name()))
-            .await
-            .map_err(|error| PairingError::Unreachable(error.to_string()))?
-            .ok_or(PairingError::Declined)?;
-        self.settle(pending, on_request).await
+        let _in_pairing = self
+            .0
+            .in_pairing
+            .try_lock()
+            .map_err(|_| PairingError::Busy)?;
+        let pending = tokio::select! {
+            asked = handshake::ask_to_pair(&endpoint, to, Some(own_name())) => asked
+                .map_err(|error| PairingError::Unreachable(error.to_string()))?
+                .ok_or(PairingError::Declined)?,
+            () = closed => return Err(PairingError::Declined),
+        };
+        self.settle(self.next_request(), pending, on_request).await
+    }
+
+    fn next_request(&self) -> u64 {
+        self.0.next_request.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// What this machine's user says to request `id` (`answer`); false when
+    /// nothing comes in time, or pairing closes. Takes the answer from now on,
+    /// also before the returned future is awaited.
+    fn answer_to(&self, id: u64) -> impl std::future::Future<Output = bool> {
+        let (answer, answered) = oneshot::channel();
+        lock(&self.0.requests).insert(id, answer);
+        async move {
+            let answered = tokio::time::timeout(handshake::CONFIRM_PATIENCE, answered).await;
+            matches!(answered, Ok(Ok(true)))
+        }
+    }
+
+    /// Request `id` is over, answered or not.
+    fn end_request(&self, id: u64) {
+        lock(&self.0.requests).remove(&id);
+        self.0.events.request_ended(id);
     }
 
     /// Asks this machine's user and tells the other machine; saves the
     /// machine once both users confirmed.
     async fn settle(
         &self,
+        id: u64,
         pending: Pending,
         tell: impl FnOnce(PairRequest),
     ) -> Result<PairedMachine, PairingError> {
-        let id = self.0.next_request.fetch_add(1, Ordering::Relaxed);
-        let (answer, answered) = oneshot::channel();
-        lock(&self.0.requests).insert(id, answer);
+        let confirmed = self.answer_to(id);
         let peer = pending.peer;
         let name = name_of(pending.peer_name.as_deref());
         tell(PairRequest {
@@ -454,13 +516,8 @@ impl Pairing {
             name: name.clone(),
             check: pending.check.clone(),
         });
-        let confirmed = async {
-            let answered = tokio::time::timeout(handshake::CONFIRM_PATIENCE, answered).await;
-            matches!(answered, Ok(Ok(true)))
-        };
         let both = pending.settle(confirmed).await;
-        lock(&self.0.requests).remove(&id);
-        self.0.events.request_ended(id);
+        self.end_request(id);
         if !both {
             return Err(PairingError::Declined);
         }
@@ -480,8 +537,8 @@ impl Pairing {
         Ok(machine)
     }
 
-    /// What this machine's user says to request `id`: whether the check
-    /// number is the same on both machines.
+    /// What this machine's user says to request `id`: whether the pairing
+    /// goes on, then whether the check number is the same on both machines.
     pub fn answer(&self, id: u64, confirmed: bool) {
         if let Some(answer) = lock(&self.0.requests).remove(&id) {
             let _ = answer.send(confirmed);
@@ -575,25 +632,54 @@ impl Pairing {
             return self.hand_to_host(connection).await;
         }
         match handshake::receive(connection).await {
-            Ok(Some(Incoming::Pair(asking))) => {
-                let Some(endpoint) = self.open_endpoint() else {
-                    let _ = asking.decline().await;
-                    return;
-                };
-                if let Ok(pending) = asking.offer(&endpoint, Some(own_name())).await {
-                    let settled = self
-                        .settle(pending, |request| self.0.events.request(request))
-                        .await;
-                    if let Err(PairingError::Storage(error)) = settled {
-                        log::error!(target: "pairing", "a pairing could not be saved: {error}");
-                    }
-                }
-            }
+            Ok(Some(Incoming::Pair(asking))) => self.asked_to_pair(asking).await,
             Ok(Some(Incoming::Unpair(answering))) => {
                 self.forget(answering.peer);
                 let _ = answering.reply(&Message::Done).await;
             }
             Ok(None) | Err(_) => {}
+        }
+    }
+
+    /// Another machine asks to pair: goes on once this machine's user lets
+    /// it, and declines while pairing is closed or this machine is in another
+    /// pairing.
+    async fn asked_to_pair(&self, asking: handshake::AskedToPair) {
+        let in_pairing = match self.open_endpoint() {
+            Some(_) => self.0.in_pairing.try_lock().ok(),
+            None => None,
+        };
+        let Some(in_pairing) = in_pairing else {
+            let _ = asking.decline().await;
+            return;
+        };
+        let id = self.next_request();
+        let goes_on = self.answer_to(id);
+        self.0.events.asked(AskedRequest {
+            id,
+            name: name_of(asking.name.as_deref()),
+        });
+        let goes_on = tokio::select! {
+            goes_on = goes_on => goes_on,
+            () = asking.given_up() => false,
+        };
+        // Open still: it may have closed while the user was asked.
+        let Some(endpoint) = self.open_endpoint().filter(|_| goes_on) else {
+            self.end_request(id);
+            // Declining waits for the asker: not as the one pairing.
+            drop(in_pairing);
+            let _ = asking.decline().await;
+            return;
+        };
+        let Ok(pending) = asking.offer(&endpoint, Some(own_name())).await else {
+            self.end_request(id);
+            return;
+        };
+        let settled = self
+            .settle(id, pending, |request| self.0.events.request(request))
+            .await;
+        if let Err(PairingError::Storage(error)) = settled {
+            log::error!(target: "pairing", "a pairing could not be saved: {error}");
         }
     }
 
@@ -681,11 +767,15 @@ mod tests {
     /// What a test's pairing told the app.
     #[derive(Default)]
     struct Told {
+        asked: Mutex<Vec<AskedRequest>>,
         requests: Mutex<Vec<PairRequest>>,
         ended: Mutex<Vec<u64>>,
     }
 
     impl PairingEvents for Told {
+        fn asked(&self, request: AskedRequest) {
+            lock(&self.asked).push(request);
+        }
         fn request(&self, request: PairRequest) {
             lock(&self.requests).push(request);
         }
@@ -806,19 +896,35 @@ mod tests {
         pairing.endpoint().unwrap().addr()
     }
 
-    /// Answers the next request `told` hears with `confirmed`.
+    /// Waits for what `find` finds.
+    async fn until<T>(find: impl Fn() -> Option<T>) -> T {
+        let started = std::time::Instant::now();
+        loop {
+            if let Some(found) = find() {
+                return found;
+            }
+            assert!(started.elapsed() < Duration::from_secs(20), "never came");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Lets the next pairing `told` hears of go on, and answers its check
+    /// number with `confirmed`.
     fn answer_when_asked(pairing: &Pairing, told: &Arc<Told>, confirmed: bool) {
         let pairing = pairing.clone();
         let told = told.clone();
-        let heard_before = lock(&told.requests).len();
+        let heard_before = lock(&told.asked).len();
         tokio::spawn(async move {
-            loop {
-                if let Some(request) = lock(&told.requests).get(heard_before).cloned() {
-                    pairing.answer(request.id, confirmed);
-                    return;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+            let asked = until(|| lock(&told.asked).get(heard_before).cloned()).await;
+            pairing.answer(asked.id, true);
+            let request = until(|| {
+                lock(&told.requests)
+                    .iter()
+                    .find(|r| r.id == asked.id)
+                    .cloned()
+            })
+            .await;
+            pairing.answer(request.id, confirmed);
         });
     }
 
@@ -831,6 +937,8 @@ mod tests {
         office_confirms: bool,
     ) -> Result<PairedMachine, PairingError> {
         office.set_open(true).unwrap();
+        // An earlier pairing is over there too.
+        until(|| office.0.in_pairing.try_lock().ok().map(drop)).await;
         answer_when_asked(office, office_told, office_confirms);
         let asking = laptop.clone();
         laptop
@@ -890,7 +998,7 @@ mod tests {
         let refused = laptop.pair_at(address_of(&office), |_| {}).await;
 
         assert!(matches!(refused, Err(PairingError::Declined)));
-        assert!(lock(&office_told.requests).is_empty());
+        assert!(lock(&office_told.asked).is_empty());
         assert!(laptop.view().unwrap().machines.is_empty());
     }
 
@@ -906,6 +1014,80 @@ mod tests {
         assert!(laptop.view().unwrap().machines.is_empty());
     }
 
+    /// What `from` has in hand that asks the office to pair: it is answered
+    /// when the task ends.
+    fn asking(
+        from: &Pairing,
+        office: &Pairing,
+    ) -> tokio::task::JoinHandle<Result<PairedMachine, PairingError>> {
+        let (from, to) = (from.clone(), address_of(office));
+        tokio::spawn(async move { from.pair_at(to, |_| panic!("no number yet")).await })
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_asker_gets_no_number_before_the_user_lets_the_pairing_go_on() {
+        let (office, office_told) = machine().await;
+        let (laptop, _) = machine().await;
+        office.set_open(true).unwrap();
+
+        let refused = asking(&laptop, &office);
+        let asked = until(|| lock(&office_told.asked).first().cloned()).await;
+        office.answer(asked.id, false);
+
+        // `asking` fails the test on a number.
+        assert!(matches!(
+            refused.await.unwrap(),
+            Err(PairingError::Declined)
+        ));
+        assert!(lock(&office_told.requests).is_empty());
+        assert_eq!(*lock(&office_told.ended), [asked.id]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_machine_is_in_one_pairing_at_a_time() {
+        let (office, office_told) = machine().await;
+        let (laptop, _) = machine().await;
+        let (stranger, _) = machine().await;
+        office.set_open(true).unwrap();
+        laptop.set_open(true).unwrap();
+        let first = asking(&laptop, &office);
+        let asked = until(|| lock(&office_told.asked).first().cloned()).await;
+
+        // Nobody else is taken while the user is asked, ...
+        let second = asking(&stranger, &office).await.unwrap();
+        assert!(matches!(second, Err(PairingError::Declined)));
+        assert_eq!(lock(&office_told.asked).len(), 1);
+        // ... nor by the machine that asks, ...
+        let of_the_asker = asking(&stranger, &laptop).await.unwrap();
+        assert!(matches!(of_the_asker, Err(PairingError::Declined)));
+        // ... and neither asks anyone itself.
+        let own = asking(&office, &stranger).await.unwrap();
+        assert!(matches!(own, Err(PairingError::Busy)));
+
+        office.answer(asked.id, false);
+        assert!(first.await.unwrap().is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_pairing_gives_up_on_a_machine_that_was_asked() {
+        let (office, office_told) = machine().await;
+        let (laptop, _) = machine().await;
+        office.set_open(true).unwrap();
+        laptop.set_open(true).unwrap();
+        let given_up = asking(&laptop, &office);
+        let asked = until(|| lock(&office_told.asked).first().cloned()).await;
+
+        laptop.set_open(false).unwrap();
+
+        assert!(matches!(
+            given_up.await.unwrap(),
+            Err(PairingError::Declined)
+        ));
+        // The user there is asked no longer.
+        until(|| lock(&office_told.ended).first().copied()).await;
+        assert_eq!(*lock(&office_told.ended), [asked.id]);
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn closing_pairing_gives_up_on_a_request_that_waits_for_the_user() {
         let (office, office_told) = machine().await;
@@ -914,9 +1096,9 @@ mod tests {
         let closing = office.clone();
         let told = office_told.clone();
         tokio::spawn(async move {
-            while lock(&told.requests).is_empty() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+            let asked = until(|| lock(&told.asked).first().cloned()).await;
+            closing.answer(asked.id, true);
+            until(|| lock(&told.requests).first().cloned()).await;
             closing.set_open(false).unwrap();
         });
 

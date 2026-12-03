@@ -1338,6 +1338,13 @@ nichts für sich: Skripte der Shell-Integration ablegen, Prompts
 übernehmen, Hooks melden und Fragen stellen nimmt der Host nur von diesem
 Rechner an (`Request::only_from_this_machine`).
 
+**Umgekehrt genauso.** Die App weiß von jedem Ereignis, welcher Host es
+schickt (`EventsOf`). Was der Host eines anderen Rechners über Terminals und
+Ausgabeströme eines anderen Hosts meldet, nimmt sie nicht an, und Fragen
+(`Event::Asked`) beantwortet sie nur dem Host dieses Rechners: Eine Anmeldung
+verlässt ihn nicht, und `cogno action run` in einer geliehenen Shell löst hier
+nichts aus (`ActionRunStatus::Refused`).
+
 **Lebenslauf.** Der Host beginnt und endet mit der App, und mit ihr enden
 alle Shells. Die App läuft je Nutzer und Build einmal (Single-Instance), also
 gibt es je `host.json` einen Host. Eine Datei, die ein abgestürztes Cogno
@@ -1661,8 +1668,7 @@ eigenen Skripten gestartet hat.
 **Der eine Weg zu einem anderen Rechner.** **Koppeln** ist das einmalige
 Kennenlernen zweier Rechner, **Verbinden** jeder spätere Zugriff. Ein
 gekoppelter Rechner ist ein Remote: Über die Verbindung läuft das
-Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen, Hooks und `cogno
-action run`.
+Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Hooks.
 
 - **Identität.** Jeder Rechner hat einen geheimen Schlüssel (`pairing-key`);
   der öffentliche Teil ist seine ID. iroh beweist beim Aufbau jeder
@@ -1675,13 +1681,18 @@ action run`.
   „Rechner in der Nähe", und nur dann nimmt sie eine Anfrage zum Koppeln an.
   Gekoppelte Rechner stehen dort nicht; sie stehen als Remotes im Panel.
 - **Koppeln.** B wählt A unter „Rechner in der Nähe" und fragt an
-  (`cogno/pair/1`), mit seinem Namen. Beide zeigen dieselbe sechsstellige
+  (`cogno/pair/1`), mit seinem Namen. A fragt seinen Nutzer, ob es
+  weitergeht, und erst dann zeigen beide dieselbe sechsstellige
   **Prüfzahl**; der Nutzer vergleicht sie und bestätigt auf beiden Rechnern.
   Erst wenn beide bestätigt haben, speichern beide einander. Die Prüfzahl
   entsteht aus beiden IDs und je einer frischen Zufallszahl; B legt sich auf
-  seine fest, bevor A ihre nennt. Ein Rechner, der sich im Netz nur als A
-  ausgibt, kann so keine passende Zahl herbeirechnen. Eine Anfrage, die
-  niemand bestätigt, verfällt nach zwei Minuten.
+  seine fest, bevor A ihre nennt. B kennt die Zahl aber, bevor A sie zeigt,
+  und könnte abbrechen, bis eine passt. Deshalb kostet jede Zahl auf A einen
+  Klick des Nutzers, und ein Rechner steckt immer nur in einer Kopplung,
+  angefragt oder anfragend; weitere Anfragen lehnt er ab. Ein Rechner, der
+  sich im Netz nur als A oder B ausgibt, kann so keine passende Zahl
+  herbeirechnen: Je Klick trifft er sie mit eins zu einer Million. Eine
+  Anfrage, die niemand bestätigt, verfällt nach zwei Minuten.
 - **Ablage.** Der eigene geheime Schlüssel und die Liste der gekoppelten
   Rechner (`paired.json`: Name, ID) liegen in Cognos Home, nur für den
   Eigentümer lesbar wie `host.json`, und nur die App schreibt sie. Der

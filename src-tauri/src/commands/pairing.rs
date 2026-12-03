@@ -13,9 +13,13 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::command_error::{AppErrorCode, CommandError, CommandResult};
 use crate::commands::window_registry::route;
 use crate::host_endpoint::DEVELOPMENT_BUILD;
-use crate::pairing::{PairRequest, PairedMachine, Pairing, PairingEvents, PairingView};
+use crate::pairing::{
+    AskedRequest, PairRequest, PairedMachine, Pairing, PairingEvents, PairingView,
+};
 
 /// A machine asks to pair; to the last focused window.
+const PAIRING_ASKED_EVENT: &str = "pairing-asked";
+/// What the user let go on has a check number; to the last focused window.
 const PAIRING_REQUEST_EVENT: &str = "pairing-request";
 /// A request is over; to every window, wherever its dialog is.
 const PAIRING_REQUEST_ENDED_EVENT: &str = "pairing-request-ended";
@@ -98,6 +102,10 @@ struct WebviewPairingEvents {
 }
 
 impl PairingEvents for WebviewPairingEvents {
+    fn asked(&self, request: AskedRequest) {
+        route(&self.app, PAIRING_ASKED_EVENT, request, None);
+    }
+
     fn request(&self, request: PairRequest) {
         route(&self.app, PAIRING_REQUEST_EVENT, request, None);
     }
@@ -171,8 +179,8 @@ pub async fn pairing_pair(
         .map_err(CommandError::from)
 }
 
-/// What the user says to a request: whether the check number is the same on
-/// both machines.
+/// What the user says to a request: whether the pairing goes on, then whether
+/// the check number is the same on both machines.
 #[tauri::command]
 pub fn pairing_answer(
     state: State<'_, PairingState>,

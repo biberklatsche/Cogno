@@ -1,5 +1,6 @@
 import { Injectable } from "@angular/core";
-import { Pairing, PairingRequestContract } from "@cogno/platform";
+import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
+import { Pairing, PairingAskedContract, PairingRequestContract } from "@cogno/platform";
 import {
   ConfirmDialogComponent,
   ConfirmDialogData,
@@ -13,14 +14,17 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
 
 /**
  * Asks the user when another machine wants to pair with this one, and tells
- * the app the answer. Both machines show the same check number; the user
- * compares them and says so on both. Closing the dialog any other way than
- * "They match" declines; a request that ends first (declined there, given
+ * the app the answer: first whether it goes on - no number is made before -
+ * then whether both machines show the same check number. Closing a dialog any
+ * other way than by its confirming button declines; a request that ends first (declined there, given
  * up, timed out) closes its dialog unanswered.
  */
 @Injectable({ providedIn: "root" })
 export class RemotePairingRequestPrompt {
   private readonly open = new Map<number, DialogRef<boolean>>();
+
+  /** The machines the user let go on, until their check number is there. */
+  private readonly goingOn = new Map<number, string>();
 
   /** What ends the listening, while it listens. */
   private listening?: Promise<ReadonlyArray<() => void>>;
@@ -28,12 +32,14 @@ export class RemotePairingRequestPrompt {
   constructor(
     private readonly pairing: Pairing,
     private readonly dialogs: DialogService,
+    private readonly notifications: NotificationCenterPort,
   ) {}
 
   /** Takes the requests from now on; a no-op while it does. */
   listen(): void {
     this.listening ??= Promise.all([
-      this.pairing.onRequest((request) => void this.ask(request)),
+      this.pairing.onAsked((asked) => void this.askWhetherItGoesOn(asked)),
+      this.pairing.onRequest((request) => void this.askForTheCheck(request)),
       this.pairing.onRequestEnded((id) => this.end(id)),
     ]);
   }
@@ -46,28 +52,55 @@ export class RemotePairingRequestPrompt {
     this.listening = undefined;
   }
 
-  private async ask(request: PairingRequestContract): Promise<void> {
-    const dialog = this.dialogs.open<ConfirmDialogData, boolean>(ConfirmDialogComponent, {
-      title: "Pairing",
-      data: {
-        message: `${request.name} wants to pair with this machine. Does it show ${request.check}?`,
-        confirmLabel: "They match",
+  private async askWhetherItGoesOn({ id, name }: PairingAskedContract): Promise<void> {
+    await this.ask(
+      id,
+      {
+        message: `${name} wants to pair with this machine. Continue only if you started this there.`,
+        confirmLabel: "Continue",
         cancelLabel: "Decline",
       },
+      () => this.goingOn.set(id, name),
+    );
+  }
+
+  private async askForTheCheck({ id, name, check }: PairingRequestContract): Promise<void> {
+    this.goingOn.delete(id);
+    await this.ask(id, {
+      message: `Does ${name} show ${check}?`,
+      confirmLabel: "They match",
+      cancelLabel: "Decline",
+    });
+  }
+
+  private async ask(id: number, data: ConfirmDialogData, onConfirmed?: () => void): Promise<void> {
+    const dialog = this.dialogs.open<ConfirmDialogData, boolean>(ConfirmDialogComponent, {
+      title: "Pairing",
+      data,
       closeOnBackdropClick: false,
       width: DIALOG_WIDTH,
       maxWidth: DIALOG_MAX_WIDTH,
     });
-    this.open.set(request.id, dialog);
+    this.open.set(id, dialog);
     const confirmed = (await dialog.result) ?? false;
     // Over already: nobody waits for the answer.
-    if (!this.open.delete(request.id)) return;
-    await this.pairing.answer(request.id, confirmed);
+    if (!this.open.delete(id)) return;
+    if (confirmed) onConfirmed?.();
+    await this.pairing.answer(id, confirmed);
   }
 
   private end(id: number): void {
     const dialog = this.open.get(id);
     this.open.delete(id);
     dialog?.close(false);
+    // Let go on, and no number came: the user waits for one.
+    const name = this.goingOn.get(id);
+    if (!this.goingOn.delete(id)) return;
+    this.notifications.dispatch({
+      header: "Not paired",
+      body: `${name} did not go on with the pairing.`,
+      type: "error",
+      timestamp: new Date(),
+    });
   }
 }

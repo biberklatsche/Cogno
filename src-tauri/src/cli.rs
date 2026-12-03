@@ -194,6 +194,15 @@ pub fn try_run_action_in_terminal(cli: &Cli) -> Option<i32> {
             eprintln!("Use `cogno action list` to see all supported actions.");
             Some(1)
         }
+        Some(Answer::ActionRun {
+            status: ActionRunStatus::Refused,
+        }) => {
+            eprintln!(
+                "Action '{}' was refused: this terminal is shown on another machine.",
+                name
+            );
+            Some(1)
+        }
         _ => {
             eprintln!("Unexpected response for action '{}'.", name);
             Some(1)

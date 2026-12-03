@@ -92,6 +92,9 @@ struct TakenOverPayload {
 
 /// A session's output on its way to the webview.
 struct Stream {
+    /// The host it comes from; `None` for this machine's. Another one's
+    /// output under its id is not taken.
+    host: Option<String>,
     channel: Channel<InvokeResponseBody>,
     /// The sequence number of the next chunk.
     next_chunk: u32,
@@ -108,11 +111,12 @@ pub struct Streams {
 }
 
 impl Streams {
-    pub fn open(&self, channel: Channel<InvokeResponseBody>) -> StreamId {
+    pub fn open(&self, host: Option<String>, channel: Channel<InvokeResponseBody>) -> StreamId {
         let stream = StreamId(self.next.fetch_add(1, Ordering::Relaxed));
         lock(&self.open).insert(
             stream,
             Stream {
+                host,
                 channel,
                 next_chunk: 0,
                 pieces: VecDeque::new(),
@@ -125,13 +129,21 @@ impl Streams {
         lock(&self.open).remove(&stream);
     }
 
-    /// Cuts a piece of output into chunks the webview takes reliably and
+    /// `host` says that its stream ended.
+    fn ended(&self, host: Option<&str>, stream: StreamId) {
+        lock(&self.open).retain(|id, open| *id != stream || open.host.as_deref() != host);
+    }
+
+    /// Cuts a piece of output of `host` into chunks the webview takes reliably and
     /// sends them; nothing once the stream is closed. A webview that is gone
     /// takes nothing: its window's end closes the stream.
-    fn deliver(&self, output: Output) {
+    fn deliver(&self, host: Option<&str>, output: Output) {
         let (channel, chunks) = {
             let mut open = lock(&self.open);
-            let Some(stream) = open.get_mut(&output.stream) else {
+            let Some(stream) = open
+                .get_mut(&output.stream)
+                .filter(|stream| stream.host.as_deref() == host)
+            else {
                 return;
             };
             let chunks: Vec<Vec<u8>> = output
@@ -187,7 +199,7 @@ fn frame_chunk(seq: u32, data: &[u8]) -> Vec<u8> {
     frame
 }
 
-/// Where what every host reports goes.
+/// Where what the hosts report goes: each through its `EventsOf`.
 pub struct WebviewEvents {
     app: AppHandle,
     pub streams: Streams,
@@ -203,6 +215,14 @@ impl WebviewEvents {
         }
     }
 
+    /// Where what `host` (this machine's when `None`) reports goes.
+    pub fn of(self: &Arc<Self>, host: Option<String>) -> Arc<EventsOf> {
+        Arc::new(EventsOf {
+            host,
+            webview: self.clone(),
+        })
+    }
+
     /// Tells `window` that its terminal ended.
     pub fn exit(&self, window: &str, terminal_id: &str, reason: TerminalExit) {
         let _ = self.app.emit_to(
@@ -213,10 +233,46 @@ impl WebviewEvents {
     }
 }
 
-impl HostEvents for WebviewEvents {
+/// What one host reports. Another machine's is taken about that machine's
+/// own terminals alone, and asks for nothing of this machine.
+pub struct EventsOf {
+    /// The host on another machine; `None` for this machine's.
+    host: Option<String>,
+    webview: Arc<WebviewEvents>,
+}
+
+/// The terminal an event is about, if it is about one.
+fn terminal_of(event: &Event) -> Option<&str> {
+    match event {
+        Event::PtyExit { terminal_id, .. }
+        | Event::PtyHandedBack { terminal_id, .. }
+        | Event::PtyTakenOver { terminal_id, .. } => Some(terminal_id),
+        Event::AgentHook { hook, .. } => hook.terminal_id.as_deref(),
+        // Streams and questions are judged where they are taken.
+        Event::PtyStreamEnded { .. } | Event::Asked { .. } | Event::Unknown => None,
+    }
+}
+
+impl HostEvents for EventsOf {
     fn event(&self, event: Event, answers: &Answers) {
+        let host = self.host.as_deref();
+        if terminal_of(&event).is_some_and(|id| !self.webview.routes.may_report(host, id)) {
+            log::warn!(target: "host", "a host reports about a terminal of another one; ignored");
+            return;
+        }
+        self.webview.take(host, event, answers);
+    }
+
+    fn output(&self, output: Output) {
+        self.webview.streams.deliver(self.host.as_deref(), output);
+    }
+}
+
+impl WebviewEvents {
+    /// Takes in what `host` reports.
+    fn take(&self, host: Option<&str>, event: Event, answers: &Answers) {
         match event {
-            Event::PtyStreamEnded { stream } => self.streams.close(stream),
+            Event::PtyStreamEnded { stream } => self.streams.ended(host, stream),
             Event::PtyExit {
                 terminal_id,
                 window,
@@ -267,15 +323,11 @@ impl HostEvents for WebviewEvents {
                 to,
                 question,
             } => {
-                questions::answer(&self.app, relay, to, &question, answers);
+                questions::answer(&self.app, host, relay, to, &question, answers);
             }
             // Something a later host reports: nothing here to do with it.
             Event::Unknown => {}
         }
-    }
-
-    fn output(&self, output: Output) {
-        self.streams.deliver(output);
     }
 }
 
@@ -288,6 +340,7 @@ mod tests {
         let streams = Streams::default();
         let stream = StreamId(7);
         let mut entry = Stream {
+            host: None,
             channel: Channel::new(|_| Ok(())),
             next_chunk: 0,
             pieces: VecDeque::new(),
@@ -323,6 +376,34 @@ mod tests {
             None
         );
         assert_eq!(streams.acknowledged(stream, channel, 9), Some(2));
+    }
+
+    #[test]
+    fn a_stream_takes_the_output_and_the_end_of_its_own_host_alone() {
+        let streams = Streams::default();
+        let sent = Arc::new(AtomicU64::new(0));
+        let counting = sent.clone();
+        let channel = Channel::new(move |_| {
+            counting.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        });
+        let stream = streams.open(Some("office".to_string()), channel);
+        let piece = || Output {
+            stream,
+            seq: 0,
+            bytes: b"hi".to_vec(),
+        };
+
+        streams.deliver(None, piece());
+        streams.deliver(Some("other"), piece());
+        streams.ended(Some("other"), stream);
+        assert_eq!(sent.load(Ordering::Relaxed), 0);
+
+        streams.deliver(Some("office"), piece());
+        assert_eq!(sent.load(Ordering::Relaxed), 1);
+        streams.ended(Some("office"), stream);
+        streams.deliver(Some("office"), piece());
+        assert_eq!(sent.load(Ordering::Relaxed), 1);
     }
 
     #[test]

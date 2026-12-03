@@ -32,6 +32,14 @@ export type PairingStateContract = {
   nearby: NearbyMachineContract[];
 };
 
+/** Another machine asks to pair: this machine's user says whether it goes on. */
+export type PairingAskedContract = {
+  /** The request it goes on as has the same. */
+  id: number;
+  /** What the other machine is called: as it calls itself. */
+  name: string;
+};
+
 /** A pairing waits for this machine's user: both machines show `check`. */
 export type PairingRequestContract = {
   id: number;
@@ -42,6 +50,8 @@ export type PairingRequestContract = {
 };
 
 /** Another machine asks to pair; to the window that was focused last. */
+const PAIRING_ASKED_EVENT = "pairing-asked";
+/** What the user let go on has a check number; to the window that was focused last. */
 const PAIRING_REQUEST_EVENT = "pairing-request";
 /** A request is over: answered, given up or timed out; to every window. */
 const PAIRING_REQUEST_ENDED_EVENT = "pairing-request-ended";
@@ -51,7 +61,7 @@ const PAIRING_CHANGED_EVENT = "pairing-changed";
 /**
  * Pairing with other machines (ARCHITECTURE.md 2.7.3): while pairing is open
  * on two machines of one network, each sees the other; a machine in another
- * network is asked by its invitation. One asks, both show the same check
+ * network is asked by its invitation. One asks, the other lets it go on, both show the same check
  * number, and both users confirm it. Every failure is a
  * `HostError`.
  */
@@ -95,7 +105,10 @@ export class Pairing {
     return invokeHost<PairedMachineContract>("pairing_pair", { id, onRequest: requests });
   }
 
-  /** What the user says to request `id`: whether the check number is the same on both machines. */
+  /**
+   * What the user says to request `id`: whether the pairing goes on, then
+   * whether the check number is the same on both machines.
+   */
   answer(id: number, confirmed: boolean): Promise<void> {
     return invokeHost("pairing_answer", { id, confirmed });
   }
@@ -111,6 +124,10 @@ export class Pairing {
    */
   remove(id: string): Promise<boolean> {
     return invokeHost<boolean>("pairing_remove", { id });
+  }
+
+  onAsked(listener: (asked: PairingAskedContract) => void): Promise<() => void> {
+    return listenInThisWindow<PairingAskedContract>(PAIRING_ASKED_EVENT, listener);
   }
 
   onRequest(listener: (request: PairingRequestContract) => void): Promise<() => void> {

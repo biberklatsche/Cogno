@@ -35,6 +35,7 @@ const HOST_ERROR_CODES = [
   "unexpectedReply",
   "pairingOff",
   "pairingUnreachable",
+  "pairingBusy",
   "pairingDeclined",
   "notPaired",
   "noInvitation",

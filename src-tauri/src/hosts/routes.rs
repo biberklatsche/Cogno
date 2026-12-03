@@ -63,6 +63,15 @@ impl TerminalRoutes {
             .map(|route| route.window.clone())
     }
 
+    /// Whether `host` (this machine's when `None`) may report about the
+    /// terminal: not about one that came through another host. One without
+    /// a route may have been its own.
+    pub fn may_report(&self, host: Option<&str>, terminal_id: &str) -> bool {
+        lock(&self.0)
+            .get(terminal_id)
+            .is_none_or(|route| route.host.as_deref() == host)
+    }
+
     pub fn remove(&self, terminal_id: &str) -> Option<Route> {
         lock(&self.0).remove(terminal_id)
     }
@@ -162,6 +171,22 @@ mod tests {
         routes.remove_of_window("t1", "main");
 
         assert_eq!(routes.window_of("t1").as_deref(), Some("window-2"));
+    }
+
+    #[test]
+    fn a_host_reports_about_no_terminal_of_another_one() {
+        let routes = routed_to("main");
+        let borrowed = Route {
+            host: Some("office".to_string()),
+            ..route("main", 2)
+        };
+        routes.register(&"t2".to_string(), borrowed).commit();
+
+        assert!(routes.may_report(None, "t1"));
+        assert!(!routes.may_report(Some("office"), "t1"));
+        assert!(routes.may_report(Some("office"), "t2"));
+        assert!(!routes.may_report(Some("other"), "t2"));
+        assert!(!routes.may_report(None, "t2"));
     }
 
     #[test]
