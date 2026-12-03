@@ -2,6 +2,7 @@ import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
 import { Opener } from "@cogno/platform";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import { OsPlatform } from "@cogno/platform/os";
+import { isRemoteShellContext } from "@cogno/shared/domain";
 import { IDisposable } from "@cogno/shared/support";
 import { Terminal } from "@xterm/xterm";
 import { SessionModel } from "../model/session-model";
@@ -119,7 +120,7 @@ export class LinkHandler implements ITerminalHandler {
             text: match.text,
             decorations: { underline: true, pointerCursor: true },
             hover: () => {
-              this._terminal?.element?.setAttribute("title", this.hoverHint);
+              this._terminal?.element?.setAttribute("title", this.hoverHintOf(match.kind));
             },
             leave: () => {
               this._terminal?.element?.removeAttribute("title");
@@ -131,11 +132,7 @@ export class LinkHandler implements ITerminalHandler {
                   void this._opener.openUrl(text);
                   return;
                 }
-                const backendPath = this._pathResolver.resolvePathForOpen(
-                  text,
-                  this._model.state.cwd,
-                  this._model.pathAdapter,
-                );
+                const backendPath = this.pathToOpen(text);
                 if (!backendPath) return;
                 void this._opener.openPath(backendPath);
               } else {
@@ -189,13 +186,26 @@ export class LinkHandler implements ITerminalHandler {
     } catch {
       return;
     }
-    const backendPath = this._pathResolver.resolvePathForOpen(
+    const backendPath = this.pathToOpen(path);
+    if (!backendPath) return;
+    await this._opener.openPath(backendPath).catch(() => undefined);
+  }
+
+  /**
+   * The path a click opens on this machine. None in a shell of another
+   * machine: its paths are that machine's, and only copied here.
+   */
+  private pathToOpen(path: string): string | undefined {
+    if (this.isOnAnotherMachine) return undefined;
+    return this._pathResolver.resolvePathForOpen(
       path,
       this._model.state.cwd,
       this._model.pathAdapter,
     );
-    if (!backendPath) return;
-    await this._opener.openPath(backendPath).catch(() => undefined);
+  }
+
+  private get isOnAnotherMachine(): boolean {
+    return isRemoteShellContext(this._model.state.shellContext);
   }
 
   private async isThisMachine(host: string): Promise<boolean> {
@@ -331,6 +341,10 @@ export class LinkHandler implements ITerminalHandler {
 
   private overlaps(a: LinkMatch, b: LinkMatch): boolean {
     return a.startIndex < b.endIndexExclusive && b.startIndex < a.endIndexExclusive;
+  }
+
+  private hoverHintOf(kind: LinkMatch["kind"]): string {
+    return kind === "path" && this.isOnAnotherMachine ? "Click to copy" : this.hoverHint;
   }
 
   private get hoverHint(): string {
