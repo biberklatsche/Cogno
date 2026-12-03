@@ -5,9 +5,6 @@ import {
   RemoteShell,
   RemoteShellsPort,
 } from "@cogno/core/api/remote-shells-port";
-import { AppBus } from "@cogno/core/workbench/bus/app-bus";
-import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
-import { PaneSessionManager } from "@cogno/core/workbench/grid-list/+state/pane-session-manager";
 import { PairingService } from "@cogno/core/workbench/hosts/pairing.service";
 import {
   isWorthRetrying,
@@ -18,12 +15,11 @@ import {
   RemoteTerminals,
 } from "@cogno/core/workbench/hosts/remote-terminals.service";
 import { shownByOtherCogno } from "@cogno/core/workbench/hosts/running-shell";
-import { IdCreator } from "@cogno/core/workbench/id-creator";
+import { TerminalOpener } from "@cogno/core/workbench/hosts/terminal-opener.service";
 import { isHostError, PairedMachineContract, Pairing, SeenSessionContract } from "@cogno/platform";
 import { HostConnectionContract, Hosts } from "@cogno/platform/hosts";
 import { TerminalId } from "@cogno/shared/domain";
 import { combineLatest, map, Observable } from "rxjs";
-import { TerminalNavigatorAdapterService } from "./terminal-navigator.adapter.service";
 
 /** Where `session` is shown, from this window's side. */
 function shownWhere(session: SeenSessionContract): RemoteShell["shown"] {
@@ -32,6 +28,8 @@ function shownWhere(session: SeenSessionContract): RemoteShell["shown"] {
       return "nowhere";
     case "thisClient":
       return session.shownInThisWindow ? "thisWindow" : "otherWindow";
+    case "otherClient":
+      return session.attached.owner ? "itsCogno" : "otherCogno";
     default:
       return "otherCogno";
   }
@@ -109,10 +107,7 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
     private readonly pairingService: PairingService,
     private readonly pairing: Pairing,
     private readonly hosts: Hosts,
-    private readonly paneSessionManager: PaneSessionManager,
-    private readonly gridList: GridListService,
-    private readonly navigator: TerminalNavigatorAdapterService,
-    private readonly bus: AppBus,
+    private readonly opener: TerminalOpener,
     remoteTerminals: RemoteTerminals,
   ) {
     super();
@@ -151,18 +146,8 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
     return this.remoteHosts.disconnect(host);
   }
 
-  async show(host: string, terminalId: TerminalId): Promise<void> {
-    if (await this.paneSessionManager.takeBack(terminalId, true)) return;
-    if (this.gridList.findTabIdByTerminalId(terminalId)) {
-      await this.navigator.navigateToTerminal(terminalId);
-      return;
-    }
-    // The new pane asks the host for its shell itself, and takes it from
-    // whoever shows it: the user asked for it here.
-    this.bus.publish({
-      type: "CreateTab",
-      payload: { tabId: IdCreator.newTabId(), terminalId, host, isActive: true, takeOver: true },
-    });
+  show(host: string, terminalIds: readonly TerminalId[]): Promise<void> {
+    return this.opener.showOf(host, terminalIds);
   }
 
   async end(host: string, terminalId: TerminalId): Promise<void> {

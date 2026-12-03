@@ -22,10 +22,7 @@ describe("RemoteShellsAdapterService", () => {
   let disconnect: ReturnType<typeof vi.fn>;
   let sessions$: BehaviorSubject<ReadonlyMap<string, RemoteSessions>>;
   let killSession: ReturnType<typeof vi.fn>;
-  let takeBack: ReturnType<typeof vi.fn>;
-  let findTab: ReturnType<typeof vi.fn>;
-  let navigate: ReturnType<typeof vi.fn>;
-  let publish: ReturnType<typeof vi.fn>;
+  let showOf: ReturnType<typeof vi.fn>;
   let adapter: RemoteShellsAdapterService;
 
   beforeEach(() => {
@@ -36,10 +33,7 @@ describe("RemoteShellsAdapterService", () => {
     disconnect = vi.fn().mockResolvedValue(undefined);
     sessions$ = new BehaviorSubject<ReadonlyMap<string, RemoteSessions>>(new Map());
     killSession = vi.fn().mockResolvedValue(undefined);
-    takeBack = vi.fn().mockResolvedValue(false);
-    findTab = vi.fn();
-    navigate = vi.fn().mockResolvedValue(undefined);
-    publish = vi.fn();
+    showOf = vi.fn().mockResolvedValue(undefined);
     adapter = new RemoteShellsAdapterService(
       { connections$, connect: vi.fn(), disconnect } as never,
       {
@@ -50,10 +44,7 @@ describe("RemoteShellsAdapterService", () => {
       } as never,
       { rename, remove: removePaired } as never,
       { killSession } as never,
-      { takeBack } as never,
-      { findTabIdByTerminalId: findTab } as never,
-      { navigateToTerminal: navigate } as never,
-      { publish } as never,
+      { showOf } as never,
       { sessions$ } as never,
     );
   });
@@ -158,7 +149,7 @@ describe("RemoteShellsAdapterService", () => {
         session(
           "t1",
           { workspace, tab, title: null, directory: "C:\\dev" },
-          { attached: { to: "otherClient", by: "lars-laptop" } },
+          { attached: { to: "otherClient", by: "lars-laptop", owner: false } },
         ),
       );
 
@@ -199,6 +190,15 @@ describe("RemoteShellsAdapterService", () => {
       ]);
     });
 
+    it("tell the Cogno they belong to from yet another one", () => {
+      const by = (owner: boolean) => ({
+        attached: { to: "otherClient" as const, by: "pc", owner },
+      });
+      const shells = shellsOf(session("t1", {}, by(true)), session("t2", {}, by(false)));
+
+      expect(shells.map(({ shown }) => shown)).toEqual(["itsCogno", "otherCogno"]);
+    });
+
     it("tell this window from the other windows of this Cogno", () => {
       // The app says which of its windows shows a shell.
       const here = { attached: { to: "thisClient" as const } };
@@ -211,41 +211,10 @@ describe("RemoteShellsAdapterService", () => {
     });
   });
 
-  describe("showing a shell here", () => {
-    it("opens a tab for a shell no pane here shows; the pane asks for it itself", async () => {
-      await adapter.show("office", "t1");
+  it("shows shells here, whoever shows them now", async () => {
+    await adapter.show("office", ["t1", "t2"]);
 
-      // The user asked for it here: the new pane takes it from whoever shows it.
-      expect(publish).toHaveBeenCalledWith({
-        type: "CreateTab",
-        payload: expect.objectContaining({
-          terminalId: "t1",
-          host: "office",
-          isActive: true,
-          takeOver: true,
-        }),
-      });
-    });
-
-    it("goes to the pane that shows it already", async () => {
-      findTab.mockReturnValue("tab-1");
-
-      await adapter.show("office", "t1");
-
-      expect(navigate).toHaveBeenCalledWith("t1");
-      expect(publish).not.toHaveBeenCalled();
-    });
-
-    it("takes a shell back that another Cogno shows, and waits until it is here", async () => {
-      takeBack.mockResolvedValue(true);
-      findTab.mockReturnValue("tab-1");
-
-      await adapter.show("office", "t1");
-
-      expect(takeBack).toHaveBeenCalledWith("t1", true);
-      expect(navigate).not.toHaveBeenCalled();
-      expect(publish).not.toHaveBeenCalled();
-    });
+    expect(showOf).toHaveBeenCalledWith("office", ["t1", "t2"]);
   });
 
   it("ends a shell on its machine", async () => {

@@ -1313,7 +1313,7 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   er einen Namen (aus seinem Hello, der Rechnername). Beides sind Worte des
   Clients, die der Host nur aufhebt und mit `ListSessions` und `GetSession`
   weitergibt, zusammen mit `Attached` (`nowhere`, `thisClient`, `otherClient`
-  samt Name). Daran findet ein anderes Cogno eine Shell und ordnet sie wie das
+  samt Name und ob er der Besitzer ist). Daran findet ein anderes Cogno eine Shell und ordnet sie wie das
   Cogno, dem sie gehört. Geordnet und zusammengefasst wird nach Ids, nie nach
   Namen.
 - **Wer die Sitzungen gelesen hat, hört, wenn sie sich ändern**
@@ -1554,7 +1554,15 @@ Die Zuständigkeiten:
   nach dem Verbinden und nach jedem `SessionsChanged`, frühestens eine halbe
   Sekunde nach dem letzten Lesen, und vergessen, wenn die Verbindung endet. Es
   ist die eine Quelle für alles, was Core von entfernten Terminals weiß, die
-  hier nicht offen sind. `PairingService` führt, was vom Koppeln zu sehen ist. Den
+  hier nicht offen sind. `TerminalOpener` zeigt ein Terminal in diesem Fenster,
+  wo immer es läuft: Es geht zu seinem Pane, holt es zurück oder öffnet einen
+  Tab dafür. `RemoteShellsPort.show` und `TerminalNavigator.navigateToTerminal`
+  benutzen es beide. So kommt ein Feature, das nur eine Terminal-Id kennt, auch
+  zu einer Shell eines verbundenen Rechners, ohne vom Remote-Feature zu wissen.
+  **Wo eine Shell läuft, sagt der Tab** (`MachineNames`): Ein Tab nennt rechts
+  den Rechner jeder entfernten Shell, die er zeigt, ein Pane den seinen. Der
+  linke Platz gehört dem Status. Der Name kommt aus dem Pairing, nie vom
+  anderen Rechner selbst. `PairingService` führt, was vom Koppeln zu sehen ist. Den
   Nutzer fragt das Feature, wenn ein anderer Rechner koppeln will
   (`RemotePairingRequestPrompt`): Core kennt weder den Dialog noch seine
   Texte.
@@ -1569,8 +1577,8 @@ Die Zuständigkeiten:
   App (`thisClient`), sie kennt ihre Fenster und sagt zu jeder Sitzung, ob
   das fragende sie zeigt (`shownInThisWindow`) - auch gleich nach dem
   Neuladen einer Webview, wenn dort nichts mehr davon weiß.
-  `features/remote` ist das Panel dazu: ein Baum Remote → Workspace → Tab →
-  Shell. Dieser Rechner steht dort nicht: Was auf ihm läuft, zeigen seine
+  `features/remote` ist das Panel dazu: je Remote seine Tabs nach Workspace,
+  eine Zeile pro Tab, unter einem mit mehreren Shells auch diese. Dieser Rechner steht dort nicht: Was auf ihm läuft, zeigen seine
   Tabs. Dazu „Koppeln" (`PairingPort`): die Rechner in der Nähe, anfragen,
   und die Prüfzahl bestätigen. Verbindung, Kopplung und Sitzungen bleiben
   Core — das Feature ist nur die Ansicht.
@@ -1632,8 +1640,15 @@ Zeitfenster.
   Nutzer den Rechner anderswo, fragt das wartende Pane von selbst. Wird es
   geschlossen, lässt es die Shell nur los (`PtyDetach`): Sie ist geliehen
   und gehört dem Cogno dort. Die Regel „ein geschlossener Tab beendet seine
-  Shell" gilt für die Shells dieses Rechners. Das Layout des anderen Fensters wandert nicht
-  mit; jede Shell bekommt hier einen eigenen Tab. Warum die Sitzung warten
+  Shell" gilt für die Shells dieses Rechners. Öffnet der Nutzer einen
+  ganzen Tab eines Remotes, entsteht hier ein Tab mit denselben Splits
+  (`CreateTab.panes`, aus `SessionPlacement.splits`, `remote-tab-layout.ts`).
+  Das ist eine Kopie im Moment des Öffnens; danach gehen beide Layouts ihren
+  eigenen Weg. Eine Shell, die hier schon gezeigt wird, bleibt, wo sie ist, und
+  fehlt in der Kopie. Passen die Splits nicht zusammen (eine Richtung eines
+  späteren Cognos, eine Shell inzwischen beendet), füllt der Rest den Platz.
+  Die Angaben kommen von einem anderen Rechner: Verhältnisse werden begrenzt,
+  und mehr Panes, als es Shells gibt, entstehen nicht. Warum die Sitzung warten
   muss: Sie braucht das Betriebssystem ihrer Shell schon beim Entstehen, und
   das sagt erst der verbundene Host.
 - Übernimmt ein anderes Cogno eine Sitzung, wird sie hier `takenOver`

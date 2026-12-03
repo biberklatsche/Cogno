@@ -46,8 +46,11 @@ export type AttachedContract =
   | { to: "nowhere" }
   /** The asking Cogno: one of its windows. */
   | { to: "thisClient" }
-  /** `by` is what the machine of the Cogno that shows it is called, when it said. */
-  | { to: "otherClient"; by: string | null }
+  /**
+   * `by` is what the machine of the Cogno that shows it is called, when it
+   * said; `owner` whether that is the Cogno the shell belongs to.
+   */
+  | { to: "otherClient"; by: string | null; owner: boolean }
   /** What a later host says: somebody, as far as this Cogno can tell. */
   | { to: "unknown" };
 

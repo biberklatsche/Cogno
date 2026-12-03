@@ -170,6 +170,28 @@
   flex: 0 1 auto;
 }
 
+// On which other machine the tab's shells run. At the right: the left place
+// is the busy indicator's.
+.machine {
+  flex: 0 1 auto;
+  max-width: 45%;
+  margin-left: auto;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  line-height: 17px;
+  color: var(--highlight-color);
+  background: color-mix(in srgb, var(--highlight-color) 16%, transparent);
+}
+
+@container (max-width: 90px) {
+  .machine {
+    display: none;
+  }
+}
+
 @container (max-width: 20px) {
   .title {
     display: none;

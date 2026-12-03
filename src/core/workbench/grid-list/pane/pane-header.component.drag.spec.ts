@@ -133,6 +133,7 @@ describe("PaneHeaderComponent drag interaction", () => {
         gridListService as unknown as GridListService,
         dragPreview as unknown as DragPreviewService,
         { forTerminal$: () => of([]) } as unknown as BusyIndicatorService,
+        { forTerminal$: () => of("") } as never,
         document,
       );
       setInput(created.title, "zsh");

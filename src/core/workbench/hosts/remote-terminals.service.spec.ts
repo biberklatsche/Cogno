@@ -15,6 +15,7 @@ describe("RemoteTerminals", () => {
   let connections$: BehaviorSubject<ReadonlyMap<string, HostConnectionContract>>;
   let sessions: ReturnType<typeof vi.fn<(host: string) => Promise<SeenSessionContract[]>>>;
   let changed: (host: string) => void;
+  let service: RemoteTerminals;
   let known: ReadonlyMap<string, RemoteSessions>;
 
   const connect = (...hosts: string[]) =>
@@ -25,7 +26,7 @@ describe("RemoteTerminals", () => {
     vi.useFakeTimers();
     connections$ = new BehaviorSubject<ReadonlyMap<string, HostConnectionContract>>(new Map());
     sessions = vi.fn(async (host: string) => [session(host)]);
-    const service = new RemoteTerminals(
+    service = new RemoteTerminals(
       {
         sessions,
         onSessionsChanged: async (listener: typeof changed) => {
@@ -49,6 +50,17 @@ describe("RemoteTerminals", () => {
 
     connect();
     expect(known.size).toBe(0);
+  });
+
+  it("knows on which machine a shell runs", async () => {
+    connect("office", "mac");
+    expect(service.hostOf("mac")).toBeUndefined();
+    await passed(0);
+
+    expect(service.hostOf("mac")).toBe("mac");
+    expect(service.sessionOf("mac", "mac")).toEqual(session("mac"));
+    expect(service.sessionOf("office", "mac")).toBeUndefined();
+    expect(service.hostOf("nobody")).toBeUndefined();
   });
 
   it("reads them again when the machine says that they changed", async () => {

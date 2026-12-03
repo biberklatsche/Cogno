@@ -8,6 +8,12 @@ class TestableRemoteShellRow extends RemoteShellRowComponent {
   override shownWhere() {
     return super.shownWhere();
   }
+  override tooltip() {
+    return super.tooltip();
+  }
+  override detail() {
+    return super.detail();
+  }
   override onAction(action: "copy" | "edit" | "delete"): void {
     super.onAction(action);
   }
@@ -17,9 +23,9 @@ describe("RemoteShellRowComponent", () => {
   let panel: { end: ReturnType<typeof vi.fn> };
   let component: TestableRemoteShellRow;
 
-  function showing(shell: RemoteShell): void {
+  function showing(...shells: RemoteShell[]): void {
     component.host = "office";
-    component.shell = shell;
+    component.shells = shells;
   }
 
   beforeEach(() => {
@@ -27,17 +33,34 @@ describe("RemoteShellRowComponent", () => {
     component = new TestableRemoteShellRow(panel as unknown as RemotePanelService);
   });
 
-  it("says where the shell is shown, and nothing for one nothing shows", () => {
+  it("says where a shell is shown, where that says something", () => {
     showing({ terminalId: "t1", shown: "thisWindow" });
-    expect(component.shownWhere()).toBe("This window");
+    expect(component.shownWhere()).toBe("here");
     showing({ terminalId: "t1", shown: "otherWindow" });
-    expect(component.shownWhere()).toBe("Other window");
-    showing({ terminalId: "t1", shown: "otherCogno", shownBy: "laptop" });
-    expect(component.shownWhere()).toBe("On laptop");
+    expect(component.shownWhere()).toBe("other window");
+    showing({ terminalId: "t1", shown: "otherCogno", shownBy: "tablet" });
+    expect(component.shownWhere()).toBe("on tablet");
     showing({ terminalId: "t1", shown: "otherCogno" });
-    expect(component.shownWhere()).toBe("On another Cogno");
+    expect(component.shownWhere()).toBe("on another Cogno");
+    // The usual: its own Cogno, or nothing.
+    showing({ terminalId: "t1", shown: "itsCogno" });
+    expect(component.shownWhere()).toBeUndefined();
     showing({ terminalId: "t1", shown: "nowhere" });
     expect(component.shownWhere()).toBeUndefined();
+  });
+
+  it("says of a tab how many shells it has, and whom a click takes one from", () => {
+    showing({ terminalId: "t1", shown: "itsCogno", directory: "~/api" });
+    expect(component.detail()).toBe("~/api");
+    expect(component.tooltip()).toBe("~/api");
+
+    showing(
+      { terminalId: "t1", shown: "thisWindow" },
+      { terminalId: "t2", shown: "otherCogno", shownBy: "tablet" },
+    );
+    expect(component.detail()).toBe("2 shells");
+    expect(component.shownWhere()).toBe("on tablet");
+    expect(component.tooltip()).toBe("A click takes it over from tablet");
   });
 
   it("ends the shell only when its deletion is confirmed", () => {

@@ -367,6 +367,7 @@ impl SharedSession {
             Some(attachment) if attachment.client == client => Attached::ThisClient,
             Some(attachment) => Attached::OtherClient {
                 by: attachment.client_name.clone(),
+                owner: attachment.client == state.owner.client,
             },
         };
         SessionInfo {

@@ -33,8 +33,11 @@ export type RemoteShell = {
   readonly tab?: { readonly id: string; readonly title: string };
   readonly title?: string;
   readonly directory?: string;
-  /** Who shows it right now: nobody, this window, another window of this Cogno or another Cogno. */
-  readonly shown: "nowhere" | "thisWindow" | "otherWindow" | "otherCogno";
+  /**
+   * Who shows it right now: nobody, the Cogno it belongs to, this window,
+   * another window of this Cogno or yet another Cogno.
+   */
+  readonly shown: "nowhere" | "itsCogno" | "thisWindow" | "otherWindow" | "otherCogno";
   /** What the machine of the other Cogno is called, when it said; only `otherCogno`. */
   readonly shownBy?: string;
 };
@@ -72,10 +75,11 @@ export abstract class RemoteShellsPort {
   abstract disconnect(host: string): Promise<void>;
 
   /**
-   * Shows the shell in this window: goes to the pane that shows it, takes it
-   * back from another Cogno, or opens a tab for it.
+   * Shows the shells in this window: those no pane here has, in a new tab
+   * split as in the Cogno they belong to, taken from whoever shows them; with
+   * none left, goes to the pane of the first.
    */
-  abstract show(host: string, terminalId: TerminalId): Promise<void>;
+  abstract show(host: string, terminalIds: readonly TerminalId[]): Promise<void>;
   /** Ends the shell, whoever shows it. A shell that ended already is no failure. */
   abstract end(host: string, terminalId: TerminalId): Promise<void>;
 }

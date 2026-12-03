@@ -804,7 +804,8 @@ mod tests {
         assert_eq!(
             seen.attached,
             Attached::OtherClient {
-                by: Some("office-pc".to_string())
+                by: Some("office-pc".to_string()),
+                owner: true
             }
         );
 
@@ -816,7 +817,8 @@ mod tests {
         assert_eq!(
             listed(&office).attached,
             Attached::OtherClient {
-                by: Some("lars-laptop".to_string())
+                by: Some("lars-laptop".to_string()),
+                owner: false
             }
         );
         assert_eq!(listed(&laptop).attached, Attached::ThisClient);

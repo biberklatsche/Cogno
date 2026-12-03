@@ -16,7 +16,7 @@ type Fact = { terminalId: string; fact: { type: string; exit?: { kind: string } 
 function shownByLaptop(terminalId: string): SeenSessionContract {
   return {
     ...TauriMockFactory.createSessionInfo(terminalId),
-    attached: { to: "otherClient", by: "laptop" },
+    attached: { to: "otherClient", by: "laptop", owner: false },
   };
 }
 

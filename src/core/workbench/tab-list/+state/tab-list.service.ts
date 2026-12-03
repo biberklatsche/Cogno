@@ -12,7 +12,13 @@ import {
   RemoveTabAction,
   SelectTabAction,
 } from "@cogno/core/workbench/bus/tab-list/actions";
-import { StackId, TabConfig, TabId, TabStackConfig } from "@cogno/core/workbench/grid-layout";
+import {
+  PaneConfig,
+  StackId,
+  TabConfig,
+  TabId,
+  TabStackConfig,
+} from "@cogno/core/workbench/grid-layout";
 import { IdCreator } from "@cogno/core/workbench/id-creator";
 import { defaultWorkspaceIdContract } from "@cogno/core/workbench/workspace/workspace-entry";
 import { ColorName } from "@cogno/shared/support";
@@ -105,6 +111,7 @@ export class TabListService {
             terminalId: event.payload.terminalId,
             host: event.payload.host,
             takeOver: event.payload.takeOver,
+            panes: event.payload.panes,
           },
         );
       });
@@ -212,6 +219,7 @@ export class TabListService {
       terminalId?: string;
       host?: string;
       takeOver?: boolean;
+      panes?: PaneConfig;
     },
   ) {
     const workspaceIdentifier = this.getRequiredActiveWorkspaceIdentifier();
@@ -231,6 +239,7 @@ export class TabListService {
         terminalId: paneConfig?.terminalId,
         host: paneConfig?.host,
         takeOver: paneConfig?.takeOver,
+        panes: paneConfig?.panes,
       },
     });
   }

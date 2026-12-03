@@ -6,7 +6,13 @@ import {
   TabRemovedEvent,
   TabSelectedEvent,
 } from "@cogno/core/workbench/bus/tab-list/events";
-import { asNewLocalPane, GridConfig, PaneConfig, TabId } from "@cogno/core/workbench/grid-layout";
+import {
+  asNewLocalPane,
+  GridConfig,
+  PaneConfig,
+  TabId,
+  terminalIdsOf,
+} from "@cogno/core/workbench/grid-layout";
 import { PaneLayoutLookup } from "@cogno/core/workbench/grid-list/+state/pane-layout-lookup";
 import { PaneSessionManager } from "@cogno/core/workbench/grid-list/+state/pane-session-manager";
 import { closesPane } from "@cogno/core/workbench/grid-list/+state/shell-end";
@@ -108,6 +114,12 @@ export class GridListService implements PaneLayoutLookup {
     return this.locate(terminalId)?.node.data?.shellName;
   }
 
+  /** The machines the shells of a tab run on, in the shown workspace; none for this one. */
+  findHostsByTabId(tabId: TabId): (string | undefined)[] {
+    const grid = this.activeState()?.grids[tabId];
+    return grid ? grid.tree.find((node) => node.isLeaf).map((node) => node.data?.host) : [];
+  }
+
   /** The machine the terminal's shell runs on; none for this one. */
   findHostByTerminalId(terminalId: TerminalId): string | undefined {
     return this.locate(terminalId)?.node.data?.host;
@@ -166,19 +178,19 @@ export class GridListService implements PaneLayoutLookup {
       .subscribe((event: TabAddedEvent) => {
         const payload = event.payload;
         if (!payload) return;
-        // Said before the pane exists: its session starts with it.
-        if (payload.takeOver && payload.terminalId) {
-          this.paneSessionManager.takeOverWhenOpened(payload.terminalId);
+        const pane = payload.panes ?? {
+          workingDir: payload.workingDir,
+          shellName: payload.shellName,
+          terminalId: payload.terminalId,
+          host: payload.host,
+        };
+        // Said before the panes exist: their sessions start with them.
+        if (payload.takeOver) {
+          for (const terminalId of terminalIdsOf(pane)) {
+            this.paneSessionManager.takeOverWhenOpened(terminalId);
+          }
         }
-        this.restoreGrid({
-          tabId: payload.tabId,
-          pane: {
-            workingDir: payload.workingDir,
-            shellName: payload.shellName,
-            terminalId: payload.terminalId,
-            host: payload.host,
-          },
-        });
+        this.restoreGrid({ tabId: payload.tabId, pane });
         if (payload.isActive) {
           this.selectGrid(payload.tabId);
         }

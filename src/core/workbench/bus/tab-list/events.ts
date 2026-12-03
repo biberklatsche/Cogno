@@ -1,5 +1,5 @@
 import { MessageBase } from "@cogno/core/workbench/bus/message-base";
-import { TabId } from "@cogno/core/workbench/grid-layout";
+import { PaneConfig, TabId } from "@cogno/core/workbench/grid-layout";
 import { TerminalId } from "@cogno/shared/domain";
 
 export type TabAddedEvent = MessageBase<
@@ -13,6 +13,7 @@ export type TabAddedEvent = MessageBase<
     host?: string;
     /** See `CreateTabAction`. */
     takeOver?: boolean;
+    panes?: PaneConfig;
   }
 >;
 export type TabRemovedEvent = MessageBase<"TabRemoved", TabId>;

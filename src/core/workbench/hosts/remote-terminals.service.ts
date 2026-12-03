@@ -2,6 +2,7 @@ import { DestroyRef, Injectable } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { SeenSessionContract, toHostError } from "@cogno/platform";
 import { Hosts } from "@cogno/platform/hosts";
+import { TerminalId } from "@cogno/shared/domain";
 import { BehaviorSubject, Observable } from "rxjs";
 import { RemoteHostsService } from "./remote-hosts.service";
 
@@ -54,6 +55,18 @@ export class RemoteTerminals {
       );
     });
     destroyRef.onDestroy(() => this.follow([]));
+  }
+
+  /** The connected machine the shell runs on, as far as it said. */
+  hostOf(terminalId: TerminalId): string | undefined {
+    return [...this.sessions.value.keys()].find((host) => this.sessionOf(host, terminalId));
+  }
+
+  /** What `host` said of the shell. */
+  sessionOf(host: string, terminalId: TerminalId): SeenSessionContract | undefined {
+    const known = this.sessions.value.get(host);
+    if (known?.status !== "loaded") return undefined;
+    return known.sessions.find((session) => session.terminalId === terminalId);
   }
 
   private follow(connected: readonly string[]): void {

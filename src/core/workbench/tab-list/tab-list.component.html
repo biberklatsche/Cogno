@@ -117,6 +117,9 @@
                 (blur)="commitRename(renameInput.value);">
         } @else {
             <span class="title" [appStartEllipsis]="displayTitle(tab)"></span>
+            @if (getTabMachines$(tab.id) | async; as machines) {
+                <span class="machine">{{ machines }}</span>
+            }
         }
         <span class="close" (click)="$event.stopPropagation(); closeTab(tab.id)">
             <app-icon name="mdiClose"></app-icon>

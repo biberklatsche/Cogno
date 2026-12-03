@@ -82,9 +82,10 @@ export class RemotePanelService {
     });
   }
 
-  /** Shows the shell in this window. */
-  show(host: string, shell: RemoteShell): Promise<void> {
-    return this.attempt(() => this.port.show(host, shell.terminalId));
+  /** Shows the shells in this window. */
+  show(host: string, shells: readonly RemoteShell[]): Promise<void> {
+    const terminalIds = shells.map(({ terminalId }) => terminalId);
+    return this.attempt(() => this.port.show(host, terminalIds));
   }
 
   /** Ends the shell. */

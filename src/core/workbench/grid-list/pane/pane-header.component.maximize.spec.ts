@@ -43,6 +43,7 @@ describe("PaneHeaderComponent maximize button", () => {
         gridListService as unknown as GridListService,
         { stopDragPreview: vi.fn() } as unknown as DragPreviewService,
         { forTerminal$: () => of([]) } as unknown as BusyIndicatorService,
+        { forTerminal$: () => of("") } as never,
         document,
       );
       setInput(created.title, "zsh");
