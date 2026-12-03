@@ -53,6 +53,9 @@ pub enum ActionRunStatus {
     /// Its feature is off.
     Inactive,
     NotFound,
+    /// The Cogno that shows the terminal is on another machine: it runs no
+    /// actions from there.
+    Refused,
     #[serde(other)]
     Unknown,
 }

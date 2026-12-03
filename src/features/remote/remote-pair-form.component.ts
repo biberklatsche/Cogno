@@ -80,7 +80,7 @@ function failureText(error: unknown): string {
           <div class="status">Confirm the number on {{ machineName() }} too…</div>
         }
         @case ("asking") {
-          <div class="status">Asking {{ machineName() }}…</div>
+          <div class="status">Asking {{ machineName() }}… Continue there.</div>
         }
         @default {
           @if (open()) {

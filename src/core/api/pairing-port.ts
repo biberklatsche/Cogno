@@ -40,7 +40,7 @@ export type PairingCheck = {
  * Pairing this machine with others (ARCHITECTURE.md 2.7.3): opening pairing,
  * so two machines of one network see each other, and asking one to pair -
  * one seen nearby, or one in another network by its invitation. The paired machines themselves are remotes (`RemoteShellsPort`).
- * Failures reject with a `HostError` whose code says why (`pairingDeclined`,
+ * Failures reject with a `HostError` whose code says why (`pairingDeclined`, `pairingBusy`,
  * `pairingUnreachable`, `pairingOff`) and whose message is for the user.
  */
 export abstract class PairingPort {

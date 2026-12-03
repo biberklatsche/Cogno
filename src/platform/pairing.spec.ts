@@ -86,7 +86,9 @@ describe("Pairing", () => {
   });
 
   it("hears requests, their end and changes as this window hears them", async () => {
+    const asked = vi.fn();
     const requests = vi.fn();
+    await pairing.onAsked(asked);
     const ended = vi.fn();
     const changed = vi.fn();
     await pairing.onRequest(requests);
@@ -94,10 +96,12 @@ describe("Pairing", () => {
     await pairing.onChanged(changed);
 
     const handlers = new Map(listenMock.mock.calls);
+    handlers.get("pairing-asked")!({ payload: { id: 1, name: "laptop" } });
     handlers.get("pairing-request")!({ payload: { id: 1, name: "laptop", check: "123456" } });
     handlers.get("pairing-request-ended")!({ payload: 1 });
     handlers.get("pairing-changed")!({ payload: null });
 
+    expect(asked).toHaveBeenCalledWith({ id: 1, name: "laptop" });
     expect(requests).toHaveBeenCalledWith({ id: 1, name: "laptop", check: "123456" });
     expect(ended).toHaveBeenCalledWith(1);
     expect(changed).toHaveBeenCalledOnce();

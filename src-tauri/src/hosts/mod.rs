@@ -74,7 +74,7 @@ impl Hosts {
             let endpoint = crate::host_endpoint::own_host_endpoint().map_err(not_started)?;
             let stream = cogno_host::local_host::connect(&endpoint)
                 .map_err(|error| not_started(error.to_string()))?;
-            HostConnection::to_this_machine(stream, self.events.clone(), self.on_lost(None))
+            HostConnection::to_this_machine(stream, self.events.of(None), self.on_lost(None))
         })
     }
 
@@ -159,7 +159,7 @@ impl Hosts {
         ask: impl FnOnce(StreamId) -> Request + Send + 'static,
         accept: impl FnOnce(&TerminalId, Response) -> CommandResult<T> + Send + 'static,
     ) -> CommandResult<T> {
-        let stream = self.events.streams.open(on_data);
+        let stream = self.events.streams.open(host.clone(), on_data);
         let opened = blocking({
             let hosts = self.clone();
             move || {
@@ -235,7 +235,10 @@ impl HostState {
                 let ender = dialing.ender();
                 Ok((dialing, ender))
             },
-            |dialing| dialing.introduce(hosts.events.clone(), hosts.on_lost(Some(id.to_string()))),
+            |dialing| {
+                let host = Some(id.to_string());
+                dialing.introduce(hosts.events.of(host.clone()), hosts.on_lost(host))
+            },
         )
     }
 

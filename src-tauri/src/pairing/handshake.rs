@@ -1,6 +1,7 @@
 //! The pairing handshake (`cogno/pair/1`, ARCHITECTURE.md 2.7.3). To pair,
-//! one machine asks another; both show the same check number, and each
-//! tells the other once its user confirmed it. Only when both did are the
+//! one machine asks another; once the user of that one lets it go on, both
+//! show the same check number, and each tells the other once its user
+//! confirmed it. Only when both did are the
 //! two paired. To unpair, either side tells the other. Who talks is proven
 //! by the connection: iroh authenticates each side's endpoint id.
 //!
@@ -8,7 +9,10 @@
 //! side. The asker commits to its number before the other one names its
 //! own, so neither can pick a number that makes the check come out as it
 //! wants: a machine in between, talking to both, shows them different
-//! numbers.
+//! numbers. The asker knows the check number before it reveals its own and
+//! may give up there; so that it cannot try until a number suits it, every
+//! offer costs the asked machine's user a click, and a machine is in one
+//! pairing at a time (`Pairing`).
 
 use std::future::Future;
 use std::io;
@@ -26,7 +30,8 @@ pub const PAIR_ALPN: &[u8] = b"cogno/pair/1";
 
 /// How long one step of the handshake may take.
 const STEP_PATIENCE: Duration = Duration::from_secs(10);
-/// How long the users may take to compare the check number.
+/// How long a user may take to answer: whether a pairing goes on, and whether
+/// the check number is the same.
 pub const CONFIRM_PATIENCE: Duration = Duration::from_secs(120);
 /// How long a machine waits for the other one's word: longer than that one
 /// waits for its user, so a word given at the last moment arrives.
@@ -135,7 +140,8 @@ pub async fn ask_to_pair(
         commitment: commitment_to(&own_nonce),
     };
     frame::write(&mut send, &asking).await?;
-    let (peer_name, their_nonce) = match frame::read(&mut recv, STEP_PATIENCE).await? {
+    // The other machine asks its user before it offers.
+    let (peer_name, their_nonce) = match frame::read(&mut recv, CONFIRM_WAIT).await? {
         Message::Offer { name, nonce } => (
             name,
             hex::decode(nonce).map_err(|_| broken("not a random number"))?,
@@ -171,7 +177,8 @@ pub enum Incoming {
 /// Another machine asks to pair.
 pub struct AskedToPair {
     pub peer: EndpointId,
-    name: Option<String>,
+    /// How the other machine calls itself.
+    pub name: Option<String>,
     commitment: String,
     answering: Answering,
     recv: RecvStream,
@@ -227,8 +234,14 @@ impl AskedToPair {
         self.answering.reply(&Message::Declined).await
     }
 
+    /// Resolves once the asking machine hung up.
+    pub async fn given_up(&self) {
+        self.answering.connection.closed().await;
+    }
+
     /// Goes on with the pairing, as `name`: both machines get their check
-    /// number.
+    /// number. Only once this machine's user let it: the asker can work out
+    /// the check number from the offer, before anyone sees it.
     pub async fn offer(self, endpoint: &Endpoint, name: Option<String>) -> io::Result<Pending> {
         let AskedToPair {
             peer,
