@@ -55,6 +55,9 @@ pub const PTY_HANDED_BACK_EVENT: &str = "pty-handed-back";
 pub const PTY_TAKEN_OVER_EVENT: &str = "pty-taken-over";
 /// To every window: how far the connection to a machine is changed.
 pub const HOST_CONNECTIONS_CHANGED_EVENT: &str = "host-connections-changed";
+/// To every window: the sessions of a host are others than were read; with
+/// the host's id, none for this machine's.
+const HOST_SESSIONS_CHANGED_EVENT: &str = "host-sessions-changed";
 
 fn terminal_event(name: &str, terminal_id: &str) -> String {
     format!("{name}:{terminal_id}")
@@ -277,7 +280,10 @@ fn terminal_of(event: &Event) -> Option<&str> {
         | Event::PtyTakenOver { terminal_id, .. } => Some(terminal_id),
         Event::AgentHook { hook, .. } => hook.terminal_id.as_deref(),
         // Streams and questions are judged where they are taken.
-        Event::PtyStreamEnded { .. } | Event::Asked { .. } | Event::Unknown => None,
+        Event::PtyStreamEnded { .. }
+        | Event::SessionsChanged
+        | Event::Asked { .. }
+        | Event::Unknown => None,
     }
 }
 
@@ -334,6 +340,9 @@ impl WebviewEvents {
                     &terminal_event(PTY_TAKEN_OVER_EVENT, &terminal_id),
                     TakenOverPayload { by },
                 );
+            }
+            Event::SessionsChanged => {
+                let _ = self.app.emit(HOST_SESSIONS_CHANGED_EVENT, host);
             }
             // A coding agent's hook, in a terminal this app shows - or, naming
             // none, in whichever terminal its session runs.

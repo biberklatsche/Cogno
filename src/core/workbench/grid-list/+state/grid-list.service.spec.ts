@@ -192,6 +192,22 @@ describe("GridListService", () => {
       }
     });
 
+    it("says the way to a pane, split by split", () => {
+      expect(service.findSplitsByTerminalId(initialTerminalId)).toEqual([]);
+      vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-2");
+      service.split(initialTerminalId, "vertical", "r");
+      vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-3");
+      service.split("term-2", "horizontal", "l");
+
+      const half = (direction: string, second: boolean) => ({ direction, ratio: 0.5, second });
+      expect(service.findSplitsByTerminalId(initialTerminalId)).toEqual([half("vertical", false)]);
+      expect(service.findSplitsByTerminalId("term-3")).toEqual([
+        half("vertical", true),
+        half("horizontal", false),
+      ]);
+      expect(service.findSplitsByTerminalId("nobody")).toEqual([]);
+    });
+
     it("should split pane right", () => {
       vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-2");
       const publishSpy = vi.spyOn(bus, "publish");

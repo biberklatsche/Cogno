@@ -25,7 +25,6 @@ export class RemoteSideMenuLifecycle {
           void this.pairing.disable();
         }
       },
-      onOpen: () => this.panel.open(),
       onClose: () => this.panel.close(),
     };
   }

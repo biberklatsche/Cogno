@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use cogno_host::local_host::LocalHost;
 use cogno_host::protocol::{
-    HostErrorCode, Request, Response, SessionInfo, SpawnOptions, StreamId, TerminalId,
-    TerminalProcess, WindowLabel,
+    HostErrorCode, Request, Response, SessionInfo, SessionPlacement, SpawnOptions, StreamId,
+    TerminalId, TerminalProcess, WindowLabel,
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager};
@@ -425,6 +425,27 @@ impl HostState {
             })
         })
         .await
+    }
+
+    /// Says where a shell of this machine that belongs to `window` sits. Not
+    /// through the terminal's route: it belongs to the window also while
+    /// another machine shows it.
+    pub async fn place(
+        &self,
+        window: WindowLabel,
+        terminal_id: TerminalId,
+        placement: SessionPlacement,
+    ) -> CommandResult<()> {
+        self.request_on(
+            None,
+            Request::PtyPlace {
+                terminal_id,
+                window,
+                placement,
+            },
+        )
+        .await
+        .map(|_| ())
     }
 
     /// The processes under every terminal's shell, on every machine.

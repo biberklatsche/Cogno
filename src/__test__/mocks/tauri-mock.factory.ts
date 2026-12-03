@@ -15,7 +15,7 @@ export class TauriMockFactory {
   static createSessionInfo(terminalId = "test-terminal"): SeenSessionContract {
     return {
       terminalId,
-      placement: {},
+      placement: { splits: [] },
       profile: {
         shell_type: "Bash",
         env: { COGNO_SESSION_TOKEN: "running-token" },

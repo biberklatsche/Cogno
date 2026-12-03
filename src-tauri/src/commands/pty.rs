@@ -49,19 +49,15 @@ pub async fn pty_attach(
 /// Says where the shell sits in this Cogno (workspace, tab, title,
 /// directory), for another Cogno to find it by.
 #[tauri::command]
-pub fn pty_place(
+pub async fn pty_place(
     window: tauri::WebviewWindow,
     hosts: State<'_, HostState>,
     terminal_id: String,
     placement: SessionPlacement,
 ) -> CommandResult<()> {
-    hosts.post(
-        window.label(),
-        Request::PtyPlace {
-            terminal_id,
-            placement,
-        },
-    )
+    hosts
+        .place(window.label().to_string(), terminal_id, placement)
+        .await
 }
 
 #[tauri::command]

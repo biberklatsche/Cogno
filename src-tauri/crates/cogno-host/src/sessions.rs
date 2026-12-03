@@ -15,11 +15,11 @@ use portable_pty::CommandBuilder;
 
 use crate::attachment::{Attachment, Owner};
 use crate::env_vars;
-use crate::host::{Client, ClientId};
+use crate::host::{Client, ClientId, EventSink};
 use crate::line_editor::LineEditorTarget;
 use crate::protocol::{
-    AgentHook, ExitReason, HostError, HostErrorCode, SessionInfo, SessionPlacement, SpawnOptions,
-    StreamId, TerminalId, TerminalSize, WindowLabel,
+    AgentHook, Event, ExitReason, HostError, HostErrorCode, SessionInfo, SessionPlacement,
+    SpawnOptions, StreamId, TerminalId, TerminalSize, WindowLabel,
 };
 use crate::shared_session::{Departure, Ended, Left, SharedSession};
 use crate::shell_process::{ShellInput, ShellProcess, StartedShell};
@@ -132,12 +132,39 @@ impl SessionTable {
 
 type Table = Arc<Mutex<SessionTable>>;
 
+/// The clients that read the sessions and have not heard since that they
+/// changed. Told, a client is out until it reads them again: nothing piles
+/// up, however fast they change.
+#[derive(Clone, Default)]
+struct Readers(Arc<Mutex<HashMap<ClientId, Arc<dyn EventSink>>>>);
+
+impl Readers {
+    /// `client` reads the sessions: noted before it does, so a change that
+    /// crosses the reading is told.
+    fn reads(&self, client: &Client) {
+        lock(&self.0).insert(client.id, client.sink.clone());
+    }
+
+    fn gone(&self, client: ClientId) {
+        lock(&self.0).remove(&client);
+    }
+
+    /// The sessions changed. Called once they did, outside their locks.
+    fn tell(&self) {
+        let readers = std::mem::take(&mut *lock(&self.0));
+        for reader in readers.into_values() {
+            reader.event(Event::SessionsChanged);
+        }
+    }
+}
+
 /// What the threads of one session need to end it.
 #[derive(Clone)]
 struct SessionHandle {
     terminal_id: TerminalId,
     table: Table,
     shared: Arc<SharedSession>,
+    readers: Readers,
 }
 
 impl SessionHandle {
@@ -160,6 +187,7 @@ impl SessionHandle {
         };
         let ended = session.shut_down();
         tell_ended(&self.terminal_id, ended, reason, |_| false);
+        self.readers.tell();
     }
 }
 
@@ -185,6 +213,7 @@ fn tell_ended(
 #[derive(Default)]
 pub(crate) struct Sessions {
     table: Table,
+    readers: Readers,
     /// Shut-downs of departed owners' sessions, on threads of their own;
     /// `shut_down_all` joins them before the process ends.
     shut_downs: Mutex<Vec<std::thread::JoinHandle<()>>>,
@@ -258,6 +287,7 @@ impl Sessions {
             terminal_id: terminal_id.clone(),
             table: self.table.clone(),
             shared,
+            readers: self.readers.clone(),
         };
         {
             let handle = handle.clone();
@@ -307,6 +337,7 @@ impl Sessions {
                 "The window closed while the shell was starting",
             ));
         }
+        self.readers.tell();
         Ok(Spawned::Started { shell_process_id })
     }
 
@@ -348,6 +379,7 @@ impl Sessions {
                 previous.tell_taken_over(terminal_id, client.name.clone());
             }
         }
+        self.readers.tell();
         Ok(attached.info)
     }
 
@@ -361,31 +393,41 @@ impl Sessions {
             if let Some(taken_from) = taken_from {
                 taken_from.tell_handed_back(terminal_id);
             }
+            self.readers.tell();
         }
         Ok(())
     }
 
-    /// Notes where the session sits in the Cogno that shows it.
+    /// Notes where the session sits in the Cogno it belongs to. The window
+    /// it belongs to says so, whoever shows it.
     pub fn place(
         &self,
-        client: ClientId,
+        owner: &Owner,
         terminal_id: &str,
         placement: SessionPlacement,
     ) -> Result<(), HostError> {
-        self.table()
-            .attached_to(client, terminal_id)?
-            .shared
-            .place(placement);
+        let shared = self.table().get(terminal_id)?.shared.clone();
+        if !shared.is_owned_by(owner) {
+            return Err(HostError::new(
+                HostErrorCode::AttachedElsewhere,
+                format!("The session {terminal_id} belongs to another window"),
+            ));
+        }
+        if shared.place(placement) {
+            self.readers.tell();
+        }
         Ok(())
     }
 
-    /// The sessions that run, as `client` sees them.
-    pub fn list(&self, client: ClientId) -> Vec<SessionInfo> {
+    /// The sessions that run, as `client` sees them. It hears the next time
+    /// they change.
+    pub fn list(&self, client: &Client) -> Vec<SessionInfo> {
+        self.readers.reads(client);
         let table = self.table();
         let mut list: Vec<SessionInfo> = table
             .live
             .iter()
-            .map(|(terminal_id, session)| session.shared.info(terminal_id, client))
+            .map(|(terminal_id, session)| session.shared.info(terminal_id, client.id))
             .collect();
         list.sort_by(|a, b| a.terminal_id.cmp(&b.terminal_id));
         list
@@ -479,6 +521,7 @@ impl Sessions {
             ExitReason::KilledByAnotherClient,
             |owner| asked.as_ref() == Some(owner),
         );
+        self.readers.tell();
         Ok(())
     }
 
@@ -504,6 +547,7 @@ impl Sessions {
             ExitReason::KilledByAnotherClient,
             |window| window == owner,
         );
+        self.readers.tell();
     }
 
     /// The client's acknowledgement that it has taken in every piece of
@@ -535,6 +579,9 @@ impl Sessions {
     /// lose its new shells. The sessions it only borrowed go on, and whoever
     /// they were taken from is told that they are free again.
     pub fn depart(&self, departure: Departure) {
+        if let Departure::Client(client) = &departure {
+            self.readers.gone(*client);
+        }
         let (ended, left) = {
             let mut table = self.table();
             // Gone for good: a spawn or attach of it that has not registered
@@ -573,6 +620,7 @@ impl Sessions {
             }
             (ended, left)
         };
+        let changed = !(ended.is_empty() && left.is_empty());
         for (terminal_id, attachment, taken_from) in left {
             attachment.end();
             if let Some(taken_from) = taken_from {
@@ -580,6 +628,9 @@ impl Sessions {
             }
         }
         self.shut_down_apart(ended, departure);
+        if changed {
+            self.readers.tell();
+        }
     }
 
     fn shut_down_apart(&self, sessions: Vec<(TerminalId, Session)>, departure: Departure) {

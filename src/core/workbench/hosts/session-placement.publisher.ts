@@ -1,5 +1,6 @@
 import { DestroyRef, Injectable } from "@angular/core";
-import { TerminalPlacementPort } from "@cogno/core/api/terminal-placement-port";
+import { TerminalPlacement, TerminalPlacementPort } from "@cogno/core/api/terminal-placement-port";
+import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { PtyTransport, SessionPlacementContract } from "@cogno/platform";
 import { TerminalId } from "@cogno/shared/domain";
 import { debounceTime, merge, Subject } from "rxjs";
@@ -10,10 +11,11 @@ const SETTLE_MS = 250;
 
 /**
  * Tells this machine's host where each of its shells sits in this Cogno:
- * workspace, tab, title and directory. Another Cogno that looks at the
+ * workspace, tab, pane, title and directory. Another Cogno that looks at the
  * machine finds a shell by that.
  *
- * Only the shells of this machine are placed. A shell of another machine
+ * Only the shells of this machine are placed, also while another machine
+ * shows them: they belong to this Cogno all the same. A shell of another machine
  * that is shown here keeps the placement of the Cogno it belongs to.
  */
 @Injectable({ providedIn: "root" })
@@ -25,6 +27,7 @@ export class SessionPlacementPublisher {
   constructor(
     private readonly sessions: TerminalSessionRegistry,
     private readonly placement: TerminalPlacementPort,
+    private readonly gridList: GridListService,
     private readonly pty: PtyTransport,
     destroyRef: DestroyRef,
   ) {
@@ -53,18 +56,38 @@ export class SessionPlacementPublisher {
     }
   }
 
+  private placementOf(terminalId: TerminalId, cwd: string): SessionPlacementContract {
+    const placed = this.placement.getPlacement(terminalId);
+    return {
+      ...(placed && {
+        workspace: {
+          id: placed.workspaceId,
+          name: placed.workspaceName,
+          position: placed.workspacePosition,
+        },
+        tab: this.tabOf(terminalId, placed),
+      }),
+      splits: this.gridList.findSplitsByTerminalId(terminalId),
+      title: this.titles.get(terminalId),
+      directory: cwd || undefined,
+    };
+  }
+
+  private tabOf(
+    terminalId: TerminalId,
+    { tabTitle, tabIndex }: TerminalPlacement,
+  ): SessionPlacementContract["tab"] {
+    const id = this.gridList.findTabIdByTerminalId(terminalId);
+    return id ? { id, title: tabTitle, position: tabIndex } : undefined;
+  }
+
   private publish(): void {
     for (const { terminalId, host: session } of this.sessions.entries) {
       // The host knows a shell only while it runs.
-      if (session.runtime.status !== "running") continue;
+      const { status } = session.runtime;
+      if (status !== "running" && status !== "takenOver") continue;
       if (session.state.shellContext.host !== undefined) continue;
-      const placed = this.placement.getPlacement(terminalId);
-      const placement: SessionPlacementContract = {
-        workspace: placed?.workspaceName,
-        tab: placed?.tabTitle || undefined,
-        title: this.titles.get(terminalId),
-        directory: session.state.cwd || undefined,
-      };
+      const placement = this.placementOf(terminalId, session.state.cwd);
       const rendered = JSON.stringify(placement);
       if (this.published.get(terminalId) === rendered) continue;
       this.published.set(terminalId, rendered);

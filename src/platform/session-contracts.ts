@@ -17,10 +17,23 @@ export type PtyShellProfileContract = {
 
 export type TerminalSizeContract = { cols: number; rows: number };
 
+/** A split a tab's pane lies behind. */
+type PlacedSplitContract = {
+  direction: "horizontal" | "vertical" | "unknown";
+  /** The share of the first half. */
+  ratio: number;
+  /** Whether the pane lies in the second half. */
+  second: boolean;
+};
+
 /** Where a shell sits in the Cogno it belongs to, in that Cogno's words. */
 export type SessionPlacementContract = {
-  workspace?: string | null;
-  tab?: string | null;
+  /** Told from others by its id; names may be alike. `position` is its place among them. */
+  workspace?: { id: string; name: string; position: number } | null;
+  /** Told from others by its id; titles may be alike. `position` is its place in the workspace. */
+  tab?: { id: string; title: string; position: number } | null;
+  /** The way from the tab to the shell's pane, split by split. */
+  splits: PlacedSplitContract[];
   title?: string | null;
   directory?: string | null;
 };

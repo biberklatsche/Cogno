@@ -134,13 +134,55 @@ pub struct SpawnOptions {
     pub integration_version: String,
 }
 
+/// A workspace, told from others by its id; names may be alike.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlacedWorkspace {
+    pub id: String,
+    pub name: String,
+    /// Its place among the workspaces.
+    pub position: u32,
+}
+
+/// A tab, told from others by its id; titles may be alike.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlacedTab {
+    pub id: String,
+    pub title: String,
+    /// Its place among the tabs of its workspace.
+    pub position: u32,
+}
+
+/// A split a tab's pane lies behind.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlacedSplit {
+    pub direction: SplitDirection,
+    /// The share of the first half.
+    pub ratio: f64,
+    /// Whether the pane lies in the second half.
+    pub second: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SplitDirection {
+    Horizontal,
+    Vertical,
+    /// A direction of a later version.
+    #[serde(other)]
+    Unknown,
+}
+
 /// Where a session sits in the Cogno it belongs to, in that Cogno's words.
 /// The host only keeps it, for another client to find the session by.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionPlacement {
-    pub workspace: Option<String>,
-    pub tab: Option<String>,
+    pub workspace: Option<PlacedWorkspace>,
+    pub tab: Option<PlacedTab>,
+    /// The way from the tab to the session's pane, split by split; none for
+    /// a tab with one pane.
+    #[serde(default)]
+    pub splits: Vec<PlacedSplit>,
     /// What the session's pane is called.
     pub title: Option<String>,
     /// Where its shell is.
@@ -273,6 +315,8 @@ pub enum Request {
     /// Says where a session sits in the caller's Cogno, for others to see.
     PtyPlace {
         terminal_id: TerminalId,
+        /// The window the session belongs to: only that one places it.
+        window: WindowLabel,
         placement: SessionPlacement,
     },
     PtyWrite {
@@ -419,6 +463,7 @@ impl Request {
     pub fn only_from_this_machine(&self) -> bool {
         match self {
             Request::PtySpawn { .. }
+            | Request::PtyPlace { .. }
             | Request::InstallShellIntegration { .. }
             | Request::ListShells
             | Request::AgentHook { .. }
@@ -427,7 +472,6 @@ impl Request {
             | Request::DisownPrompts { .. } => true,
             Request::PtyAttach { .. }
             | Request::PtyDetach { .. }
-            | Request::PtyPlace { .. }
             | Request::PtyWrite { .. }
             | Request::PtyLineEditorAction { .. }
             | Request::PtyResize { .. }
@@ -637,6 +681,10 @@ pub enum Event {
         window: WindowLabel,
         reason: ExitReason,
     },
+    /// The sessions are others than the client read: one began or ended, is
+    /// shown elsewhere or sits elsewhere. Said once after every
+    /// `ListSessions`, and again only when the client has read them again.
+    SessionsChanged,
     /// What an agent's hook said. `replayed`: it was kept, and comes now
     /// because the client attached - it is not news.
     AgentHook { hook: AgentHook, replayed: bool },

@@ -23,6 +23,8 @@ export type ConnectFailure = { code: HostErrorCode; message: string };
 
 /** To every window: what `connections` returns changed. */
 const HOST_CONNECTIONS_CHANGED_EVENT = "host-connections-changed";
+/** To every window: the shells of a host are others than were read. */
+const HOST_SESSIONS_CHANGED_EVENT = "host-sessions-changed";
 
 /**
  * The machines whose shells Cogno shows: this one, and the ones paired with
@@ -51,7 +53,9 @@ export class Hosts {
   }
 
   /**
-   * The shells that run on `host`, this machine when none is named.
+   * The shells that run on `host`, this machine when none is named. The
+   * next time they change, `onSessionsChanged` hears of it: once, until they
+   * are read again.
    */
   sessions(host: string | undefined): Promise<SeenSessionContract[]> {
     return invokeHost<SeenSessionContract[]>("host_sessions", { host: host ?? null });
@@ -93,6 +97,13 @@ export class Hosts {
       }
     }
     return connections;
+  }
+
+  /** The shells of the paired machine `host` are others than were read. */
+  onSessionsChanged(listener: (host: string) => void): Promise<UnlistenFn> {
+    return listen<string | null>(HOST_SESSIONS_CHANGED_EVENT, ({ payload }) => {
+      if (payload !== null) listener(payload);
+    });
   }
 
   /** What `connections` returns changed, whichever window caused it. */

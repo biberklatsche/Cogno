@@ -1,6 +1,10 @@
 import { Injectable } from "@angular/core";
-import { RemoteHost, RemoteShell, RemoteShellsPort } from "@cogno/core/api/remote-shells-port";
-import { SessionHost, SessionRuntime } from "@cogno/core/session/host/session-host";
+import {
+  HostShells,
+  RemoteHost,
+  RemoteShell,
+  RemoteShellsPort,
+} from "@cogno/core/api/remote-shells-port";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { PaneSessionManager } from "@cogno/core/workbench/grid-list/+state/pane-session-manager";
@@ -9,38 +13,17 @@ import {
   isWorthRetrying,
   RemoteHostsService,
 } from "@cogno/core/workbench/hosts/remote-hosts.service";
+import {
+  RemoteSessions,
+  RemoteTerminals,
+} from "@cogno/core/workbench/hosts/remote-terminals.service";
 import { shownByOtherCogno } from "@cogno/core/workbench/hosts/running-shell";
 import { IdCreator } from "@cogno/core/workbench/id-creator";
-import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
 import { isHostError, PairedMachineContract, Pairing, SeenSessionContract } from "@cogno/platform";
 import { HostConnectionContract, Hosts } from "@cogno/platform/hosts";
 import { TerminalId } from "@cogno/shared/domain";
-import { combineLatest, defer, distinctUntilChanged, filter, map, merge, Observable } from "rxjs";
+import { combineLatest, map, Observable } from "rxjs";
 import { TerminalNavigatorAdapterService } from "./terminal-navigator.adapter.service";
-
-/** Whether a session shows a shell of another machine. */
-function isRemote(entry: { readonly host: SessionHost } | undefined): boolean {
-  return entry?.host.state.shellContext.host !== undefined;
-}
-
-/** Fires whenever a session that showed a shell of another machine is gone. */
-function remoteSessionsGone(sessions: TerminalSessionRegistry): Observable<void> {
-  const remoteIds = () =>
-    new Set(sessions.entries.filter(isRemote).map(({ terminalId }) => terminalId));
-  return defer(() => {
-    let remote = remoteIds();
-    return sessions.changes$.pipe(
-      filter(() => {
-        const before = remote;
-        remote = remoteIds();
-        return [...before].some((terminalId) => !remote.has(terminalId));
-      }),
-    );
-  });
-}
-
-/** The runtimes at which a window begins or stops showing a shell it has a session for. */
-const SHOWING_CHANGES: readonly SessionRuntime["status"][] = ["running", "takenOver"];
 
 /** Where `session` is shown, from this window's side. */
 function shownWhere(session: SeenSessionContract): RemoteShell["shown"] {
@@ -67,6 +50,36 @@ function toRemoteShell(session: SeenSessionContract): RemoteShell {
   };
 }
 
+/** The first difference decides; what has no place comes last, or first. */
+function compare(a: number | undefined, b: number | undefined, none: "first" | "last"): number {
+  const without = none === "first" ? -1 : Number.MAX_SAFE_INTEGER;
+  return (a ?? without) - (b ?? without);
+}
+
+/** Through the splits of a tab: what lies in the first half comes first. */
+function compareInTab(a: SeenSessionContract, b: SeenSessionContract): number {
+  const [left, right] = [a.placement.splits, b.placement.splits];
+  const apart = left.findIndex((split, index) => split.second !== right[index]?.second);
+  return apart < 0 ? 0 : left[apart].second ? 1 : -1;
+}
+
+/** As the Cogno they belong to orders them. */
+function inOrder(sessions: readonly SeenSessionContract[]): SeenSessionContract[] {
+  return [...sessions].sort(
+    (a, b) =>
+      compare(a.placement.workspace?.position, b.placement.workspace?.position, "last") ||
+      compare(a.placement.tab?.position, b.placement.tab?.position, "first") ||
+      compareInTab(a, b) ||
+      a.terminalId.localeCompare(b.terminalId),
+  );
+}
+
+function toHostShells(known: RemoteSessions): HostShells {
+  return known.status === "loaded"
+    ? { status: "loaded", shells: inOrder(known.sessions).map(toRemoteShell) }
+    : known;
+}
+
 /** The paired machine `machine`, and how far the connection to it is. */
 function toRemoteHost(
   machine: PairedMachineContract,
@@ -89,7 +102,7 @@ function toRemoteHost(
 @Injectable({ providedIn: "root" })
 export class RemoteShellsAdapterService extends RemoteShellsPort {
   readonly hosts$: Observable<readonly RemoteHost[]>;
-  readonly shownInThisWindowChanged$: Observable<void>;
+  readonly shells$: Observable<ReadonlyMap<string, HostShells>>;
 
   constructor(
     private readonly remoteHosts: RemoteHostsService,
@@ -97,10 +110,10 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
     private readonly pairing: Pairing,
     private readonly hosts: Hosts,
     private readonly paneSessionManager: PaneSessionManager,
-    private readonly sessions: TerminalSessionRegistry,
     private readonly gridList: GridListService,
     private readonly navigator: TerminalNavigatorAdapterService,
     private readonly bus: AppBus,
+    remoteTerminals: RemoteTerminals,
   ) {
     super();
     this.hosts$ = combineLatest([
@@ -111,23 +124,9 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
         machines.map((machine) => toRemoteHost(machine, connections.get(machine.endpointId))),
       ),
     );
-    // A shell of another machine is shown here once its session runs, and
-    // no longer once it is taken over or its session is gone. Shells of this
-    // machine change nothing another machine says.
-    this.shownInThisWindowChanged$ = merge(
-      sessions.runtimes$.pipe(
-        filter(
-          ({ terminalId, runtime }) =>
-            SHOWING_CHANGES.includes(runtime.status) && isRemote(sessions.get(terminalId)),
-        ),
-        distinctUntilChanged(
-          (before, after) =>
-            before.terminalId === after.terminalId &&
-            before.runtime.status === after.runtime.status,
-        ),
-      ),
-      remoteSessionsGone(sessions),
-    ).pipe(map(() => undefined));
+    this.shells$ = remoteTerminals.sessions$.pipe(
+      map((hosts) => new Map([...hosts].map(([id, known]) => [id, toHostShells(known)]))),
+    );
   }
 
   renameHost(host: string, name: string): Promise<void> {
@@ -150,10 +149,6 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
 
   disconnect(host: string): Promise<void> {
     return this.remoteHosts.disconnect(host);
-  }
-
-  async shells(host: string): Promise<readonly RemoteShell[]> {
-    return (await this.hosts.sessions(host)).map(toRemoteShell);
   }
 
   async show(host: string, terminalId: TerminalId): Promise<void> {

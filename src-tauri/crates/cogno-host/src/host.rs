@@ -138,10 +138,18 @@ impl Host {
             }
             Request::PtyPlace {
                 terminal_id,
+                window,
                 placement,
             } => self
                 .sessions
-                .place(client.id, &terminal_id, placement)
+                .place(
+                    &Owner {
+                        client: client.id,
+                        window,
+                    },
+                    &terminal_id,
+                    placement,
+                )
                 .map(done),
             Request::PtyWrite { terminal_id, data } => {
                 self.sessions.write(client.id, &terminal_id, data).map(done)
@@ -196,7 +204,7 @@ impl Host {
                 Ok(Response::Done)
             }
             Request::ListSessions => Ok(Response::Sessions {
-                sessions: self.sessions.list(client.id),
+                sessions: self.sessions.list(client),
             }),
             Request::GetSession { terminal_id } => {
                 self.sessions
@@ -408,7 +416,8 @@ mod tests {
     use super::test_support::{spawn_request, TWO_LINES, WAITING, WINDOW};
     use super::*;
     use crate::protocol::{
-        Attached, ExitReason, RelayId, SessionPlacement, StreamId, TerminalSize,
+        Attached, ExitReason, PlacedSplit, PlacedTab, PlacedWorkspace, RelayId, SessionPlacement,
+        SplitDirection, StreamId, TerminalSize,
     };
     use crate::sessions::test_support::client_id;
     use std::sync::Mutex;
@@ -425,6 +434,7 @@ mod tests {
         taken_over: Vec<(String, String, Option<String>)>,
         /// Terminal id and window of every session that came free again.
         handed_back: Vec<(String, String)>,
+        sessions_changed: usize,
         /// Event and `replayed` of every agent hook passed on.
         hooks: Vec<(String, bool)>,
         /// Every question passed on to this client, with whom it named.
@@ -465,6 +475,7 @@ mod tests {
                     to,
                     question,
                 } => recorded.asked.push((relay, to, question)),
+                Event::SessionsChanged => recorded.sessions_changed += 1,
                 Event::Unknown => {}
             }
         }
@@ -755,8 +766,21 @@ mod tests {
         host.handle(&office, spawn_request("t1", 1, WAITING))
             .unwrap();
         let placement = SessionPlacement {
-            workspace: Some("Backend".to_string()),
-            tab: Some("api".to_string()),
+            workspace: Some(PlacedWorkspace {
+                id: "ws-1".to_string(),
+                name: "Backend".to_string(),
+                position: 0,
+            }),
+            tab: Some(PlacedTab {
+                id: "tab-1".to_string(),
+                title: "api".to_string(),
+                position: 2,
+            }),
+            splits: vec![PlacedSplit {
+                direction: SplitDirection::Vertical,
+                ratio: 0.5,
+                second: true,
+            }],
             title: Some("npm run dev".to_string()),
             directory: Some("C:\\dev\\api".to_string()),
         };
@@ -764,6 +788,7 @@ mod tests {
             &office,
             Request::PtyPlace {
                 terminal_id: "t1".to_string(),
+                window: WINDOW.to_string(),
                 placement: placement.clone(),
             },
         )
@@ -796,16 +821,96 @@ mod tests {
         );
         assert_eq!(listed(&laptop).attached, Attached::ThisClient);
 
-        // The office's placement crossed the takeover: it changes nothing.
-        let crossed = host.handle(
-            &office,
-            Request::PtyPlace {
-                terminal_id: "t1".to_string(),
-                placement: SessionPlacement::default(),
-            },
-        );
-        assert_eq!(crossed.unwrap_err().code, HostErrorCode::AttachedElsewhere);
+        // It belongs to the office's window, which places it on: the laptop
+        // does not, nor another window of the office.
+        let place = |client: &Client, window: &str, title: &str| {
+            host.handle(
+                client,
+                Request::PtyPlace {
+                    terminal_id: "t1".to_string(),
+                    window: window.to_string(),
+                    placement: SessionPlacement {
+                        title: Some(title.to_string()),
+                        ..placement.clone()
+                    },
+                },
+            )
+        };
+        assert!(place(&laptop, WINDOW, "forged").is_err());
+        assert!(place(&office, "another", "not mine").is_err());
         assert_eq!(listed(&laptop).placement, placement);
+        place(&office, WINDOW, "renamed").unwrap();
+        assert_eq!(listed(&laptop).placement.title.as_deref(), Some("renamed"));
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn who_read_the_sessions_hears_once_that_they_changed() {
+        let (office, _) = client(1);
+        let (laptop, on_the_laptop) = other_machine(2, Some("lars-laptop"));
+        let host = host();
+        let heard = || on_the_laptop.0.lock().unwrap().sessions_changed;
+        let read = || {
+            host.handle(&laptop, Request::ListSessions).unwrap();
+        };
+        let place = |title: &str| {
+            host.handle(
+                &office,
+                Request::PtyPlace {
+                    terminal_id: "t1".to_string(),
+                    window: WINDOW.to_string(),
+                    placement: SessionPlacement {
+                        title: Some(title.to_string()),
+                        ..SessionPlacement::default()
+                    },
+                },
+            )
+            .unwrap();
+        };
+
+        // Who never read hears nothing.
+        host.handle(&office, spawn_request("t1", 1, WAITING))
+            .unwrap();
+        assert_eq!(heard(), 0);
+
+        // However often they change, once - until they are read again.
+        read();
+        place("one");
+        place("two");
+        assert_eq!(heard(), 1);
+        read();
+        // The same place is no change.
+        place("two");
+        assert_eq!(heard(), 1);
+        place("three");
+        assert_eq!(heard(), 2);
+
+        // Shown elsewhere, let go, begun and ended.
+        read();
+        host.handle(&laptop, attach_request("t1", 5)).unwrap();
+        assert_eq!(heard(), 3);
+        read();
+        host.handle(&laptop, detach_request("t1")).unwrap();
+        assert_eq!(heard(), 4);
+        read();
+        host.handle(&office, spawn_request("t2", 2, WAITING))
+            .unwrap();
+        assert_eq!(heard(), 5);
+        read();
+        host.handle(
+            &office,
+            Request::PtyKill {
+                terminal_id: "t2".to_string(),
+            },
+        )
+        .unwrap();
+        assert_eq!(heard(), 6);
+
+        // Gone: nothing is kept for it.
+        read();
+        host.client_gone(laptop.id);
+        place("four");
+        assert_eq!(heard(), 6);
         host.shut_down_all();
     }
 

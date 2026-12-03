@@ -77,9 +77,6 @@ type RowAction = "copy" | "edit" | "delete";
           >
             <app-icon name="mdiTooltipQuestion"></app-icon>
           </button>
-          <button type="button" class="button icon-button" appTooltip="Refresh" (click)="panel.refresh()">
-            <app-icon name="mdiRefresh" [class.spinning]="panel.refreshing()"></app-icon>
-          </button>
           <button
             type="button"
             class="button icon-button"
@@ -285,19 +282,6 @@ type RowAction = "copy" | "edit" | "delete";
     button.branch.workspace-name {
       font-size: 0.85rem;
       opacity: 0.7;
-    }
-
-    .spinning {
-      animation: spin 0.9s linear infinite;
-    }
-
-    @keyframes spin {
-      from {
-        transform: rotate(0deg);
-      }
-      to {
-        transform: rotate(360deg);
-      }
     }
   `,
 })

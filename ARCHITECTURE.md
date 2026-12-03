@@ -1277,7 +1277,7 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
 - **Wer eine Sitzung beendet, sagt es den anderen.** Beendet ein Client eine
   Sitzung (`PtyKill`), hört nur er nichts: wer sie zeigt und wem sie genommen
   wurde, bekommt `PtyExit` mit dem Grund (`ExitReason`: beendet mit Code, von
-  einem anderen beendet, PTY kaputt). `PtyDetach`, `PtyPlace`, Getipptes,
+  einem anderen beendet, PTY kaputt). `PtyDetach`, Getipptes,
   Größe und Quittungen wirken nur für den Client, der die Sitzung gerade
   zeigt; eine Anfrage, die eine Übernahme kreuzt, scheitert mit
   `attachedElsewhere` und ändert nichts.
@@ -1304,11 +1304,24 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   verschwindet seine Verbindung, bekommt jener `PtyHandedBack`. Eine Sitzung,
   die niemand zeigte, wurde niemandem genommen; und für einen Client, der
   selbst gegangen ist, wartet nichts mehr.
-- **Der Host kennt zu jeder Sitzung ihren Platz** (`SessionPlacement`) und zu
-  jedem Client einen Namen (aus seinem Hello, der Rechnername). Beides sind
-  Worte des Clients, die der Host nur aufhebt und mit `ListSessions` und
-  `GetSession` weitergibt, zusammen mit `Attached` (`nowhere`, `thisClient`,
-  `otherClient` samt Name). Daran findet ein anderes Cogno eine Shell.
+- **Der Host kennt zu jeder Sitzung ihren Platz** (`SessionPlacement`):
+  Workspace und Tab mit Id, Name und Reihenfolge, die Lage des Panes im Tab
+  (der Weg durch die Splits, je Teilung Richtung, Verhältnis und Seite), Titel
+  und Verzeichnis. Den Platz sagt das Fenster, dem die Sitzung gehört, auch
+  während ein anderer Rechner sie zeigt; wer sie nur leiht, sagt keinen
+  (`PtyPlace` nimmt der Host nur von diesem Rechner an). Zu jedem Client kennt
+  er einen Namen (aus seinem Hello, der Rechnername). Beides sind Worte des
+  Clients, die der Host nur aufhebt und mit `ListSessions` und `GetSession`
+  weitergibt, zusammen mit `Attached` (`nowhere`, `thisClient`, `otherClient`
+  samt Name). Daran findet ein anderes Cogno eine Shell und ordnet sie wie das
+  Cogno, dem sie gehört. Geordnet und zusammengefasst wird nach Ids, nie nach
+  Namen.
+- **Wer die Sitzungen gelesen hat, hört, wenn sie sich ändern**
+  (`Event::SessionsChanged`, ohne Inhalt): eine Sitzung begann oder endete,
+  sie wird anderswo gezeigt, ihr Platz änderte sich. Der Host sagt es einem
+  Client nach jedem `ListSessions` höchstens einmal; erst wenn der wieder
+  gelesen hat, sagt er es wieder. So staut sich nichts, wie schnell sich auch
+  ein Titel ändert, und wer nie gelesen hat, hört nichts.
 - **Eine Sitzung endet mit ihrem Fenster.** Schließt das Fenster, dem sie
   gehört, oder endet die App, endet die Sitzung, auch wenn ein anderer
   Rechner sie gerade zeigt; der bekommt `PtyExit`. Ebenso beendet ein
@@ -1537,7 +1550,11 @@ Die Zuständigkeiten:
   (`ConnectFailure`); ob ein neuer Versuch etwas ändern kann, sagt
   `isWorthRetrying` (nicht bei `notPaired`: da hilft nur neu koppeln; nach
   einem Versionskonflikt hilft er, sobald das ältere Cogno aktualisiert
-  ist). `PairingService` führt, was vom Koppeln zu sehen ist. Den
+  ist). `RemoteTerminals` führt die Shells jedes verbundenen Rechners: gelesen
+  nach dem Verbinden und nach jedem `SessionsChanged`, frühestens eine halbe
+  Sekunde nach dem letzten Lesen, und vergessen, wenn die Verbindung endet. Es
+  ist die eine Quelle für alles, was Core von entfernten Terminals weiß, die
+  hier nicht offen sind. `PairingService` führt, was vom Koppeln zu sehen ist. Den
   Nutzer fragt das Feature, wenn ein anderer Rechner koppeln will
   (`RemotePairingRequestPrompt`): Core kennt weder den Dialog noch seine
   Texte.
@@ -1545,7 +1562,8 @@ Die Zuständigkeiten:
   `core/workbench/api-adapters/`) gibt einem Feature die Remotes (die
   gekoppelten Rechner, 2.7.3) mit ihrem Verbindungsstand (bei einem
   Fehlschlag mit `worthRetrying`), Umbenennen und Entkoppeln, Verbinden und
-  Auflegen, die Shells eines Remotes und zwei Dinge mit einer Shell: hier
+  Auflegen, die Shells der verbundenen Remotes als Strom (`shells$`, geordnet
+  wie dort) und zwei Dinge mit einer Shell: hier
   zeigen (zum Pane gehen, zurückholen oder einen Tab öffnen), beenden. Wer
   eine Shell zeigt, löst die App für das Fenster auf: Der Host kennt nur die
   App (`thisClient`), sie kennt ihre Fenster und sagt zu jeder Sitzung, ob
@@ -1647,7 +1665,8 @@ Zeitfenster.
   `WaitingPanes` führt die Panes, die auf ihren Rechner warten.
 - **Die Plätze pflegt die Workbench** (`SessionPlacementPublisher`): Für jede
   laufende Shell dieses Rechners sagt sie dem Host, wo sie sitzt, und wieder,
-  wenn sich Workspace, Tab, Titel oder Verzeichnis ändern. Eine Shell eines
+  wenn sich Workspace, Tab, Lage im Tab, Titel oder Verzeichnis ändern, auch
+  während ein anderer Rechner sie zeigt. Eine Shell eines
   anderen Rechners, die hier gezeigt wird, behält den Platz im Cogno, zu dem
   sie gehört.
 

@@ -1,7 +1,13 @@
-import { RemoteHost } from "@cogno/core/api/remote-shells-port";
-import { HostError, PairedMachineContract, SeenSessionContract } from "@cogno/platform";
+import { HostShells, RemoteHost } from "@cogno/core/api/remote-shells-port";
+import { RemoteSessions } from "@cogno/core/workbench/hosts/remote-terminals.service";
+import {
+  HostError,
+  PairedMachineContract,
+  SeenSessionContract,
+  SessionPlacementContract,
+} from "@cogno/platform";
 import { HostConnectionContract } from "@cogno/platform/hosts";
-import { BehaviorSubject, Subject } from "rxjs";
+import { BehaviorSubject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RemoteShellsAdapterService } from "./remote-shells.adapter.service";
 
@@ -14,15 +20,9 @@ describe("RemoteShellsAdapterService", () => {
   let rename: ReturnType<typeof vi.fn>;
   let removePaired: ReturnType<typeof vi.fn>;
   let disconnect: ReturnType<typeof vi.fn>;
-  let sessions: ReturnType<typeof vi.fn>;
+  let sessions$: BehaviorSubject<ReadonlyMap<string, RemoteSessions>>;
   let killSession: ReturnType<typeof vi.fn>;
   let takeBack: ReturnType<typeof vi.fn>;
-  let sessionChanges: Subject<void>;
-  let sessionRuntimes: Subject<{ terminalId: string; runtime: { status: string } }>;
-  let sessionEntries: {
-    terminalId: string;
-    host: { state: { shellContext: { host?: string } }; runtime: { status: string } };
-  }[];
   let findTab: ReturnType<typeof vi.fn>;
   let navigate: ReturnType<typeof vi.fn>;
   let publish: ReturnType<typeof vi.fn>;
@@ -34,12 +34,9 @@ describe("RemoteShellsAdapterService", () => {
     rename = vi.fn().mockResolvedValue(undefined);
     removePaired = vi.fn().mockResolvedValue(true);
     disconnect = vi.fn().mockResolvedValue(undefined);
-    sessions = vi.fn().mockResolvedValue([]);
+    sessions$ = new BehaviorSubject<ReadonlyMap<string, RemoteSessions>>(new Map());
     killSession = vi.fn().mockResolvedValue(undefined);
     takeBack = vi.fn().mockResolvedValue(false);
-    sessionChanges = new Subject();
-    sessionRuntimes = new Subject();
-    sessionEntries = [];
     findTab = vi.fn();
     navigate = vi.fn().mockResolvedValue(undefined);
     publish = vi.fn();
@@ -52,20 +49,12 @@ describe("RemoteShellsAdapterService", () => {
         },
       } as never,
       { rename, remove: removePaired } as never,
-      { sessions, killSession } as never,
+      { killSession } as never,
       { takeBack } as never,
-      {
-        changes$: sessionChanges,
-        runtimes$: sessionRuntimes,
-        get entries() {
-          return sessionEntries;
-        },
-        get: (terminalId: string) =>
-          sessionEntries.find((entry) => entry.terminalId === terminalId),
-      } as never,
       { findTabIdByTerminalId: findTab } as never,
       { navigateToTerminal: navigate } as never,
       { publish } as never,
+      { sessions$ } as never,
     );
   });
 
@@ -132,59 +121,94 @@ describe("RemoteShellsAdapterService", () => {
     });
   });
 
-  it("says what runs on a machine, in the words of the Cogno it belongs to", async () => {
-    const session: SeenSessionContract = {
-      terminalId: "t1",
-      placement: { workspace: "Cogno", tab: "build", title: null, directory: "C:\\dev" },
-      profile: {
-        shell_type: "PowerShell",
-        inject_cogno_cli: true,
-        enable_shell_integration: true,
-        load_user_rc: true,
-      },
-      size: { cols: 80, rows: 24 },
-      attached: { to: "otherClient", by: "lars-laptop" },
-      shownInThisWindow: false,
-    };
-    sessions.mockResolvedValue([session]);
+  describe("the shells of a machine", () => {
+    function session(
+      terminalId: string,
+      placement: Partial<SessionPlacementContract> = {},
+      overrides: Partial<SeenSessionContract> = {},
+    ): SeenSessionContract {
+      return {
+        terminalId,
+        placement: { splits: [], ...placement },
+        profile: {
+          shell_type: "PowerShell",
+          inject_cogno_cli: true,
+          enable_shell_integration: true,
+          load_user_rc: true,
+        },
+        size: { cols: 80, rows: 24 },
+        attached: { to: "nowhere" },
+        shownInThisWindow: false,
+        ...overrides,
+      };
+    }
 
-    await expect(adapter.shells("office")).resolves.toEqual([
-      {
+    /** What the port says of the office, with these sessions there. */
+    function shellsOf(...sessions: SeenSessionContract[]) {
+      sessions$.next(new Map([["office", { status: "loaded", sessions }]]));
+      let known: HostShells | undefined;
+      adapter.shells$.subscribe((shells) => (known = shells.get("office"))).unsubscribe();
+      return known?.status === "loaded" ? known.shells : [];
+    }
+
+    it("come in the words of the Cogno they belong to", () => {
+      const workspace = { id: "ws", name: "Cogno", position: 0 };
+      const tab = { id: "tab", title: "build", position: 0 };
+      const [shell] = shellsOf(
+        session(
+          "t1",
+          { workspace, tab, title: null, directory: "C:\\dev" },
+          { attached: { to: "otherClient", by: "lars-laptop" } },
+        ),
+      );
+
+      expect(shell).toMatchObject({
         terminalId: "t1",
-        workspace: "Cogno",
-        tab: "build",
+        workspace: { id: "ws", name: "Cogno" },
+        tab: { id: "tab", title: "build" },
         title: undefined,
         directory: "C:\\dev",
         shown: "otherCogno",
         shownBy: "lars-laptop",
-      },
-    ]);
-    expect(sessions).toHaveBeenCalledWith("office");
-  });
-
-  it("tells this window from the other windows of this Cogno", async () => {
-    const shownByThisCogno = (
-      terminalId: string,
-      shownInThisWindow: boolean,
-    ): SeenSessionContract => ({
-      terminalId,
-      placement: {},
-      profile: {
-        shell_type: "Bash",
-        inject_cogno_cli: true,
-        enable_shell_integration: true,
-        load_user_rc: true,
-      },
-      size: { cols: 80, rows: 24 },
-      attached: { to: "thisClient" },
-      shownInThisWindow,
+      });
     });
-    // The app says which of its windows shows a shell.
-    sessions.mockResolvedValue([shownByThisCogno("t1", true), shownByThisCogno("t2", false)]);
 
-    const shells = await adapter.shells("office");
+    it("come in the order of the Cogno they belong to", () => {
+      const at = (workspace: number, tab: number, ...seconds: boolean[]) => ({
+        // The ids say nothing of the order.
+        workspace: { id: `ws-${9 - workspace}`, name: "Cogno", position: workspace },
+        tab: { id: `tab-${9 - tab}`, title: "zsh", position: tab },
+        splits: seconds.map((second) => ({ direction: "vertical" as const, ratio: 0.5, second })),
+      });
+      const shells = shellsOf(
+        session("unplaced"),
+        session("w1", at(1, 0)),
+        session("right-bottom", at(0, 1, true, true)),
+        session("left", at(0, 1, false)),
+        session("right-top", at(0, 1, true, false)),
+        session("first", at(0, 0)),
+      );
 
-    expect(shells.map(({ shown }) => shown)).toEqual(["thisWindow", "otherWindow"]);
+      expect(shells.map(({ terminalId }) => terminalId)).toEqual([
+        "first",
+        "left",
+        "right-top",
+        "right-bottom",
+        "w1",
+        "unplaced",
+      ]);
+    });
+
+    it("tell this window from the other windows of this Cogno", () => {
+      // The app says which of its windows shows a shell.
+      const here = { attached: { to: "thisClient" as const } };
+      const shells = shellsOf(
+        session("t1", {}, { ...here, shownInThisWindow: true }),
+        session("t2", {}, here),
+      );
+
+      expect(shells.map(({ shown }) => shown)).toEqual(["thisWindow", "otherWindow"]);
+    });
   });
 
   describe("showing a shell here", () => {
@@ -222,46 +246,6 @@ describe("RemoteShellsAdapterService", () => {
       expect(navigate).not.toHaveBeenCalled();
       expect(publish).not.toHaveBeenCalled();
     });
-  });
-
-  /** Registers a session, as the registry does, of `host` or of this machine. */
-  function register(terminalId: string, host?: string, status = "starting"): void {
-    sessionEntries.push({
-      terminalId,
-      host: { state: { shellContext: { host } }, runtime: { status } },
-    });
-    sessionChanges.next();
-  }
-
-  function unregister(terminalId: string): void {
-    sessionEntries = sessionEntries.filter((entry) => entry.terminalId !== terminalId);
-    sessionChanges.next();
-  }
-
-  it("says when this window began or stopped showing a shell of another machine", () => {
-    let told = 0;
-    adapter.shownInThisWindowChanged$.subscribe(() => told++);
-
-    register("t1", "office");
-    sessionRuntimes.next({ terminalId: "t1", runtime: { status: "starting" } });
-    sessionRuntimes.next({ terminalId: "t1", runtime: { status: "running" } });
-    sessionRuntimes.next({ terminalId: "t1", runtime: { status: "running" } });
-    sessionRuntimes.next({ terminalId: "t1", runtime: { status: "takenOver" } });
-    expect(told).toBe(2);
-
-    unregister("t1");
-    expect(told).toBe(3);
-  });
-
-  it("says nothing when a shell of this machine comes or goes", () => {
-    let told = 0;
-    adapter.shownInThisWindowChanged$.subscribe(() => told++);
-
-    register("t1");
-    sessionRuntimes.next({ terminalId: "t1", runtime: { status: "running" } });
-    unregister("t1");
-
-    expect(told).toBe(0);
   });
 
   it("ends a shell on its machine", async () => {
