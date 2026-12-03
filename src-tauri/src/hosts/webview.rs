@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use cogno_host::protocol::{Event, ExitReason, StreamId};
 use cogno_host::sync::lock;
-use cogno_host::wire::Output;
+use cogno_host::wire::{Output, Replayed};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter};
@@ -40,6 +40,12 @@ const MAX_CHUNK_LEN: usize = 900;
 /// webview restores order from it and acknowledges by it, so a chunk lost in
 /// transit costs that chunk, not the session.
 const CHUNK_HEADER_LEN: usize = 4;
+/// Behind it: what the chunk is (one byte). One that is played back goes on
+/// with its size (columns and rows, u16, little endian).
+const CHUNK_LIVE: u8 = 0;
+const CHUNK_REPLAYED: u8 = 1;
+/// The last one that is played back.
+const CHUNK_REPLAYED_LAST: u8 = 2;
 /// Sequence numbers wrap; one is at or before another within this distance.
 const HALF_SEQ_RANGE: u32 = 1 << 31;
 
@@ -146,11 +152,21 @@ impl Streams {
             else {
                 return;
             };
-            let chunks: Vec<Vec<u8>> = output
-                .bytes
-                .chunks(MAX_CHUNK_LEN)
-                .map(|chunk| {
-                    let framed = frame_chunk(stream.next_chunk, chunk);
+            let mut parts: Vec<&[u8]> = output.bytes.chunks(MAX_CHUNK_LEN).collect();
+            if parts.is_empty() {
+                // A replayed piece says its size, also without output.
+                parts.push(&[]);
+            }
+            let last = parts.len() - 1;
+            let chunks: Vec<Vec<u8>> = parts
+                .into_iter()
+                .enumerate()
+                .map(|(index, chunk)| {
+                    let replayed = output.replayed.map(|replayed| Replayed {
+                        last: replayed.last && index == last,
+                        ..replayed
+                    });
+                    let framed = frame_chunk(stream.next_chunk, replayed, chunk);
                     stream.next_chunk = stream.next_chunk.wrapping_add(1);
                     framed
                 })
@@ -192,9 +208,21 @@ impl Streams {
     }
 }
 
-fn frame_chunk(seq: u32, data: &[u8]) -> Vec<u8> {
-    let mut frame = Vec::with_capacity(CHUNK_HEADER_LEN + data.len());
+fn frame_chunk(seq: u32, replayed: Option<Replayed>, data: &[u8]) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(CHUNK_HEADER_LEN + 5 + data.len());
     frame.extend_from_slice(&seq.to_le_bytes());
+    match replayed {
+        None => frame.push(CHUNK_LIVE),
+        Some(Replayed { size, last }) => {
+            frame.push(if last {
+                CHUNK_REPLAYED_LAST
+            } else {
+                CHUNK_REPLAYED
+            });
+            frame.extend_from_slice(&size.cols.to_le_bytes());
+            frame.extend_from_slice(&size.rows.to_le_bytes());
+        }
+    }
     frame.extend_from_slice(data);
     frame
 }
@@ -392,6 +420,7 @@ mod tests {
             stream,
             seq: 0,
             bytes: b"hi".to_vec(),
+            replayed: None,
         };
 
         streams.deliver(None, piece());
@@ -406,10 +435,24 @@ mod tests {
         assert_eq!(sent.load(Ordering::Relaxed), 1);
     }
 
+    fn replayed(cols: u16, rows: u16, last: bool) -> Replayed {
+        let size = cogno_host::protocol::TerminalSize { cols, rows };
+        Replayed { size, last }
+    }
+
     #[test]
     fn chunks_are_cut_to_the_size_the_webview_takes_reliably() {
-        let framed = frame_chunk(0x0102_0304, &[b'x'; MAX_CHUNK_LEN]);
+        let framed = frame_chunk(
+            0x0102_0304,
+            Some(replayed(300, 24, true)),
+            &[b'x'; MAX_CHUNK_LEN],
+        );
         assert_eq!(&framed[..CHUNK_HEADER_LEN], &[0x04, 0x03, 0x02, 0x01]);
+        // As `platform/pty.ts` reads it: 300 columns, 24 rows, the last.
+        assert_eq!(
+            &framed[CHUNK_HEADER_LEN..CHUNK_HEADER_LEN + 5],
+            &[2, 44, 1, 24, 0]
+        );
         assert!(framed.len() < 1024);
     }
 

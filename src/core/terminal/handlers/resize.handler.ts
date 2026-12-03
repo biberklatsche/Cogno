@@ -38,6 +38,8 @@ export class ResizeHandler implements ITerminalHandler, IFitHandler {
     private _pty: IPty,
     private _terminalContainer: HTMLDivElement,
     private _stateManager: TerminalMachineState,
+    /** Whether the terminal has another size than its pane's for now. */
+    private readonly _isHeld: () => boolean,
   ) {}
 
   registerFitAddon(fitAddon: FitAddon) {
@@ -75,7 +77,14 @@ export class ResizeHandler implements ITerminalHandler, IFitHandler {
     return this;
   }
 
+  /** The terminal is its pane's again: whatever the pty was told before is old. */
+  resizeAfterHold(): void {
+    this._sentPtyDimensions = undefined;
+    this.resize();
+  }
+
   public resize() {
+    if (this._isHeld()) return;
     if (this._terminal === undefined || this._fitAddon === undefined) return;
     const currentDimensions: TerminalDimensions = {
       cols: this._terminal.cols,

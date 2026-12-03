@@ -51,7 +51,20 @@ type PtyAttachOptionsContract = {
 };
 
 /** One chunk of raw PTY output. `seq` numbers the chunks of a spawn from 0 up. */
-export type PtyChunkContract = { seq: number; data: Uint8Array };
+export type PtyChunkContract = {
+  seq: number;
+  data: Uint8Array;
+  /** Set for output of earlier that is played back to a shell shown anew. */
+  replayed?: PtyReplayedContract;
+};
+
+/** What a chunk that is played back says of itself. */
+export type PtyReplayedContract = {
+  /** The size the terminal had when it was written. */
+  size: TerminalSizeContract;
+  /** What comes behind it is written now. */
+  last: boolean;
+};
 
 /** Why a terminal ended. */
 export type TerminalExitContract =
@@ -129,8 +142,33 @@ export type ProcessTreeSnapshot = {
  */
 export const PTY_CHUNK_GAP_TIMEOUT_MS = 3000;
 
-/** Bytes of sequence-number header (u32 little endian) in front of every chunk. */
-const CHUNK_HEADER_LEN = 4;
+/**
+ * In front of every chunk (`hosts/webview.rs`): its sequence number (u32
+ * little endian) and what it is (one byte). One that is played back goes on
+ * with its size: columns and rows (u16 little endian).
+ */
+const CHUNK_HEADER_LEN = 5;
+const REPLAYED_HEADER_LEN = 9;
+const CHUNK_LIVE = 0;
+const CHUNK_REPLAYED_LAST = 2;
+
+/** The chunk in `buffer`; none when it is cut short. */
+function readChunk(buffer: ArrayBuffer): PtyChunkContract | undefined {
+  if (buffer.byteLength < CHUNK_HEADER_LEN) return undefined;
+  const header = new DataView(buffer);
+  const seq = header.getUint32(0, true);
+  const kind = header.getUint8(4);
+  if (kind === CHUNK_LIVE) return { seq, data: new Uint8Array(buffer, CHUNK_HEADER_LEN) };
+  if (buffer.byteLength < REPLAYED_HEADER_LEN) return undefined;
+  return {
+    seq,
+    data: new Uint8Array(buffer, REPLAYED_HEADER_LEN),
+    replayed: {
+      size: { cols: header.getUint16(5, true), rows: header.getUint16(7, true) },
+      last: kind === CHUNK_REPLAYED_LAST,
+    },
+  };
+}
 
 type ChannelMessage = { message: ArrayBuffer; index: number } | { end: true; index: number };
 
@@ -161,7 +199,7 @@ type TauriInternals = { unregisterCallback(id: number): void } | undefined;
 export class PtyDataChannel {
   readonly id: number;
   private _nextSeq = 0;
-  private _pending = new Map<number, Uint8Array>();
+  private _pending = new Map<number, PtyChunkContract>();
   private _gapTimer: ReturnType<typeof setTimeout> | undefined = undefined;
   private _closed = false;
 
@@ -191,25 +229,24 @@ export class PtyDataChannel {
       this.close();
       return;
     }
-    const buffer = message.message;
-    if (buffer.byteLength < CHUNK_HEADER_LEN) return;
-    const seq = new DataView(buffer).getUint32(0, true);
+    const chunk = readChunk(message.message);
+    if (!chunk) return;
+    const { seq } = chunk;
     // Late arrival of a chunk already given up. Wraparound-aware: near
     // 0xffffffff -> 0, `seq` can be numerically *smaller* than `_nextSeq`
     // while still being the next one due, so this can't be a plain `<`.
     if (seqDistance(seq, this._nextSeq) >= U32_HALF_RANGE) return;
-    this._pending.set(seq, new Uint8Array(buffer, CHUNK_HEADER_LEN));
+    this._pending.set(seq, chunk);
     this.drain();
   }
 
   private drain(): void {
     while (!this._closed) {
-      const data = this._pending.get(this._nextSeq);
-      if (!data) break;
+      const chunk = this._pending.get(this._nextSeq);
+      if (!chunk) break;
       this._pending.delete(this._nextSeq);
-      const seq = this._nextSeq;
       this._nextSeq = (this._nextSeq + 1) >>> 0; // wraps, matching the backend
-      this.onmessage({ seq, data });
+      this.onmessage(chunk);
     }
     if (this._pending.size === 0) {
       this.clearGapTimer();

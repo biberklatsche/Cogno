@@ -5,6 +5,10 @@
 //! for the handful of sequences that switch a mode, and for the handshake of
 //! the shell integration.
 //!
+//! The stream was written for the sizes the terminal had on the way, so it is
+//! kept which size held from where on: a program that draws in place moves the
+//! cursor by rows, and those are other rows after another line wrap.
+//!
 //! The handshake is the one thing a shell says once, when it starts, that a
 //! client cannot do without: what the shell is and what it can do. It is kept
 //! apart, so a client that attaches after it has left the tail still gets it.
@@ -16,6 +20,8 @@
 //! (`ShellProcess::ask_for_redraw`).
 
 use std::collections::VecDeque;
+
+use crate::protocol::TerminalSize;
 
 /// How far past the bytes that must go the cut looks for a line end.
 const LINE_END_REACH: usize = 4096;
@@ -40,9 +46,10 @@ const HANDSHAKE_PREFIX: &[u8] = b"\x1b]733;COGNO:CAPS;";
 
 /// The private modes (`ESC [ ? n h` / `l`) a fresh terminal has to be told
 /// about, in the order they are replayed. All of them are off in a fresh
-/// terminal except the cursor (25), which is on.
-const TRACKED_MODES: [u16; 11] = [
+/// terminal except the line wrap (7) and the cursor (25), which are on.
+const TRACKED_MODES: [u16; 12] = [
     1,    // application cursor keys
+    7,    // line wrap
     25,   // cursor visible
     1000, // mouse: clicks
     1002, // mouse: drag
@@ -55,6 +62,7 @@ const TRACKED_MODES: [u16; 11] = [
     2004, // bracketed paste
 ];
 const APPLICATION_CURSOR_KEYS: u16 = 1;
+const LINE_WRAP: u16 = 7;
 const CURSOR_VISIBLE: u16 = 25;
 /// The modes that switch to the alternate screen.
 const ALTERNATE_SCREEN_MODES: [u16; 3] = [47, 1047, 1049];
@@ -66,11 +74,9 @@ fn mode_index(mode: u16) -> usize {
         .expect("tracked")
 }
 
-/// The tracked modes of a fresh terminal: all off but the cursor.
+/// The tracked modes of a fresh terminal.
 fn fresh_modes() -> [bool; TRACKED_MODES.len()] {
-    let mut modes = [false; TRACKED_MODES.len()];
-    modes[mode_index(CURSOR_VISIBLE)] = true;
-    modes
+    TRACKED_MODES.map(|mode| matches!(mode, LINE_WRAP | CURSOR_VISIBLE))
 }
 
 enum Parser {
@@ -91,6 +97,25 @@ struct Handshake {
     kept_before: Option<u64>,
 }
 
+/// The scroll region a program set, and where in the stream.
+struct ScrollRegion {
+    sequence: Vec<u8>,
+    kept_before: u64,
+}
+
+/// The size the terminal had from a place in the stream on.
+struct SizeFrom {
+    /// How many bytes had gone into the tail before it.
+    kept_before: u64,
+    size: TerminalSize,
+}
+
+/// A piece of what is played back, and the size it was written for.
+pub(crate) struct ReplayPiece {
+    pub size: TerminalSize,
+    pub bytes: Vec<u8>,
+}
+
 pub(crate) struct KeptOutput {
     tail: VecDeque<u8>,
     capacity: usize,
@@ -102,17 +127,20 @@ pub(crate) struct KeptOutput {
     application_keypad: bool,
     alternate_screen: bool,
     handshake: Option<Handshake>,
+    scroll_region: Option<ScrollRegion>,
+    /// Oldest first; the first holds at the tail's beginning. Never empty.
+    sizes: VecDeque<SizeFrom>,
     /// Bytes that ever went into the tail, and how many of them left it.
     kept: u64,
     dropped: u64,
 }
 
 impl KeptOutput {
-    pub(crate) fn new() -> Self {
-        Self::with_capacity(KEPT_BYTES)
+    pub(crate) fn new(size: TerminalSize) -> Self {
+        Self::with_capacity(size, KEPT_BYTES)
     }
 
-    fn with_capacity(capacity: usize) -> Self {
+    fn with_capacity(size: TerminalSize, capacity: usize) -> Self {
         Self {
             tail: VecDeque::new(),
             capacity,
@@ -122,9 +150,35 @@ impl KeptOutput {
             application_keypad: false,
             alternate_screen: false,
             handshake: None,
+            scroll_region: None,
+            sizes: VecDeque::from([SizeFrom {
+                kept_before: 0,
+                size,
+            }]),
             kept: 0,
             dropped: 0,
         }
+    }
+
+    /// The terminal has `size` from here on.
+    pub(crate) fn resized(&mut self, size: TerminalSize) {
+        if self.sizes.back().is_some_and(|last| last.size == size) {
+            return;
+        }
+        // A terminal forgets the region with its size.
+        self.scroll_region = None;
+        // Nothing was written for a size that held only in between.
+        if self
+            .sizes
+            .back()
+            .is_some_and(|last| last.kept_before == self.kept)
+        {
+            self.sizes.pop_back();
+        }
+        self.sizes.push_back(SizeFrom {
+            kept_before: self.kept,
+            size,
+        });
     }
 
     /// Takes the next piece of the session's output.
@@ -249,6 +303,18 @@ impl KeptOutput {
             self.pass_pending();
             return;
         }
+        if last == b'r' && !parameters.starts_with(b"?") {
+            // The alternate screen has a region of its own.
+            if !self.alternate_screen {
+                let sequence = self.pending.clone();
+                self.scroll_region = (!parameters.is_empty()).then_some(ScrollRegion {
+                    sequence,
+                    kept_before: self.kept,
+                });
+            }
+            self.pass_pending();
+            return;
+        }
         let sets = match last {
             b'h' => Some(true),
             b'l' => Some(false),
@@ -288,10 +354,11 @@ impl KeptOutput {
     fn reset_modes(&mut self) {
         self.modes = fresh_modes();
         self.application_keypad = false;
+        self.scroll_region = None;
     }
 
-    /// What a soft reset (DECSTR) puts back: the cursor keys, the cursor and
-    /// the keypad.
+    /// What a soft reset (DECSTR) puts back: the cursor keys, the cursor, the
+    /// keypad and the scroll region.
     fn reset_soft_modes(&mut self) {
         let fresh = fresh_modes();
         for mode in [APPLICATION_CURSOR_KEYS, CURSOR_VISIBLE] {
@@ -299,12 +366,7 @@ impl KeptOutput {
             self.modes[index] = fresh[index];
         }
         self.application_keypad = false;
-    }
-
-    /// Whether a full-screen program is drawing: what was kept leaves its
-    /// screen out, so it has to draw again for a client that attaches.
-    pub(crate) fn in_alternate_screen(&self) -> bool {
-        self.alternate_screen
+        self.scroll_region = None;
     }
 
     /// An ESC inside a sequence: what was read so far is ordinary output, and
@@ -345,14 +407,44 @@ impl KeptOutput {
         let cut = cut.min(self.tail.len());
         self.tail.drain(..cut);
         self.dropped += cut as u64;
+        // The size that holds at the beginning stays, the ones before it go.
+        while self
+            .sizes
+            .get(1)
+            .is_some_and(|next| next.kept_before <= self.dropped)
+        {
+            self.sizes.pop_front();
+        }
     }
 
-    /// What brings a fresh terminal to where the session is: the handshake if
-    /// it is no longer in the tail, the kept output, then the modes as they
-    /// are now. The modes come last because the output before them switches
-    /// them back and forth on its way.
-    pub(crate) fn replay(&self) -> Vec<u8> {
-        let mut replay = Vec::with_capacity(self.tail.len() + 512);
+    /// What brings a fresh terminal to where the session is, piece by piece,
+    /// each with the size it was written for; the last one has the size of
+    /// now, and there always is one.
+    pub(crate) fn replay(&self) -> Vec<ReplayPiece> {
+        let (front, back) = self.tail.as_slices();
+        let tail = [front, back].concat();
+        let place = |from: &SizeFrom| from.kept_before.saturating_sub(self.dropped) as usize;
+        let mut pieces: Vec<ReplayPiece> = Vec::with_capacity(self.sizes.len());
+        for (index, from) in self.sizes.iter().enumerate() {
+            let end = self.sizes.get(index + 1).map_or(tail.len(), place);
+            pieces.push(ReplayPiece {
+                size: from.size,
+                bytes: tail[place(from)..end].to_vec(),
+            });
+        }
+        if let Some(first) = pieces.first_mut() {
+            first.bytes.splice(0..0, self.before_the_tail());
+        }
+        if let Some(last) = pieces.last_mut() {
+            last.bytes.extend(self.after_the_tail());
+        }
+        pieces
+    }
+
+    /// What the tail no longer says: the handshake, and the scroll region,
+    /// which moves the cursor and so can only come first.
+    fn before_the_tail(&self) -> Vec<u8> {
+        let mut replay = Vec::new();
         if let Some(handshake) = &self.handshake {
             let still_in_tail = handshake
                 .kept_before
@@ -361,15 +453,24 @@ impl KeptOutput {
                 replay.extend_from_slice(&handshake.sequence);
             }
         }
-        let (front, back) = self.tail.as_slices();
-        replay.extend_from_slice(front);
-        replay.extend_from_slice(back);
+        if let Some(region) = &self.scroll_region {
+            if region.kept_before < self.dropped {
+                replay.extend_from_slice(&region.sequence);
+            }
+        }
+        replay
+    }
+
+    /// The modes as they are now: they come last because the output before
+    /// them switches them back and forth on its way.
+    fn after_the_tail(&self) -> Vec<u8> {
+        let mut replay = Vec::new();
         if self.alternate_screen {
             replay.extend_from_slice(b"\x1b[?1049h");
         }
-        for (mode, on) in TRACKED_MODES.iter().zip(self.modes) {
+        for ((mode, on), fresh) in TRACKED_MODES.iter().zip(self.modes).zip(fresh_modes()) {
             // What a fresh terminal has anyway needs no saying.
-            if on != (*mode == CURSOR_VISIBLE) {
+            if on != fresh {
                 replay.extend_from_slice(
                     format!("\x1b[?{mode}{}", if on { 'h' } else { 'l' }).as_bytes(),
                 );
@@ -386,12 +487,88 @@ impl KeptOutput {
 mod tests {
     use super::*;
 
+    const SIZE: TerminalSize = TerminalSize { cols: 80, rows: 24 };
+    const NARROW: TerminalSize = TerminalSize { cols: 60, rows: 24 };
+
+    fn bytes_of(kept: &KeptOutput) -> Vec<u8> {
+        kept.replay()
+            .into_iter()
+            .flat_map(|piece| piece.bytes)
+            .collect()
+    }
+
+    fn pieces_of(kept: &KeptOutput) -> Vec<(u16, String)> {
+        kept.replay()
+            .into_iter()
+            .map(|piece| (piece.size.cols, String::from_utf8(piece.bytes).unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn output_comes_back_in_the_sizes_it_was_written_for() {
+        let mut kept = KeptOutput::new(SIZE);
+        kept.push(b"wide\r\n");
+        kept.resized(NARROW);
+        kept.push(b"narrow\r\n\x1b[?2004h");
+
+        assert_eq!(
+            pieces_of(&kept),
+            [
+                (80, "wide\r\n".to_string()),
+                (60, "narrow\r\n\x1b[?2004h\x1b[?2004h".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_size_nothing_was_written_for_is_left_out_unless_it_is_the_one_of_now() {
+        let mut kept = KeptOutput::new(SIZE);
+        kept.push(b"wide");
+        kept.resized(TerminalSize { cols: 70, rows: 24 });
+        kept.resized(NARROW);
+        kept.resized(NARROW);
+
+        let expected = [(80, "wide".to_string()), (60, String::new())];
+        assert_eq!(pieces_of(&kept), expected);
+        // A session that wrote nothing yet still says its size.
+        assert_eq!(pieces_of(&KeptOutput::new(SIZE)), [(80, String::new())]);
+    }
+
+    #[test]
+    fn sizes_go_with_the_output_written_for_them() {
+        let mut kept = KeptOutput::with_capacity(SIZE, 16);
+        kept.push(b"wide line\n");
+        kept.resized(NARROW);
+        kept.push(b"a long line of output\nlast\n");
+
+        assert_eq!(pieces_of(&kept), [(60, "last\n".to_string())]);
+    }
+
+    #[test]
+    fn a_scroll_region_is_told_first_once_it_has_left_the_tail() {
+        let mut kept = KeptOutput::with_capacity(SIZE, 16);
+        kept.push(b"\x1b[2;10r");
+        assert_eq!(bytes_of(&kept), b"\x1b[2;10r");
+
+        kept.push(b"a long line of output\nlast\n");
+        assert_eq!(bytes_of(&kept), b"\x1b[2;10rlast\n");
+
+        // Gone with the size, as in the terminal.
+        kept.resized(NARROW);
+        assert_eq!(bytes_of(&kept), b"last\n");
+    }
+
+    #[test]
+    fn a_line_wrap_that_is_off_is_told() {
+        assert_eq!(replay_of(&[b"\x1b[?7l$ "]), "\x1b[?7l$ \x1b[?7l");
+    }
+
     fn replay_of(pieces: &[&[u8]]) -> String {
-        let mut kept = KeptOutput::new();
+        let mut kept = KeptOutput::new(SIZE);
         for piece in pieces {
             kept.push(piece);
         }
-        String::from_utf8(kept.replay()).unwrap()
+        String::from_utf8(bytes_of(&kept)).unwrap()
     }
 
     #[test]
@@ -417,11 +594,11 @@ mod tests {
 
     #[test]
     fn a_mode_whose_switch_fell_out_of_the_tail_is_still_told() {
-        let mut kept = KeptOutput::with_capacity(16);
+        let mut kept = KeptOutput::with_capacity(SIZE, 16);
         kept.push(b"\x1b[?2004h");
         kept.push(b"a long line of output\nand another one\nlast\n");
 
-        let replay = String::from_utf8(kept.replay()).unwrap();
+        let replay = String::from_utf8(bytes_of(&kept)).unwrap();
         assert!(!replay.starts_with("\x1b[?2004h"));
         assert!(replay.ends_with("last\n\x1b[?2004h"));
     }
@@ -505,34 +682,34 @@ mod tests {
 
     #[test]
     fn the_handshake_comes_once_while_it_is_still_in_the_tail() {
-        let mut kept = KeptOutput::new();
+        let mut kept = KeptOutput::new(SIZE);
         kept.push(HANDSHAKE);
         kept.push(b"$ ls\r\n");
 
-        assert_eq!(kept.replay(), [HANDSHAKE, b"$ ls\r\n"].concat());
+        assert_eq!(bytes_of(&kept), [HANDSHAKE, b"$ ls\r\n"].concat());
     }
 
     #[test]
     fn the_handshake_is_kept_when_it_has_left_the_tail() {
-        let mut kept = KeptOutput::with_capacity(16);
+        let mut kept = KeptOutput::with_capacity(SIZE, 16);
         // Split between two reads, like any other sequence may be.
         kept.push(&HANDSHAKE[..10]);
         kept.push(&HANDSHAKE[10..]);
         kept.push(b"a long line of output\nand another one\nlast\n");
 
-        assert_eq!(kept.replay(), [HANDSHAKE, b"last\n"].concat());
+        assert_eq!(bytes_of(&kept), [HANDSHAKE, b"last\n"].concat());
     }
 
     #[test]
     fn the_last_handshake_is_the_one_that_counts() {
         let inner = b"\x1b]733;COGNO:CAPS;token=abc;shell=zsh;os=linux;\x07";
-        let mut kept = KeptOutput::with_capacity(16);
+        let mut kept = KeptOutput::with_capacity(SIZE, 16);
         kept.push(HANDSHAKE);
         kept.push(b"$ zsh\n");
         kept.push(inner);
         kept.push(b"a long line of output\nlast\n");
 
-        assert_eq!(kept.replay(), [inner.as_slice(), b"last\n"].concat());
+        assert_eq!(bytes_of(&kept), [inner.as_slice(), b"last\n"].concat());
     }
 
     #[test]
@@ -545,17 +722,17 @@ mod tests {
 
     #[test]
     fn the_tail_is_cut_at_a_line_end() {
-        let mut kept = KeptOutput::with_capacity(20);
+        let mut kept = KeptOutput::with_capacity(SIZE, 20);
         kept.push(b"first line\nsecond line\nthird line\n");
 
         // More than fits: the oldest lines go, whole.
-        assert_eq!(kept.replay(), b"third line\n");
+        assert_eq!(bytes_of(&kept), b"third line\n");
     }
 
     #[test]
     fn a_tail_without_a_line_end_still_stays_within_its_size() {
-        let mut kept = KeptOutput::with_capacity(10);
+        let mut kept = KeptOutput::with_capacity(SIZE, 10);
         kept.push(&[b'x'; 50]);
-        assert!(kept.replay().len() <= 10);
+        assert!(bytes_of(&kept).len() <= 10);
     }
 }

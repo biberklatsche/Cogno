@@ -5,9 +5,10 @@ use std::sync::{Arc, Mutex};
 
 use crate::flow_control::FlowControl;
 use crate::host::{Client, ClientId, EventSink, Origin};
+use crate::kept_output::ReplayPiece;
 use crate::protocol::{AgentHook, Event, ExitReason, StreamId, TerminalId, WindowLabel};
 use crate::sync::lock;
-use crate::wire::Output;
+use crate::wire::{Output, Replayed};
 
 /// A window of a client: whom a session belongs to, or who shows it. Two
 /// clients may name their windows alike.
@@ -34,16 +35,17 @@ pub(crate) struct Attachment {
     /// One per attachment; its `Arc` is the attachment's identity.
     flow: Arc<FlowControl>,
     next_seq: Arc<AtomicU32>,
-    /// Kept hooks that wait until the client has taken in the replay.
-    held_hooks: Arc<Mutex<Option<HeldHooks>>>,
+    /// What waits until the client has taken in the replay.
+    after_replay: Arc<Mutex<Option<AfterReplay>>>,
 }
 
 /// What the agent's hooks said before the client attached, held back until
 /// the client has taken in the replayed output: parsing that output, the
 /// client goes through every command that ended back then, and a hook that
 /// came first would end with them.
-struct HeldHooks {
-    /// The replay's sequence number; its acknowledgement releases them.
+struct AfterReplay {
+    /// The sequence number of the replay's last piece; its acknowledgement
+    /// says that the client has taken the replay in.
     through: u32,
     hooks: Vec<AgentHook>,
 }
@@ -68,7 +70,7 @@ impl Attachment {
             sink: client.sink.clone(),
             flow: Arc::new(flow),
             next_seq: Arc::new(AtomicU32::new(0)),
-            held_hooks: Arc::new(Mutex::new(None)),
+            after_replay: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -93,30 +95,30 @@ impl Attachment {
     /// closed, or the client is gone.
     pub fn send(&self, bytes: &[u8]) -> bool {
         let seq = self.next_seq.load(Ordering::Relaxed);
-        self.flow.acquire(seq, bytes.len()) && self.deliver(seq, bytes)
+        self.flow.acquire(seq, bytes.len()) && self.deliver(seq, bytes.to_vec(), None)
     }
 
-    /// Sends what was kept, without counting it: no more is kept than a
-    /// client may be behind anyway, and waiting for its acknowledgement
-    /// would hold the session the acknowledgement needs. The replay's
-    /// sequence number, when there was something to send.
-    pub fn replay(&self, bytes: &[u8]) -> Option<u32> {
-        if bytes.is_empty() {
-            return None;
-        }
-        let seq = self.next_seq.load(Ordering::Relaxed);
-        self.deliver(seq, bytes).then_some(seq)
-    }
-
-    /// Plays back what the agent's hooks said before the client attached:
-    /// at once, or - after a replay of the output, `replayed` - once the
-    /// client has taken that in.
-    pub fn replay_hooks(&self, hooks: Vec<AgentHook>, replayed: Option<u32>) {
-        match replayed {
-            Some(through) if !hooks.is_empty() => {
-                *lock(&self.held_hooks) = Some(HeldHooks { through, hooks });
+    /// Plays back what was kept, each piece in its size, then what the
+    /// agent's hooks said, once the client has taken that in. Not counted:
+    /// no more is kept than a client may be behind anyway, and waiting for
+    /// its acknowledgement would hold the session the acknowledgement needs.
+    pub fn replay(&self, pieces: Vec<ReplayPiece>, hooks: Vec<AgentHook>) {
+        let count = pieces.len();
+        let first = self.next_seq.load(Ordering::Relaxed);
+        // Before the pieces go out: the acknowledgement may come at once.
+        *lock(&self.after_replay) = Some(AfterReplay {
+            through: first.wrapping_add(count.saturating_sub(1) as u32),
+            hooks,
+        });
+        for (index, piece) in pieces.into_iter().enumerate() {
+            let replayed = Replayed {
+                size: piece.size,
+                last: index + 1 == count,
+            };
+            let seq = self.next_seq.load(Ordering::Relaxed);
+            if !self.deliver(seq, piece.bytes, Some(replayed)) {
+                return;
             }
-            _ => self.send_replayed(hooks),
         }
     }
 
@@ -132,17 +134,16 @@ impl Attachment {
     /// Sends the held hooks, if any. Called under their lock (the sink only
     /// queues): what they say comes before anything newer, also when an ack
     /// releases them on another thread.
-    fn send_held(&self, held: &mut Option<HeldHooks>) {
-        if let Some(held) = held.take() {
-            self.send_replayed(held.hooks);
-        }
+    fn send_held(&self, waiting: &mut AfterReplay) {
+        self.send_replayed(std::mem::take(&mut waiting.hooks));
     }
 
-    fn deliver(&self, seq: u32, bytes: &[u8]) -> bool {
+    fn deliver(&self, seq: u32, bytes: Vec<u8>, replayed: Option<Replayed>) -> bool {
         let delivered = self.sink.output(Output {
             stream: self.stream,
             seq,
-            bytes: bytes.to_vec(),
+            bytes,
+            replayed,
         });
         if delivered {
             self.next_seq.store(seq.wrapping_add(1), Ordering::Relaxed);
@@ -151,12 +152,17 @@ impl Attachment {
     }
 
     /// The client has taken in everything up to and including `seq`; the
-    /// replay among it releases the hooks held back for it.
-    pub fn acknowledge(&self, seq: u32) {
+    /// replay among it releases the hooks held back for it. Whether that is
+    /// now the whole replay, for the first time.
+    pub fn acknowledge(&self, seq: u32) -> bool {
         self.flow.ack_through(seq);
-        let mut held = lock(&self.held_hooks);
-        if held.as_ref().is_some_and(|held| seq >= held.through) {
-            self.send_held(&mut held);
+        let mut waiting = lock(&self.after_replay);
+        match waiting.take_if(|waiting| seq >= waiting.through) {
+            Some(mut done) => {
+                self.send_held(&mut done);
+                true
+            }
+            None => false,
         }
     }
 
@@ -177,8 +183,10 @@ impl Attachment {
     /// its hook.
     pub fn send_hook(&self, hook: AgentHook) {
         // Held ones are older: they come first.
-        let mut held = lock(&self.held_hooks);
-        self.send_held(&mut held);
+        let mut waiting = lock(&self.after_replay);
+        if let Some(waiting) = waiting.as_mut() {
+            self.send_held(waiting);
+        }
         self.sink.agent_hook(&hook);
     }
 

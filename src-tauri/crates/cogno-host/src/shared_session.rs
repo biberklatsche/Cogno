@@ -78,9 +78,6 @@ pub(crate) struct AttachedNow {
     pub previous: Option<Attachment>,
     /// Whether it passed to another window; not when a window attaches again.
     pub passed_on: bool,
-    /// Whether a full-screen program is drawing: the replay left its screen
-    /// out, so it has to draw again.
-    pub in_alternate_screen: bool,
 }
 
 /// What ending took off the session.
@@ -111,7 +108,7 @@ impl SharedSession {
         let shared = Arc::new(Self {
             profile,
             state: Mutex::new(SessionState {
-                kept: KeptOutput::new(),
+                kept: KeptOutput::new(size),
                 hooks: KeptHooks::default(),
                 attached: None,
                 owner,
@@ -251,16 +248,13 @@ impl SharedSession {
         if attachment.of_this_machine {
             state.owner = shower;
         }
-        let replayed = attachment.replay(&state.kept.replay());
-        // After the output, as it was said: what the agent does now.
-        attachment.replay_hooks(state.hooks.iter().cloned().collect(), replayed);
+        attachment.replay(state.kept.replay(), state.hooks.iter().cloned().collect());
         let client = attachment.client;
         self.put_on(&mut state, attachment);
         Some(AttachedNow {
             info: self.info_of(&state, terminal_id, client),
             previous,
             passed_on,
-            in_alternate_screen: state.kept.in_alternate_screen(),
         })
     }
 
@@ -324,20 +318,24 @@ impl SharedSession {
     /// that lost it must not hand its successor credit.
     /// `client` has taken in output `seq` of `stream`. An ack of a stream
     /// that is no longer the session's is late: it counts for nothing, nor
-    /// releases what waits for the stream that is.
-    pub fn acknowledge(&self, client: ClientId, stream: StreamId, seq: u32) {
+    /// releases what waits for the stream that is. The session's size, when
+    /// the client has now taken in all that was played back to it.
+    pub fn acknowledge(
+        &self,
+        client: ClientId,
+        stream: StreamId,
+        seq: u32,
+    ) -> Option<TerminalSize> {
         // A client that does not show the session does not wait for the lock.
         if self.attached_client() != Some(client) {
-            return;
+            return None;
         }
-        if let Some(attached) = self
-            .state()
+        let state = self.state();
+        let attached = state
             .attached
             .as_ref()
-            .filter(|attached| attached.client == client && attached.stream() == stream)
-        {
-            attached.acknowledge(seq);
-        }
+            .filter(|attached| attached.client == client && attached.stream() == stream)?;
+        attached.acknowledge(seq).then_some(state.size)
     }
 
     pub fn place(&self, placement: SessionPlacement) {
@@ -345,7 +343,9 @@ impl SharedSession {
     }
 
     pub fn resized(&self, size: TerminalSize) {
-        self.state().size = size;
+        let mut state = self.state();
+        state.size = size;
+        state.kept.resized(size);
     }
 
     /// The session as `client` sees it.
