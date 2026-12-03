@@ -5,7 +5,7 @@ import type {
   RemoteShell,
   RemoteShellsPort,
 } from "@cogno/core/api/remote-shells-port";
-import { BehaviorSubject } from "rxjs";
+import { BehaviorSubject, Observable } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RemotePanelService } from "./remote-panel.service";
 
@@ -26,10 +26,19 @@ describe("RemotePanelService", () => {
   let hosts$: BehaviorSubject<readonly RemoteHost[]>;
   let shells$: BehaviorSubject<ReadonlyMap<string, HostShells>>;
   let port: {
-    [K in "show" | "end" | "connect" | "disconnect" | "renameHost" | "removeHost"]: ReturnType<
-      typeof vi.fn
-    >;
+    [K in
+      | "show"
+      | "end"
+      | "open"
+      | "profiles"
+      | "showOpenedHere"
+      | "endOpenedHere"
+      | "connect"
+      | "disconnect"
+      | "renameHost"
+      | "removeHost"]: ReturnType<typeof vi.fn>;
   };
+  let lookers: number;
   let service: RemotePanelService;
   let dispatch: ReturnType<typeof vi.fn>;
 
@@ -39,14 +48,24 @@ describe("RemotePanelService", () => {
     port = {
       show: vi.fn().mockResolvedValue(undefined),
       end: vi.fn().mockResolvedValue(undefined),
+      open: vi.fn().mockResolvedValue(undefined),
+      profiles: vi.fn().mockResolvedValue(["zsh"]),
+      showOpenedHere: vi.fn().mockResolvedValue(undefined),
+      endOpenedHere: vi.fn().mockResolvedValue(undefined),
       connect: vi.fn().mockResolvedValue(undefined),
       disconnect: vi.fn().mockResolvedValue(undefined),
       renameHost: vi.fn().mockResolvedValue(undefined),
       removeHost: vi.fn().mockResolvedValue(true),
     };
     dispatch = vi.fn();
+    lookers = 0;
+    const openedHere$ = new Observable<{ machine: string; shells: RemoteShell[] }[]>((looker) => {
+      lookers++;
+      looker.next([{ machine: "laptop", shells: [shell("t9")] }]);
+      return () => lookers--;
+    });
     service = new RemotePanelService(
-      { hosts$, shells$, ...port } as unknown as RemoteShellsPort,
+      { hosts$, shells$, openedHere$, ...port } as unknown as RemoteShellsPort,
       { dispatch } as never,
       { onDestroy: vi.fn() } as unknown as DestroyRef,
     );
@@ -61,6 +80,41 @@ describe("RemotePanelService", () => {
 
     shells$.next(new Map());
     expect(service.shells().size).toBe(0);
+  });
+
+  it("looks for what was opened here only while the panel is open", () => {
+    expect(service.openedHere()).toEqual([]);
+
+    service.open();
+    service.open();
+    expect(lookers).toBe(1);
+    expect(service.openedHere()).toEqual([{ machine: "laptop", shells: [shell("t9")] }]);
+
+    service.close();
+    expect(lookers).toBe(0);
+  });
+
+  it("opens a shell, and says why it did not work", async () => {
+    await service.openShell("office", "zsh");
+    expect(port.open).toHaveBeenCalledWith("office", "zsh");
+
+    port.open.mockRejectedValue(new Error("New shells are off on office (remote.new_shells)"));
+    await service.openShell("office");
+    expect(service.failure()).toBe("New shells are off on office (remote.new_shells)");
+  });
+
+  it("knows the profiles of a connected machine, and waits for them only so long", async () => {
+    await expect(service.profiles(host("office", "connected"))).resolves.toEqual(["zsh"]);
+    await expect(service.profiles(host("office", "disconnected"))).resolves.toEqual([]);
+    port.profiles.mockRejectedValueOnce(new Error("gone"));
+    await expect(service.profiles(host("office", "connected"))).resolves.toEqual([]);
+
+    vi.useFakeTimers();
+    port.profiles.mockReturnValueOnce(new Promise(() => undefined));
+    const silent = service.profiles(host("office", "connected"));
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(silent).resolves.toEqual([]);
+    vi.useRealTimers();
   });
 
   it("shows and ends a shell", async () => {

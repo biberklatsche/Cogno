@@ -177,12 +177,12 @@ export class PaneSessionManager {
 
   /**
    * A pane's start found its shell running already: it is shown instead -
-   * unless another Cogno shows it.
+   * unless another Cogno shows it and the user did not ask for it here.
    */
   private async showRunningShell(terminalId: TerminalId): Promise<void> {
     const entry = this.sessions.get(terminalId);
     if (entry?.session.runtime.status !== "starting") return;
-    await this.reopenShowingRunning(terminalId, entry, false);
+    await this.reopenShowingRunning(terminalId, entry, this.takingOver.delete(terminalId));
   }
 
   /**

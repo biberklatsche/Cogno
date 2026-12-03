@@ -12,6 +12,7 @@ const HOST_ERROR_CODES = [
   "sessionClosing",
   "windowClosed",
   "spawnFailed",
+  "newShellsOff",
   "invalidRequest",
   "unknownRequest",
   "lineEditorUnavailable",

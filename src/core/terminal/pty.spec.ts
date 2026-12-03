@@ -240,7 +240,7 @@ describe("Pty", () => {
     resolveSpawn();
     await spawnPromise;
 
-    expect(transport.paneClosed).toHaveBeenCalledWith(terminalId);
+    expect(transport.paneClosed).toHaveBeenCalledWith(terminalId, undefined);
     expect(spawnHandle().closeOutput).toHaveBeenCalled();
     expect(transport.resize).not.toHaveBeenCalled();
   });
@@ -331,7 +331,7 @@ describe("Pty", () => {
   it("should end the shell on dispose", async () => {
     await pty.spawn(terminalId, shellConfig, dimensions, noopListener);
     pty.dispose();
-    expect(transport.paneClosed).toHaveBeenCalledWith(terminalId);
+    expect(transport.paneClosed).toHaveBeenCalledWith(terminalId, undefined);
   });
 
   describe("a shell that already runs", () => {
@@ -433,18 +433,17 @@ describe("Pty", () => {
       expect(later).toHaveBeenCalledOnce();
     });
 
-    it("is let go, not ended, when it runs on another machine", async () => {
+    it("says so to the machine it runs on when its pane is gone", async () => {
       const remote = ptyWith({ host: "office" });
       await remote.attach(terminalId, noopListener);
 
       remote.dispose();
 
-      // It belongs to the Cogno there: closing the tab here ends nothing.
-      expect(transport.detach).toHaveBeenCalledWith(terminalId);
-      expect(transport.paneClosed).not.toHaveBeenCalled();
+      // Whether it ends or was only borrowed is that machine's to say.
+      expect(transport.paneClosed).toHaveBeenCalledWith(terminalId, "office");
     });
 
-    it("is let go as well when its terminal closed while it was still attaching", async () => {
+    it("says so as well when its terminal closed while it was still attaching", async () => {
       let attached!: () => void;
       vi.mocked(transport.attach).mockImplementationOnce(() => ({
         ready: new Promise(
@@ -461,8 +460,7 @@ describe("Pty", () => {
       attached();
       await attaching;
 
-      expect(transport.detach).toHaveBeenCalledWith(terminalId);
-      expect(transport.paneClosed).not.toHaveBeenCalled();
+      expect(transport.paneClosed).toHaveBeenCalledWith(terminalId, "office");
     });
 
     it("ends with its terminal also once another Cogno has taken it over", async () => {
@@ -473,7 +471,7 @@ describe("Pty", () => {
       pty.dispose();
 
       // It still belongs to this window: the host ends it there too.
-      expect(transport.paneClosed).toHaveBeenCalledWith(terminalId);
+      expect(transport.paneClosed).toHaveBeenCalledWith(terminalId, undefined);
       expect(handle.closeOutput).toHaveBeenCalled();
     });
 
@@ -483,8 +481,6 @@ describe("Pty", () => {
 
       takenOverListener()();
       remote.dispose();
-
-      expect(transport.detach).not.toHaveBeenCalled();
       expect(transport.paneClosed).not.toHaveBeenCalled();
     });
 
@@ -496,7 +492,7 @@ describe("Pty", () => {
       pty.dispose();
 
       // Nobody shows it any more, and its terminal is gone: it must not run on unseen.
-      expect(transport.paneClosed).toHaveBeenCalledWith(terminalId);
+      expect(transport.paneClosed).toHaveBeenCalledWith(terminalId, undefined);
     });
 
     it("hears that a shell shown elsewhere from the start was handed back or ended", async () => {
@@ -520,7 +516,7 @@ describe("Pty", () => {
 
       pty.dispose();
 
-      expect(transport.paneClosed).toHaveBeenCalledWith(terminalId);
+      expect(transport.paneClosed).toHaveBeenCalledWith(terminalId, undefined);
     });
 
     it("leaves a shell of another machine that is shown elsewhere alone", async () => {
@@ -528,8 +524,6 @@ describe("Pty", () => {
       await remote.watchShownElsewhere(terminalId, "laptop");
 
       remote.dispose();
-
-      expect(transport.detach).not.toHaveBeenCalled();
       expect(transport.paneClosed).not.toHaveBeenCalled();
     });
 
@@ -551,7 +545,6 @@ describe("Pty", () => {
       pty.release();
 
       expect(transport.paneClosed).not.toHaveBeenCalled();
-      expect(transport.detach).not.toHaveBeenCalled();
       expect(handle.closeOutput).toHaveBeenCalled();
     });
   });

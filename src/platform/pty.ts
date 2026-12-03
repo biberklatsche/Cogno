@@ -361,9 +361,12 @@ export class PtyTransport {
     );
   }
 
-  /** Says where the shell sits in this Cogno, for another Cogno to find it by. */
-  place(terminalId: string, placement: SessionPlacementContract): Promise<void> {
-    return invokeHost("pty_place", { terminalId, placement });
+  /**
+   * Says where a shell on `host` (this machine when none is named) sits in
+   * this Cogno, which it belongs to, for another Cogno to find it by.
+   */
+  place(terminalId: string, placement: SessionPlacementContract, host?: string): Promise<void> {
+    return invokeHost("pty_place", { host: host ?? null, terminalId, placement });
   }
 
   /** The chunks up to `seq` of the output through `channel` are taken in. */
@@ -372,16 +375,12 @@ export class PtyTransport {
   }
 
   /**
-   * The pane of a shell of this machine is gone for good: the shell ends if
-   * it belongs to this window, also while another machine shows it.
+   * The pane of a shell on `host` (this machine when none is named) is gone
+   * for good. What becomes of the shell that host decides: it ends where it
+   * belongs to this window or machine, and is let go where it was borrowed.
    */
-  paneClosed(terminalId: string): Promise<void> {
-    return invokeHost("pty_pane_closed", { terminalId });
-  }
-
-  /** Stops showing the shell; it runs on, for whoever shows it next. */
-  detach(terminalId: string): Promise<void> {
-    return invokeHost("pty_detach", { terminalId });
+  paneClosed(terminalId: string, host?: string): Promise<void> {
+    return invokeHost("pty_pane_closed", { host: host ?? null, terminalId });
   }
 
   resize(terminalId: string, size: TerminalSizeContract): Promise<void> {

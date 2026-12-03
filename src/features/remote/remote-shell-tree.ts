@@ -1,4 +1,9 @@
-import { HostShells, RemoteHost, RemoteShell } from "@cogno/core/api/remote-shells-port";
+import {
+  HostShells,
+  OpenedHere,
+  RemoteHost,
+  RemoteShell,
+} from "@cogno/core/api/remote-shells-port";
 
 /**
  * A line of the panel's tree: a host, under it a heading per workspace and
@@ -10,12 +15,12 @@ export type RemoteTreeNode = {
   readonly children: readonly RemoteTreeNode[];
 } & (
   | { readonly kind: "host"; readonly host: RemoteHost }
-  | { readonly kind: "workspace"; readonly name: string }
+  | { readonly kind: "heading"; readonly name: string }
   | {
       /** One shell, or all of a tab. */
       readonly kind: "shells";
-      /** The id of the machine they run on. */
-      readonly host: string;
+      /** The id of the machine they run on; none for this one. */
+      readonly host?: string;
       readonly shells: readonly RemoteShell[];
       readonly name: string;
     }
@@ -24,6 +29,11 @@ export type RemoteTreeNode = {
 
 /** What a workspace is called that a shell's Cogno did not name. */
 const UNNAMED_WORKSPACE = "No workspace";
+/** What stands over shells that belong to no Cogno there. */
+const OPENED_HEADINGS = [
+  ["here", "Opened from here"],
+  ["elsewhere", "Opened from another machine"],
+] as const;
 
 /** What a shell is called in the tree: its title, else where it is, else its id. */
 export function shellName(shell: RemoteShell): string {
@@ -79,21 +89,43 @@ function underConnectedHost(host: string, shells: HostShells | undefined): Remot
  * A host's shells by workspace and tab, in the order they come: the one of
  * the Cogno they belong to. A shell that said no tab has a line of its own.
  * A shell that nothing shows right now stays where it was: its Cogno let it
- * go.
+ * go. Those another machine opened there belong to no tab there: they come
+ * last.
  */
 function workspaceNodes(host: string, shells: readonly RemoteShell[]): RemoteTreeNode[] {
-  return grouped(shells, (shell) => shell.workspace?.id).flatMap(([workspaceId, inWorkspace]) => [
-    {
-      kind: "workspace",
-      key: keyOf("workspace", host, workspaceId),
-      name: inWorkspace[0]?.workspace?.name ?? UNNAMED_WORKSPACE,
-      children: [],
-    },
-    ...grouped(inWorkspace, (shell) => shell.tab?.id).flatMap(([tabId, inTab]) =>
-      tabId === undefined
-        ? inTab.map((shell) => shellNode(host, shell))
-        : [tabNode(host, keyOf("tab", host, workspaceId, tabId), inTab)],
-    ),
+  const own = shells.filter(({ openedFrom }) => openedFrom === undefined);
+  return [
+    ...grouped(own, (shell) => shell.workspace?.id).flatMap(([workspaceId, inWorkspace]) => [
+      heading(
+        keyOf("workspace", host, workspaceId),
+        inWorkspace[0]?.workspace?.name ?? UNNAMED_WORKSPACE,
+      ),
+      ...grouped(inWorkspace, (shell) => shell.tab?.id).flatMap(([tabId, inTab]) =>
+        tabId === undefined
+          ? inTab.map((shell) => shellNode(host, shell))
+          : [tabNode(host, keyOf("tab", host, workspaceId, tabId), inTab)],
+      ),
+    ]),
+    ...OPENED_HEADINGS.flatMap(([from, name]) => {
+      const opened = shells.filter(({ openedFrom }) => openedFrom === from);
+      if (opened.length === 0) return [];
+      return [
+        heading(keyOf("opened", host, from), name),
+        ...opened.map((shell) => shellNode(host, shell)),
+      ];
+    }),
+  ];
+}
+
+function heading(key: string, name: string): RemoteTreeNode {
+  return { kind: "heading", key, name, children: [] };
+}
+
+/** What paired machines opened on this one, by machine. */
+export function openedHereNodes(opened: readonly OpenedHere[]): RemoteTreeNode[] {
+  return opened.flatMap(({ machine, shells }, index) => [
+    heading(keyOf("opened-by", machine, `${index}`), `Opened by ${machine}`),
+    ...shells.map((shell) => shellNode(undefined, shell)),
   ]);
 }
 
@@ -109,7 +141,7 @@ function tabNode(host: string, key: string, shells: readonly RemoteShell[]): Rem
   };
 }
 
-function shellNode(host: string, shell: RemoteShell): RemoteTreeNode {
+function shellNode(host: string | undefined, shell: RemoteShell): RemoteTreeNode {
   return {
     kind: "shells",
     key: keyOf("shell", host, shell.terminalId),

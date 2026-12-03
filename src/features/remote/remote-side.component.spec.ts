@@ -10,8 +10,8 @@ class TestableRemoteSide extends RemoteSideComponent {
   override onHost(host: RemoteHost, toggle: () => void): void {
     super.onHost(host, toggle);
   }
-  override menuOf(host: RemoteHost) {
-    return super.menuOf(host);
+  override menuOf(host: RemoteHost, profiles: readonly string[] = []) {
+    return super.menuOf(host, profiles);
   }
 }
 
@@ -27,6 +27,8 @@ describe("RemoteSideComponent", () => {
     removeHost: ReturnType<typeof vi.fn>;
     connect: ReturnType<typeof vi.fn>;
     disconnect: ReturnType<typeof vi.fn>;
+    openShell: ReturnType<typeof vi.fn>;
+    openedHere: () => readonly never[];
   };
   let confirmed: boolean;
   let component: TestableRemoteSide;
@@ -39,6 +41,8 @@ describe("RemoteSideComponent", () => {
       removeHost: vi.fn().mockResolvedValue(undefined),
       connect: vi.fn(),
       disconnect: vi.fn(),
+      openShell: vi.fn(),
+      openedHere: () => [],
     };
     component = new TestableRemoteSide(
       panel as unknown as RemotePanelService,
@@ -81,6 +85,18 @@ describe("RemoteSideComponent", () => {
     expect(labels(office({ connection: "disconnected" }))).toEqual(["Connect", "Rename", "Remove"]);
     expect(labels(failed(true))).toEqual(["Connect", "Rename", "Remove"]);
     expect(labels(failed(false))).toEqual(["Rename", "Remove"]);
+  });
+
+  it("offers new shells by the profiles of the machine", () => {
+    const menu = component.menuOf(office(), ["zsh", "bash"]);
+    expect(menu.slice(0, 3)).toMatchObject([
+      { label: "New zsh shell" },
+      { label: "New bash shell" },
+      { separator: true },
+    ]);
+
+    menu[1]?.action?.();
+    expect(panel.openShell).toHaveBeenCalledWith("office-id", "bash");
   });
 
   it("hangs up, and opens the form to rename", () => {

@@ -33,6 +33,8 @@ export type RemoteShell = {
   readonly tab?: { readonly id: string; readonly title: string };
   readonly title?: string;
   readonly directory?: string;
+  /** Whether this machine opened it there, or another paired one did. */
+  readonly openedFrom?: "here" | "elsewhere";
   /**
    * Who shows it right now: nobody, the Cogno it belongs to, this window,
    * another window of this Cogno or yet another Cogno.
@@ -41,6 +43,9 @@ export type RemoteShell = {
   /** What the machine of the other Cogno is called, when it said; only `otherCogno`. */
   readonly shownBy?: string;
 };
+
+/** The shells a paired machine opened on this one. */
+export type OpenedHere = { readonly machine: string; readonly shells: readonly RemoteShell[] };
 
 /** What is known of the shells of a connected machine. */
 export type HostShells =
@@ -80,6 +85,24 @@ export abstract class RemoteShellsPort {
    * none left, goes to the pane of the first.
    */
   abstract show(host: string, terminalIds: readonly TerminalId[]): Promise<void>;
+  /**
+   * What the profiles are called a shell may be opened by on `host`, its
+   * default one first; none when it lets nobody. Rejects when not connected.
+   */
+  abstract profiles(host: string): Promise<readonly string[]>;
+  /**
+   * Opens a new shell on `host` in a new tab, by its profile of that name or
+   * its default one; connects first. Rejects with a text for the user.
+   */
+  abstract open(host: string, profile?: string): Promise<void>;
+
+  /** The shells paired machines opened on this one, by what those are called; read while subscribed. */
+  abstract readonly openedHere$: Observable<readonly OpenedHere[]>;
+  /** Shows a shell of `openedHere$` in this window. */
+  abstract showOpenedHere(terminalId: TerminalId): Promise<void>;
+  /** Ends a shell of `openedHere$`. */
+  abstract endOpenedHere(terminalId: TerminalId): Promise<void>;
+
   /** Ends the shell, whoever shows it. A shell that ended already is no failure. */
   abstract end(host: string, terminalId: TerminalId): Promise<void>;
 }

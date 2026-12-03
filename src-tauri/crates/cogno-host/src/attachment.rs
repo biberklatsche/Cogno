@@ -4,13 +4,22 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::flow_control::FlowControl;
-use crate::host::{Client, ClientId, EventSink, Origin};
+use crate::host::{Client, ClientId, EventSink, MachineId};
 use crate::kept_output::ReplayPiece;
 use crate::protocol::{AgentHook, Event, ExitReason, StreamId, TerminalId, WindowLabel};
 use crate::sync::lock;
 use crate::wire::{Output, Replayed};
 
-/// A window of a client: whom a session belongs to, or who shows it. Two
+/// Whom a session belongs to, and ends with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SessionOwner {
+    /// A window of this machine's app.
+    Window(Owner),
+    /// The paired machine that started it here, whichever connection it has.
+    Machine(MachineId),
+}
+
+/// A window of a client: who shows a session, or whom it belongs to. Two
 /// clients may name their windows alike.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Owner {
@@ -24,9 +33,8 @@ pub(crate) struct Owner {
 pub(crate) struct Attachment {
     pub client: ClientId,
     pub window: WindowLabel,
-    /// Whether the client is this machine's app: only its windows own
-    /// sessions; a Cogno on another machine borrows them.
-    pub of_this_machine: bool,
+    /// The machine the client is on; none for this one.
+    pub machine: Option<MachineId>,
     /// What the client calls itself, for another client it takes the session
     /// from.
     pub client_name: Option<String>,
@@ -64,7 +72,7 @@ impl Attachment {
         Self {
             client: client.id,
             window,
-            of_this_machine: client.origin == Origin::ThisMachine,
+            machine: client.machine().cloned(),
             client_name: client.name.clone(),
             stream,
             sink: client.sink.clone(),
@@ -83,6 +91,14 @@ impl Attachment {
         Owner {
             client: self.client,
             window: self.window.clone(),
+        }
+    }
+
+    /// Whether the session belongs to whom it is shown by.
+    pub fn is_of(&self, owner: &SessionOwner) -> bool {
+        match owner {
+            SessionOwner::Window(window) => *window == self.owner(),
+            SessionOwner::Machine(machine) => self.machine.as_ref() == Some(machine),
         }
     }
 

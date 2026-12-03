@@ -57,6 +57,7 @@ function hostStub() {
 describe("terminal actions, from ActionFired to their effect", () => {
   let bus: AppBus;
   let grid: GridListService;
+  let splitRemote: ReturnType<typeof vi.fn>;
   let registry: TerminalSessionRegistry;
   let hosts: Record<string, ReturnType<typeof hostStub>>;
 
@@ -97,7 +98,10 @@ describe("terminal actions, from ActionFired to their effect", () => {
     bus = getAppBus();
     registry = getTerminalSessionRegistry();
     grid = getGridListService();
-    new TerminalActionHandlers(new ActionHandlers(bus, getDestroyRef()), grid, registry);
+    splitRemote = vi.fn();
+    new TerminalActionHandlers(new ActionHandlers(bus, getDestroyRef()), grid, registry, {
+      split: splitRemote,
+    } as never);
     new TerminalInputDispatcher(bus, registry, getDestroyRef());
 
     vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-1");
@@ -112,6 +116,16 @@ describe("terminal actions, from ActionFired to their effect", () => {
   });
 
   describe("splitting", () => {
+    it("leaves a pane of another machine to that machine", () => {
+      vi.spyOn(grid, "findHostByTerminalId").mockReturnValue("office");
+      const split = vi.spyOn(grid, "split");
+
+      fire("split_down");
+
+      expect(splitRemote).toHaveBeenCalledWith(expect.any(String), "horizontal", "r");
+      expect(split).not.toHaveBeenCalled();
+    });
+
     it.each([
       ["split_right", "vertical", "right"],
       ["split_left", "vertical", "left"],

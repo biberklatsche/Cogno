@@ -16,6 +16,7 @@ export class TauriMockFactory {
     return {
       terminalId,
       placement: { splits: [] },
+      openedBy: null,
       profile: {
         shell_type: "Bash",
         env: { COGNO_SESSION_TOKEN: "running-token" },
@@ -48,7 +49,6 @@ export class TauriMockFactory {
       place: vi.fn().mockResolvedValue(undefined),
       ack: vi.fn().mockResolvedValue(undefined),
       paneClosed: vi.fn().mockResolvedValue(undefined),
-      detach: vi.fn().mockResolvedValue(undefined),
       resize: vi.fn().mockResolvedValue(undefined),
       onExit: vi.fn().mockResolvedValue(() => {}),
       write: vi.fn().mockResolvedValue(undefined),

@@ -1181,7 +1181,7 @@ Sache überall gleich, in Rust wie in TypeScript:
 | Leihen | Das Cogno eines anderen Rechners zeigt eine Sitzung; sie gehört weiter ihrem Fenster | `PtyAttach` eines anderen Rechners |
 | Platz | Wo eine Sitzung im Cogno sitzt, dem sie gehört: Workspace, Tab, Titel, Verzeichnis | `SessionPlacement`, `PtyPlace` |
 | Starten | Eine neue Shell beginnen; nur auf diesem Rechner | `PtySpawn`, `spawn` |
-| Andocken, Abhängen | Ein Client zeigt eine laufende Sitzung, oder nicht mehr; nur im Protokoll. Das Einhängen einer Ansicht ins DOM heißt `mount` | `PtyAttach`, `PtyDetach`, `Attached` |
+| Andocken, Abhängen | Ein Client zeigt eine laufende Sitzung, oder nicht mehr; nur im Protokoll. Das Einhängen einer Ansicht ins DOM heißt `mount` | `PtyAttach`, `PaneClosed`, `Attached` |
 | Wer zeigt | Aus Sicht des fragenden Clients: niemand, er selbst, ein anderer. Das Remote-Panel unterscheidet für sich dieses Fenster, ein anderes Fenster dieses Cognos und ein anderes Cogno | `Attached::{Nowhere, ThisClient, OtherClient}`, `RemoteShell.shown` |
 | Zeigen | Was der Nutzer im Remote-Panel will: zum Pane gehen, zurückholen oder einen Tab öffnen | `RemoteShellsPort.show` |
 | Übernommen, zurückgegeben | Ein anderer Client dockte an; der ließ wieder los | `PtyTakenOver`, `PtyHandedBack`, Fakt `handedBack` |
@@ -1218,7 +1218,7 @@ Anfrage und Ereignis, über dieselbe Art Verbindung (`host_connection.rs` in
 der App). Einen zweiten, direkten Weg der App zu ihrem eigenen Host gibt es
 nicht.
 
-**Eine Sitzung gehört einem Fenster dieses Rechners, wer immer sie zeigt.**
+**Eine Sitzung hat einen Besitzer, wer immer sie zeigt.**
 Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
 *angedockt*. Daraus folgt:
 
@@ -1261,18 +1261,17 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   geschieht mit der Quittung des letzten abgespielten Stücks: Da hat der
   Client den Behalt verarbeitet und seine Größe gemeldet.
 - **Ein Client je Sitzung.** Dockt ein zweiter an, endet der Strom des ersten
-  und er bekommt `PtyTakenOver` mit dem Namen des neuen (unten). `PtyDetach`
-  hängt den Client ab, die Sitzung läuft weiter. Eine Sitzung endet nie mit
-  dem anderen Rechner, der sie geliehen hat: Sie gehört weiter ihrem
-  Fenster. Übernommen wird auch zwischen zwei Fenstern derselben App: Der
-  Besitzer ist Client **und** Fenster, nur derselbe Besitzer dockt ohne
+  und er bekommt `PtyTakenOver` mit dem Namen des neuen (unten). `PaneClosed`
+  eines Clients, der sie nur geliehen hat, hängt ihn ab, die Sitzung läuft
+  weiter und gehört weiter ihrem Besitzer. Übernommen wird auch zwischen zwei Fenstern derselben App: Ein
+  Fenster ist Client **und** Name, nur dasselbe Besitzer dockt ohne
   Meldung erneut an (Neuladen). Darum hört ein Fenster `pty-exit` und
   `pty-taken-over` nur für sich (`platform/pty.ts`); ein gewöhnliches
   `listen` hörte auch, was dem Fenster gesagt wird, das die Shell verlor.
 - **Wer eine Sitzung beendet, sagt es den anderen.** Beendet ein Client eine
   Sitzung (`PtyKill`), hört nur er nichts: wer sie zeigt und wem sie genommen
   wurde, bekommt `PtyExit` mit dem Grund (`ExitReason`: beendet mit Code, von
-  einem anderen beendet, PTY kaputt). `PtyDetach`, Getipptes,
+  einem anderen beendet, PTY kaputt). Getipptes,
   Größe und Quittungen wirken nur für den Client, der die Sitzung gerade
   zeigt; eine Anfrage, die eine Übernahme kreuzt, scheitert mit
   `attachedElsewhere` und ändert nichts.
@@ -1295,16 +1294,16 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   Andocken bekommt sie.
 - **Wer eine Sitzung verlor, bekommt sie zurück, wenn der Übernehmer sie
   loslässt.** Der Host merkt sich an der Sitzung, wem sie zuletzt genommen
-  wurde. Hängt der Übernehmer ab (`PtyDetach`), schließt sein Fenster oder
+  wurde. Hängt der Übernehmer ab (`PaneClosed`), schließt sein Fenster oder
   verschwindet seine Verbindung, bekommt jener `PtyHandedBack`. Eine Sitzung,
   die niemand zeigte, wurde niemandem genommen; und für einen Client, der
   selbst gegangen ist, wartet nichts mehr.
 - **Der Host kennt zu jeder Sitzung ihren Platz** (`SessionPlacement`):
   Workspace und Tab mit Id, Name und Reihenfolge, die Lage des Panes im Tab
   (der Weg durch die Splits, je Teilung Richtung, Verhältnis und Seite), Titel
-  und Verzeichnis. Den Platz sagt das Fenster, dem die Sitzung gehört, auch
-  während ein anderer Rechner sie zeigt; wer sie nur leiht, sagt keinen
-  (`PtyPlace` nimmt der Host nur von diesem Rechner an). Zu jedem Client kennt
+  und Verzeichnis. Den Platz sagt der Besitzer, auch
+  während ein anderer Rechner sie zeigt; wer sie nur leiht, sagt keinen. Bei
+  einer von außen geöffneten Sitzung sind es nur Titel und Verzeichnis. Zu jedem Client kennt
   er einen Namen (aus seinem Hello, der Rechnername). Beides sind Worte des
   Clients, die der Host nur aufhebt und mit `ListSessions` und `GetSession`
   weitergibt, zusammen mit `Attached` (`nowhere`, `thisClient`, `otherClient`
@@ -1317,15 +1316,14 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   Client nach jedem `ListSessions` höchstens einmal; erst wenn der wieder
   gelesen hat, sagt er es wieder. So staut sich nichts, wie schnell sich auch
   ein Titel ändert, und wer nie gelesen hat, hört nichts.
-- **Eine Sitzung endet mit ihrem Fenster.** Schließt das Fenster, dem sie
-  gehört, oder endet die App, endet die Sitzung, auch wenn ein anderer
+- **Eine Sitzung endet mit ihrem Besitzer** (oben). Schließt das Fenster, dem
+  sie gehört, oder endet die App, endet die Sitzung, auch wenn ein anderer
   Rechner sie gerade zeigt; der bekommt `PtyExit`. Ebenso beendet ein
-  geschlossener Tab seine Shell in jedem Fall (`PaneClosed`: Der Host
-  beendet sie, wenn sie dem Fenster gehört, das fragt - nicht, wenn ein
-  anderes Fenster dieser App sie übernommen hat). Eine Shell ohne Fenster
-  gibt es nicht. Geht dagegen ein anderer Rechner, der sie geliehen hat, bekommt
-  ihr Fenster sie zurück (oben). Das Aufräumen eines gegangenen Clients läuft
-  auch nach einer Panik seines Threads (ein Drop-Wächter).
+  geschlossener Tab seine Shell in jedem Fall (`PaneClosed`: nicht, wenn ein
+  anderes Fenster dieser App sie übernommen hat). Geht ein Rechner, der sie
+  geliehen hat, bekommt ihr Besitzer sie zurück. Das Aufräumen eines
+  gegangenen Clients läuft auch nach einer Panik seines Threads (ein
+  Drop-Wächter).
 - **Der Handshake der Shell-Integration wird eigens behalten.** Er kommt
   einmal, beim Start der Shell, und ohne ihn kennt ein Client weder Shell noch
   Fähigkeiten. Ist er aus dem Behalt gefallen, steht er beim Abspielen vorn.
@@ -1358,14 +1356,36 @@ Abbild, sodass älterer Verlauf nach einem Breitenwechsel weniger gut passt.
   und Plugins rufen Cogno darüber auf, unabhängig vom Installationsort (3.2).
 
 **Zwei Arten von Clients.** Der Host weiß von jeder Verbindung, woher sie
-kommt: von diesem Rechner (über Loopback) oder von einem anderen (von der App
-hereingereicht). Nur ein Client dieses Rechners startet Sitzungen, und nur
-seinen Fenstern gehören sie. Ein anderer Rechner **leiht** eine Sitzung: Er
-dockt an, tippt, hängt ab und kann sie auf Wunsch des Nutzers beenden. Er
-startet keine, und keine endet, weil er geht. Auch sonst tut er hier
-nichts für sich: Skripte der Shell-Integration ablegen, Prompts
-übernehmen, Hooks melden und Fragen stellen nimmt der Host nur von diesem
-Rechner an (`Request::only_from_this_machine`).
+kommt: von diesem Rechner (über Loopback) oder von einem gekoppelten (von der
+App hereingereicht, mit der ID, die iroh bewiesen hat; nichts, was der andere
+sagt, ändert sie). Was nur dieser Rechner darf - Shells mit eigenem Programm
+starten, Profile anbieten, Skripte der Shell-Integration ablegen, Prompts
+übernehmen, Hooks melden und Fragen stellen -, nimmt der Host von keinem
+anderen an (`Request::only_from_this_machine`).
+
+**Wem eine Sitzung gehört** (`SessionOwner`). Entweder einem Fenster dieses
+Rechners oder einem gepaarten Rechner, der sie hier öffnete. Alle anderen
+**leihen**: Sie docken an, tippen, hängen ab und können sie auf Wunsch des
+Nutzers beenden. Wer andockt, wird Besitzer nur unter den Fenstern dieses
+Rechners; eine von außen geöffnete Sitzung behält ihren Besitzer.
+
+**Ein anderer Rechner öffnet eine Shell nur nach Profilen dieses Rechners.**
+Die App bietet dem Host ihre Profile an (`OfferProfiles`), solange
+`remote.new_shells` an ist; sonst keine, und ohne Angebot scheitert jeder
+Start mit `newShellsOff`. Ein gekoppelter Rechner liest die Namen
+(`ListProfiles`) und startet eines (`StartShell`: Name, Ordner). Programm,
+Argumente und Umgebung stehen im Profil; Terminal-Id und Sitzungsgeheimnis
+macht der Host. Das Angebot gilt, solange die App verbunden ist, die es
+machte. Was git in einer solchen Shell fragt (`TerminalOwner`), geht an diese
+App: an den Cogno des Rechners, auf dem git läuft.
+
+**Wer öffnet, beendet.** Die Sitzung eines Fensters endet mit ihm. Die eines
+anderen Rechners endet, wenn er ihr Pane schließt und niemand anderes sie
+zeigt, wenn die Kopplung endet oder die App hier endet. Trennt er, bricht die
+Verbindung ab oder schließt er sein Fenster oder Cogno, läuft sie weiter, und
+er findet sie wieder. Schließt ein Pane eine geliehene Sitzung, wird sie nur
+losgelassen. Der Client sagt in beiden Fällen dasselbe (`PaneClosed`); was
+daraus folgt, entscheidet der Host.
 
 **Umgekehrt genauso.** Die App weiß von jedem Ereignis, welcher Host es
 schickt (`EventsOf`). Was der Host eines anderen Rechners über Terminals und
@@ -1468,10 +1488,9 @@ Stand zurückstellt (`routes.rs`), und die Zustellung an die Webview
 - **Wer nicht antwortet, hält nur sich auf.** Die Prozesse unter den Shells
   (`terminal_processes`) fragt die App bei allen Hosts zugleich und wartet
   je Host höchstens zwei Sekunden.
-- Gestartet wird nur auf dem Host dieses Rechners (`pty_spawn` kennt
-  keinen Host); an eine Shell eines anderen Rechners wird nur angedockt
-  (`pty_attach`). Der Host dort lehnt den Start eines anderen Rechners auch
-  selbst ab.
+- `pty_spawn` startet nur auf dem Host dieses Rechners. Auf einem anderen
+  startet `host_start_shell` nach einem seiner Profile; an die Shell wird
+  danach wie an jede dort angedockt (`pty_attach`).
 
 Eins gibt die App dem Host mit, weil er es nicht kennen soll:
 
@@ -1633,9 +1652,15 @@ Zeitfenster.
   verbinden, nach der Shell fragen, Verbindung gescheitert, keine Antwort,
   Shell weg). Ein Retry gibt es nur, wo er etwas ändern kann. Verbindet der
   Nutzer den Rechner anderswo, fragt das wartende Pane von selbst. Wird es
-  geschlossen, lässt es die Shell nur los (`PtyDetach`): Sie ist geliehen
-  und gehört dem Cogno dort. Die Regel „ein geschlossener Tab beendet seine
-  Shell" gilt für die Shells dieses Rechners. Öffnet der Nutzer einen
+  geschlossen, sagt es das dem Host dort (`PaneClosed`), und der entscheidet:
+  Eine geliehene Shell wird losgelassen, eine von hier geöffnete endet
+  (2.7.1). Eine neue Shell dort wird zuerst gestartet (`RemoteShellStarter`),
+  und erst mit ihrer Id entsteht das Pane; beim Wiederherstellen startet es
+  deshalb nie eine neue. Ein Split in einem solchen Pane startet auf demselben
+  Rechner im selben Ordner - oder gar nicht, und der Nutzer hört warum; ein
+  neuer Tab ist immer lokal. Was gekoppelte Rechner **hier** geöffnet haben,
+  zeigt das Remote-Panel unter „Opened by <Rechner>" (`ShellsOpenedHere`), zum
+  Anzeigen und Beenden: Kein Tab hier hat es. Öffnet der Nutzer einen
   ganzen Tab eines Remotes, entsteht hier ein Tab mit denselben Splits
   (`CreateTab.panes`, aus `SessionPlacement.splits`, `remote-tab-layout.ts`).
   Das ist eine Kopie im Moment des Öffnens; danach gehen beide Layouts ihren
@@ -1713,8 +1738,7 @@ Version hat ihr eigenes Verzeichnis. Ein Start nennt die Version, deren
 Skripte die Shell lädt (`SpawnOptions.integration_version`). Die Pfade
 kommen über die Leitung: der Host nimmt nur relative Pfade unterhalb seines
 Integrationsverzeichnisses an. Auf einen anderen Rechner wird nichts gelegt:
-Cogno startet dort keine Shell, es zeigt nur, was das Cogno dort mit seinen
-eigenen Skripten gestartet hat.
+was dort startet, startet das Cogno dort mit seinen eigenen Skripten.
 
 #### 2.7.3 Koppeln und Verbinden
 

@@ -3,10 +3,15 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
 import {
   HostShells,
+  OpenedHere,
   RemoteHost,
   RemoteShell,
   RemoteShellsPort,
 } from "@cogno/core/api/remote-shells-port";
+import { Subscription } from "rxjs";
+
+/** How long a menu waits for what a machine offers. */
+const PROFILES_PATIENCE_MS = 800;
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -22,6 +27,11 @@ export class RemotePanelService {
   private readonly shellsSignal = signal<ReadonlyMap<string, HostShells>>(new Map());
   private readonly failureSignal = signal<string | undefined>(undefined);
 
+  private readonly openedHereSignal = signal<readonly OpenedHere[]>([]);
+  private looking?: Subscription;
+
+  /** The shells paired machines opened on this one; known while the panel is open. */
+  readonly openedHere = this.openedHereSignal.asReadonly();
   readonly hosts = this.hostsSignal.asReadonly();
   /** The shells by the host's id. */
   readonly shells = this.shellsSignal.asReadonly();
@@ -41,8 +51,14 @@ export class RemotePanelService {
       .subscribe((shells) => this.shellsSignal.set(shells));
   }
 
+  open(): void {
+    this.looking ??= this.port.openedHere$.subscribe((opened) => this.openedHereSignal.set(opened));
+  }
+
   /** The panel closed: what did not work back then is no news when it opens. */
   close(): void {
+    this.looking?.unsubscribe();
+    this.looking = undefined;
     this.failureSignal.set(undefined);
   }
 
@@ -86,6 +102,28 @@ export class RemotePanelService {
   show(host: string, shells: readonly RemoteShell[]): Promise<void> {
     const terminalIds = shells.map(({ terminalId }) => terminalId);
     return this.attempt(() => this.port.show(host, terminalIds));
+  }
+
+  /** Opens a new shell on `host`, by its profile of that name or its default one. */
+  openShell(host: string, profile?: string): Promise<void> {
+    return this.attempt(() => this.port.open(host, profile));
+  }
+
+  /** The profiles a shell may be opened by on `host`; none when that is not known. */
+  async profiles(host: RemoteHost): Promise<readonly string[]> {
+    if (host.connection !== "connected") return [];
+    const unknown = new Promise<readonly string[]>((resolve) =>
+      setTimeout(() => resolve([]), PROFILES_PATIENCE_MS),
+    );
+    return Promise.race([this.port.profiles(host.id).catch(() => []), unknown]);
+  }
+
+  showOpenedHere(shell: RemoteShell): Promise<void> {
+    return this.attempt(() => this.port.showOpenedHere(shell.terminalId));
+  }
+
+  endOpenedHere(shell: RemoteShell): Promise<void> {
+    return this.attempt(() => this.port.endOpenedHere(shell.terminalId));
   }
 
   /** Ends the shell. */

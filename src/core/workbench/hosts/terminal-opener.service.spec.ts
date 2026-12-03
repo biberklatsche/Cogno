@@ -105,6 +105,19 @@ describe("TerminalOpener", () => {
     });
   });
 
+  it("opens a tab for a shell of this machine that no pane has, taking it over", async () => {
+    await opener.showHere("t1");
+    expect(opened()).toEqual([
+      expect.objectContaining({ terminalId: "t1", isActive: true, takeOver: true }),
+    ]);
+    expect(opened()[0].host).toBeUndefined();
+
+    open.add("t1");
+    await opener.showHere("t1");
+    expect(selectTab).toHaveBeenCalledWith("tab-of-t1");
+    expect(publish).toHaveBeenCalledOnce();
+  });
+
   it("goes to the first when all are open", async () => {
     open.add("t1").add("t2");
 

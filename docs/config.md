@@ -889,6 +889,12 @@ Notify when an agent reports an error.
 
 How paired machines reach each other.
 
+### `remote.new_shells`
+
+Whether paired machines may open new shells on this one, by its shell profiles, whenever Cogno runs here.
+
+**Type:** `on` | `off` · **Default:** `off`
+
 ### `remote.relay`
 
 The relay server through which paired machines in other networks find and reach each other. It only passes on encrypted data. `off` reaches paired machines in your local network only.

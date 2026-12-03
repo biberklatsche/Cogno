@@ -696,12 +696,7 @@ impl Pairing {
 
     async fn serve(&self, connection: &iroh::endpoint::Connection) {
         let peer = connection.remote_id();
-        let paired = self
-            .0
-            .store
-            .paired()
-            .is_ok_and(|paired| paired.iter().any(|m| m.endpoint_id == peer));
-        if !paired {
+        if !self.is_paired(peer) {
             connection.close(refusal::NOT_PAIRED.into(), b"refused");
             return;
         }
@@ -713,12 +708,23 @@ impl Pairing {
         let host = self.0.host.clone();
         let _ = tokio::task::spawn_blocking(move || {
             host.serve_other_machine(
+                &peer.to_string(),
                 tokio_util::io::SyncIoBridge::new_with_handle(recv, runtime.clone()),
                 tokio_util::io::SyncIoBridge::new_with_handle(send, runtime),
             )
         })
         .await;
         connection.close(0u32.into(), b"done");
+        // Unpaired while it was served: whatever it still started ends too.
+        if !self.is_paired(peer) {
+            self.0.host.machine_gone(&peer.to_string());
+        }
+    }
+
+    /// Whether the machine is paired; not when that cannot be read.
+    fn is_paired(&self, peer: EndpointId) -> bool {
+        let paired = self.0.store.paired();
+        paired.is_ok_and(|paired| paired.iter().any(|m| m.endpoint_id == peer))
     }
 
     /// The machine `peer` removed the pairing: so does this one.
@@ -734,13 +740,15 @@ impl Pairing {
         }
     }
 
-    /// Closes the connections of the machine `peer` that the host serves.
+    /// The machine `peer` is paired no more: closes its connections that the
+    /// host serves, and ends the shells it started here.
     fn cut_off(&self, peer: EndpointId) {
         for connection in lock(&self.0.passed).iter() {
             if connection.remote_id() == peer {
                 connection.close(refusal::NOT_PAIRED.into(), b"cut off");
             }
         }
+        self.0.host.machine_gone(&peer.to_string());
     }
 }
 
@@ -1147,6 +1155,89 @@ mod tests {
         })
         .await
         .unwrap()
+    }
+
+    /// Two machines end to end: the laptop opens a shell at the office.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_paired_machine_opens_a_shell_that_is_its_own_until_it_is_unpaired() {
+        use crate::host_connection::test_support::NoEvents;
+        use crate::host_connection::HostConnection;
+        use cogno_host::protocol::{
+            OfferedProfile, Request, Response, SessionInfo, ShellProfile, ShellType,
+        };
+        let told = Arc::new(Told::default());
+        let (endpoint, host) = crate::host_connection::test_support::test_host();
+        let office = Pairing::new(&home(), host, told.clone());
+        office.enable(None).await.unwrap();
+        let (laptop, _) = machine().await;
+        let office_id = asked_to_pair(&office, &told, &laptop, true)
+            .await
+            .unwrap()
+            .endpoint_id
+            .to_string();
+        // The app at the office offers a profile to its host.
+        let app = {
+            let stream = cogno_host::local_host::connect(&endpoint).unwrap();
+            HostConnection::to_this_machine(stream, Arc::new(NoEvents), Box::new(|_, _| {}))
+                .unwrap()
+        };
+        let sessions = |of: &HostConnection| -> Vec<SessionInfo> {
+            match of.request(Request::ListSessions) {
+                Ok(Response::Sessions { sessions }) => sessions,
+                other => panic!("no sessions: {other:?}"),
+            }
+        };
+        let start = || Request::StartShell {
+            profile: None,
+            working_dir: None,
+        };
+        let connection = dial(&laptop, &office_id).await.unwrap();
+        // Off until it does.
+        assert!(tokio::task::block_in_place(|| connection.request(start())).is_err());
+        let profile = ShellProfile {
+            shell_type: ShellType::Bash,
+            path: Some("/bin/sh".into()),
+            args: Some(vec!["-c".into(), "read line".into()]),
+            env: None,
+            working_dir: None,
+            enable_shell_integration: Some(false),
+            inject_cogno_cli: Some(false),
+            load_user_rc: None,
+        };
+        let offer = Request::OfferProfiles {
+            profiles: vec![OfferedProfile {
+                name: "sh".into(),
+                profile,
+                integration_version: "test".into(),
+            }],
+            default: Some("sh".into()),
+        };
+        tokio::task::block_in_place(|| {
+            app.request(offer).unwrap();
+            assert!(matches!(
+                connection.request(start()),
+                Ok(Response::Started { .. })
+            ));
+        });
+
+        // It outlives the connection, and is known again as the laptop's.
+        connection.hang_up();
+        let again = dial(&laptop, &office_id).await.unwrap();
+        tokio::task::block_in_place(|| {
+            let found = sessions(&again);
+            assert!(found[0].opened_by.as_ref().is_some_and(|by| by.by_you));
+            let laptop_id = laptop.endpoint().unwrap().id().to_string();
+            let at_the_office = sessions(&app);
+            let by = at_the_office[0].opened_by.as_ref().unwrap();
+            assert!(!by.by_you && by.machine == laptop_id);
+        });
+
+        // Unpaired by the laptop's user: nothing of it runs on.
+        laptop.remove(&office_id).await.unwrap();
+        until(|| tokio::task::block_in_place(|| sessions(&app).is_empty()).then_some(())).await;
+        laptop.disable().await;
+        office.disable().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]

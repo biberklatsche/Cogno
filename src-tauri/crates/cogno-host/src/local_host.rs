@@ -208,17 +208,23 @@ impl LocalHost {
         })
     }
 
+    /// `machine` is not paired any more: the shells it started here end.
+    pub fn machine_gone(&self, machine: &str) {
+        self.host.machine_gone(machine.into());
+    }
+
     /// Serves a Cogno on another machine over the two streams until it hangs
     /// up: a client that borrows sessions and starts none. Blocks.
     pub fn serve_other_machine(
         &self,
+        machine: &str,
         input: impl Read,
         output: impl Write + Send + 'static,
     ) -> io::Result<()> {
         serve_client(
             &self.host,
             self.clients.next(),
-            Origin::OtherMachine,
+            Origin::OtherMachine(machine.into()),
             input,
             output,
         )
@@ -366,7 +372,8 @@ mod tests {
         // The two pipes the stream of a paired machine would be.
         let (input, mut to_host) = io::pipe().unwrap();
         let (mut from_host, output) = io::pipe().unwrap();
-        let served = std::thread::spawn(move || host.serve_other_machine(input, output));
+        let served =
+            std::thread::spawn(move || host.serve_other_machine("laptop-id", input, output));
         let hello = ClientHello::of_this_build(Some("laptop".to_string()));
         wire::introduce(&mut from_host, &mut to_host, &hello).unwrap();
         let mut laptop = Paired {

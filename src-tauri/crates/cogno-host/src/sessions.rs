@@ -13,9 +13,9 @@ use std::time::Duration;
 
 use portable_pty::CommandBuilder;
 
-use crate::attachment::{Attachment, Owner};
+use crate::attachment::{Attachment, Owner, SessionOwner};
 use crate::env_vars;
-use crate::host::{Client, ClientId, EventSink};
+use crate::host::{Client, ClientId, EventSink, MachineId};
 use crate::line_editor::LineEditorTarget;
 use crate::protocol::{
     AgentHook, Event, ExitReason, HostError, HostErrorCode, SessionInfo, SessionPlacement,
@@ -67,6 +67,14 @@ pub(crate) enum Spawned {
     ShellAlreadyRuns,
 }
 
+/// Whom a session about to start belongs to, and who shows it.
+pub(crate) struct NewSession {
+    pub owner: SessionOwner,
+    /// The client that starts it.
+    pub starter: ClientId,
+    pub attachment: Option<Attachment>,
+}
+
 /// What became of a session handed to the table.
 enum Registered {
     Live,
@@ -87,6 +95,9 @@ struct SessionTable {
     /// Clients that are gone. Client ids are never used again, so a late
     /// spawn or attach of one is recognized by it.
     gone_clients: HashSet<ClientId>,
+    /// Machines that are not paired any more, until they are again: a start
+    /// of one that was on its way must not outlive the pairing.
+    gone_machines: HashSet<MachineId>,
 }
 
 impl SessionTable {
@@ -94,8 +105,22 @@ impl SessionTable {
     /// from a closed window must never replace a reopened workspace's
     /// session) or a shell runs under its id: a running shell is never ended
     /// to make room.
-    fn insert(&mut self, terminal_id: &TerminalId, owner: &Owner, session: Session) -> Registered {
-        if self.is_gone(owner) {
+    fn insert(
+        &mut self,
+        terminal_id: &TerminalId,
+        owner: &SessionOwner,
+        starter: ClientId,
+        session: Session,
+    ) -> Registered {
+        let gone = match owner {
+            SessionOwner::Window(window) => self.is_gone(window),
+            // A start whose answer reaches nobody would leave a shell nobody
+            // asked for twice.
+            SessionOwner::Machine(machine) => {
+                self.gone_clients.contains(&starter) || self.gone_machines.contains(machine)
+            }
+        };
+        if gone {
             return Registered::OwnerGone(session);
         }
         if self.live.contains_key(terminal_id) {
@@ -224,18 +249,15 @@ impl Sessions {
         lock(&self.table)
     }
 
-    /// Starts the shell of `options` in a PTY of its own, attached to
-    /// `window` of `client`: its output goes there under `stream`, its end
-    /// as `PtyExit`. The session belongs to that window. The shell learns `host_endpoint`, the endpoint
+    /// Starts the shell of `options` in a PTY of its own, as `session` says:
+    /// whom it belongs to and who shows it, if anybody does yet. The shell learns `host_endpoint`, the endpoint
     /// file of the host it runs in (`COGNO_HOST`), so a `cogno` of another
     /// build typed in it reaches this host.
     pub fn spawn(
         &self,
-        client: &Client,
         spawner: &ShellSpawner,
         options: SpawnOptions,
-        window: WindowLabel,
-        stream: StreamId,
+        new: NewSession,
         host_endpoint: &Path,
     ) -> Result<Spawned, HostError> {
         let terminal_id = options.terminal_id.clone();
@@ -256,22 +278,18 @@ impl Sessions {
         } = ShellProcess::start(command, options.size)?;
         let shell_process_id = process.pid();
 
-        let owner = Owner {
-            client: client.id,
-            window,
-        };
-        let shared = SharedSession::new(
-            options.profile,
-            owner.clone(),
-            options.size,
-            Some(Attachment::new(client, owner.window.clone(), stream)),
-        );
+        let NewSession {
+            owner,
+            starter,
+            attachment,
+        } = new;
+        let shared = SharedSession::new(options.profile, owner.clone(), options.size, attachment);
         let session = Session {
             shared: shared.clone(),
             shell: process,
             line_editor,
         };
-        let abandoned = match self.table().insert(&terminal_id, &owner, session) {
+        let abandoned = match self.table().insert(&terminal_id, &owner, starter, session) {
             Registered::Live => None,
             Registered::OwnerGone(session) => Some(session),
             Registered::IdTaken(session) => {
@@ -398,19 +416,20 @@ impl Sessions {
         Ok(())
     }
 
-    /// Notes where the session sits in the Cogno it belongs to. The window
-    /// it belongs to says so, whoever shows it.
+    /// Notes where the session sits in the Cogno it belongs to. Whom it
+    /// belongs to says so, whoever shows it.
     pub fn place(
         &self,
-        owner: &Owner,
+        client: &Client,
+        window: &Owner,
         terminal_id: &str,
         placement: SessionPlacement,
     ) -> Result<(), HostError> {
         let shared = self.table().get(terminal_id)?.shared.clone();
-        if !shared.is_owned_by(owner) {
+        if !shared.is_owned_by(client, window) {
             return Err(HostError::new(
                 HostErrorCode::AttachedElsewhere,
-                format!("The session {terminal_id} belongs to another window"),
+                format!("The session {terminal_id} belongs to somebody else"),
             ));
         }
         if shared.place(placement) {
@@ -427,18 +446,14 @@ impl Sessions {
         let mut list: Vec<SessionInfo> = table
             .live
             .iter()
-            .map(|(terminal_id, session)| session.shared.info(terminal_id, client.id))
+            .map(|(terminal_id, session)| session.shared.info(terminal_id, client))
             .collect();
         list.sort_by(|a, b| a.terminal_id.cmp(&b.terminal_id));
         list
     }
 
     /// The session `terminal_id`, as `client` sees it.
-    pub fn get(
-        &self,
-        client: ClientId,
-        terminal_id: &TerminalId,
-    ) -> Result<SessionInfo, HostError> {
+    pub fn get(&self, client: &Client, terminal_id: &TerminalId) -> Result<SessionInfo, HostError> {
         Ok(self
             .table()
             .get(terminal_id)?
@@ -525,19 +540,22 @@ impl Sessions {
         Ok(())
     }
 
-    /// The pane of `owner` for the session is gone for good: the session
-    /// ends if it belongs to that window. Whoever else shows it hears that
-    /// it ended; the window that asked does not. Can block like `kill`.
-    pub fn pane_closed(&self, owner: &Owner, terminal_id: &TerminalId) {
+    /// The pane of `owner`, a window of `client`, for the session is gone for
+    /// good: the session ends if it ends with that pane
+    /// (`SharedSession::ends_with_pane`), and is only let go if it was
+    /// borrowed. Whoever else shows it hears that it ended; the window that
+    /// asked does not. Can block like `kill`.
+    pub fn pane_closed(&self, client: &Client, owner: &Owner, terminal_id: &TerminalId) {
         let session = {
             let mut table = self.table();
             let owned = table
                 .live
                 .get(terminal_id)
-                .is_some_and(|session| session.shared.is_owned_by(owner));
+                .is_some_and(|session| session.shared.ends_with_pane(client, owner));
             owned.then(|| table.live.remove(terminal_id)).flatten()
         };
         let Some(session) = session else {
+            self.let_go(owner, terminal_id);
             return;
         };
         // The window that asked may show it, or be the one it was taken from.
@@ -548,6 +566,18 @@ impl Sessions {
             |window| window == owner,
         );
         self.readers.tell();
+    }
+
+    /// `owner` shows the session no more, if it did.
+    fn let_go(&self, owner: &Owner, terminal_id: &TerminalId) {
+        let shown = self
+            .table()
+            .live
+            .get(terminal_id)
+            .is_some_and(|session| session.shared.is_shown_by(owner));
+        if shown {
+            let _ = self.detach(owner.client, terminal_id);
+        }
     }
 
     /// The client's acknowledgement that it has taken in every piece of
@@ -593,6 +623,9 @@ impl Sessions {
                 Departure::Client(client) => {
                     table.gone_clients.insert(*client);
                     table.gone_windows.retain(|owner| owner.client != *client);
+                }
+                Departure::Machine(machine) => {
+                    table.gone_machines.insert(machine.clone());
                 }
             }
             let mut ended = Vec::new();
@@ -646,13 +679,18 @@ impl Sessions {
                     &terminal_id,
                     session.shut_down(),
                     ExitReason::KilledByAnotherClient,
-                    |owner| departure.owns(owner),
+                    |owner| departure.takes_along(owner),
                 );
             }
         });
         let mut shut_downs = lock(&self.shut_downs);
         shut_downs.retain(|shut_down| !shut_down.is_finished());
         shut_downs.push(shut_down);
+    }
+
+    /// `machine` is paired: it may start shells (again).
+    pub fn machine_came(&self, machine: &MachineId) {
+        self.table().gone_machines.remove(machine);
     }
 
     /// Ends every shell, so no shell (or, on Windows, grandchild) is left
@@ -743,9 +781,9 @@ impl Sessions {
             .collect()
     }
 
-    /// The client the session of `terminal_id` belongs to: the one that
-    /// started it.
-    pub fn owned_by(&self, terminal_id: &str) -> Option<ClientId> {
+    /// The client the session of `terminal_id` belongs to, `Some(None)` for
+    /// one another machine started.
+    pub fn owned_by(&self, terminal_id: &str) -> Option<Option<ClientId>> {
         self.table()
             .live
             .get(terminal_id)
@@ -758,7 +796,7 @@ impl Sessions {
         self.table()
             .live
             .get(terminal_id)
-            .map(|session| session.shared.owner())
+            .and_then(|session| session.shared.owner())
     }
 }
 
@@ -927,7 +965,7 @@ pub(crate) mod test_support {
     pub fn attached_session(flow: crate::flow_control::FlowControl) -> Arc<SharedSession> {
         SharedSession::new(
             profile(ShellType::Bash),
-            owner("test"),
+            SessionOwner::Window(owner("test")),
             SIZE,
             Some(Attachment::with_flow(
                 &client(1),
@@ -977,9 +1015,12 @@ pub(crate) mod test_support {
         let (shared, reader, session) = started_session(command, flow, window);
         let owner = owner(window);
         assert!(matches!(
-            sessions
-                .table()
-                .insert(&terminal_id.to_string(), &owner, session),
+            sessions.table().insert(
+                &terminal_id.to_string(),
+                &SessionOwner::Window(owner),
+                client_id(1),
+                session
+            ),
             Registered::Live
         ));
         (shared, reader)
@@ -1020,7 +1061,7 @@ pub(crate) mod test_support {
         input.spawn(|_| {});
         let shared = SharedSession::new(
             profile(ShellType::Bash),
-            owner(window),
+            SessionOwner::Window(owner(window)),
             SIZE,
             Some(Attachment::with_flow(
                 &client(1),
@@ -1108,9 +1149,12 @@ mod window_tests {
         sessions.depart(Departure::Client(client_id(7)));
 
         let (_late, late_reader, late) = started_session(shell_command(), flow(), "test");
-        let registered = sessions
-            .table()
-            .insert(&"t1".to_string(), &owner("test"), late);
+        let registered = sessions.table().insert(
+            &"t1".to_string(),
+            &SessionOwner::Window(owner("test")),
+            client_id(1),
+            late,
+        );
         let handed_back = matches!(registered, Registered::OwnerGone(_));
         if let Registered::OwnerGone(session) = registered {
             session.shut_down();
@@ -1219,7 +1263,12 @@ mod output_tests {
 
     #[test]
     fn output_nobody_shows_is_kept_without_waiting_for_anyone() {
-        let shared = SharedSession::new(profile(ShellType::Bash), owner("test"), SIZE, None);
+        let shared = SharedSession::new(
+            profile(ShellType::Bash),
+            SessionOwner::Window(owner("test")),
+            SIZE,
+            None,
+        );
         // Far more than any client may be behind, ending in a line to find.
         let mut written = vec![b'x'; 5 * 1024 * 1024];
         written.extend_from_slice(b"\nthe end\n");

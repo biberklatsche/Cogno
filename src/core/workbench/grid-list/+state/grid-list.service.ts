@@ -342,7 +342,13 @@ export class GridListService implements PaneLayoutLookup {
     this.setActiveWorkspaceGridList(gridList);
   }
 
-  split(terminalId: TerminalId, splitDirection: SplitDirection, side: "l" | "r") {
+  /** Splits the pane: the new one is `added`, or else one with a new shell of this machine. */
+  split(
+    terminalId: TerminalId,
+    splitDirection: SplitDirection,
+    side: "l" | "r",
+    added?: { readonly terminalId: TerminalId; readonly host: string },
+  ) {
     if (!this.activeTabId) throw new Error("No active tab id found.");
     const gridList = this.getActiveWorkspaceGridList();
     const tree = gridList[this.activeTabId].tree;
@@ -359,7 +365,7 @@ export class GridListService implements PaneLayoutLookup {
       payload: terminalIdToBlur,
     });
 
-    const paneChild: Pane = { terminalId: IdCreator.newTerminalId() };
+    const paneChild: Pane = { ...(added ?? { terminalId: IdCreator.newTerminalId() }) };
     tree.add(node.key, side, paneParent, paneChild);
     this.setActiveWorkspaceGridList(gridList);
     // The new pane gets the keyboard once its view is up; a session never

@@ -60,6 +60,18 @@ export class TerminalOpener {
     });
   }
 
+  /** Shows a shell that runs on this machine and that no pane may have. */
+  async showHere(terminalId: TerminalId): Promise<void> {
+    if (this.isOpen(terminalId)) {
+      await this.goTo(terminalId);
+      return;
+    }
+    this.bus.publish({
+      type: "CreateTab",
+      payload: { tabId: IdCreator.newTabId(), terminalId, isActive: true, takeOver: true },
+    });
+  }
+
   /** Shows the workspace the terminal's pane is in. */
   async showWorkspaceOf(terminalId: TerminalId): Promise<void> {
     const workspaceId = this.gridList.findWorkspaceIdentifierByTerminalId(terminalId);

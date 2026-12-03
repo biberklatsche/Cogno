@@ -1,6 +1,6 @@
 import { HostShells, RemoteHost, RemoteShell } from "@cogno/core/api/remote-shells-port";
 import { describe, expect, it } from "vitest";
-import { hostNodes, RemoteTreeNode, shellName } from "./remote-shell-tree";
+import { hostNodes, openedHereNodes, RemoteTreeNode, shellName } from "./remote-shell-tree";
 
 function shell(terminalId: string, overrides: Partial<RemoteShell> = {}): RemoteShell {
   return { terminalId, shown: "otherCogno", ...overrides };
@@ -125,6 +125,25 @@ describe("hostNodes", () => {
       "No workspace",
       "t3",
     ]);
+  });
+
+  it("puts what was opened from other machines last, whatever its place", () => {
+    const nodes = treeOf(
+      shell("t1", { openedFrom: "elsewhere" }),
+      shell("t2", { openedFrom: "here", workspace: named("Cogno") }),
+      shell("t3", { workspace: named("Cogno") }),
+    );
+
+    expect(outline(nodes)).toEqual([
+      ["office", ["Cogno", "t3", "Opened from here", "t2", "Opened from another machine", "t1"]],
+    ]);
+  });
+
+  it("shows what paired machines opened on this one", () => {
+    const nodes = openedHereNodes([{ machine: "laptop", shells: [shell("t1")] }]);
+
+    expect(outline(nodes)).toEqual(["Opened by laptop", "t1"]);
+    expect(nodes[1]).toMatchObject({ kind: "shells", host: undefined });
   });
 
   it("tells every line from every other, also the same names on two hosts", () => {

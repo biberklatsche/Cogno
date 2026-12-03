@@ -221,6 +221,29 @@ pub struct SessionInfo {
     pub profile: ShellProfile,
     pub size: TerminalSize,
     pub attached: Attached,
+    /// Set for a session another machine started here (`StartShell`).
+    #[serde(default)]
+    pub opened_by: Option<OpenedBy>,
+}
+
+/// The paired machine a session belongs to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedBy {
+    /// The id it is paired under.
+    pub machine: String,
+    /// Whether that is the machine of the client that asks.
+    pub by_you: bool,
+}
+
+/// A profile of this machine that a paired one may start a shell by.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfferedProfile {
+    pub name: String,
+    pub profile: ShellProfile,
+    /// As in `SpawnOptions`.
+    pub integration_version: String,
 }
 
 /// A shell installed on the host, offered as a profile.
@@ -311,14 +334,30 @@ pub enum Request {
         window: WindowLabel,
         stream: StreamId,
     },
-    /// Detaches the caller from a session, which goes on.
-    PtyDetach {
-        terminal_id: TerminalId,
+    /// The profiles a paired machine may start a shell by (`StartShell`); none
+    /// switches that off. In place of those offered before, and for as long
+    /// as the caller is connected.
+    OfferProfiles {
+        profiles: Vec<OfferedProfile>,
+        /// The one that is started when none is named.
+        default: Option<String>,
+    },
+    /// What the profiles offered are called.
+    ListProfiles,
+    /// Starts a shell by a profile offered here, shown by nobody: the caller
+    /// attaches to it. It belongs to the caller's machine.
+    StartShell {
+        /// The default one when `None`.
+        profile: Option<String>,
+        /// Where it starts, if that is a folder here; else where the profile
+        /// says.
+        working_dir: Option<String>,
     },
     /// Says where a session sits in the caller's Cogno, for others to see.
     PtyPlace {
         terminal_id: TerminalId,
-        /// The window the session belongs to: only that one places it.
+        /// The caller's window. Only the window or the machine the session
+        /// belongs to places it.
         window: WindowLabel,
         placement: SessionPlacement,
     },
@@ -430,7 +469,6 @@ impl Request {
         match self {
             Request::PtySpawn { options, .. } => Some(&options.terminal_id),
             Request::PtyAttach { terminal_id, .. }
-            | Request::PtyDetach { terminal_id }
             | Request::PtyPlace { terminal_id, .. }
             | Request::PtyWrite { terminal_id, .. }
             | Request::PtyLineEditorAction { terminal_id, .. }
@@ -445,6 +483,9 @@ impl Request {
             Request::WindowClosed { .. }
             | Request::ListSessions
             | Request::TerminalProcesses
+            | Request::OfferProfiles { .. }
+            | Request::ListProfiles
+            | Request::StartShell { .. }
             | Request::ListShells
             | Request::InstallShellIntegration { .. }
             | Request::AgentHook { .. }
@@ -466,7 +507,7 @@ impl Request {
     pub fn only_from_this_machine(&self) -> bool {
         match self {
             Request::PtySpawn { .. }
-            | Request::PtyPlace { .. }
+            | Request::OfferProfiles { .. }
             | Request::InstallShellIntegration { .. }
             | Request::ListShells
             | Request::AgentHook { .. }
@@ -474,7 +515,9 @@ impl Request {
             | Request::OwnPrompts { .. }
             | Request::DisownPrompts { .. } => true,
             Request::PtyAttach { .. }
-            | Request::PtyDetach { .. }
+            | Request::PtyPlace { .. }
+            | Request::ListProfiles
+            | Request::StartShell { .. }
             | Request::PtyWrite { .. }
             | Request::PtyLineEditorAction { .. }
             | Request::PtyResize { .. }
@@ -499,6 +542,7 @@ impl Request {
     pub fn may_block(&self) -> bool {
         match self {
             Request::PtySpawn { .. }
+            | Request::StartShell { .. }
             | Request::PtyAttach { .. }
             | Request::PtyKill { .. }
             | Request::PaneClosed { .. }
@@ -512,8 +556,9 @@ impl Request {
             Request::PtyWrite { .. }
             | Request::PtyResize { .. }
             | Request::PtyAck { .. }
-            | Request::PtyDetach { .. }
             | Request::PtyPlace { .. }
+            | Request::OfferProfiles { .. }
+            | Request::ListProfiles
             | Request::WindowClosed { .. }
             | Request::ListSessions
             | Request::GetSession { .. }
@@ -537,6 +582,16 @@ pub enum Response {
     /// A `PtySpawn` was not carried out: a shell already runs under its
     /// terminal id, and is left running. The client attaches to it instead.
     ShellAlreadyRuns,
+    /// A shell was started (`StartShell`): it runs under this id.
+    Started {
+        terminal_id: TerminalId,
+    },
+    /// What the offered profiles are called, in their order; none when paired
+    /// machines start no shells here.
+    Profiles {
+        names: Vec<String>,
+        default: Option<String>,
+    },
     /// The caller is attached; this is the session it is attached to.
     Attached {
         session: Box<SessionInfo>,
@@ -581,6 +636,8 @@ pub enum HostErrorCode {
     WindowClosed,
     /// The shell could not be started.
     SpawnFailed,
+    /// Paired machines start no shells here: no profiles are offered.
+    NewShellsOff,
     /// The request names something that does not exist (a line editor
     /// action, a path outside the shell integration), or holds a value this
     /// host does not know (a later client's).
