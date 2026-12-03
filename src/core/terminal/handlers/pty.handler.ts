@@ -1,4 +1,9 @@
-import { PtyChunkContract, PtyShellProfileContract, TerminalExitContract } from "@cogno/platform";
+import {
+  PtyChunkContract,
+  PtyReplayedContract,
+  PtyShellProfileContract,
+  TerminalExitContract,
+} from "@cogno/platform";
 import { TerminalId } from "@cogno/shared/domain";
 import { IDisposable } from "@cogno/shared/support";
 import { Terminal } from "@xterm/xterm";
@@ -37,6 +42,11 @@ export type PtyHandlerListener = {
   readonly onFailed?: (error: unknown, mode: PtyOpenMode) => void;
   /** The shell ended. */
   readonly onExited?: (reason: TerminalExitContract) => void;
+  /**
+   * What was played back of a shell shown here is parsed: the terminal may
+   * have its own size again.
+   */
+  readonly onReplayed?: () => void;
   /** Output arrived - before it is parsed. */
   readonly onOutput?: () => void;
 };
@@ -47,6 +57,9 @@ type PtyHandlerOptions = {
   readonly isWindowHidden?: () => boolean;
 };
 
+/** Written only for its callback, which runs between two chunks. */
+const NO_OUTPUT = new Uint8Array();
+
 export class PtyHandler implements ITerminalHandler {
   private _terminal?: Terminal;
   private _disposed = false;
@@ -56,6 +69,7 @@ export class PtyHandler implements ITerminalHandler {
   private _ackScheduled = false;
   /** Counts the starts; a start that was replaced reports nothing. */
   private _starts = 0;
+  private _replaying = false;
   private readonly _disposables: IDisposable[] = [];
   private readonly _listener: PtyHandlerListener;
   private readonly _isWindowHidden: () => boolean;
@@ -70,6 +84,15 @@ export class PtyHandler implements ITerminalHandler {
     this._isWindowHidden = _options.isWindowHidden ?? (() => document.visibilityState === "hidden");
   }
 
+  /**
+   * Whether what a shell wrote earlier is played back. The terminal has the
+   * sizes it was written for then, not its pane's, and nothing it says goes
+   * to the shell: what a program asked back then was answered back then.
+   */
+  get isReplaying(): boolean {
+    return this._replaying;
+  }
+
   dispose(): void {
     this._disposed = true;
     for (const disposable of this._disposables) disposable.dispose();
@@ -80,7 +103,9 @@ export class PtyHandler implements ITerminalHandler {
     // Once, before the first start: what the shell does from its first
     // moment on - a takeover that crosses the attach included - is heard.
     this._disposables.push(
-      terminal.onData((data) => this._pty.write(data)),
+      terminal.onData((data) => {
+        if (!this._replaying) this._pty.write(data);
+      }),
       this._pty.onExit((event) => this._listener.onExited?.(event.reason)),
       this._pty.onTakenOver((by) => this._listener.onTakenOver?.(by)),
       this._pty.onHandedBack(() => this._listener.onHandedBack?.()),
@@ -105,6 +130,7 @@ export class PtyHandler implements ITerminalHandler {
     this._lastParsedSeq = -1;
     this._lastAckedSeq = -1;
     this._unparsedBytes = 0;
+    this._replaying = mode === "attach";
     const onData = (chunk: PtyChunkContract) => this.onPtyChunk(terminal, chunk, start);
     try {
       if (mode === "attach") {
@@ -118,7 +144,9 @@ export class PtyHandler implements ITerminalHandler {
         );
       }
     } catch (error) {
-      if (this.isCurrent(start)) this._listener.onFailed?.(error, mode);
+      if (!this.isCurrent(start)) return;
+      this.endReplay();
+      this._listener.onFailed?.(error, mode);
       return;
     }
     // Taken over or ended while it opened: the listener heard that instead.
@@ -140,14 +168,34 @@ export class PtyHandler implements ITerminalHandler {
     this._listener.onOutput?.();
     const bytes = chunk.data.byteLength;
     this._unparsedBytes += bytes;
+    if (chunk.replayed) this.takeSize(terminal, chunk.replayed, start);
     terminal.write(chunk.data, () => {
       if (start !== this._starts) return;
       this._unparsedBytes -= bytes;
+      // Before the ack: the host hears the pane's size first, and then asks
+      // the program to draw again. Output of now means that it is over too.
+      if (chunk.replayed?.last !== false) this.endReplay();
       this.parsed(chunk.seq);
     });
     if (this._isWindowHidden() && this._unparsedBytes <= HIDDEN_UNPARSED_BUDGET_BYTES) {
       this.parsed(chunk.seq);
     }
+  }
+
+  /** Gives the terminal the chunk's size once everything before it is parsed. */
+  private takeSize(terminal: Terminal, { size }: PtyReplayedContract, start: number): void {
+    terminal.write(NO_OUTPUT, () => {
+      if (start !== this._starts || this._disposed) return;
+      if (terminal.cols !== size.cols || terminal.rows !== size.rows) {
+        terminal.resize(size.cols, size.rows);
+      }
+    });
+  }
+
+  private endReplay(): void {
+    if (!this._replaying) return;
+    this._replaying = false;
+    this._listener.onReplayed?.();
   }
 
   /**

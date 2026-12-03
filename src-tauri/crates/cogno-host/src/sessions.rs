@@ -337,17 +337,10 @@ impl Sessions {
                 ));
             }
             let session = table.get(terminal_id)?;
-            let attached = session
+            session
                 .shared
                 .attach(terminal_id, Attachment::new(client, owner.window, stream))
-                .ok_or_else(|| HostError::session_not_found(terminal_id))?;
-            if attached.in_alternate_screen {
-                // After the replay: what the program draws comes behind it.
-                if let Err(error) = session.shell.ask_for_redraw(attached.info.size) {
-                    log::debug!(target: "pty", "terminal_id={terminal_id}: {error}");
-                }
-            }
-            attached
+                .ok_or_else(|| HostError::session_not_found(terminal_id))?
         };
         if let Some(previous) = attached.previous {
             previous.end();
@@ -516,14 +509,22 @@ impl Sessions {
     /// The client's acknowledgement that it has taken in every piece of
     /// output up to and including `seq`. Acks for sessions that already
     /// ended are expected (output was still on its way) and accepted.
+    /// The client has taken in output `seq` of `stream`. With that all that
+    /// was played back to it: the program in the foreground is asked to draw
+    /// again, behind the replay and for the size the client has by now.
     pub fn acknowledge(&self, client: ClientId, terminal_id: &str, stream: StreamId, seq: u32) {
         let shared = self
             .table()
             .live
             .get(terminal_id)
             .map(|session| session.shared.clone());
-        if let Some(shared) = shared {
-            shared.acknowledge(client, stream, seq);
+        let Some(size) = shared.and_then(|shared| shared.acknowledge(client, stream, seq)) else {
+            return;
+        };
+        if let Some(session) = self.table().live.get(terminal_id) {
+            if let Err(error) = session.shell.ask_for_redraw(size) {
+                log::debug!(target: "pty", "terminal_id={terminal_id}: {error}");
+            }
         }
     }
 

@@ -454,6 +454,10 @@ export class SessionHost {
         // plays it back with the output it kept. A new one makes it now.
         if (mode === "spawn") this.watchForHandshake(spawnProfile);
       },
+      onReplayed: () => {
+        // Off screen there is no size to have: the next attach gives it.
+        if (this.display === "attached") this.resizeHandler?.resizeAfterHold();
+      },
       onTakenOver: (by) => {
         this.stopWatchingForHandshake();
         this.setRuntime({ status: "takenOver", takenBy: by });
@@ -632,7 +636,12 @@ export class SessionHost {
     this.renderer.open(element, this.configService.config.font?.enable_ligatures ?? false);
     // xterm has a textarea only now; native focus and blur are reported from here on.
     this.focusHandler?.watchTextarea();
-    this.resizeHandler = new ResizeHandler(this.pty, element, this.machine);
+    this.resizeHandler = new ResizeHandler(
+      this.pty,
+      element,
+      this.machine,
+      () => this.ptyHandler?.isReplaying ?? false,
+    );
     this.disposables.push(this.renderer.register(this.resizeHandler));
     this.disposables.push(this.renderer.register(new MouseHandler(element, this.machine)));
     this.disposables.push(

@@ -1400,6 +1400,42 @@ mod tests {
         host.shut_down_all();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_program_draws_again_once_the_client_has_taken_in_the_replay() {
+        let (office, at_the_office) = client(1);
+        let (laptop, on_the_laptop) = client(2);
+        let host = host();
+        for client in [&office, &laptop] {
+            host.client_came(client);
+        }
+        // Not full-screen: an agent that draws in place.
+        let draws = "trap 'echo drawn' WINCH; echo ready; while :; do sleep 0.1; done";
+        host.handle(&office, spawn_request("t1", 1, draws)).unwrap();
+        wait_until("the program runs", || {
+            at_the_office.output_of(1).contains("ready")
+        });
+        host.handle(&laptop, attach_request("t1", 5)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!on_the_laptop.output_of(5).contains("drawn"));
+
+        let ack = |seq| Request::PtyAck {
+            terminal_id: "t1".to_string(),
+            stream: StreamId(5),
+            seq,
+        };
+        host.handle(&laptop, ack(0)).unwrap();
+
+        wait_until("it drew again", || {
+            on_the_laptop.output_of(5).contains("drawn")
+        });
+        // Asked once, not with every acknowledgement.
+        host.handle(&laptop, ack(1)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(on_the_laptop.output_of(5).matches("drawn").count(), 1);
+        host.shut_down_all();
+    }
+
     #[test]
     fn hooks_held_for_a_replay_come_before_a_newer_one() {
         let (office, at_the_office) = client(1);

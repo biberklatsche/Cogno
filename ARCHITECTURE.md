@@ -1232,18 +1232,34 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
 - **Andocken** (`PtyAttach`) spielt zuerst den Behalt ab, dann kommt, was die
   Shell schreibt. Der Host ist dabei kein Terminal-Emulator. Er liest im
   Strom nur die Sequenzen mit, die einen Modus schalten (Alt-Screen, Maus,
-  Bracketed Paste, Cursor, Tastaturmodi), und nennt die eingeschalteten nach
-  dem Abspielen, auch wenn ihre Einschalt-Sequenz längst aus dem Behalt
+  Bracketed Paste, Cursor, Tastaturmodi, Umbruch, Scrollbereich), und nennt,
+  was gilt: die Modi nach dem Abspielen, den Scrollbereich davor (er setzt den
+  Cursor), auch wenn ihre Einschalt-Sequenz längst aus dem Behalt
   gefallen ist. Ein Reset (`ESC c`) setzt alle zurück, ein Soft-Reset
   (`CSI ! p`) die, die er auch im Terminal zurücksetzt. Prompt-Marker, cwd
   und Kommando-Grenzen entstehen im Frontend beim Abspielen von selbst neu;
   das Sitzungsmodell bleibt dort.
+- **Abgespielt wird in der Größe, für die geschrieben wurde.** Der Behalt führt
+  mit, ab welcher Stelle welche Größe galt. Das Abspielen besteht aus Stücken,
+  die ihre Größe nennen und als abgespielt gekennzeichnet sind (`Replayed`);
+  beides reist mit den Bytes, nicht als Ereignis daneben, denn nur so stimmt
+  die Reihenfolge. Das Terminal nimmt vor jedem Stück dessen Größe an und erst
+  nach dem letzten die seines Panes; bis dahin meldet es keine. Ein Programm,
+  das im normalen Bildschirm mit Cursorsprüngen neu zeichnet, stünde sonst
+  nach einem anderen Umbruch mehrfach da.
+- **Beim Abspielen antwortet das Terminal nicht.** Was ein Programm damals
+  fragte (Cursorposition, Terminalart), ist beantwortet; eine zweite Antwort
+  käme als Eingabe in der Shell an. Was der Nutzer währenddessen tippt, geht
+  ebenso nirgends hin.
 - **Der Alt-Screen wird nicht behalten.** Was ein Vollbildprogramm gezeichnet
   hat, galt der alten Größe, und ein Terminal führt davon auch keinen
-  Verlauf. Ein andockender Client wird nur in den Alt-Screen gesetzt, und der
-  Host bittet das Programm, neu zu zeichnen (`ask_for_redraw`: unter Unix
+  Verlauf. Ein andockender Client wird nur in den Alt-Screen gesetzt.
+- **Nach jedem Andocken bittet der Host das Vordergrundprogramm, neu zu
+  zeichnen**, nicht nur im Alt-Screen (`ask_for_redraw`: unter Unix
   `SIGWINCH` an die Vordergrund-Prozessgruppe, unter Windows eine Größe hin
-  und zurück) – eine gleich gebliebene Größe allein meldet kein System.
+  und zurück – eine gleich gebliebene Größe allein meldet kein System). Das
+  geschieht mit der Quittung des letzten abgespielten Stücks: Da hat der
+  Client den Behalt verarbeitet und seine Größe gemeldet.
 - **Ein Client je Sitzung.** Dockt ein zweiter an, endet der Strom des ersten
   und er bekommt `PtyTakenOver` mit dem Namen des neuen (unten). `PtyDetach`
   hängt den Client ab, die Sitzung läuft weiter. Eine Sitzung endet nie mit
@@ -1380,7 +1396,8 @@ Beenden von Cogno überleben, sind nicht geplant (8).
   Eine `Request` (mit ID) bekommt eine Antwort mit derselben ID; ein `Post`
   (Getipptes, Größe, Platz, Quittungen) bekommt keine. Ereignisse sind JSON;
   die Ausgabe einer Sitzung ist ein eigener, binärer Frame (Stream, Nummer,
-  Bytes eines ganzen Lesevorgangs). Erst die App schneidet sie für die
+  Bytes eines ganzen Lesevorgangs); ein abgespielter nennt zusätzlich seine
+  Größe und ob er der letzte ist. Erst die App schneidet sie für die
   Webview in Stücke unter 1 KiB (`hosts/webview.rs`, die Begründung steht
   dort) und übersetzt deren Quittungen zurück in die Nummern des Hosts.
 - **Endet der Strom eines Clients, ist dieser Client weg** — was er geliehen

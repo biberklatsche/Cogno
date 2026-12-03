@@ -15,7 +15,7 @@ use std::io::{self, Read, Write};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::{Event, HostError, HostErrorCode, Reply, Request, StreamId};
+use crate::protocol::{Event, HostError, HostErrorCode, Reply, Request, StreamId, TerminalSize};
 
 /// The newest version of this protocol this build speaks.
 ///
@@ -39,11 +39,16 @@ pub(crate) const PREAMBLE: &[u8] = b"\x02COGNO-HOST\x03";
 const FRAME_HEADER_LEN: usize = 4 + 1;
 const KIND_MESSAGE: u8 = 1;
 const KIND_OUTPUT: u8 = 2;
+/// Output that is played back.
+const KIND_REPLAY: u8 = 3;
 /// Far above any real frame: a length beyond it is a broken stream.
 const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
 /// An output frame's body: stream id (u64), sequence number (u32), bytes.
 const STREAM_ID_LEN: usize = 8;
 const SEQ_LEN: usize = 4;
+/// What a replay frame says before its bytes, behind the sequence number:
+/// columns (u16), rows (u16) and whether it is the last (u8).
+const REPLAYED_LEN: usize = 5;
 
 /// What a host says first: the versions it speaks and the system it runs on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +91,18 @@ pub struct Output {
     /// Counts the pieces of one stream; the client acknowledges by it.
     pub seq: u32,
     pub bytes: Vec<u8>,
+    /// Set for what was kept and is played back; with the bytes, so that it
+    /// cannot come out of their order.
+    pub replayed: Option<Replayed>,
+}
+
+/// What a piece that is played back says of itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Replayed {
+    /// The size the terminal had when it was written.
+    pub size: TerminalSize,
+    /// What comes behind it is written now.
+    pub last: bool,
 }
 
 /// What comes from the host.
@@ -408,11 +425,25 @@ pub fn read_client_message(reader: &mut impl Read) -> io::Result<Option<ClientFr
 
 pub fn write_host_message(writer: &mut impl Write, message: HostMessage) -> io::Result<()> {
     match message {
-        HostMessage::Output(Output { stream, seq, bytes }) => write_frame(
-            writer,
-            KIND_OUTPUT,
-            &[&stream.0.to_le_bytes(), &seq.to_le_bytes(), &bytes],
-        ),
+        HostMessage::Output(output) => {
+            let stream = output.stream.0.to_le_bytes();
+            let seq = output.seq.to_le_bytes();
+            match output.replayed {
+                None => write_frame(writer, KIND_OUTPUT, &[&stream, &seq, &output.bytes]),
+                Some(replayed) => write_frame(
+                    writer,
+                    KIND_REPLAY,
+                    &[
+                        &stream,
+                        &seq,
+                        &replayed.size.cols.to_le_bytes(),
+                        &replayed.size.rows.to_le_bytes(),
+                        &[u8::from(replayed.last)],
+                        &output.bytes,
+                    ],
+                ),
+            }
+        }
         HostMessage::Hello(hello) => write_json(writer, &HostJson::Hello(hello)),
         HostMessage::Reply { id, reply } => write_json(writer, &HostJson::Reply { id, reply }),
         HostMessage::Event(event) => write_json(writer, &HostJson::Event { event }),
@@ -446,15 +477,17 @@ pub fn read_host_message(reader: &mut impl Read) -> io::Result<Option<HostMessag
                     }
                 },
             },
-            Some((KIND_OUTPUT, body)) => HostMessage::Output(parse_output(body)?),
+            Some((KIND_OUTPUT, body)) => HostMessage::Output(parse_output(body, false)?),
+            Some((KIND_REPLAY, body)) => HostMessage::Output(parse_output(body, true)?),
             Some(_) => continue,
         };
         return Ok(Some(message));
     }
 }
 
-fn parse_output(mut body: Vec<u8>) -> io::Result<Output> {
-    if body.len() < STREAM_ID_LEN + SEQ_LEN {
+fn parse_output(mut body: Vec<u8>, replayed: bool) -> io::Result<Output> {
+    let header = STREAM_ID_LEN + SEQ_LEN + if replayed { REPLAYED_LEN } else { 0 };
+    if body.len() < header {
         return Err(invalid("an output frame without its header"));
     }
     let stream = u64::from_le_bytes(body[..STREAM_ID_LEN].try_into().expect("eight bytes"));
@@ -463,12 +496,23 @@ fn parse_output(mut body: Vec<u8>) -> io::Result<Output> {
             .try_into()
             .expect("four bytes"),
     );
+    let replayed = replayed.then(|| {
+        let said = &body[STREAM_ID_LEN + SEQ_LEN..header];
+        Replayed {
+            size: TerminalSize {
+                cols: u16::from_le_bytes([said[0], said[1]]),
+                rows: u16::from_le_bytes([said[2], said[3]]),
+            },
+            last: said[4] != 0,
+        }
+    });
     // In place: the output itself is not copied again.
-    body.drain(..STREAM_ID_LEN + SEQ_LEN);
+    body.drain(..header);
     Ok(Output {
         stream: StreamId(stream),
         seq,
         bytes: body,
+        replayed,
     })
 }
 
@@ -529,6 +573,29 @@ mod tests {
     }
 
     #[test]
+    fn what_is_played_back_travels_with_its_size() {
+        let output = Output {
+            stream: StreamId(3),
+            seq: 9,
+            bytes: b"$ ls".to_vec(),
+            replayed: Some(Replayed {
+                size: TerminalSize {
+                    cols: 300,
+                    rows: 24,
+                },
+                last: true,
+            }),
+        };
+        let mut bytes = Vec::new();
+        write_host_message(&mut bytes, HostMessage::Output(output.clone())).unwrap();
+
+        let read = read_host_message(&mut bytes.as_slice()).unwrap();
+        assert!(matches!(read, Some(HostMessage::Output(read)) if read == output));
+        // Cut off inside what it says of itself.
+        assert!(parse_output(vec![0; STREAM_ID_LEN + SEQ_LEN], true).is_err());
+    }
+
+    #[test]
     fn a_sessions_output_travels_as_bytes_and_everything_else_as_messages() {
         let output: Vec<u8> = (0..=255).collect();
         let mut bytes = Vec::new();
@@ -538,6 +605,7 @@ mod tests {
                 stream: StreamId(3),
                 seq: 9,
                 bytes: output.clone(),
+                replayed: None,
             }),
         )
         .unwrap();
@@ -565,7 +633,7 @@ mod tests {
         let mut reader = bytes.as_slice();
         assert!(matches!(
             read_host_message(&mut reader).unwrap(),
-            Some(HostMessage::Output(Output { stream: StreamId(3), seq: 9, bytes })) if bytes == output
+            Some(HostMessage::Output(Output { stream: StreamId(3), seq: 9, bytes, replayed: None })) if bytes == output
         ));
         assert!(matches!(
             read_host_message(&mut reader).unwrap(),

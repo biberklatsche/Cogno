@@ -32,12 +32,12 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
   getCurrentWebviewWindow: () => thisWindow,
 }));
 
-/** Frames a chunk the way the Rust reader thread does: u32 LE seq + payload. */
+/** Frames a chunk the way the app does: u32 LE seq, its kind (live) and the payload. */
 function frame(seq: number, text: string): ArrayBuffer {
   const payload = new TextEncoder().encode(text);
-  const buffer = new ArrayBuffer(4 + payload.byteLength);
+  const buffer = new ArrayBuffer(5 + payload.byteLength);
   new DataView(buffer).setUint32(0, seq, true);
-  new Uint8Array(buffer, 4).set(payload);
+  new Uint8Array(buffer, 5).set(payload);
   return buffer;
 }
 
@@ -80,6 +80,23 @@ describe("PtyDataChannel", () => {
     deliver({ message: frame(1, "b"), index: 1 });
     expect(texts()).toEqual(["a", "b"]);
     expect(received.map((chunk) => chunk.seq)).toEqual([0, 1]);
+  });
+
+  it("reads the size of a chunk that is played back, and whether it is the last", () => {
+    // As `hosts/webview.rs` frames it: 300 columns, 24 rows.
+    const chunk = (seq: number, kind: number) =>
+      new Uint8Array([seq, 0, 0, 0, kind, 44, 1, 24, 0, 104, 105]).buffer;
+    deliver({ message: chunk(0, 1), index: 0 });
+    deliver({ message: chunk(1, 2), index: 1 });
+    // Cut short inside what it says of itself.
+    deliver({ message: new Uint8Array([2, 0, 0, 0, 1, 44]).buffer, index: 2 });
+
+    const size = { cols: 300, rows: 24 };
+    expect(received.map((chunk) => chunk.replayed)).toEqual([
+      { size, last: false },
+      { size, last: true },
+    ]);
+    expect(new TextDecoder().decode(received[0].data)).toBe("hi");
   });
 
   it("should hold back chunks that arrive ahead of a missing one", () => {
