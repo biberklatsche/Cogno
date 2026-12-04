@@ -139,18 +139,6 @@ describe("hostNodes", () => {
     ]);
   });
 
-  it("says of a machine that it does not share its agents", () => {
-    const shells = new Map<string, HostShells>([["office", { status: "loaded", shells: [] }]]);
-    const tree = (agentsShared: boolean | undefined) =>
-      outline(hostNodes([{ ...host("office", "connected"), agentsShared }], shells));
-
-    expect(tree(false)).toEqual([
-      ["office", ["(No shells are running.)", "(Agents are not shared (remote.share_agents))"]],
-    ]);
-    expect(tree(true)).toEqual([["office", ["(No shells are running.)"]]]);
-    expect(tree(undefined)).toEqual([["office", ["(No shells are running.)"]]]);
-  });
-
   it("shows what paired machines opened on this one", () => {
     const nodes = openedHereNodes([{ machine: "laptop", shells: [shell("t1")] }]);
 

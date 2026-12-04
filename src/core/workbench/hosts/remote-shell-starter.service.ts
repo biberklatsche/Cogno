@@ -3,7 +3,7 @@ import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { SplitDirection } from "@cogno/core/workbench/grid-list/+model/model";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
-import { isHostError, toHostError } from "@cogno/platform";
+import { toHostError } from "@cogno/platform";
 import { Hosts } from "@cogno/platform/hosts";
 import { TerminalId } from "@cogno/shared/domain";
 import { PairingService } from "./pairing.service";
@@ -26,10 +26,13 @@ export class RemoteShellStarter {
     private readonly bus: AppBus,
   ) {}
 
-  /** Opens a shell on `host` in a new tab; connects to it first. Rejects with words for the user. */
+  /**
+   * Opens a shell on `host` in a new tab; connects to it first. Rejects with
+   * a `HostError`: `newShellsOff` when that machine lets nobody.
+   */
   async open(host: string, profile?: string): Promise<void> {
     await this.remoteHosts.connect(host);
-    const terminalId = await this.start(host, { profile });
+    const terminalId = await this.hosts.startShell(host, { profile });
     await this.opener.showOf(host, [terminalId]);
   }
 
@@ -44,7 +47,7 @@ export class RemoteShellStarter {
     if (host === undefined) return;
     try {
       const workingDir = this.sessions.get(terminalId)?.host.state.cwd || undefined;
-      const started = await this.start(host, { workingDir });
+      const started = await this.hosts.startShell(host, { workingDir });
       if (this.gridList.isPaneInActiveTab(terminalId)) {
         this.gridList.split(terminalId, direction, side, { terminalId: started, host });
       } else {
@@ -61,19 +64,6 @@ export class RemoteShellStarter {
           timestamp: new Date(),
         },
       });
-    }
-  }
-
-  private async start(
-    host: string,
-    start: { profile?: string; workingDir?: string },
-  ): Promise<TerminalId> {
-    try {
-      return await this.hosts.startShell(host, start);
-    } catch (error) {
-      if (!isHostError(error, "newShellsOff")) throw error;
-      const name = this.pairing.labelOf(host);
-      throw new Error(`New shells are off on ${name} (remote.new_shells)`);
     }
   }
 }

@@ -1523,17 +1523,18 @@ er etwas sagen könnte:
   Verarbeiten geht der Client durch jedes Kommando, das damals endete, und
   ein Hook davor endete mit ihnen. Ohne Terminal geht ein Hook an
   alle, die folgen.
-- **Ein anderer Rechner folgt nur, solange dieser es erlaubt** (`ShareAgents`,
-  nur von diesem Rechner; die App setzt es nach `remote.share_agents`, sonst
-  aus). Ist es aus, bekommt er nur die Hooks der Sitzungen, die er zeigt. Jede
-  Änderung sagt der Host den Folgenden (`AgentsShared`), samt Nachspielen beim
-  Einschalten.
-- **Der Host sagt, wann ein Agent fort ist** (`AgentGone`). Für Sitzungen mit
+- **Ein anderer Rechner folgt nur, solange dieser es erlaubt** (`ShareHooks`,
+  nur von diesem Rechner; sonst aus). Wer es setzt, ist ein Feature über
+  `HookSharingPort`: Core kennt die Hooks, nicht was sie sagen. Ist es aus,
+  bekommt er nur die Hooks der Sitzungen, die er zeigt. Jede Änderung sagt
+  der Host den Folgenden (`HooksShared`), samt Nachspielen beim Einschalten.
+- **Der Host sagt, wann ein Programm fort ist** (`ProgramGone`), das Hooks
+  gab. Für Sitzungen mit
   behaltenen Hooks prüft er alle drei Sekunden, ob die Shell wieder im
   Vordergrund ist (Unix: ihre eigene Prozessgruppe; Windows: nichts läuft
   unter ihr), und verwirft dann auch die Hooks. Unter Unix nur, wenn bei einem Hook ein anderes Programm vorn
-  war: Ein Agent an Stelle der Shell (`exec`) endet mit der Sitzung. Wer zu diesem Agenten später
-  kommt, bekommt keinen alten Stand.
+  war: Ein Programm an Stelle der Shell (`exec`) endet mit der Sitzung. Wer zu
+  diesem Programm später kommt, bekommt keinen alten Stand.
 - **Fragen mit Antwort** (`Request::Ask`, `Event::Asked`, `Request::Answer`):
   Der Host liest nur den Empfänger (`Addressee`): `Terminal` geht an den
   Client, der das Terminal zeigt, `TerminalOwner` an den, dem die Sitzung
@@ -1583,7 +1584,7 @@ Die Zuständigkeiten:
 
 - **`platform/hosts.ts`:** verbinden, auflegen, Sitzungen eines Hosts
   auflisten, eine erfragen und beenden, Profile anbieten, die eines Hosts auflisten und
-  danach eine Shell starten, Agenten freigeben, Hooks nachholen,
+  danach eine Shell starten, Hooks teilen und nachholen,
   Shell-Integration ablegen, den Verbindungsstand erfragen und von seinen
   Änderungen hören. **`platform/pairing.ts`:** was 2.7.3 beschreibt.
 - **Workbench (`core/workbench/hosts/`):** Alles zu Hosts, dem dieses
@@ -1617,7 +1618,9 @@ Die Zuständigkeiten:
   Auflegen, die Shells der verbundenen Remotes als Strom (`shells$`, geordnet
   wie dort), die Profile eines Remotes, und was mit einer Shell geht: hier
   zeigen (zum Pane gehen, zurückholen oder einen Tab öffnen), eine neue öffnen,
-  beenden. Dazu die Shells, die ein anderer Rechner hier geöffnet hat. Wer
+  beenden (die Ablehnung `newShellsOff` in Worte zu fassen, ist des
+  Features). Die Shells, die ein anderer Rechner hier geöffnet hat, gibt
+  `OpenedHerePort`: zeigen, beenden. Wer
   eine Shell zeigt, löst die App für das Fenster auf: Der Host kennt nur die
   App (`thisClient`), sie kennt ihre Fenster und sagt zu jeder Sitzung, ob
   das fragende sie zeigt (`shownInThisWindow`) - auch gleich nach dem
@@ -1895,8 +1898,13 @@ nach einem Fokuswechsel nicht in das falsche Terminal schreiben.
 **Übergreifende Features** bekommen `TerminalMonitorPort` (Aktivität, Ende und
 cwd je Terminal; er und `TerminalPlacementPort` kennen auch die Terminals
 verbundener Rechner, die hier nicht offen sind, und der Platz nennt dann den
-Rechner), `TerminalStatusPort` (was der Status jedes Terminals zeigt; das
-Remote-Panel zeigt ihn, ohne die Agenten zu kennen), `TerminalNavigator.navigateToTerminal(id)` (Workspace,
+Rechner; `programGone$` sagt, wann ein Programm mit Hooks fort ist, `hasPane`,
+ob ein Pane hier das Terminal hat), `TerminalStatusPort` (was der Status jedes
+Terminals zeigt, mit seiner Priorität; das Remote-Panel zeigt den wichtigsten,
+ohne die Agenten zu kennen), `HookSharingPort` (ob gekoppelte Rechner den
+Hooks hier folgen, und welche verbundenen ihre nicht teilen; das
+Coding-Agents-Feature setzt es nach `feature.coding_agents.share` und sagt in
+seiner Anzeige, welcher Rechner seine Agenten nicht teilt), `TerminalNavigator.navigateToTerminal(id)` (Workspace,
 Tab und Fokus auf ein Terminal bringen), `TerminalNavigator.openTabAt(cwd, id)`
 (neuer Tab in einem Ordner, mit der Shell, auf dem Rechner und im Workspace dieses Terminals;
 Konsument: das Git-Panel, das einen Tab in einem Worktree öffnet) und als

@@ -12,12 +12,6 @@ import { RemotePanelService } from "./remote-panel.service";
 /** What the action buttons of the line said. */
 type RowAction = "copy" | "edit" | "delete";
 
-/** An agent before a command; of agents the one that failed or asks. */
-function urgency({ motif, mood }: StatusIndicator): number {
-  const moods = ["calm", "busy", "asking", "failed"];
-  return motif === "face" ? 10 + moods.indexOf(mood) : moods.indexOf(mood);
-}
-
 /** A tab of a remote in the panel's tree, or a shell of it: a click shows it in this window. */
 @Component({
   selector: "app-remote-shell-row",
@@ -155,9 +149,9 @@ export class RemoteShellRowComponent {
 
   /** What goes on in the shells; of several, what needs the user most. */
   protected indicator(): StatusIndicator | undefined {
-    const indicators = this.panel.indicators();
-    const shown = this.shells.flatMap(({ terminalId }) => indicators.get(terminalId) ?? []);
-    return shown.sort((a, b) => urgency(b) - urgency(a))[0];
+    const statuses = this.panel.statuses();
+    const shown = this.shells.flatMap(({ terminalId }) => statuses.get(terminalId) ?? []);
+    return shown.sort((a, b) => b.priority - a.priority)[0]?.indicator;
   }
 
   protected elsewhere(): RemoteShell | undefined {

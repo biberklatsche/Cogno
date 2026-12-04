@@ -5,6 +5,7 @@ import type {
   RemoteShell,
   RemoteShellsPort,
 } from "@cogno/core/api/remote-shells-port";
+import { HostError } from "@cogno/platform";
 import { BehaviorSubject, Observable } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RemotePanelService } from "./remote-panel.service";
@@ -31,8 +32,6 @@ describe("RemotePanelService", () => {
       | "end"
       | "open"
       | "profiles"
-      | "showOpenedHere"
-      | "endOpenedHere"
       | "connect"
       | "disconnect"
       | "renameHost"
@@ -50,8 +49,6 @@ describe("RemotePanelService", () => {
       end: vi.fn().mockResolvedValue(undefined),
       open: vi.fn().mockResolvedValue(undefined),
       profiles: vi.fn().mockResolvedValue(["zsh"]),
-      showOpenedHere: vi.fn().mockResolvedValue(undefined),
-      endOpenedHere: vi.fn().mockResolvedValue(undefined),
       connect: vi.fn().mockResolvedValue(undefined),
       disconnect: vi.fn().mockResolvedValue(undefined),
       renameHost: vi.fn().mockResolvedValue(undefined),
@@ -65,9 +62,10 @@ describe("RemotePanelService", () => {
       return () => lookers--;
     });
     service = new RemotePanelService(
-      { hosts$, shells$, openedHere$, ...port } as unknown as RemoteShellsPort,
+      { hosts$, shells$, ...port } as unknown as RemoteShellsPort,
+      { openedHere$ } as never,
       { dispatch } as never,
-      { indicators$: new BehaviorSubject(new Map()) } as never,
+      { statuses$: new BehaviorSubject(new Map()) } as never,
       { onDestroy: vi.fn() } as unknown as DestroyRef,
     );
   });
@@ -99,9 +97,13 @@ describe("RemotePanelService", () => {
     await service.openShell("office", "zsh");
     expect(port.open).toHaveBeenCalledWith("office", "zsh");
 
-    port.open.mockRejectedValue(new Error("New shells are off on office (remote.new_shells)"));
+    port.open.mockRejectedValue(
+      new HostError("newShellsOff", "This machine lets others open none"),
+    );
     await service.openShell("office");
-    expect(service.failure()).toBe("New shells are off on office (remote.new_shells)");
+    expect(service.failure()).toBe(
+      "New shells are off on office. Switch on remote.new_shells there.",
+    );
   });
 
   it("knows the profiles of a connected machine, and waits for them only so long", async () => {

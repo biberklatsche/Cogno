@@ -59,7 +59,7 @@ pub const HOST_CONNECTIONS_CHANGED_EVENT: &str = "host-connections-changed";
 /// the host's id, none for this machine's.
 const HOST_SESSIONS_CHANGED_EVENT: &str = "host-sessions-changed";
 /// To every window: the agent of a terminal is gone.
-const AGENT_GONE_EVENT: &str = "agent-gone";
+const PROGRAM_GONE_EVENT: &str = "program-gone";
 
 fn terminal_event(name: &str, terminal_id: &str) -> String {
     format!("{name}:{terminal_id}")
@@ -98,7 +98,7 @@ struct ExitPayload {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct AgentGonePayload {
+struct ProgramGonePayload {
     terminal_id: String,
     /// None for this machine's host.
     host: Option<String>,
@@ -251,7 +251,7 @@ pub struct WebviewEvents {
 pub(super) enum HookWindow {
     /// The one with the terminal's pane.
     One(WindowLabel),
-    /// Every window: of another machine they all follow the agents.
+    /// Every window: of another machine they all follow the hooks.
     All,
     /// It names no terminal: the last focused window places it.
     LastFocused,
@@ -313,12 +313,12 @@ fn terminal_of(event: &Event) -> Option<&str> {
         Event::PtyExit { terminal_id, .. }
         | Event::PtyHandedBack { terminal_id, .. }
         | Event::PtyTakenOver { terminal_id, .. }
-        | Event::AgentGone { terminal_id } => Some(terminal_id),
+        | Event::ProgramGone { terminal_id } => Some(terminal_id),
         Event::AgentHook { hook, .. } => hook.terminal_id.as_deref(),
         // Streams and questions are judged where they are taken.
         Event::PtyStreamEnded { .. }
         | Event::SessionsChanged
-        | Event::AgentsShared { .. }
+        | Event::HooksShared { .. }
         | Event::Asked { .. }
         | Event::Unknown => None,
     }
@@ -407,18 +407,18 @@ impl WebviewEvents {
                     HookWindow::None => {}
                 }
             }
-            Event::AgentGone { terminal_id } => {
-                let gone = AgentGonePayload {
+            Event::ProgramGone { terminal_id } => {
+                let gone = ProgramGonePayload {
                     terminal_id,
                     host: host.map(str::to_string),
                 };
-                let _ = self.app.emit(AGENT_GONE_EVENT, gone);
+                let _ = self.app.emit(PROGRAM_GONE_EVENT, gone);
             }
-            Event::AgentsShared { shared } => {
+            Event::HooksShared { shared } => {
                 if let Some(host) = host {
                     self.app
                         .state::<super::HostState>()
-                        .agents_shared(host, shared);
+                        .hooks_shared(host, shared);
                 }
             }
             Event::Asked {

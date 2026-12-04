@@ -1,5 +1,5 @@
 import type { RemoteShell } from "@cogno/core/api/remote-shells-port";
-import type { StatusIndicator } from "@cogno/shared/ui";
+import type { TerminalStatus } from "@cogno/core/api/terminal-status-port";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RemotePanelService } from "./remote-panel.service";
 import { RemoteShellRowComponent } from "./remote-shell-row.component";
@@ -30,9 +30,9 @@ class TestableRemoteShellRow extends RemoteShellRowComponent {
 }
 
 describe("RemoteShellRowComponent", () => {
-  let indicators: Map<string, StatusIndicator>;
+  let statuses: Map<string, TerminalStatus>;
   let panel: {
-    indicators: () => ReadonlyMap<string, StatusIndicator>;
+    statuses: () => ReadonlyMap<string, TerminalStatus>;
     end: ReturnType<typeof vi.fn>;
     endOpenedHere: ReturnType<typeof vi.fn>;
     show: ReturnType<typeof vi.fn>;
@@ -46,9 +46,9 @@ describe("RemoteShellRowComponent", () => {
   }
 
   beforeEach(() => {
-    indicators = new Map();
+    statuses = new Map();
     panel = {
-      indicators: () => indicators,
+      statuses: () => statuses,
       end: vi.fn().mockResolvedValue(undefined),
       endOpenedHere: vi.fn().mockResolvedValue(undefined),
       show: vi.fn().mockResolvedValue(undefined),
@@ -107,11 +107,11 @@ describe("RemoteShellRowComponent", () => {
     showing({ terminalId: "t1", shown: "nowhere" }, { terminalId: "t2", shown: "nowhere" });
     expect(component.indicator()).toBeUndefined();
 
-    indicators.set("t1", { motif: "equalizer", mood: "busy" });
+    statuses.set("t1", { indicator: { motif: "equalizer", mood: "busy" }, priority: 2 });
     expect(component.indicator()).toEqual({ motif: "equalizer", mood: "busy" });
-    indicators.set("t2", { motif: "face", mood: "calm" });
+    statuses.set("t2", { indicator: { motif: "face", mood: "calm" }, priority: 25 });
     expect(component.indicator()).toEqual({ motif: "face", mood: "calm" });
-    indicators.set("t1", { motif: "face", mood: "asking" });
+    statuses.set("t1", { indicator: { motif: "face", mood: "asking" }, priority: 75 });
     expect(component.indicator()).toEqual({ motif: "face", mood: "asking" });
   });
 

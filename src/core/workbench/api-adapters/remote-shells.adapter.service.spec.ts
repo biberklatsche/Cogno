@@ -25,7 +25,6 @@ describe("RemoteShellsAdapterService", () => {
   let showOf: ReturnType<typeof vi.fn>;
   let showHere: ReturnType<typeof vi.fn>;
   let open: ReturnType<typeof vi.fn>;
-  let openedHere$: BehaviorSubject<readonly SeenSessionContract[]>;
   let adapter: RemoteShellsAdapterService;
 
   beforeEach(() => {
@@ -39,7 +38,6 @@ describe("RemoteShellsAdapterService", () => {
     showOf = vi.fn().mockResolvedValue(undefined);
     showHere = vi.fn().mockResolvedValue(undefined);
     open = vi.fn().mockResolvedValue(undefined);
-    openedHere$ = new BehaviorSubject<readonly SeenSessionContract[]>([]);
     adapter = new RemoteShellsAdapterService(
       { connections$, connect: vi.fn(), disconnect } as never,
       {
@@ -54,7 +52,6 @@ describe("RemoteShellsAdapterService", () => {
       { showOf, showHere } as never,
       { open } as never,
       { sessions$ } as never,
-      { sessions$: openedHere$ } as never,
     );
   });
 
@@ -218,29 +215,6 @@ describe("RemoteShellsAdapterService", () => {
       );
 
       expect(shells.map(({ openedFrom }) => openedFrom)).toEqual([undefined, "here", "elsewhere"]);
-    });
-
-    it("that paired machines opened here come by machine, as those are called", async () => {
-      machines$.next([office, laptop]);
-      const of = (machine: string) => ({ openedBy: { machine, byYou: false } });
-      openedHere$.next([
-        session("t1", {}, of("laptop-id")),
-        session("t2", {}, of("office-id")),
-        session("t3", {}, of("laptop-id")),
-      ]);
-      let opened: readonly { machine: string; shells: readonly { terminalId: string }[] }[] = [];
-      adapter.openedHere$.subscribe((next) => (opened = next));
-
-      expect(
-        opened.map(({ machine, shells }) => [machine, shells.map((shell) => shell.terminalId)]),
-      ).toEqual([
-        ["laptop", ["t1", "t3"]],
-        ["office", ["t2"]],
-      ]);
-      await adapter.showOpenedHere("t1");
-      expect(showHere).toHaveBeenCalledWith("t1");
-      await adapter.endOpenedHere("t1");
-      expect(killSession).toHaveBeenCalledWith(undefined, "t1");
     });
 
     it("tell this window from the other windows of this Cogno", () => {

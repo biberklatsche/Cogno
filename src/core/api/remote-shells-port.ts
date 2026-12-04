@@ -11,8 +11,6 @@ export type RemoteHost = {
   /** What the user calls it; free to change. */
   readonly name: string;
   readonly connection: "disconnected" | "connecting" | "connected" | "failed";
-  /** Whether it shows its agents to this machine; only while `connected`, once it said so. */
-  readonly agentsShared?: boolean;
   /** Why the connection failed; only while `failed`. */
   readonly failure?: RemoteHostFailure;
 };
@@ -45,9 +43,6 @@ export type RemoteShell = {
   /** What the machine of the other Cogno is called, when it said; only `otherCogno`. */
   readonly shownBy?: string;
 };
-
-/** The shells a paired machine opened on this one. */
-export type OpenedHere = { readonly machine: string; readonly shells: readonly RemoteShell[] };
 
 /** What is known of the shells of a connected machine. */
 export type HostShells =
@@ -94,16 +89,10 @@ export abstract class RemoteShellsPort {
   abstract profiles(host: string): Promise<readonly string[]>;
   /**
    * Opens a new shell on `host` in a new tab, by its profile of that name or
-   * its default one; connects first. Rejects with a text for the user.
+   * its default one; connects first. Rejects with a `HostError`:
+   * `newShellsOff` when that machine lets nobody.
    */
   abstract open(host: string, profile?: string): Promise<void>;
-
-  /** The shells paired machines opened on this one, by what those are called; read while subscribed. */
-  abstract readonly openedHere$: Observable<readonly OpenedHere[]>;
-  /** Shows a shell of `openedHere$` in this window. */
-  abstract showOpenedHere(terminalId: TerminalId): Promise<void>;
-  /** Ends a shell of `openedHere$`. */
-  abstract endOpenedHere(terminalId: TerminalId): Promise<void>;
 
   /** Ends the shell, whoever shows it. A shell that ended already is no failure. */
   abstract end(host: string, terminalId: TerminalId): Promise<void>;

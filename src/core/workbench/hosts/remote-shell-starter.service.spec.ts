@@ -43,12 +43,10 @@ describe("RemoteShellStarter", () => {
     expect(showOf).toHaveBeenCalledWith("office-id", ["new"]);
   });
 
-  it("says which setting keeps it from opening one", async () => {
+  it("passes on why the machine opens none, as its code", async () => {
     startShell.mockRejectedValue(off);
 
-    await expect(starter.open("office-id")).rejects.toThrow(
-      "New shells are off on office (remote.new_shells)",
-    );
+    await expect(starter.open("office-id")).rejects.toBe(off);
     expect(showOf).not.toHaveBeenCalled();
   });
 
@@ -82,7 +80,7 @@ describe("RemoteShellStarter", () => {
         type: "Notification",
         payload: expect.objectContaining({
           header: "No new shell on office",
-          body: "New shells are off on office (remote.new_shells)",
+          body: off.message,
         }),
       }),
     );

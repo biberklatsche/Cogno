@@ -10,13 +10,13 @@ it("says what each terminal's indicator shows: the one of the highest priority",
     { terminalId: "t1", indicator: equalizer, priority: 2 },
     { terminalId: "t2", indicator: equalizer, priority: 2 },
   ]);
-  let indicators: ReadonlyMap<string, unknown> = new Map();
-  new TerminalStatusAdapterService({ all$ } as never).indicators$.subscribe(
-    (next) => (indicators = next),
+  let statuses: ReadonlyMap<string, unknown> = new Map();
+  new TerminalStatusAdapterService({ all$ } as never).statuses$.subscribe(
+    (next) => (statuses = next),
   );
 
-  expect([...indicators]).toEqual([
-    ["t1", face],
-    ["t2", equalizer],
+  expect([...statuses]).toEqual([
+    ["t1", { indicator: face, priority: 10 }],
+    ["t2", { indicator: equalizer, priority: 2 }],
   ]);
 });

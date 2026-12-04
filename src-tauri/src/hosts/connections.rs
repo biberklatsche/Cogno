@@ -16,10 +16,10 @@ use crate::host_connection::{Ending, HangUp, HostConnection};
 pub enum RemoteState {
     Connecting,
     Connected {
-        /// Whether that machine shares its agents with this one; not known
+        /// Whether that machine shares its hooks with this one; not known
         /// before it said so.
-        #[serde(rename = "agentsShared")]
-        agents_shared: Option<bool>,
+        #[serde(rename = "hooksShared")]
+        hooks_shared: Option<bool>,
     },
     Failed {
         failure: CommandError,
@@ -47,9 +47,9 @@ struct Remote {
     connection: Option<Arc<HostConnection>>,
     /// How far the connection is, as the windows show it.
     state: Option<RemoteState>,
-    /// What the machine said of its agents, over the connection that stands
+    /// What the machine said of its hooks, over the connection that stands
     /// or is being set up.
-    agents_shared: Option<bool>,
+    hooks_shared: Option<bool>,
     /// Held while a connection to the host is set up: two panes of one host
     /// restored together share a connection instead of each starting one.
     /// A turn per machine: one that is not reached holds up no other.
@@ -199,7 +199,7 @@ impl Connections {
         if given_up() {
             return Err(hung_up());
         }
-        self.with(id, |remote| remote.agents_shared = None);
+        self.with(id, |remote| remote.hooks_shared = None);
         let (starting, ender) = start()?;
         // Hung up on before the ender was there to be called.
         let too_late = self.with(id, |remote| {
@@ -228,7 +228,7 @@ impl Connections {
             }
             remote.connection = Some(connection.clone());
             remote.state = Some(RemoteState::Connected {
-                agents_shared: remote.agents_shared,
+                hooks_shared: remote.hooks_shared,
             });
             true
         });
@@ -242,12 +242,12 @@ impl Connections {
         Err(hung_up())
     }
 
-    /// The machine `id` says whether it shares its agents.
-    pub fn agents_shared(&self, id: &str, shared: bool) {
+    /// The machine `id` says whether it shares its hooks.
+    pub fn hooks_shared(&self, id: &str, shared: bool) {
         self.with(id, |remote| {
-            remote.agents_shared = Some(shared);
-            if let Some(RemoteState::Connected { agents_shared }) = &mut remote.state {
-                *agents_shared = Some(shared);
+            remote.hooks_shared = Some(shared);
+            if let Some(RemoteState::Connected { hooks_shared }) = &mut remote.state {
+                *hooks_shared = Some(shared);
             }
         });
     }
@@ -349,6 +349,18 @@ mod tests {
     use super::*;
     use crate::host_connection::test_support::a_standing_connection;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn a_connected_machine_says_whether_it_shares_its_hooks_as_the_webview_reads_it() {
+        let state = RemoteState::Connected {
+            hooks_shared: Some(false),
+        };
+
+        assert_eq!(
+            serde_json::to_value(state).unwrap(),
+            serde_json::json!({ "status": "connected", "hooksShared": false })
+        );
+    }
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -439,9 +451,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             state("office"),
-            Some(RemoteState::Connected {
-                agents_shared: None
-            })
+            Some(RemoteState::Connected { hooks_shared: None })
         );
         // Connecting, failed, connecting, connected.
         assert_eq!(told.load(Ordering::SeqCst), 4);
@@ -456,9 +466,7 @@ mod tests {
         assert!(!connections.ended(Some("office"), connected.id() + 1, Ending::Lost));
         assert_eq!(
             state("office"),
-            Some(RemoteState::Connected {
-                agents_shared: None
-            })
+            Some(RemoteState::Connected { hooks_shared: None })
         );
         assert!(connections.ended(Some("office"), connected.id(), Ending::Lost));
         assert!(matches!(state("office"), Some(RemoteState::Failed { .. })));

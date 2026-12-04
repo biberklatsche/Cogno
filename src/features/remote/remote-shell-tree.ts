@@ -1,9 +1,5 @@
-import {
-  HostShells,
-  OpenedHere,
-  RemoteHost,
-  RemoteShell,
-} from "@cogno/core/api/remote-shells-port";
+import { OpenedHere } from "@cogno/core/api/opened-here-port";
+import { HostShells, RemoteHost, RemoteShell } from "@cogno/core/api/remote-shells-port";
 
 /**
  * A line of the panel's tree: a host, under it a heading per workspace and
@@ -29,7 +25,6 @@ export type RemoteTreeNode = {
 
 /** What a workspace is called that a shell's Cogno did not name. */
 const UNNAMED_WORKSPACE = "No workspace";
-const AGENTS_NOT_SHARED = "Agents are not shared (remote.share_agents)";
 /** What stands over shells that belong to no Cogno there. */
 const OPENED_HEADINGS = [
   ["here", "Opened from here"],
@@ -69,10 +64,7 @@ function underHost(host: RemoteHost, shells: HostShells | undefined): RemoteTree
     case "failed":
       return [failureNode(host.id, host.failure?.message ?? "Could not connect.")];
   }
-  const nodes = underConnectedHost(host.id, shells);
-  // Else an empty agents' panel looked like a failure.
-  if (host.agentsShared !== false) return nodes;
-  return [...nodes, { ...statusNode(host.id, AGENTS_NOT_SHARED), key: keyOf("agents", host.id) }];
+  return underConnectedHost(host.id, shells);
 }
 
 /** What stands under a host that is reached: its shells, or why there are none. */

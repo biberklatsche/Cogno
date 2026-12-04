@@ -16,8 +16,8 @@ export type HostInfo = {
  */
 export type HostConnectionContract =
   | { status: "connecting" }
-  /** `agentsShared`: whether it shares its agents; null before it said so. */
-  | { status: "connected"; agentsShared: boolean | null }
+  /** `hooksShared`: whether it shares its hooks; null before it said so. */
+  | { status: "connected"; hooksShared: boolean | null }
   | { status: "failed"; failure: ConnectFailure };
 
 /** Why a connection failed: a host's or the app's code, and words for the user. */
@@ -36,7 +36,7 @@ const HOST_CONNECTIONS_CHANGED_EVENT = "host-connections-changed";
 /** To every window: the shells of a host are others than were read. */
 const HOST_SESSIONS_CHANGED_EVENT = "host-sessions-changed";
 /** To every window: an agent is gone. */
-const AGENT_GONE_EVENT = "agent-gone";
+const PROGRAM_GONE_EVENT = "program-gone";
 
 /**
  * The machines whose shells Cogno shows: this one, and the ones paired with
@@ -141,9 +141,9 @@ export class Hosts {
     return connections;
   }
 
-  /** Whether paired machines see the agents that run on this one. */
-  shareAgents(on: boolean): Promise<void> {
-    return invokeHost("host_share_agents", { on });
+  /** Whether paired machines follow the hooks of the processes on this one. */
+  shareHooks(on: boolean): Promise<void> {
+    return invokeHost("host_share_hooks", { on });
   }
 
   /**
@@ -154,11 +154,14 @@ export class Hosts {
     return invokeHost("host_kept_hooks");
   }
 
-  /** The agent in a terminal on `host`, this machine when none is named, is gone. */
-  onAgentGone(
+  /**
+   * The program whose hooks were kept for a terminal on `host`, this machine
+   * when none is named, is gone: the shell is back at its prompt.
+   */
+  onProgramGone(
     listener: (terminalId: string, host: string | undefined) => void,
   ): Promise<UnlistenFn> {
-    return listen<{ terminalId: string; host: string | null }>(AGENT_GONE_EVENT, ({ payload }) =>
+    return listen<{ terminalId: string; host: string | null }>(PROGRAM_GONE_EVENT, ({ payload }) =>
       listener(payload.terminalId, payload.host ?? undefined),
     );
   }

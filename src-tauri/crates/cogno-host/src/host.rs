@@ -336,7 +336,7 @@ impl Host {
             Request::KeptHooks => Ok(Response::KeptHooks {
                 hooks: self.kept_hooks_for(client),
             }),
-            Request::ShareAgents { on } => {
+            Request::ShareHooks { on } => {
                 for follower in self.followers.share(client.id, on) {
                     self.replay_hooks_to(&follower);
                 }
@@ -439,7 +439,7 @@ impl Host {
         self.relay.gone(client);
         lock(&self.offer).take_if(|offer| offer.by == client);
         for follower in self.followers.gone(client) {
-            follower.sink.event(Event::AgentsShared { shared: false });
+            follower.sink.event(Event::HooksShared { shared: false });
         }
         self.sessions.depart(Departure::Client(client));
     }
@@ -449,7 +449,7 @@ impl Host {
     fn replay_hooks_to(&self, follower: &Client) {
         let shared = self.followers.may_follow(follower);
         if follower.machine().is_some() {
-            follower.sink.event(Event::AgentsShared { shared });
+            follower.sink.event(Event::HooksShared { shared });
         }
         if !shared {
             return;
@@ -472,12 +472,12 @@ impl Host {
         }
     }
 
-    /// Tells of the agents that are gone: their shells are back at the prompt.
+    /// Tells of the programs with kept hooks that are gone: their shells are back at the prompt.
     /// What their hooks said is kept no longer. Walks processes on Windows:
     /// not on a thread that must not block.
-    pub fn look_for_gone_agents(&self) {
+    pub fn look_for_gone_programs(&self) {
         for (terminal_id, shown_by) in self.sessions.take_gone_agents() {
-            let gone = || Event::AgentGone {
+            let gone = || Event::ProgramGone {
                 terminal_id: terminal_id.clone(),
             };
             if let Some(shown_by) = shown_by {
@@ -675,8 +675,8 @@ mod tests {
         deaf: bool,
         /// Event and `replayed` of every agent hook passed on.
         hooks: Vec<(String, bool)>,
-        agents_gone: Vec<String>,
-        agents_shared: Vec<bool>,
+        programs_gone: Vec<String>,
+        hooks_shared: Vec<bool>,
         /// Every question passed on to this client, with whom it named.
         asked: Vec<(RelayId, Addressee, String)>,
         /// Every reply that came later than its request: what was answered,
@@ -710,8 +710,8 @@ mod tests {
                     window,
                 } => recorded.handed_back.push((terminal_id, window)),
                 Event::AgentHook { hook, replayed } => recorded.hooks.push((hook.event, replayed)),
-                Event::AgentGone { terminal_id } => recorded.agents_gone.push(terminal_id),
-                Event::AgentsShared { shared } => recorded.agents_shared.push(shared),
+                Event::ProgramGone { terminal_id } => recorded.programs_gone.push(terminal_id),
+                Event::HooksShared { shared } => recorded.hooks_shared.push(shared),
                 Event::Asked {
                     relay,
                     to,
@@ -2045,7 +2045,7 @@ mod tests {
     }
 
     fn shared_with(sink: &RecordingSink) -> Vec<bool> {
-        sink.0.lock().unwrap().agents_shared.clone()
+        sink.0.lock().unwrap().hooks_shared.clone()
     }
 
     #[test]
@@ -2105,7 +2105,7 @@ mod tests {
         host.handle(&office, spawn_request("t1", 1, WAITING))
             .unwrap();
         let say = |event: &str| host.handle(&agent, hook(Some("t1"), event)).unwrap();
-        let share = |on| host.handle(&office, Request::ShareAgents { on }).unwrap();
+        let share = |on| host.handle(&office, Request::ShareHooks { on }).unwrap();
         say("UserPromptSubmit");
 
         host.handle(&laptop, Request::FollowHooks).unwrap();
@@ -2115,7 +2115,7 @@ mod tests {
         assert!(hooks_of(&on_the_laptop).is_empty());
         // It does not share them itself.
         assert!(host
-            .handle(&laptop, Request::ShareAgents { on: true })
+            .handle(&laptop, Request::ShareHooks { on: true })
             .is_err());
 
         share(true);
@@ -2256,9 +2256,9 @@ mod tests {
         host.handle(&agent, hook(Some("t1"), "UserPromptSubmit"))
             .unwrap();
 
-        host.look_for_gone_agents();
+        host.look_for_gone_programs();
 
-        assert!(at_the_office.0.lock().unwrap().agents_gone.is_empty());
+        assert!(at_the_office.0.lock().unwrap().programs_gone.is_empty());
         assert_eq!(host.sessions.kept_hooks(agent.id).len(), 1);
         host.shut_down_all();
     }
@@ -2285,20 +2285,20 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(300));
         host.handle(&agent, hook(Some("t1"), "UserPromptSubmit"))
             .unwrap();
-        host.look_for_gone_agents();
-        assert!(at_the_second.0.lock().unwrap().agents_gone.is_empty());
+        host.look_for_gone_programs();
+        assert!(at_the_second.0.lock().unwrap().programs_gone.is_empty());
 
         // Shown anew meanwhile; what the hooks said waits for the replay.
         host.handle(&office, attach_request("t1", 9)).unwrap();
         wait_until("the shell is back", || {
             at_the_office.output_of(9).contains("back")
         });
-        host.look_for_gone_agents();
-        host.look_for_gone_agents();
+        host.look_for_gone_programs();
+        host.look_for_gone_programs();
 
         // Once, to who shows it and who follows; nothing is kept of it.
         for sink in [&at_the_office, &at_the_second] {
-            assert_eq!(sink.0.lock().unwrap().agents_gone, ["t1".to_string()]);
+            assert_eq!(sink.0.lock().unwrap().programs_gone, ["t1".to_string()]);
         }
         assert!(host.sessions.kept_hooks(second.id).is_empty());
         let before = hooks_of(&at_the_office).len();

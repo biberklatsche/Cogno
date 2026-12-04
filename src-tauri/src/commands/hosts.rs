@@ -139,11 +139,11 @@ pub async fn host_offer_profiles(
         .map(|_| ())
 }
 
-/// Whether paired machines see the agents that run on this one.
+/// Whether paired machines follow the hooks of the processes on this one.
 #[tauri::command]
-pub async fn host_share_agents(hosts: State<'_, HostState>, on: bool) -> CommandResult<()> {
+pub async fn host_share_hooks(hosts: State<'_, HostState>, on: bool) -> CommandResult<()> {
     hosts
-        .request_on(None, Request::ShareAgents { on })
+        .request_on(None, Request::ShareHooks { on })
         .await
         .map(|_| ())
 }

@@ -447,15 +447,15 @@ pub enum Request {
     },
     /// The caller gets what agents' hooks say in every session from now on,
     /// and first what was kept of it - a paired machine only while this one
-    /// shares its agents, which it hears as `AgentsShared`.
+    /// shares its hooks, which it hears as `HooksShared`.
     FollowHooks,
     /// What was kept of agents' hooks in the sessions the caller does not
     /// show, as `FollowHooks` replays it: for a window of the caller that has
     /// just begun. Answered with `KeptHooks`.
     KeptHooks,
-    /// Whether paired machines may follow the agents here. For as long as the
-    /// caller is connected.
-    ShareAgents {
+    /// Whether paired machines may follow the hooks of this machine's
+    /// processes. For as long as the caller is connected.
+    ShareHooks {
         on: bool,
     },
     /// A question for another client (a request): the host passes it on to
@@ -511,7 +511,7 @@ impl Request {
             | Request::StartShell { .. }
             | Request::FollowHooks
             | Request::KeptHooks
-            | Request::ShareAgents { .. }
+            | Request::ShareHooks { .. }
             | Request::ListShells
             | Request::InstallShellIntegration { .. }
             | Request::AgentHook { .. }
@@ -534,7 +534,7 @@ impl Request {
         match self {
             Request::PtySpawn { .. }
             | Request::OfferProfiles { .. }
-            | Request::ShareAgents { .. }
+            | Request::ShareHooks { .. }
             | Request::InstallShellIntegration { .. }
             | Request::ListShells
             | Request::AgentHook { .. }
@@ -591,7 +591,7 @@ impl Request {
             | Request::OfferProfiles { .. }
             | Request::FollowHooks
             | Request::KeptHooks
-            | Request::ShareAgents { .. }
+            | Request::ShareHooks { .. }
             | Request::ListProfiles
             | Request::WindowClosed { .. }
             | Request::ListSessions
@@ -786,11 +786,11 @@ pub enum Event {
     /// What an agent's hook said. `replayed`: it was kept, and comes now
     /// because the client attached or began to follow - it is not news.
     AgentHook { hook: AgentHook, replayed: bool },
-    /// The agent whose hooks were kept for the terminal is gone: its shell is
-    /// back at its prompt.
-    AgentGone { terminal_id: TerminalId },
-    /// To a paired machine that follows: whether this one shares its agents.
-    AgentsShared { shared: bool },
+    /// The program whose hooks were kept for the terminal is gone: its shell
+    /// is back at its prompt.
+    ProgramGone { terminal_id: TerminalId },
+    /// To a paired machine that follows: whether this one shares its hooks.
+    HooksShared { shared: bool },
     /// A question for this client, as `to` named it; it answers with
     /// `Request::Answer` under `relay`.
     Asked {
