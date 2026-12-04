@@ -103,8 +103,8 @@ impl Attachment {
         }
     }
 
-    /// Plays back what was kept, each piece in its size; whether there was
-    /// anything. Not counted: no more is kept than a client may be behind
+    /// Plays back what was kept, each piece in its size; whether the client
+    /// has something to take in now. Not counted: no more is kept than a client may be behind
     /// anyway, and waiting for its acknowledgement would hold the session
     /// the acknowledgement needs. Until the client says it took that in,
     /// hooks wait.
@@ -118,7 +118,9 @@ impl Attachment {
             };
             let seq = self.next_seq.load(Ordering::Relaxed);
             if !self.deliver(seq, piece.bytes, Some(replayed)) {
-                break;
+                // The client never takes it in: nothing is to wait for it.
+                self.replaying.store(false, Ordering::Release);
+                return false;
             }
         }
         count > 0

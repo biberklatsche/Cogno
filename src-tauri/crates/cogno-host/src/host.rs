@@ -2308,6 +2308,29 @@ mod tests {
     }
 
     #[test]
+    fn hooks_wait_for_no_replay_that_never_reached_the_client() {
+        let (office, at_the_office) = client(1);
+        let (laptop, on_the_laptop) = client(2);
+        let (agent, _) = client(3);
+        let host = host();
+        for client in [&office, &laptop, &agent] {
+            host.client_came(client);
+        }
+        host.handle(&office, spawn_request("t1", 1, WAITING))
+            .unwrap();
+        wait_until("the shell printed", || {
+            at_the_office.output_of(1).contains("ready")
+        });
+        on_the_laptop.0.lock().unwrap().deaf = true;
+        host.handle(&laptop, attach_request("t1", 5)).unwrap();
+
+        host.handle(&agent, hook(Some("t1"), "Stop")).unwrap();
+
+        assert_eq!(hooks_of(&on_the_laptop), [("Stop".to_string(), false)]);
+        host.shut_down_all();
+    }
+
+    #[test]
     fn hooks_said_during_a_replay_come_after_it_in_order() {
         let (office, at_the_office) = client(1);
         let (laptop, on_the_laptop) = client(2);

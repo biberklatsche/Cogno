@@ -1554,11 +1554,11 @@ Das Format der Fragen und Antworten gehört der App (`relayed.rs`: `RunAction`,
 fragt, und der App, die antwortet. `hosts/questions.rs` beantwortet sie, auch
 eine unbekannte (`Answer::Unknown`), damit niemand vergeblich wartet. Hooks
 gehen als Cogno-Nachricht (`cogno_message.rs`), die ihren Host nennt, an das
-Fenster mit dem Pane ihres Terminals: das es zeigt, oder bei einem Terminal
-dieses Rechners das, dem ein anderes Cogno es abnahm (`TerminalRoutes`); hat
-keines ein Pane davon, an keines. Ohne Terminal gehen sie an das zuletzt
-fokussierte. Von einem anderen Rechner hören sie ohne Pane alle Fenster, und
-nur das zuletzt fokussierte benachrichtigt (`notify`). Ein neues Fenster holt
+Fenster mit dem Pane ihres Terminals: das es zeigt, oder das, dem ein anderes
+Cogno es abnahm, bis das Pane geschlossen wird (`TerminalRoutes`); hat keines
+ein Pane davon, an keines. Ohne Terminal gehen sie an das zuletzt
+fokussierte. Die eines anderen Rechners hören alle Fenster, denn jedes zeigt
+dessen Agenten, und nur das zuletzt fokussierte benachrichtigt (`notify`). Ein neues Fenster holt
 die behaltenen nur für sich (`KeptHooks`, `host_kept_hooks`), nach denselben
 Regeln. Die eines anderen Rechners reicht Core
 (`CognoMessageAdapterService`) erst weiter, wenn dessen Shells bekannt sind

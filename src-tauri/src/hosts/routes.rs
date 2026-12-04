@@ -92,18 +92,34 @@ impl TerminalRoutes {
 
     /// The window lost the terminal to another Cogno. That other one may be
     /// a window of this very app, which has routed it to itself by then: its
-    /// route stays.
-    pub fn remove_of_window(&self, terminal_id: &str, window: &str) {
+    /// route stays. A terminal of this machine keeps its pane there.
+    pub fn lost_to_another(&self, terminal_id: &str, window: &str) {
+        if let Some(Route { host: None, .. }) = self.remove_of_window(terminal_id, window) {
+            lock(&self.1).insert(terminal_id.to_string(), window.to_string());
+        }
+    }
+
+    /// The window's pane of the terminal is gone for good, whoever shows it.
+    pub fn pane_closed(&self, terminal_id: &str, window: &str) {
+        self.remove_of_window(terminal_id, window);
+        let mut lost = lock(&self.1);
+        if lost
+            .get(terminal_id)
+            .is_some_and(|lost_by| lost_by == window)
+        {
+            lost.remove(terminal_id);
+        }
+    }
+
+    fn remove_of_window(&self, terminal_id: &str, window: &str) -> Option<Route> {
         let mut routes = lock(&self.0);
         if routes
             .get(terminal_id)
             .is_none_or(|route| route.window != window)
         {
-            return;
+            return None;
         }
-        if let Some(Route { host: None, .. }) = routes.remove(terminal_id) {
-            lock(&self.1).insert(terminal_id.to_string(), window.to_string());
-        }
+        routes.remove(terminal_id)
     }
 
     /// Takes out every terminal that came through `connection`.
@@ -176,7 +192,7 @@ mod tests {
     fn a_window_that_lost_its_terminal_is_no_longer_where_requests_go() {
         let routes = routed_to("main");
 
-        routes.remove_of_window("t1", "main");
+        routes.lost_to_another("t1", "main");
 
         assert!(routes.of_window("t1", "main").is_err());
     }
@@ -185,7 +201,7 @@ mod tests {
     fn a_window_that_lost_a_terminal_of_this_machine_keeps_its_pane_until_it_is_routed_again() {
         let routes = routed_to("main");
 
-        routes.remove_of_window("t1", "main");
+        routes.lost_to_another("t1", "main");
         assert_eq!(routes.pane_window("t1").as_deref(), Some("main"));
 
         routes
@@ -197,11 +213,23 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_pane_is_no_window_s_any_more_also_after_it_was_lost() {
+        let routes = routed_to("main");
+        routes.pane_closed("t1", "main");
+        assert_eq!(routes.pane_window("t1"), None);
+
+        let routes = routed_to("main");
+        routes.lost_to_another("t1", "main");
+        routes.pane_closed("t1", "main");
+        assert_eq!(routes.pane_window("t1"), None);
+    }
+
+    #[test]
     fn the_window_of_this_app_that_took_a_terminal_over_keeps_it() {
         // The other window attached first; then the old one hears of it.
         let routes = routed_to("window-2");
 
-        routes.remove_of_window("t1", "main");
+        routes.lost_to_another("t1", "main");
 
         assert_eq!(routes.window_of("t1").as_deref(), Some("window-2"));
     }
