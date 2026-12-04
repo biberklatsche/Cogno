@@ -4,6 +4,7 @@ use cogno_host::protocol::{
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
+use crate::cogno_message::CognoMessage;
 use crate::command_error::{CommandError, CommandResult};
 use crate::hosts::HostState;
 
@@ -147,11 +148,14 @@ pub async fn host_share_agents(hosts: State<'_, HostState>, on: bool) -> Command
         .map(|_| ())
 }
 
-/// What was kept of agents' hooks comes again, as Cogno messages: for a
-/// window that has just begun.
+/// What was kept of agents' hooks, as Cogno messages: for the calling
+/// window, which has just begun.
 #[tauri::command]
-pub fn host_replay_hooks(hosts: State<'_, HostState>) {
-    hosts.replay_hooks();
+pub async fn host_kept_hooks(
+    window: tauri::WebviewWindow,
+    hosts: State<'_, HostState>,
+) -> CommandResult<Vec<CognoMessage>> {
+    hosts.kept_hooks(window.label().to_string()).await
 }
 
 /// What the profiles are called by which a shell may be started on a paired

@@ -8,13 +8,13 @@ import { CognoMessageAdapterService } from "./cogno-message-adapter.service";
 describe("CognoMessageAdapterService", () => {
   let receive: (message: TerminalIpcMessage) => void;
   let dispatch: ReturnType<typeof vi.fn>;
-  let replayHooks: ReturnType<typeof vi.fn>;
+  let keptHooks: ReturnType<typeof vi.fn>;
   let sessions$: BehaviorSubject<ReadonlyMap<string, KnownSessions>>;
   let openHere: Map<string, string | undefined>;
 
   beforeEach(() => {
     dispatch = vi.fn();
-    replayHooks = vi.fn().mockResolvedValue(undefined);
+    keptHooks = vi.fn().mockResolvedValue([{ command: "kept", host: null }]);
     sessions$ = new BehaviorSubject<ReadonlyMap<string, KnownSessions>>(new Map());
     openHere = new Map();
     const known = (host: string) => sessions$.value.get(host);
@@ -38,7 +38,7 @@ describe("CognoMessageAdapterService", () => {
         findTabIdByTerminalId: (id: string) => (openHere.has(id) ? "tab" : undefined),
         findHostByTerminalId: (id: string) => openHere.get(id),
       } as never,
-      { replayHooks } as never,
+      { keptHooks } as never,
       { onDestroy: () => () => undefined } as unknown as DestroyRef,
     );
   });
@@ -60,17 +60,12 @@ describe("CognoMessageAdapterService", () => {
     receive({ command, host, ...(terminalId ? { terminalId } : {}) });
   const passedOn = () => dispatch.mock.calls.map(([message]) => message.command);
 
-  it("passes on what this machine says of this window's terminals, and what names none", async () => {
-    openHere.set("t1", undefined);
-    openHere.set("borrowed", "office");
+  it("passes on what this machine says, and then what was kept for this window", async () => {
     from(null, "t1", "own");
     from(null, undefined, "unnamed");
-    // Of a shell another window has, or none: it is not placed here.
-    from(null, "elsewhere", "foreign");
-    from(null, "borrowed", "not this machine's");
 
-    expect(passedOn()).toEqual(["own", "unnamed"]);
-    await vi.waitFor(() => expect(replayHooks).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(passedOn()).toEqual(["own", "unnamed", "kept"]));
+    expect(keptHooks).toHaveBeenCalledOnce();
   });
 
   it("holds what another machine says until its shells are known, in order", () => {

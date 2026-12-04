@@ -1,4 +1,5 @@
 import { Injectable } from "@angular/core";
+import type { TerminalIpcMessage } from "@cogno/shared/domain";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { HostErrorCode, invokeHost, toHostError } from "./host-error";
 import { OsType } from "./os";
@@ -145,9 +146,12 @@ export class Hosts {
     return invokeHost("host_share_agents", { on });
   }
 
-  /** What was kept of agents' hooks comes again, as Cogno messages. */
-  replayHooks(): Promise<void> {
-    return invokeHost("host_replay_hooks");
+  /**
+   * What was kept of agents' hooks, as Cogno messages, as far as it is for
+   * this window, which has just begun.
+   */
+  keptHooks(): Promise<TerminalIpcMessage[]> {
+    return invokeHost("host_kept_hooks");
   }
 
   /** The agent in a terminal on `host`, this machine when none is named, is gone. */
