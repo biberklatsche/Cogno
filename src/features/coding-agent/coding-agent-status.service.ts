@@ -234,7 +234,7 @@ export class CodingAgentStatusService {
     // An agent that always names its terminal runs outside Cogno's when it names none.
     if (!terminalId && provider.processNames.length === 0) return;
 
-    if (!this.isNews(this.states.get(key), event)) return;
+    if (!this.takeNews(this.states.get(key), event)) return;
 
     const hook = event.event;
     if (hook.kind === "subagent") this.onSubagentEvent(key, provider, event, terminalId, hook);
@@ -242,8 +242,11 @@ export class CodingAgentStatusService {
     else this.onAgentStatus(key, provider, event, terminalId, hook);
   }
 
-  /** Hooks run as parallel processes: a status overtaken by a later one is stale. */
-  private isInOrder(state: SessionState, sentAt: number): boolean {
+  /**
+   * Notes when the status was sent, unless a later one came already: hooks run
+   * as parallel processes, and one overtaken is stale. Whether it is not.
+   */
+  private takeInOrder(state: SessionState, sentAt: number): boolean {
     if (sentAt <= 0) return true;
     if (sentAt < state.lastSentAt) return false;
     state.lastSentAt = sentAt;
@@ -260,7 +263,7 @@ export class CodingAgentStatusService {
   }
 
   /** What is played back says nothing new to who lived it, or had it played back before. */
-  private isNews(state: SessionState | undefined, event: AgentSessionEvent): boolean {
+  private takeNews(state: SessionState | undefined, event: AgentSessionEvent): boolean {
     if (!state) return true;
     if (event.replayed && event.sentAt > 0 && event.sentAt <= state.newestSentAt) return false;
     state.newestSentAt = Math.max(state.newestSentAt, event.sentAt);
@@ -322,7 +325,7 @@ export class CodingAgentStatusService {
     const existing = this.states.get(key);
     const shownBefore = existing?.agent.status;
     const state = existing ?? this.createState(key, provider, event, terminalId, hook.status);
-    if (!this.isInOrder(state, event.sentAt)) return;
+    if (!this.takeInOrder(state, event.sentAt)) return;
     state.quiet = event.replayed === true || event.silent === true;
 
     const subagentsRunning = this.takeInSubagents(state, hook);

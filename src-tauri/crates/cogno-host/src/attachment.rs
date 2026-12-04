@@ -103,11 +103,13 @@ impl Attachment {
     }
 
     /// Sends what the shell wrote, counted against the flow control: waits
-    /// for the client while it is behind. False once the attachment is over:
-    /// closed, or the client is gone.
-    pub fn send(&self, bytes: &[u8]) -> bool {
+    /// for the client while it is behind. Nothing once the attachment is
+    /// over: closed, or the client is gone.
+    pub fn send(&self, bytes: &[u8]) {
         let seq = self.next_seq.load(Ordering::Relaxed);
-        self.flow.acquire(seq, bytes.len()) && self.deliver(seq, bytes.to_vec(), None)
+        if self.flow.acquire(seq, bytes.len()) {
+            self.deliver(seq, bytes.to_vec(), None);
+        }
     }
 
     /// Plays back what was kept, each piece in its size, then what the

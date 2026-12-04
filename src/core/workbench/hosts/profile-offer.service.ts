@@ -26,10 +26,10 @@ export class ProfileOffer {
       .pipe(
         map(offerOf),
         distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+        // One after the other: the host keeps what came last.
+        concatMap((offer) => this.say(offer)),
         takeUntilDestroyed(destroyRef),
       )
-      // One after the other: the host keeps what came last.
-      .pipe(concatMap((offer) => this.say(offer)))
       .subscribe();
   }
 

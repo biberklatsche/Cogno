@@ -18,6 +18,7 @@ import {
 } from "@cogno/core/api/pairing-port";
 import { ClipboardAccess, isHostError } from "@cogno/platform";
 import { TooltipDirective } from "@cogno/shared/ui";
+import { filter, interval } from "rxjs";
 
 /**
  * How far pairing is: choosing a machine, comparing the number, waiting for
@@ -458,14 +459,21 @@ export class RemotePairFormComponent {
       // Open before, closed now: it closed by itself, this did not close it.
       const wasOpen = this.openUntil() !== undefined;
       this.pairingState.set(state);
-      if (wasOpen && this.openUntil() === undefined) this.ended.set(true);
+      // Open again, from here or another window: it has not ended.
+      if (this.openUntil() !== undefined) this.ended.set(false);
+      else if (wasOpen) this.ended.set(true);
     });
-    const ticking = setInterval(() => this.now.set(Date.now()), TICK_MS);
+    // The countdown, while there is one.
+    interval(TICK_MS)
+      .pipe(
+        filter(() => this.openUntil() !== undefined),
+        takeUntilDestroyed(destroyRef),
+      )
+      .subscribe(() => this.now.set(Date.now()));
     // Open for as long as this is shown, and no longer.
     this.setOpen(true);
     destroyRef.onDestroy(() => {
       this.setOpen(false);
-      clearInterval(ticking);
       clearTimeout(this.copiedShown);
     });
   }

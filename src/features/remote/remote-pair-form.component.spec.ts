@@ -3,7 +3,7 @@ import type { NotificationCenterPort } from "@cogno/core/api/notification-center
 import type { PairingCheck, PairingPort, PairingState } from "@cogno/core/api/pairing-port";
 import { HostError } from "@cogno/platform";
 import { BehaviorSubject } from "rxjs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RemotePairFormComponent } from "./remote-pair-form.component";
 
 const office = { id: "abc", name: "office" };
@@ -21,6 +21,16 @@ describe("RemotePairFormComponent", () => {
   let dispatch: ReturnType<typeof vi.fn>;
   let destroy: () => void;
   let form: RemotePairFormComponent;
+  let destroyed: (() => void)[];
+
+  /** A form on `states`, as Angular builds it. */
+  const formOn = (states: BehaviorSubject<PairingState>): RemotePairFormComponent =>
+    new RemotePairFormComponent(
+      { state$: states, pair, setOpen } as unknown as PairingPort,
+      { writeText } as never,
+      { dispatch } as unknown as NotificationCenterPort,
+      { onDestroy: (callback: () => void) => destroyed.push(callback) } as unknown as DestroyRef,
+    );
 
   beforeEach(() => {
     state$ = new BehaviorSubject<PairingState>({
@@ -30,19 +40,16 @@ describe("RemotePairFormComponent", () => {
     });
     pair = vi.fn().mockResolvedValue("office");
     setOpen = vi.fn().mockResolvedValue(undefined);
-    const destroyed: (() => void)[] = [];
+    destroyed = [];
     destroy = () => {
       for (const callback of destroyed) callback();
     };
     writeText = vi.fn().mockResolvedValue(undefined);
     dispatch = vi.fn();
-    form = new RemotePairFormComponent(
-      { state$, pair, setOpen } as unknown as PairingPort,
-      { writeText } as never,
-      { dispatch } as unknown as NotificationCenterPort,
-      { onDestroy: (callback: () => void) => destroyed.push(callback) } as unknown as DestroyRef,
-    );
+    form = formOn(state$);
   });
+
+  afterEach(() => destroy());
 
   it("has pairing open for as long as it is shown, and lists the machines nearby", () => {
     expect(setOpen).toHaveBeenCalledWith(true);
@@ -55,12 +62,7 @@ describe("RemotePairFormComponent", () => {
 
   it("notifies when pairing could not be opened: nothing in the form caused it", async () => {
     setOpen.mockRejectedValue(new Error("no endpoint"));
-    const failing = new RemotePairFormComponent(
-      { state$, pair, setOpen } as unknown as PairingPort,
-      { writeText } as never,
-      { dispatch } as unknown as NotificationCenterPort,
-      { onDestroy: () => undefined } as unknown as DestroyRef,
-    );
+    const failing = formOn(state$);
     await settled();
 
     expect(dispatch).toHaveBeenCalledWith(
@@ -217,6 +219,11 @@ describe("RemotePairFormComponent", () => {
     expect(form.left()).toBeUndefined();
     expect(form.view()).toBe("ended");
 
+    // Opened again by another window: not ended here either.
+    state$.next({ available: true, openUntil: Date.now() + 300_000, nearby: [] });
+    expect(form.view()).toBe("nearby");
+    state$.next({ available: true, nearby: [] });
+
     form.openAgain();
     expect(setOpen).toHaveBeenLastCalledWith(true);
     expect(form.view()).toBe("nearby");
@@ -224,12 +231,7 @@ describe("RemotePairFormComponent", () => {
 
   it("does not say pairing ended before it was open", () => {
     const closed = new BehaviorSubject<PairingState>({ available: true, nearby: [] });
-    const opening = new RemotePairFormComponent(
-      { state$: closed, pair, setOpen } as unknown as PairingPort,
-      { writeText } as never,
-      { dispatch } as unknown as NotificationCenterPort,
-      { onDestroy: () => undefined } as unknown as DestroyRef,
-    );
+    const opening = formOn(closed);
     closed.next({ available: true, nearby: [] });
 
     expect(opening.view()).toBe("nearby");

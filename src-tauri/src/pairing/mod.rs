@@ -186,6 +186,8 @@ struct Running {
     nearby: BTreeMap<EndpointId, String>,
     /// What keeps `nearby` as the local network says.
     watching_nearby: Option<tokio::task::JoinHandle<()>>,
+    /// What closes pairing once its time is up; only while it is open.
+    closing: Option<tokio::task::AbortHandle>,
 }
 
 #[derive(Clone)]
@@ -318,6 +320,7 @@ impl Pairing {
                 relay,
                 open: None,
                 nearby: BTreeMap::new(),
+                closing: None,
                 watching_nearby,
             });
         }
@@ -386,6 +389,9 @@ impl Pairing {
         if let Some(watching) = running.watching_nearby {
             watching.abort();
         }
+        if let Some(closing) = running.closing {
+            closing.abort();
+        }
         self.give_up_waiting();
         running.endpoint.close().await;
         self.0.events.changed();
@@ -428,49 +434,62 @@ impl Pairing {
     /// standing keeps nothing open. Opened again, it stays open as long anew.
     /// Needs a Tokio runtime.
     pub fn set_open(&self, open: bool) -> Result<(), PairingError> {
-        let until = open.then(|| Instant::now() + OPEN_FOR);
-        let was_open = {
+        if !open {
+            self.endpoint()?;
+            self.close(None);
+            return Ok(());
+        }
+        let until = Instant::now() + OPEN_FOR;
+        {
             // With the endpoint, under one lock: pairing is never open on an
             // endpoint that stopped meanwhile.
             let mut running = lock(&self.0.running);
             let running = running.as_mut().ok_or(PairingError::Off)?;
-            let was_open = std::mem::replace(&mut running.open, until).is_some();
-            if was_open != open {
-                let name = open.then(own_name).and_then(|name| name.parse().ok());
+            if running.open.replace(until).is_none() {
+                let name = own_name().parse().ok();
                 running.endpoint.set_user_data_for_address_lookup(name);
             }
-            was_open
-        };
-        match until {
-            Some(until) => self.close_at(until),
-            None if was_open => self.give_up_waiting(),
-            None => return Ok(()),
+            if let Some(closing) = running.closing.replace(self.close_at(until)) {
+                closing.abort();
+            }
         }
         self.0.events.changed();
         Ok(())
     }
 
-    /// Closes pairing at `until`, unless it was closed or opened anew by
-    /// then. A pairing under way ends first: the user is comparing numbers.
-    fn close_at(&self, until: Instant) {
-        let pairing = self.clone();
+    /// Closes pairing, if it is open - with `only_at`, only if it is the
+    /// opening that closes then.
+    fn close(&self, only_at: Option<Instant>) {
+        {
+            let mut running = lock(&self.0.running);
+            let Some(running) = running.as_mut().filter(|running| {
+                running.open.is_some() && only_at.is_none_or(|until| running.open == Some(until))
+            }) else {
+                return;
+            };
+            running.open = None;
+            running.endpoint.set_user_data_for_address_lookup(None);
+            if let Some(closing) = running.closing.take().filter(|_| only_at.is_none()) {
+                closing.abort();
+            }
+        }
+        self.give_up_waiting();
+        self.0.events.changed();
+    }
+
+    /// Closes pairing at `until`, after a pairing under way: the user is
+    /// comparing numbers. Holds on to nothing meanwhile.
+    fn close_at(&self, until: Instant) -> tokio::task::AbortHandle {
+        let inner = Arc::downgrade(&self.0);
         tokio::spawn(async move {
             tokio::time::sleep_until(until.into()).await;
+            let Some(pairing) = inner.upgrade().map(Pairing) else {
+                return;
+            };
             let _in_pairing = pairing.0.in_pairing.lock().await;
-            {
-                let mut running = lock(&pairing.0.running);
-                let Some(running) = running
-                    .as_mut()
-                    .filter(|running| running.open == Some(until))
-                else {
-                    return;
-                };
-                running.open = None;
-                running.endpoint.set_user_data_for_address_lookup(None);
-            }
-            pairing.give_up_waiting();
-            pairing.0.events.changed();
-        });
+            pairing.close(Some(until));
+        })
+        .abort_handle()
     }
 
     /// Pairing closed: whoever waits for a user, here or there, waits no
@@ -1382,8 +1401,13 @@ mod tests {
 
     /// Lets pairing that is open close at `until`, as if it was opened so.
     fn closing_at(pairing: &Pairing, until: Instant) {
-        lock(&pairing.0.running).as_mut().unwrap().open = Some(until);
-        pairing.close_at(until);
+        let closing = pairing.close_at(until);
+        let mut running = lock(&pairing.0.running);
+        let running = running.as_mut().unwrap();
+        running.open = Some(until);
+        if let Some(old) = running.closing.replace(closing) {
+            old.abort();
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1401,8 +1425,7 @@ mod tests {
         assert!(office.view().unwrap().closes_in_ms.is_some());
 
         closing_at(&office, Instant::now() + Duration::from_millis(200));
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        assert_eq!(office.view().unwrap().closes_in_ms, None);
+        until(|| office.view().unwrap().closes_in_ms.is_none().then_some(())).await;
         assert!(office.open_endpoint().is_none());
     }
 
