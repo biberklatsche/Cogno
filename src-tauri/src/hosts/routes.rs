@@ -77,12 +77,14 @@ impl TerminalRoutes {
     }
 
     /// Whether `host` (this machine's when `None`) may report about the
-    /// terminal: not about one that came through another host. One without
-    /// a route may have been its own.
+    /// terminal: not about one that came through another host, nor about one
+    /// of this machine a window lost to another Cogno. One without a route
+    /// may have been its own.
     pub fn may_report(&self, host: Option<&str>, terminal_id: &str) -> bool {
-        lock(&self.0)
-            .get(terminal_id)
-            .is_none_or(|route| route.host.as_deref() == host)
+        if let Some(route) = lock(&self.0).get(terminal_id) {
+            return route.host.as_deref() == host;
+        }
+        host.is_none() || !lock(&self.1).contains_key(terminal_id)
     }
 
     pub fn remove(&self, terminal_id: &str) -> Option<Route> {
@@ -248,6 +250,11 @@ mod tests {
         assert!(routes.may_report(Some("office"), "t2"));
         assert!(!routes.may_report(Some("other"), "t2"));
         assert!(!routes.may_report(None, "t2"));
+
+        // Lost to another Cogno, it is still this machine's alone to speak of.
+        routes.lost_to_another("t1", "main");
+        assert!(routes.may_report(None, "t1"));
+        assert!(!routes.may_report(Some("office"), "t1"));
     }
 
     #[test]

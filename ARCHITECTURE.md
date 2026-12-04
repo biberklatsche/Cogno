@@ -407,7 +407,8 @@ angefasst. Daraus folgen die Regeln:
    den Cogno, dem dessen Sitzung gehört (`TerminalOwner`). Das ist immer
    der Cogno des Rechners, auf dem git läuft, auch wenn ein gekoppelter
    Rechner das Terminal zeigt: Es gelten die Anmeldungen dieses Rechners,
-   und kein Token verlässt ihn. Ist der Origin angemeldet, antwortet das
+   und die App gibt ihr Token keinem anderen Rechner. Was in der Shell läuft,
+   bekommt es aber, und wer sie zeigt, sieht, was sie ausgibt (unten). Ist der Origin angemeldet, antwortet das
    Backend selbst, ohne Fenster. Sonst entscheidet, wer fragt. Aus einem
    Lauf des Runners geht die Anfrage an den **Lauf, der sie ausgelöst
    hat**: als Frage der Art `credential` (oben). Das
@@ -447,7 +448,10 @@ Einer Shell gibt die App sie beim Start mit der Umgebung ihres Profils mit
 (`pty_spawn`); der Host weiß nichts von git.
 
 Wer in einer Cogno-Shell läuft, kann sich über den Helper das Token eines
-angemeldeten Origins geben lassen. Das ist dieselbe Grenze wie bei der
+angemeldeten Origins geben lassen - auch in einer Shell, die ein gekoppelter
+Rechner zeigt oder hier gestartet hat: Wer sie bedient, kann es mit `git
+credential fill` lesen. Mit dem Koppeln bekommt der andere Rechner eine Shell
+dieses Nutzers, und mit ihr alles, was dieser Nutzer hier darf. Das ist dieselbe Grenze wie bei der
 Endpoint-Datei des Hosts (oben) und wie bei jedem Keychain-Helper, den `git
 credential fill` befragt. `include.path` aus der Umgebung braucht git 2.31; ein älteres
 git sieht die Datei nicht und fragt über Askpass, Name und Passwort als
