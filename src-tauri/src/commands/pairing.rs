@@ -36,14 +36,15 @@ pub struct PairingState(Option<Pairing>, Mutex<Openers>);
 struct Openers(HashSet<String>);
 
 impl Openers {
-    /// Notes what the window did; returns whether any window has it open now.
-    fn set(&mut self, label: &str, open: bool) -> bool {
+    /// Notes what the window did; returns what pairing is to be set to, if
+    /// anything: opened, or anew, by any window, closed by the last. A window
+    /// that leaves never opens it again after it closed by itself.
+    fn set(&mut self, label: &str, open: bool) -> Option<bool> {
         if open {
             self.0.insert(label.to_string());
-        } else {
-            self.0.remove(label);
+            return Some(true);
         }
-        !self.0.is_empty()
+        (self.0.remove(label) && self.0.is_empty()).then_some(false)
     }
 }
 
@@ -66,7 +67,10 @@ impl PairingState {
             .1
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let result = pairing.set_open(openers.set(label, open));
+        let Some(set_to) = openers.set(label, open) else {
+            return Ok(());
+        };
+        let result = pairing.set_open(set_to);
         if result.is_err() && open {
             // Not open after all: the window must not hold it open later.
             openers.set(label, false);
@@ -223,10 +227,10 @@ mod tests {
     fn pairing_stays_open_until_the_last_window_closes_it() {
         let mut openers = Openers::default();
 
-        assert!(openers.set("main", true));
-        assert!(openers.set("second", true));
-        assert!(openers.set("main", false));
-        assert!(!openers.set("second", false));
+        assert_eq!(openers.set("main", true), Some(true));
+        assert_eq!(openers.set("second", true), Some(true));
+        assert_eq!(openers.set("main", false), None);
+        assert_eq!(openers.set("second", false), Some(false));
     }
 
     #[test]
@@ -234,6 +238,7 @@ mod tests {
         let mut openers = Openers::default();
         openers.set("main", true);
 
-        assert!(openers.set("second", false));
+        assert_eq!(openers.set("second", false), None);
+        assert_eq!(openers.set("second", false), None);
     }
 }

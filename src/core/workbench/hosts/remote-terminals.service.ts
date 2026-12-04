@@ -56,11 +56,13 @@ export class RemoteTerminals {
 
   private follow(connected: readonly string[]): void {
     const next = new Map(this.sessions.value);
+    let changed = false;
     for (const [host, reading] of this.readings) {
       if (connected.includes(host)) continue;
       reading.stop();
       this.readings.delete(host);
       next.delete(host);
+      changed = true;
     }
     for (const host of connected) {
       if (this.readings.has(host)) continue;
@@ -70,9 +72,10 @@ export class RemoteTerminals {
       );
       this.readings.set(host, reading);
       next.set(host, { status: "loading" });
+      changed = true;
     }
     // Told once: who follows sees every machine that came at the same time.
-    this.sessions.next(next);
+    if (changed) this.sessions.next(next);
     // Also those that were known: one may have been connected anew meanwhile,
     // and its host knows nothing of what was read before.
     for (const reading of this.readings.values()) reading.changed();

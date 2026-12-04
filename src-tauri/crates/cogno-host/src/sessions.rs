@@ -706,7 +706,7 @@ impl Sessions {
     /// passes it on to the client that shows that session, if one does: that
     /// client. `None` for a terminal of no session here.
     pub fn take_hook(&self, terminal_id: &str, hook: &AgentHook) -> Option<Option<ClientId>> {
-        let (shared, in_front) = {
+        let (shared, other_in_front) = {
             let table = self.table();
             match table.live.get(terminal_id) {
                 Some(session) => (session.shared.clone(), !session.shell.is_in_front()),
@@ -716,7 +716,7 @@ impl Sessions {
                 }
             }
         };
-        let attachment = shared.take_hook(hook, in_front);
+        let attachment = shared.take_hook(hook, other_in_front);
         let shown_by = attachment.as_ref().map(|attachment| attachment.client);
         if let Some(attachment) = attachment {
             attachment.send_hook(hook.clone());
@@ -769,7 +769,7 @@ impl Sessions {
             .table()
             .live
             .iter()
-            .filter(|(_, session)| session.shared.has_hooks())
+            .filter(|(_, session)| session.shared.had_an_agent_in_front())
             .filter_map(|(terminal_id, session)| {
                 let pid = session.shell.pid()?;
                 Some((terminal_id.clone(), pid, session.shared.clone()))
@@ -946,11 +946,10 @@ fn pump_output(mut reader: Box<dyn Read + Send>, shared: &SharedSession) {
         let Some(attachment) = shared.take_in(&buffer[..read]) else {
             continue;
         };
-        if !attachment.send(&buffer[..read]) {
-            // Detached, taken over, or its client is gone - which its
-            // departure takes care of. The piece is kept, so whoever attaches
-            // next gets it.
-        }
+        // Not sent once detached, taken over, or its client is gone - which
+        // its departure takes care of. The piece is kept, so whoever attaches
+        // next gets it.
+        attachment.send(&buffer[..read]);
     }
 }
 

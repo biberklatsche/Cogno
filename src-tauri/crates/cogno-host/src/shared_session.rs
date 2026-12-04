@@ -227,15 +227,15 @@ impl SharedSession {
     }
 
     /// Keeps what an agent's hook said and says who is to get it now. Nobody
-    /// for a session that has ended. `in_front`: another program than the
+    /// for a session that has ended. `other_in_front`: another program than the
     /// shell is.
-    pub fn take_hook(&self, hook: &AgentHook, in_front: bool) -> Option<Attachment> {
+    pub fn take_hook(&self, hook: &AgentHook, other_in_front: bool) -> Option<Attachment> {
         let mut state = self.state();
         if self.is_closed() {
             return None;
         }
         state.hooks.keep(hook);
-        state.agent_in_front |= in_front;
+        state.agent_in_front |= other_in_front;
         state.attached.clone()
     }
 
@@ -246,15 +246,9 @@ impl SharedSession {
 
     /// Whether an agent said something that is kept, and was seen at work:
     /// with another program than the shell in front.
-    #[cfg(unix)]
     pub fn had_an_agent_in_front(&self) -> bool {
         let state = self.state();
         state.agent_in_front && !state.hooks.is_empty()
-    }
-
-    #[cfg(windows)]
-    pub fn has_hooks(&self) -> bool {
-        !self.state().hooks.is_empty()
     }
 
     /// The agent is gone: what its hooks said is kept no longer. Whether

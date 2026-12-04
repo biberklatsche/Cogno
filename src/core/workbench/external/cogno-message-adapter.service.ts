@@ -33,8 +33,8 @@ const MOST_HELD = 500;
 })
 export class CognoMessageAdapterService {
   private held: HeldMessage[] = [];
-  /** The machines that were connected. */
-  private hosts: ReadonlySet<string> = new Set();
+  /** What was known of the connected machines. */
+  private known: ReadonlyMap<string, KnownSessions> = new Map();
 
   constructor(
     cognoMessages: CognoMessageListener,
@@ -59,7 +59,7 @@ export class CognoMessageAdapterService {
 
   private take(message: TerminalIpcMessage): void {
     if (!isRemote(message)) {
-      if (!message.terminalId || this.isOpenHere(message.terminalId, undefined)) {
+      if (!message.terminalId || this.openAs(message.terminalId) === undefined) {
         this.dispatcher.dispatch(message);
       }
       return;
@@ -75,10 +75,16 @@ export class CognoMessageAdapterService {
   }
 
   private onSessions(known: ReadonlyMap<string, KnownSessions>): void {
-    const gone = [...this.hosts].filter((host) => !known.has(host));
-    this.hosts = new Set(known.keys());
-    const held = this.held.filter(({ message }) => !gone.includes(message.host));
-    this.held = held.flatMap((message) => this.tryToPassOn(message) ?? []);
+    const before = this.known;
+    this.known = known;
+    const gone = (host: string) => before.has(host) && !known.has(host);
+    // Only what is said of a machine read anew may go on now.
+    const readAnew = (host: string) => before.get(host) !== known.get(host);
+    this.held = this.held.flatMap((held) => {
+      const { host } = held.message;
+      if (gone(host)) return [];
+      return readAnew(host) ? (this.tryToPassOn(held) ?? []) : [held];
+    });
   }
 
   /** Passes the message on or drops it; what is left has to wait. */
@@ -93,22 +99,20 @@ export class CognoMessageAdapterService {
         ? { message, missedBy: known }
         : undefined;
     }
-    if (!this.isAnothers(terminalId, host)) this.dispatcher.dispatch(message);
+    this.passOn(message);
     return undefined;
   }
 
-  /** Whether a pane here has the terminal, but as one of another machine than `host`. */
-  private isAnothers(terminalId: string | undefined, host: string): boolean {
-    if (!terminalId || this.gridList.findTabIdByTerminalId(terminalId) === undefined) return false;
-    return this.gridList.findHostByTerminalId(terminalId) !== host;
+  /** Passes on what a machine says, unless of a terminal open here as one of another. */
+  private passOn(message: RemoteMessage): void {
+    const openAs = message.terminalId ? this.openAs(message.terminalId) : null;
+    if (openAs === null || openAs === message.host) this.dispatcher.dispatch(message);
   }
 
-  /** Whether a pane here has the terminal, as one of `host`. */
-  private isOpenHere(terminalId: string, host: string | undefined): boolean {
-    return (
-      this.gridList.findTabIdByTerminalId(terminalId) !== undefined &&
-      this.gridList.findHostByTerminalId(terminalId) === host
-    );
+  /** The machine a pane here has the terminal as; null when no pane has it. */
+  private openAs(terminalId: string): string | undefined | null {
+    if (this.gridList.findTabIdByTerminalId(terminalId) === undefined) return null;
+    return this.gridList.findHostByTerminalId(terminalId);
   }
 }
 
