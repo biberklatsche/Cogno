@@ -21,8 +21,13 @@ type Read = { readonly state: PairingStateContract } | { readonly failure: strin
 function toState(read: Read, enableFailure: string | undefined): PairingState {
   if ("failure" in read) return { available: false, reason: read.failure };
   if (enableFailure !== undefined) return { available: false, reason: enableFailure };
-  const { open, nearby, invitation } = read.state;
-  return { available: true, open, nearby, invitation: invitation ?? undefined };
+  const { closesInMs, nearby, invitation } = read.state;
+  return {
+    available: true,
+    ...(closesInMs !== null && { openUntil: Date.now() + closesInMs }),
+    nearby,
+    invitation: invitation ?? undefined,
+  };
 }
 
 /**

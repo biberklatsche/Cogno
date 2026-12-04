@@ -149,10 +149,10 @@ pub async fn pairing_disable(state: State<'_, PairingState>) -> CommandResult<()
 }
 
 /// The user opened or closed pairing in the calling window. While any window
-/// has it open, this machine is seen by the machines nearby and takes their
-/// requests to pair.
+/// has it open - five minutes at most -, this machine is seen by the
+/// machines nearby and takes their requests to pair.
 #[tauri::command]
-pub fn pairing_set_open(
+pub async fn pairing_set_open(
     window: tauri::Window,
     state: State<'_, PairingState>,
     open: bool,

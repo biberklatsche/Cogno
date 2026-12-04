@@ -10,7 +10,7 @@ function stateOf(overrides: Partial<PairingStateContract> = {}): PairingStateCon
   return {
     invitation: null,
     machines: [],
-    open: false,
+    closesInMs: null,
     nearby: [],
     ...overrides,
   };
@@ -75,7 +75,6 @@ describe("PairingService", () => {
     await settled();
     expect(states.at(-1)).toEqual({
       available: true,
-      open: false,
       nearby: [],
       invitation: undefined,
     });
@@ -83,7 +82,7 @@ describe("PairingService", () => {
     pairing.state.mockResolvedValue(
       stateOf({
         machines: [{ name: "laptop", endpointId: "abc" }],
-        open: true,
+        closesInMs: 300_000,
         nearby: [{ id: "def", name: "office" }],
       }),
     );
@@ -92,7 +91,7 @@ describe("PairingService", () => {
 
     expect(states.at(-1)).toEqual({
       available: true,
-      open: true,
+      openUntil: expect.any(Number),
       nearby: [{ id: "def", name: "office" }],
       invitation: undefined,
     });

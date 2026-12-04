@@ -3,7 +3,7 @@
 //! any server, across networks through a relay.
 //!
 //! `Pairing` runs this machine's endpoint while the Remote feature is on.
-//! While the user has pairing open, it announces this machine's name, lists
+//! While the user has pairing open - for five minutes at most - it announces this machine's name, lists
 //! the machines nearby that do the same, asks one of them to pair and
 //! answers the requests of others - asking the user on both machines
 //! through `PairingEvents`. It unpairs on both sides, accepts the
@@ -20,7 +20,7 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cogno_host::local_host::LocalHost;
 use cogno_host::sync::lock;
@@ -37,6 +37,8 @@ use handshake::{Incoming, Message, Pending, PAIR_ALPN};
 pub use store::PairedMachine;
 use store::Store;
 
+/// How long pairing stays open once the user opened it.
+const OPEN_FOR: Duration = Duration::from_secs(5 * 60);
 /// How long the other machine may take to tell it removed the pairing too.
 const UNPAIR_PATIENCE: Duration = Duration::from_secs(5);
 /// The name machines announce themselves under in the local network
@@ -54,9 +56,10 @@ pub struct PairingView {
     /// runs with a relay.
     pub invitation: Option<String>,
     pub machines: Vec<PairedMachine>,
-    /// Whether the user has pairing open: this machine is seen nearby and
-    /// takes requests to pair.
-    pub open: bool,
+    /// How long pairing stays open, in milliseconds; none while it is
+    /// closed. While open, this machine is seen nearby and takes requests to
+    /// pair.
+    pub closes_in_ms: Option<u64>,
     /// The machines nearby that have pairing open too and are not paired
     /// with this one; none unless pairing is open here.
     pub nearby: Vec<NearbyMachine>,
@@ -176,8 +179,8 @@ struct Running {
     endpoint: Endpoint,
     /// The relay it runs with.
     relay: Option<RelayUrl>,
-    /// Whether the user has pairing open.
-    open: bool,
+    /// Until when the user has pairing open; none while it is closed.
+    open: Option<Instant>,
     /// The machines in the local network that announce a name: they have
     /// pairing open.
     nearby: BTreeMap<EndpointId, String>,
@@ -313,7 +316,7 @@ impl Pairing {
             *running = Some(Running {
                 endpoint,
                 relay,
-                open: false,
+                open: None,
                 nearby: BTreeMap::new(),
                 watching_nearby,
             });
@@ -359,7 +362,7 @@ impl Pairing {
                         _ => false,
                     };
                     // Shown only while pairing is open here.
-                    changed && running.open
+                    changed && running.open.is_some()
                 };
                 if shown_changed {
                     pairing.0.events.changed();
@@ -391,10 +394,10 @@ impl Pairing {
     pub fn view(&self) -> Result<PairingView, PairingError> {
         let paired = self.0.store.paired()?;
         let running = lock(&self.0.running);
-        let open = running.as_ref().is_some_and(|running| running.open);
+        let open = running.as_ref().and_then(|running| running.open);
         let nearby = running
             .as_ref()
-            .filter(|running| running.open)
+            .filter(|running| running.open.is_some())
             .into_iter()
             .flat_map(|running| &running.nearby)
             .filter(|(id, _)| !paired.iter().any(|m| m.endpoint_id == **id))
@@ -411,30 +414,63 @@ impl Pairing {
         Ok(PairingView {
             invitation,
             machines: paired,
-            open,
+            closes_in_ms: open.map(|until| {
+                let left = until.saturating_duration_since(Instant::now());
+                u64::try_from(left.as_millis()).unwrap_or(u64::MAX)
+            }),
             nearby,
         })
     }
 
     /// The user opened or closed pairing. While it is open, this machine
     /// announces its name, so it is seen nearby, and takes requests to pair.
+    /// Opened, it closes by itself after `OPEN_FOR`: a pairing page left
+    /// standing keeps nothing open. Opened again, it stays open as long anew.
+    /// Needs a Tokio runtime.
     pub fn set_open(&self, open: bool) -> Result<(), PairingError> {
-        {
+        let until = open.then(|| Instant::now() + OPEN_FOR);
+        let was_open = {
             // With the endpoint, under one lock: pairing is never open on an
             // endpoint that stopped meanwhile.
             let mut running = lock(&self.0.running);
             let running = running.as_mut().ok_or(PairingError::Off)?;
-            if std::mem::replace(&mut running.open, open) == open {
-                return Ok(());
+            let was_open = std::mem::replace(&mut running.open, until).is_some();
+            if was_open != open {
+                let name = open.then(own_name).and_then(|name| name.parse().ok());
+                running.endpoint.set_user_data_for_address_lookup(name);
             }
-            let name = open.then(own_name).and_then(|name| name.parse().ok());
-            running.endpoint.set_user_data_for_address_lookup(name);
-        }
-        if !open {
-            self.give_up_waiting();
+            was_open
+        };
+        match until {
+            Some(until) => self.close_at(until),
+            None if was_open => self.give_up_waiting(),
+            None => return Ok(()),
         }
         self.0.events.changed();
         Ok(())
+    }
+
+    /// Closes pairing at `until`, unless it was closed or opened anew by
+    /// then. A pairing under way ends first: the user is comparing numbers.
+    fn close_at(&self, until: Instant) {
+        let pairing = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep_until(until.into()).await;
+            let _in_pairing = pairing.0.in_pairing.lock().await;
+            {
+                let mut running = lock(&pairing.0.running);
+                let Some(running) = running
+                    .as_mut()
+                    .filter(|running| running.open == Some(until))
+                else {
+                    return;
+                };
+                running.open = None;
+                running.endpoint.set_user_data_for_address_lookup(None);
+            }
+            pairing.give_up_waiting();
+            pairing.0.events.changed();
+        });
     }
 
     /// Pairing closed: whoever waits for a user, here or there, waits no
@@ -622,7 +658,7 @@ impl Pairing {
     fn open_endpoint(&self) -> Option<Endpoint> {
         lock(&self.0.running)
             .as_ref()
-            .filter(|running| running.open)
+            .filter(|running| running.open.is_some())
             .map(|running| running.endpoint.clone())
     }
 
@@ -1342,6 +1378,46 @@ mod tests {
         // Closed here, nothing is listed.
         laptop.set_open(false).unwrap();
         assert!(laptop.view().unwrap().nearby.is_empty());
+    }
+
+    /// Lets pairing that is open close at `until`, as if it was opened so.
+    fn closing_at(pairing: &Pairing, until: Instant) {
+        lock(&pairing.0.running).as_mut().unwrap().open = Some(until);
+        pairing.close_at(until);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pairing_closes_by_itself_unless_it_was_opened_anew() {
+        let (office, _) = machine().await;
+        office.set_open(true).unwrap();
+        let left = office.view().unwrap().closes_in_ms.unwrap();
+        assert!(left > OPEN_FOR.as_millis() as u64 - 5_000);
+
+        let soon = Instant::now() + Duration::from_millis(200);
+        closing_at(&office, soon);
+        // Opened anew meanwhile: what was to close it closes nothing.
+        office.set_open(true).unwrap();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(office.view().unwrap().closes_in_ms.is_some());
+
+        closing_at(&office, Instant::now() + Duration::from_millis(200));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(office.view().unwrap().closes_in_ms, None);
+        assert!(office.open_endpoint().is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pairing_under_way_is_not_closed_under_it() {
+        let (office, _) = machine().await;
+        office.set_open(true).unwrap();
+        let in_pairing = office.0.in_pairing.lock().await;
+
+        closing_at(&office, Instant::now() + Duration::from_millis(100));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(office.view().unwrap().closes_in_ms.is_some());
+
+        drop(in_pairing);
+        until(|| office.view().unwrap().closes_in_ms.is_none().then_some(())).await;
     }
 
     #[test]
