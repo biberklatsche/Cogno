@@ -77,6 +77,8 @@ export interface IPty extends IDisposable {
   resize(dimensions: TerminalDimensions): void;
   /** Flow control: the terminal has parsed every chunk up to and including `seq`. */
   ack(seq: number): void;
+  /** What was played back is parsed; the pane has `size`, if it is shown. */
+  replayed(size?: TerminalDimensions): void;
   write(data: string): void;
   executeLineEditorAction(action: string, payload?: object): void;
   /**
@@ -116,8 +118,6 @@ export class Pty implements IPty {
   private readonly faults$$ = new Subject<TerminalMachineFault>();
   private state: PtyState = { kind: "idle" };
   private _pendingResize?: TerminalDimensions;
-  /** Whether output came since the last open. */
-  private _outputCame = false;
   private _unlisten: (() => void) | undefined = undefined;
   private _exit: PtyExitEventContract | undefined = undefined;
   private readonly _exitListeners = new Set<PtyExitListener>();
@@ -194,7 +194,6 @@ export class Pty implements IPty {
     this.closeOutput();
     this.state = { kind: "opening", terminalId };
     this._pendingResize = undefined;
-    this._outputCame = false;
     this._exit = undefined;
     this._unlisten?.();
     this._unlisten = undefined;
@@ -207,10 +206,7 @@ export class Pty implements IPty {
     }
     this._unlisten = unlisten;
     const output = start({
-      onChunk: (chunk) => {
-        this._outputCame = true;
-        onData(chunk);
-      },
+      onChunk: onData,
       onChunksLost: (fromSeq, toSeq) => this.reportLostChunks(terminalId, fromSeq, toSeq),
     });
     this.state = { kind: "opening", terminalId, output };
@@ -333,17 +329,30 @@ export class Pty implements IPty {
 
   resize(dimensions: TerminalDimensions) {
     if (!isValidTerminalDimensions(dimensions)) return;
-    const state = this.state;
-    if (state.kind !== "opening" && state.kind !== "live") return;
-    // With output the shell is there, though its host has not answered yet:
-    // like an ack, a size comes before what it is for - the redraw the host
-    // asks for with the ack of a replay.
-    if (state.kind === "opening" && !this._outputCame) {
+    if (this.state.kind === "opening") {
       this._pendingResize = dimensions;
       return;
     }
-    this._pendingResize = undefined;
-    this.sendResize(state.terminalId, dimensions, "resize");
+    if (this.state.kind !== "live") return;
+    this.sendResize(this.state.terminalId, dimensions, "resize");
+  }
+
+  replayed(size?: TerminalDimensions): void {
+    // A replay comes only once the host attached: the shell is there, though
+    // its answer may not have arrived yet.
+    const state = this.state;
+    if (state.kind !== "opening" && state.kind !== "live") return;
+    // The size goes with it: a pending one is old.
+    if (size) this._pendingResize = undefined;
+    this._transport
+      .replayed(state.terminalId, size && { cols: size.cols, rows: size.rows })
+      .catch((error) =>
+        this.reportUnlessRaced({
+          operation: "replayed",
+          error,
+          context: { terminalId: state.terminalId },
+        }),
+      );
   }
 
   private flushPendingResize(): void {

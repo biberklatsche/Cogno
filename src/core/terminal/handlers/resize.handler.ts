@@ -77,21 +77,35 @@ export class ResizeHandler implements ITerminalHandler, IFitHandler {
     return this;
   }
 
-  /** The terminal is its pane's again: whatever the pty was told before is old. */
-  resizeAfterHold(): void {
-    this._sentPtyDimensions = undefined;
-    this.resize();
+  /**
+   * The terminal is its pane's again: fits it and says its size, which the
+   * pty is to have - whatever it was told before is old.
+   */
+  sizeAfterHold(): TerminalDimensions | undefined {
+    this.fitToPane();
+    if (this._terminal === undefined) return undefined;
+    const size = { cols: this._terminal.cols, rows: this._terminal.rows };
+    this._pendingPtyDimensions = undefined;
+    this._sentPtyDimensions = size;
+    return size;
   }
 
   public resize() {
-    if (this._isHeld()) return;
-    if (this._terminal === undefined || this._fitAddon === undefined) return;
+    const fitted = this.fitToPane();
+    if (fitted) this.resizePty(fitted);
+  }
+
+  /** Fits the terminal to its pane; the new size, if it changed. */
+  private fitToPane(): TerminalDimensions | undefined {
+    if (this._isHeld()) return undefined;
+    if (this._terminal === undefined || this._fitAddon === undefined) return undefined;
+    let fitted: TerminalDimensions | undefined;
     const currentDimensions: TerminalDimensions = {
       cols: this._terminal.cols,
       rows: this._terminal.rows,
     };
     const newRendererDimensions = this._fitAddon.proposeDimensions();
-    if (!newRendererDimensions) return;
+    if (!newRendererDimensions) return undefined;
     const terminalCore = this._terminal as Terminal & TerminalCoreWithCharSize;
     const coreBeforeFit = terminalCore._core;
     const cellHeightBeforeFit = coreBeforeFit?._renderService?._charSizeService?.height;
@@ -104,7 +118,7 @@ export class ResizeHandler implements ITerminalHandler, IFitHandler {
       !this.areDimensionsEqual(newRendererDimensions, currentDimensions)
     ) {
       this._fitAddon.fit();
-      this.resizePty(newRendererDimensions);
+      fitted = newRendererDimensions;
     }
     const core = terminalCore._core;
     const cellHeight = core?._renderService?._charSizeService?.height ?? cellHeightBeforeFit ?? 0;
@@ -117,6 +131,7 @@ export class ResizeHandler implements ITerminalHandler, IFitHandler {
       viewportWidth,
       viewportHeight,
     });
+    return fitted;
   }
 
   /**

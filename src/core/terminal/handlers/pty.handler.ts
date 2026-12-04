@@ -172,15 +172,11 @@ export class PtyHandler implements ITerminalHandler {
     terminal.write(chunk.data, () => {
       if (start !== this._starts) return;
       this._unparsedBytes -= bytes;
-      // Before the ack: the host hears the pane's size first, and then asks
-      // the program to draw again. Output of now means that it is over too.
+      // Output of now means that it is over too.
       if (chunk.replayed?.last !== false) this.endReplay();
       this.parsed(chunk.seq);
     });
-    // What is played back holds no reader back, and the host waits for its ack
-    // to ask for a redraw: only once it is parsed.
-    const early = this._isWindowHidden() && this._unparsedBytes <= HIDDEN_UNPARSED_BUDGET_BYTES;
-    if (early && !chunk.replayed) {
+    if (this._isWindowHidden() && this._unparsedBytes <= HIDDEN_UNPARSED_BUDGET_BYTES) {
       this.parsed(chunk.seq);
     }
   }

@@ -1244,7 +1244,11 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   die ihre Größe nennen und als abgespielt gekennzeichnet sind (`Replayed`);
   beides reist mit den Bytes, nicht als Ereignis daneben, denn nur so stimmt
   die Reihenfolge. Das Terminal nimmt vor jedem Stück dessen Größe an und erst
-  nach dem letzten die seines Panes; bis dahin meldet es keine. Ein Programm,
+  nach dem letzten die seines Panes; bis dahin meldet es keine. Dann sagt der
+  Client, dass er das Abgespielte verarbeitet hat, samt der Größe seines Panes
+  (`PtyReplayed`, ohne Größe, solange das Pane nicht zu sehen ist): eine
+  eigene Meldung, denn eine Quittung (`PtyAck`) ist nur Kredit und darf früher
+  kommen, etwa in einem verborgenen Fenster. Ein Programm,
   das im normalen Bildschirm mit Cursorsprüngen neu zeichnet, stünde sonst
   nach einem anderen Umbruch mehrfach da.
 - **Beim Abspielen antwortet das Terminal nicht.** Was ein Programm damals
@@ -1258,8 +1262,8 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   zeichnen**, nicht nur im Alt-Screen (`ask_for_redraw`: unter Unix
   `SIGWINCH` an die Vordergrund-Prozessgruppe, unter Windows eine Größe hin
   und zurück – eine gleich gebliebene Größe allein meldet kein System). Das
-  geschieht mit der Quittung des letzten abgespielten Stücks: Da hat der
-  Client den Behalt verarbeitet und seine Größe gemeldet.
+  geschieht mit `PtyReplayed`, in der Größe, die es nennt. Wurde nichts
+  abgespielt, gibt es nichts abzuwarten.
 - **Ein Client je Sitzung.** Dockt ein zweiter an, endet der Strom des ersten
   und er bekommt `PtyTakenOver` mit dem Namen des neuen (unten). `PaneClosed`
   eines Clients, der sie nur geliehen hat, hängt ihn ab, die Sitzung läuft
@@ -1514,9 +1518,10 @@ er etwas sagen könnte:
   (`FollowHooks`, `followers.rs`); niemand bekommt ihn zweimal. Wer zu folgen
   beginnt, bekommt die behaltenen nachgespielt, ohne etwas zu übernehmen. Ein
   kurzer Client, der nur etwas zu sagen hat, folgt nicht. Dockt ein Client an,
-  kommen die behaltenen Hooks nach der abgespielten Ausgabe, wenn er sie
-  verarbeitet hat: Beim Verarbeiten geht er durch jedes Kommando, das damals
-  endete, und ein Hook davor endete mit ihnen. Ohne Terminal geht ein Hook an
+  kommen die behaltenen Hooks erst mit `PtyReplayed`, auch die, die
+  währenddessen kamen; sie stehen nur an einer Stelle, bei der Sitzung. Beim
+  Verarbeiten geht der Client durch jedes Kommando, das damals endete, und
+  ein Hook davor endete mit ihnen. Ohne Terminal geht ein Hook an
   alle, die folgen.
 - **Ein anderer Rechner folgt nur, solange dieser es erlaubt** (`ShareAgents`,
   nur von diesem Rechner; die App setzt es nach `remote.share_agents`, sonst
@@ -1526,8 +1531,7 @@ er etwas sagen könnte:
 - **Der Host sagt, wann ein Agent fort ist** (`AgentGone`). Für Sitzungen mit
   behaltenen Hooks prüft er alle drei Sekunden, ob die Shell wieder im
   Vordergrund ist (Unix: ihre eigene Prozessgruppe; Windows: nichts läuft
-  unter ihr), und verwirft dann auch die Hooks, samt denen, die noch auf eine
-  Quittung warten. Unter Unix nur, wenn bei einem Hook ein anderes Programm vorn
+  unter ihr), und verwirft dann auch die Hooks. Unter Unix nur, wenn bei einem Hook ein anderes Programm vorn
   war: Ein Agent an Stelle der Shell (`exec`) endet mit der Sitzung. Wer zu diesem Agenten später
   kommt, bekommt keinen alten Stand.
 - **Fragen mit Antwort** (`Request::Ask`, `Event::Asked`, `Request::Answer`):

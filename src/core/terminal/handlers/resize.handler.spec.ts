@@ -89,7 +89,7 @@ describe("ResizeHandler", () => {
       expect(mockFitAddon.fit).not.toHaveBeenCalled();
     });
 
-    it("leaves a held terminal alone, and tells the pty its size anew afterwards", () => {
+    it("leaves a held terminal alone, and says its size afterwards, for the pty to have", () => {
       vi.mocked(mockFitAddon.proposeDimensions).mockReturnValue({ cols: 100, rows: 30 });
       handler.registerTerminal(mockTerminal);
       handler.registerFitAddon(mockFitAddon);
@@ -102,8 +102,10 @@ describe("ResizeHandler", () => {
       vi.mocked(mockFitAddon.fit).mockImplementation(() => {
         Object.assign(mockTerminal, { cols: 100, rows: 30 });
       });
-      handler.resizeAfterHold();
-      expect(mockPty.resize).toHaveBeenCalledWith({ cols: 100, rows: 30 });
+      expect(handler.sizeAfterHold()).toEqual({ cols: 100, rows: 30 });
+      // It goes with the end of the hold: not again on its own.
+      handler.resize();
+      expect(mockPty.resize).not.toHaveBeenCalled();
     });
 
     it("should call fit and notify PTY when dimensions change", () => {

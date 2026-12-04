@@ -226,17 +226,21 @@ impl SharedSession {
         state.attached.clone()
     }
 
-    /// Keeps what an agent's hook said and says who is to get it now. Nobody
-    /// for a session that has ended. `other_in_front`: another program than the
+    /// Keeps what an agent's hook said and passes it on to the client that
+    /// shows the session, if one does: that client. Nobody for a session that
+    /// has ended. `other_in_front`: another program than the
     /// shell is.
-    pub fn take_hook(&self, hook: &AgentHook, other_in_front: bool) -> Option<Attachment> {
+    pub fn take_hook(&self, hook: &AgentHook, other_in_front: bool) -> Option<ClientId> {
         let mut state = self.state();
         if self.is_closed() {
             return None;
         }
         state.hooks.keep(hook);
         state.agent_in_front |= other_in_front;
-        state.attached.clone()
+        // Under the lock: the end of a replay sends the kept ones, this among them.
+        let attached = state.attached.as_ref()?;
+        attached.send_hook(hook);
+        Some(attached.client)
     }
 
     /// What the agent's hooks said, oldest first.
@@ -258,9 +262,6 @@ impl SharedSession {
         let any = !state.hooks.is_empty();
         state.hooks = KeptHooks::default();
         state.agent_in_front = false;
-        if let Some(attached) = &state.attached {
-            attached.forget_hooks();
-        }
         any
     }
 
@@ -308,7 +309,10 @@ impl SharedSession {
         if attachment.machine.is_none() && matches!(state.owner, SessionOwner::Window(_)) {
             state.owner = SessionOwner::Window(shower);
         }
-        attachment.replay(state.kept.replay(), state.hooks.iter().cloned().collect());
+        // Without anything to take in first, what the hooks said comes at once.
+        if !attachment.replay(state.kept.replay()) {
+            attachment.send_kept_hooks(state.hooks.iter().cloned());
+        }
         let client = attachment.client;
         let machine = attachment.machine.clone();
         self.put_on(&mut state, attachment);
@@ -377,26 +381,40 @@ impl SharedSession {
 
     /// `client` has taken in output `seq` of `stream`. Only the client that
     /// shows the session paces it: a late ack from one that lost it must not
-    /// hand its successor credit. An ack of a stream
-    /// that is no longer the session's is late: it counts for nothing, nor
-    /// releases what waits for the stream that is. The session's size, when
-    /// the client has now taken in all that was played back to it.
-    pub fn acknowledge(
-        &self,
-        client: ClientId,
-        stream: StreamId,
-        seq: u32,
-    ) -> Option<TerminalSize> {
+    /// hand its successor credit.
+    pub fn acknowledge(&self, client: ClientId, stream: StreamId, seq: u32) {
         // A client that does not show the session does not wait for the lock.
         if self.attached_client() != Some(client) {
+            return;
+        }
+        if let Some(attached) = self.shown_under(&self.state(), client, stream) {
+            attached.acknowledge(seq);
+        }
+    }
+
+    /// `client` has taken in what was played back to it under `stream`: what
+    /// the hooks said comes now. The session's size, unless it was over
+    /// already, or is no longer that client's.
+    pub fn replayed(&self, client: ClientId, stream: StreamId) -> Option<TerminalSize> {
+        let state = self.state();
+        let attached = self.shown_under(&state, client, stream)?;
+        if !attached.end_replay() {
             return None;
         }
-        let state = self.state();
-        let attached = state
+        attached.send_kept_hooks(state.hooks.iter().cloned());
+        Some(state.size)
+    }
+
+    fn shown_under<'a>(
+        &self,
+        state: &'a SessionState,
+        client: ClientId,
+        stream: StreamId,
+    ) -> Option<&'a Attachment> {
+        state
             .attached
             .as_ref()
-            .filter(|attached| attached.client == client && attached.stream() == stream)?;
-        attached.acknowledge(seq).then_some(state.size)
+            .filter(|attached| attached.client == client && attached.stream() == stream)
     }
 
     /// Notes where the session sits; whether that is elsewhere than before.

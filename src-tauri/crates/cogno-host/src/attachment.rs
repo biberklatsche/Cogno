@@ -1,13 +1,12 @@
 //! A client that shows a session, and the windows sessions belong to.
 
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
 
 use crate::flow_control::FlowControl;
 use crate::host::{Client, ClientId, EventSink, MachineId};
 use crate::kept_output::ReplayPiece;
 use crate::protocol::{AgentHook, Event, ExitReason, StreamId, TerminalId, WindowLabel};
-use crate::sync::lock;
 use crate::wire::{Output, Replayed};
 
 /// Whom a session belongs to, and ends with.
@@ -43,19 +42,11 @@ pub(crate) struct Attachment {
     /// One per attachment; its `Arc` is the attachment's identity.
     flow: Arc<FlowControl>,
     next_seq: Arc<AtomicU32>,
-    /// What waits until the client has taken in the replay.
-    after_replay: Arc<Mutex<Option<AfterReplay>>>,
-}
-
-/// What the agent's hooks said before the client attached, held back until
-/// the client has taken in the replayed output: parsing that output, the
-/// client goes through every command that ended back then, and a hook that
-/// came first would end with them.
-struct AfterReplay {
-    /// The sequence number of the replay's last piece; its acknowledgement
-    /// says that the client has taken the replay in.
-    through: u32,
-    hooks: Vec<AgentHook>,
+    /// Whether the client is still taking in what was played back to it.
+    /// What the agent's hooks say waits so long: parsing the replay, the
+    /// client goes through every command that ended back then, and a hook
+    /// that came first would end with them.
+    replaying: Arc<AtomicBool>,
 }
 
 impl Attachment {
@@ -78,7 +69,7 @@ impl Attachment {
             sink: client.sink.clone(),
             flow: Arc::new(flow),
             next_seq: Arc::new(AtomicU32::new(0)),
-            after_replay: Arc::new(Mutex::new(None)),
+            replaying: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -112,18 +103,14 @@ impl Attachment {
         }
     }
 
-    /// Plays back what was kept, each piece in its size, then what the
-    /// agent's hooks said, once the client has taken that in. Not counted:
-    /// no more is kept than a client may be behind anyway, and waiting for
-    /// its acknowledgement would hold the session the acknowledgement needs.
-    pub fn replay(&self, pieces: Vec<ReplayPiece>, hooks: Vec<AgentHook>) {
+    /// Plays back what was kept, each piece in its size; whether there was
+    /// anything. Not counted: no more is kept than a client may be behind
+    /// anyway, and waiting for its acknowledgement would hold the session
+    /// the acknowledgement needs. Until the client says it took that in,
+    /// hooks wait.
+    pub fn replay(&self, pieces: Vec<ReplayPiece>) -> bool {
         let count = pieces.len();
-        let first = self.next_seq.load(Ordering::Relaxed);
-        // Before the pieces go out: the acknowledgement may come at once.
-        *lock(&self.after_replay) = Some(AfterReplay {
-            through: first.wrapping_add(count.saturating_sub(1) as u32),
-            hooks,
-        });
+        self.replaying.store(count > 0, Ordering::Release);
         for (index, piece) in pieces.into_iter().enumerate() {
             let replayed = Replayed {
                 size: piece.size,
@@ -131,32 +118,26 @@ impl Attachment {
             };
             let seq = self.next_seq.load(Ordering::Relaxed);
             if !self.deliver(seq, piece.bytes, Some(replayed)) {
-                return;
+                break;
             }
         }
+        count > 0
     }
 
-    /// What the agent's hooks said and still waits is kept no longer.
-    pub fn forget_hooks(&self) {
-        if let Some(waiting) = lock(&self.after_replay).as_mut() {
-            waiting.hooks.clear();
-        }
+    /// The client took in what was played back; whether it was still doing
+    /// so.
+    pub fn end_replay(&self) -> bool {
+        self.replaying.swap(false, Ordering::AcqRel)
     }
 
-    fn send_replayed(&self, hooks: Vec<AgentHook>) {
+    /// Sends what was kept of the agent's hooks.
+    pub fn send_kept_hooks(&self, hooks: impl IntoIterator<Item = AgentHook>) {
         for hook in hooks {
             self.sink.event(Event::AgentHook {
                 hook,
                 replayed: true,
             });
         }
-    }
-
-    /// Sends the held hooks, if any. Called under their lock (the sink only
-    /// queues): what they say comes before anything newer, also when an ack
-    /// releases them on another thread.
-    fn send_held(&self, waiting: &mut AfterReplay) {
-        self.send_replayed(std::mem::take(&mut waiting.hooks));
     }
 
     fn deliver(&self, seq: u32, bytes: Vec<u8>, replayed: Option<Replayed>) -> bool {
@@ -172,19 +153,9 @@ impl Attachment {
         delivered
     }
 
-    /// The client has taken in everything up to and including `seq`; the
-    /// replay among it releases the hooks held back for it. Whether that is
-    /// now the whole replay, for the first time.
-    pub fn acknowledge(&self, seq: u32) -> bool {
+    /// The client has taken in everything up to and including `seq`.
+    pub fn acknowledge(&self, seq: u32) {
         self.flow.ack_through(seq);
-        let mut waiting = lock(&self.after_replay);
-        match waiting.take_if(|waiting| seq >= waiting.through) {
-            Some(mut done) => {
-                self.send_held(&mut done);
-                true
-            }
-            None => false,
-        }
     }
 
     /// Wakes the reader if it waits for this client, and lets it send no more.
@@ -200,15 +171,12 @@ impl Attachment {
         });
     }
 
-    /// Passes on what the agent in the session's terminal just said through
-    /// its hook.
-    pub fn send_hook(&self, hook: AgentHook) {
-        // Held ones are older: they come first.
-        let mut waiting = lock(&self.after_replay);
-        if let Some(waiting) = waiting.as_mut() {
-            self.send_held(waiting);
+    /// Passes on what the agent in the session's terminal just said; not
+    /// while the replay is taken in, at whose end it comes with the rest.
+    pub fn send_hook(&self, hook: &AgentHook) {
+        if !self.replaying.load(Ordering::Acquire) {
+            self.sink.agent_hook(hook);
         }
-        self.sink.agent_hook(&hook);
     }
 
     /// Tells the client that the session ended.

@@ -48,6 +48,7 @@ export class TauriMockFactory {
       onHandedBack: vi.fn().mockResolvedValue(() => {}),
       place: vi.fn().mockResolvedValue(undefined),
       ack: vi.fn().mockResolvedValue(undefined),
+      replayed: vi.fn().mockResolvedValue(undefined),
       paneClosed: vi.fn().mockResolvedValue(undefined),
       resize: vi.fn().mockResolvedValue(undefined),
       onExit: vi.fn().mockResolvedValue(() => {}),

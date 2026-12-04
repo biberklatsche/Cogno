@@ -14,7 +14,7 @@ use std::time::Duration;
 use cogno_host::local_host::LocalHost;
 use cogno_host::protocol::{
     HostErrorCode, Request, Response, SessionInfo, SessionPlacement, SpawnOptions, StreamId,
-    TerminalId, TerminalProcess, WindowLabel,
+    TerminalId, TerminalProcess, TerminalSize, WindowLabel,
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager};
@@ -413,6 +413,22 @@ impl HostState {
             }),
             None => Ok(()),
         }
+    }
+
+    /// `window` has taken in what was played back of the terminal under its
+    /// stream now, with its pane at `size`.
+    pub fn replayed(
+        &self,
+        window: &str,
+        terminal_id: TerminalId,
+        size: Option<TerminalSize>,
+    ) -> CommandResult<()> {
+        let (route, connection) = self.0.route(&terminal_id, window)?;
+        connection.post(Request::PtyReplayed {
+            terminal_id,
+            stream: route.stream,
+            size,
+        })
     }
 
     /// Asks about a terminal of `window` and waits for the answer on a
