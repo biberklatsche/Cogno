@@ -23,7 +23,11 @@ describe("RemotePairFormComponent", () => {
   let form: RemotePairFormComponent;
 
   beforeEach(() => {
-    state$ = new BehaviorSubject<PairingState>({ available: true, open: true, nearby: [office] });
+    state$ = new BehaviorSubject<PairingState>({
+      available: true,
+      openUntil: Date.now() + 300_000,
+      nearby: [office],
+    });
     pair = vi.fn().mockResolvedValue("office");
     setOpen = vi.fn().mockResolvedValue(undefined);
     const destroyed: (() => void)[] = [];
@@ -135,7 +139,7 @@ describe("RemotePairFormComponent", () => {
     const paste = (value: string) => form.setPasted({ target: { value } } as unknown as Event);
 
     beforeEach(() => {
-      state$.next({ available: true, open: true, nearby: [], invitation });
+      state$.next({ available: true, openUntil: Date.now() + 300_000, nearby: [], invitation });
     });
 
     it("copies this machine's invitation", async () => {
@@ -186,11 +190,49 @@ describe("RemotePairFormComponent", () => {
       expect(pair).not.toHaveBeenCalled();
     });
 
+    it("shows one way at a time, the list nearby first", () => {
+      expect(form.view()).toBe("nearby");
+
+      form.way.set("invitation");
+
+      expect(form.view()).toBe("invitation");
+    });
+
     it("offers no invitation where only this network is reached", () => {
-      state$.next({ available: true, open: true, nearby: [] });
+      state$.next({ available: true, openUntil: Date.now() + 300_000, nearby: [] });
 
       expect(form.invitation()).toBeUndefined();
+      // Only the one way is left.
+      form.way.set("invitation");
+      expect(form.view()).toBe("nearby");
     });
+  });
+
+  it("says how long pairing stays open, and offers to open it again once it closed by itself", () => {
+    state$.next({ available: true, openUntil: Date.now() + 272_400, nearby: [] });
+    expect(form.left()).toBe("4:33");
+    expect(form.view()).toBe("nearby");
+
+    state$.next({ available: true, nearby: [] });
+    expect(form.left()).toBeUndefined();
+    expect(form.view()).toBe("ended");
+
+    form.openAgain();
+    expect(setOpen).toHaveBeenLastCalledWith(true);
+    expect(form.view()).toBe("nearby");
+  });
+
+  it("does not say pairing ended before it was open", () => {
+    const closed = new BehaviorSubject<PairingState>({ available: true, nearby: [] });
+    const opening = new RemotePairFormComponent(
+      { state$: closed, pair, setOpen } as unknown as PairingPort,
+      { writeText } as never,
+      { dispatch } as unknown as NotificationCenterPort,
+      { onDestroy: () => undefined } as unknown as DestroyRef,
+    );
+    closed.next({ available: true, nearby: [] });
+
+    expect(opening.view()).toBe("nearby");
   });
 
   it("says why pairing does not work on this machine", () => {

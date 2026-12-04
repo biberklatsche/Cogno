@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from "@angular/common";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -33,6 +34,9 @@ type PairStep =
 /** What the user asked a machine to pair by. */
 type AskedBy = "nearby" | "invitation";
 
+/** How often the time pairing stays open is said anew. */
+const TICK_MS = 1000;
+
 /** How long "Copied" stands on the button. */
 const COPIED_SHOWN_FOR_MS = 2000;
 
@@ -44,8 +48,15 @@ function failureText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** `ms` as minutes and seconds, rounded up: "4:07". */
+function minutesAndSeconds(ms: number): string {
+  const seconds = Math.ceil(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
 /**
- * Pairs this machine with another one. Pairing is open while this is shown:
+ * Pairs this machine with another one. Pairing is open while this is shown,
+ * five minutes at most; then the user opens it again or leaves:
  * this machine is seen by the others nearby that have it open, and sees
  * them. The user picks one - or, for a machine in another network, pastes
  * the invitation that one shows - compares the number both show, and
@@ -54,7 +65,7 @@ function failureText(error: unknown): string {
 @Component({
   selector: "app-remote-pair-form",
   standalone: true,
-  imports: [TooltipDirective],
+  imports: [TooltipDirective, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="pair-form">
@@ -82,67 +93,91 @@ function failureText(error: unknown): string {
         @case ("asking") {
           <div class="status">Asking {{ machineName() }}… Continue there.</div>
         }
-        @default {
-          @if (open()) {
-            <!-- A note, not an action: on for as long as this is shown. -->
-            <div class="hint">
-              Pairing is on until you leave this page. The other machine needs it on too.
-            </div>
-          }
-
-          <section class="group">
-            <div class="section-title">Same network</div>
-            <div class="hint">Machines show up here by themselves. No invitation needed.</div>
-            <div class="group-body">
-              @for (machine of nearby(); track machine.id) {
-                <div class="line">
-                  <span class="name">{{ machine.name }}</span>
-                  <button type="button" class="button" (click)="pair(machine)">Pair</button>
-                </div>
-              } @empty {
-                <!-- Still looking: a machine that is found stands here instead. -->
-                <div class="searching">
-                  <span class="pulse" aria-hidden="true"></span>
-                  Looking for machines…
-                </div>
-              }
-              <div class="failure">{{ nearbyError() }}</div>
-            </div>
-          </section>
-
-          @if (invitation(); as invitation) {
-            <section class="group">
-              <div class="section-title">Different network</div>
-              <div class="hint">One machine sends its invitation, the other enters it.</div>
-              <div class="group-body">
-                <div class="field-label">Send this machine's invitation</div>
-                <div class="line">
-                  <span class="name invitation" [appTooltip]="invitation">{{ invitation }}</span>
-                  <button type="button" class="button" (click)="copyInvitation()">
-                    {{ copied() ? "Copied ✓" : "Copy" }}
-                  </button>
-                </div>
-                <div class="field-label next">Or enter the other machine's invitation</div>
-                <form class="line" (submit)="pairByInvitation($event)">
-                  <input
-                    type="text"
-                    spellcheck="false"
-                    autocomplete="off"
-                    placeholder="Paste invitation"
-                    [value]="pasted()"
-                    (input)="setPasted($event)"
-                  />
-                  <button type="submit" class="button" [disabled]="pasted().trim() === ''">
-                    Pair
-                  </button>
-                </form>
-                <div class="failure">{{ invitationError() }}</div>
+        @case ("ended") {
+          <div class="ended">
+            <div class="status">Pairing ended. No machine can find or ask this one now.</div>
+            <button type="button" class="button primary" (click)="openAgain()">Open again</button>
+          </div>
+        }
+        @case ("nearby") {
+          <ng-container [ngTemplateOutlet]="ways"></ng-container>
+          <div class="way" role="tabpanel">
+            <div class="hint">Open this page on the other machine too. It shows up here.</div>
+            @for (machine of nearby(); track machine.id) {
+              <div class="line">
+                <span class="name">{{ machine.name }}</span>
+                <button type="button" class="button" (click)="pair(machine)">Pair</button>
               </div>
-            </section>
-          }
+            } @empty {
+              <!-- Still looking: a machine that is found stands here instead. -->
+              <div class="searching">
+                <span class="pulse" aria-hidden="true"></span>
+                Looking for machines…
+              </div>
+            }
+            <div class="failure">{{ nearbyError() }}</div>
+            @if (invitation()) {
+              <div class="other-way">
+                Not listed?
+                <button type="button" class="link" (click)="way.set('invitation')">Try a different network</button>.
+              </div>
+            }
+          </div>
+        }
+        @case ("invitation") {
+          <ng-container [ngTemplateOutlet]="ways"></ng-container>
+          <div class="way" role="tabpanel">
+            <div class="hint">
+              One machine sends its invitation, the other enters it. The machine whose
+              invitation is entered needs this page open.
+            </div>
+            <div class="field-label">Send this machine's invitation</div>
+            <div class="line">
+              <span class="name invitation" [appTooltip]="invitation() ?? ''">{{ invitation() }}</span>
+              <button type="button" class="button" (click)="copyInvitation()">
+                {{ copied() ? "Copied ✓" : "Copy" }}
+              </button>
+            </div>
+            <div class="field-label next">Or enter the other machine's invitation</div>
+            <form class="line" (submit)="pairByInvitation($event)">
+              <input
+                type="text"
+                spellcheck="false"
+                autocomplete="off"
+                placeholder="Paste invitation"
+                [value]="pasted()"
+                (input)="setPasted($event)"
+              />
+              <button type="submit" class="button" [disabled]="pasted().trim() === ''">
+                Pair
+              </button>
+            </form>
+            <div class="failure">{{ invitationError() }}</div>
+          </div>
         }
       }
     </section>
+
+    <!-- Above either way: how long pairing is on, and the choice of the way. -->
+    <ng-template #ways>
+      @if (left(); as left) {
+        <div class="hint">
+          Pairing is on for <span class="timer">{{ left }}</span>. Other machines can ask to
+          pair with this one.
+        </div>
+      }
+      @if (invitation()) {
+        <!-- One way or the other: the two exclude each other. -->
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" [attr.aria-selected]="way() === 'nearby'" (click)="way.set('nearby')">
+            Same network
+          </button>
+          <button type="button" role="tab" [attr.aria-selected]="way() === 'invitation'" (click)="way.set('invitation')">
+            Different network
+          </button>
+        </div>
+      }
+    </ng-template>
   `,
   styles: `
     .pair-form {
@@ -151,22 +186,65 @@ function failureText(error: unknown): string {
       gap: 6px;
     }
 
-    /* One way to reach the other machine: a line parts it from what is above. */
-    .group {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      margin-top: 20px;
-      padding-top: 20px;
-      border-top: 1px solid color-mix(in srgb, var(--foreground-color) 12%, transparent);
+    /* The two ways are one choice: tabs, as wide as the panel. */
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px;
+      margin-top: 14px;
+      padding: 3px;
+      border-radius: var(--button-border-radius);
+      background: color-mix(in srgb, var(--foreground-color) 6%, transparent);
     }
 
-    /* What the group offers stands in from what it says. */
-    .group-body {
+    .tabs button {
+      padding: 6px 4px;
+      font: inherit;
+      font-size: 0.85rem;
+      color: color-mix(in srgb, var(--foreground-color) 65%, transparent);
+      background: none;
+      border: 0;
+      border-radius: var(--button-border-radius);
+      cursor: pointer;
+    }
+
+    .tabs button[aria-selected="true"] {
+      color: var(--foreground-color);
+      background: color-mix(in srgb, var(--foreground-color) 14%, transparent);
+    }
+
+    .way {
       display: flex;
       flex-direction: column;
       gap: 6px;
-      padding: 6px 0 0 12px;
+      margin-top: 12px;
+    }
+
+    .other-way {
+      margin-top: 10px;
+      font-size: 0.85rem;
+      opacity: 0.7;
+    }
+
+    /* Reads as part of the sentence it stands in. */
+    .link {
+      padding: 0;
+      font: inherit;
+      color: var(--highlight-color);
+      background: none;
+      border: 0;
+      cursor: pointer;
+    }
+
+    .timer {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ended {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
     }
 
     .field-label {
@@ -307,6 +385,11 @@ export class RemotePairFormComponent {
 
   readonly state = signal<PairStep>({ step: "choosing" });
   readonly error = signal<string | undefined>(undefined);
+  /** The way to the other machine shown: by the list nearby, or an invitation. */
+  readonly way = signal<AskedBy>("nearby");
+  /** Whether pairing closed by itself while this was shown. */
+  private readonly ended = signal(false);
+  private readonly now = signal(Date.now());
   /** What the user last asked by: a machine of the list, or an invitation. */
   private readonly askedBy = signal<AskedBy | undefined>(undefined);
   /** The failure, where it shows: next to what the user did. */
@@ -327,13 +410,23 @@ export class RemotePairFormComponent {
     return state?.available === false ? state.reason : undefined;
   });
   /** What the form shows: why pairing does not work here, or how far it is. */
-  readonly view = computed(() =>
-    this.unavailable() === undefined ? this.state().step : "unavailable",
-  );
-  /** Whether pairing is open: this machine is seen nearby and takes requests. */
-  readonly open = computed(() => {
+  readonly view = computed(() => {
+    if (this.unavailable() !== undefined) return "unavailable";
+    const step = this.state().step;
+    if (step !== "choosing") return step;
+    if (this.ended()) return "ended";
+    // Without an invitation there is only the one way.
+    return this.invitation() ? this.way() : "nearby";
+  });
+  /** When pairing closes by itself; none while it is closed. */
+  private readonly openUntil = computed(() => {
     const state = this.pairingState();
-    return state?.available === true && state.open;
+    return state?.available ? state.openUntil : undefined;
+  });
+  /** How long pairing stays open, as the user reads it; none while it is closed. */
+  readonly left = computed(() => {
+    const until = this.openUntil();
+    return until === undefined ? undefined : minutesAndSeconds(Math.max(0, until - this.now()));
   });
   /** The machines nearby that have pairing open too. */
   readonly nearby = computed(() => {
@@ -361,13 +454,18 @@ export class RemotePairFormComponent {
     private readonly notifications: NotificationCenterPort,
     destroyRef: DestroyRef,
   ) {
-    pairing.state$
-      .pipe(takeUntilDestroyed(destroyRef))
-      .subscribe((state) => this.pairingState.set(state));
+    pairing.state$.pipe(takeUntilDestroyed(destroyRef)).subscribe((state) => {
+      // Open before, closed now: it closed by itself, this did not close it.
+      const wasOpen = this.openUntil() !== undefined;
+      this.pairingState.set(state);
+      if (wasOpen && this.openUntil() === undefined) this.ended.set(true);
+    });
+    const ticking = setInterval(() => this.now.set(Date.now()), TICK_MS);
     // Open for as long as this is shown, and no longer.
     this.setOpen(true);
     destroyRef.onDestroy(() => {
       this.setOpen(false);
+      clearInterval(ticking);
       clearTimeout(this.copiedShown);
     });
   }
@@ -384,6 +482,12 @@ export class RemotePairFormComponent {
         });
       }
     });
+  }
+
+  /** Opens pairing again, after it closed by itself. */
+  openAgain(): void {
+    this.ended.set(false);
+    this.setOpen(true);
   }
 
   /** Pairs with a machine nearby. */

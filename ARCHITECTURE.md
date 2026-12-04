@@ -1781,7 +1781,9 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Hooks.
 - **Finden im lokalen Netz.** Solange das Remote-Feature an ist, kündigt die
   App ihre ID mit ihren Adressen im lokalen Netz an (mDNS, Dienst
   `_cogno._udp`): So findet ein gekoppelter Rechner sie ohne Server. Ihren
-  **Namen** kündigt sie nur an, solange der Nutzer „Koppeln" offen hat. Nur
+  **Namen** kündigt sie nur an, solange der Nutzer „Koppeln" offen hat –
+  höchstens fünf Minuten am Stück: Dann schließt die App es selbst, nach
+  einer Kopplung, die gerade läuft, und die Seite bietet „Open again". Nur
   dann steht sie bei anderen, die ebenfalls „Koppeln" offen haben, unter
   „Rechner in der Nähe", und nur dann nimmt sie eine Anfrage zum Koppeln an.
   Gekoppelte Rechner stehen dort nicht; sie stehen als Remotes im Panel.

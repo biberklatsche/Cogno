@@ -26,8 +26,11 @@ export type PairingStateContract = {
    */
   invitation: string | null;
   machines: PairedMachineContract[];
-  /** Whether the user has pairing open: this machine is seen nearby and takes requests. */
-  open: boolean;
+  /**
+   * How long pairing stays open, in milliseconds; null while closed. While
+   * open, this machine is seen nearby and takes requests.
+   */
+  closesInMs: number | null;
   /** The machines nearby that have pairing open too; none unless it is open here. */
   nearby: NearbyMachineContract[];
 };
@@ -85,7 +88,7 @@ export class Pairing {
     return invokeHost("pairing_disable");
   }
 
-  /** Opens or closes pairing: while open, this machine is seen nearby and takes requests. */
+  /** Opens or closes pairing - for five minutes at most: while open, this machine is seen nearby and takes requests. */
   setOpen(open: boolean): Promise<void> {
     return invokeHost("pairing_set_open", { open });
   }

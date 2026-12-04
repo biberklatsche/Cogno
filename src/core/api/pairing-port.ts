@@ -16,8 +16,11 @@ export type PairingState =
        * machine; none when only the local network is reached.
        */
       readonly invitation?: string;
-      /** Whether pairing is open: this machine is seen nearby and takes requests to pair. */
-      readonly open: boolean;
+      /**
+       * When pairing closes by itself (epoch ms); none while it is closed.
+       * While open, this machine is seen nearby and takes requests to pair.
+       */
+      readonly openUntil?: number;
       /** The machines nearby to pair with; none unless pairing is open here. */
       readonly nearby: readonly NearbyMachine[];
     }
@@ -52,7 +55,7 @@ export abstract class PairingPort {
   /** The Remote feature is off: nothing is reachable any more. */
   abstract disable(): Promise<void>;
 
-  /** Opens or closes pairing. While open, this machine is seen nearby and takes requests. */
+  /** Opens or closes pairing; opened, it closes by itself after five minutes. While open, this machine is seen nearby and takes requests. */
   abstract setOpen(open: boolean): Promise<void>;
 
   /**
