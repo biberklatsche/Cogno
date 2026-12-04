@@ -333,6 +333,9 @@ impl Host {
                 self.replay_hooks_to(client);
                 Ok(Response::Done)
             }
+            Request::KeptHooks => Ok(Response::KeptHooks {
+                hooks: self.kept_hooks_for(client),
+            }),
             Request::ShareAgents { on } => {
                 for follower in self.followers.share(client.id, on) {
                     self.replay_hooks_to(&follower);
@@ -456,6 +459,16 @@ impl Host {
                 hook,
                 replayed: true,
             });
+        }
+    }
+
+    /// What was kept of the hooks in sessions `client` does not show, as far
+    /// as it may follow them.
+    fn kept_hooks_for(&self, client: &Client) -> Vec<AgentHook> {
+        if self.followers.may_follow(client) {
+            self.sessions.kept_hooks(client.id)
+        } else {
+            Vec::new()
         }
     }
 
@@ -2126,6 +2139,38 @@ mod tests {
         assert_eq!(shared_with(&on_the_laptop).last(), Some(&false));
         host.handle(&agent, hook(None, "SessionStart")).unwrap();
         assert_eq!(hooks_of(&on_the_laptop).len(), 5);
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn kept_hooks_are_told_when_asked_but_not_of_what_the_asker_shows_nor_to_a_machine_not_shared_with(
+    ) {
+        let (office, _) = client(1);
+        let (laptop, _) = other_machine(2, Some("laptop"));
+        let (agent, _) = client(3);
+        let host = host();
+        for client in [&office, &laptop, &agent] {
+            host.client_came(client);
+        }
+        for (id, stream) in [("t1", 1), ("t2", 2)] {
+            host.handle(&office, spawn_request(id, stream, WAITING))
+                .unwrap();
+        }
+        // The office shows t2, and t1 no more.
+        let_go(&host, &office);
+        for id in ["t1", "t2"] {
+            host.handle(&agent, hook(Some(id), "Stop")).unwrap();
+        }
+        let kept = |client: &Client| match host.handle(client, Request::KeptHooks) {
+            Ok(Response::KeptHooks { hooks }) => hooks
+                .into_iter()
+                .filter_map(|hook| hook.terminal_id)
+                .collect::<Vec<_>>(),
+            other => panic!("{other:?}"),
+        };
+
+        assert_eq!(kept(&office), ["t1"]);
+        assert!(kept(&laptop).is_empty());
         host.shut_down_all();
     }
 

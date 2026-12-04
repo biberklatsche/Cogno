@@ -449,6 +449,10 @@ pub enum Request {
     /// and first what was kept of it - a paired machine only while this one
     /// shares its agents, which it hears as `AgentsShared`.
     FollowHooks,
+    /// What was kept of agents' hooks in the sessions the caller does not
+    /// show, as `FollowHooks` replays it: for a window of the caller that has
+    /// just begun. Answered with `KeptHooks`.
+    KeptHooks,
     /// Whether paired machines may follow the agents here. For as long as the
     /// caller is connected.
     ShareAgents {
@@ -506,6 +510,7 @@ impl Request {
             | Request::ListProfiles
             | Request::StartShell { .. }
             | Request::FollowHooks
+            | Request::KeptHooks
             | Request::ShareAgents { .. }
             | Request::ListShells
             | Request::InstallShellIntegration { .. }
@@ -539,6 +544,7 @@ impl Request {
             Request::PtyAttach { .. }
             | Request::PtyPlace { .. }
             | Request::FollowHooks
+            | Request::KeptHooks
             | Request::ListProfiles
             | Request::StartShell { .. }
             | Request::PtyWrite { .. }
@@ -584,6 +590,7 @@ impl Request {
             | Request::PtyPlace { .. }
             | Request::OfferProfiles { .. }
             | Request::FollowHooks
+            | Request::KeptHooks
             | Request::ShareAgents { .. }
             | Request::ListProfiles
             | Request::WindowClosed { .. }
@@ -641,6 +648,10 @@ pub enum Response {
     /// What the client a question went to answered (`Request::Ask`).
     Answered {
         answer: String,
+    },
+    /// What was kept of agents' hooks, oldest first.
+    KeptHooks {
+        hooks: Vec<AgentHook>,
     },
     /// What a later version answers and this one does not know.
     #[serde(other)]

@@ -6,7 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use cogno_host::protocol::{Event, ExitReason, StreamId};
+use cogno_host::protocol::{Event, ExitReason, StreamId, WindowLabel};
 use cogno_host::sync::lock;
 use cogno_host::wire::{Output, Replayed};
 use serde::Serialize;
@@ -247,6 +247,31 @@ pub struct WebviewEvents {
     routes: Arc<TerminalRoutes>,
 }
 
+/// Which window a coding agent's hook is for.
+pub(super) enum HookWindow {
+    /// The one with the terminal's pane.
+    One(WindowLabel),
+    /// Every window: of another machine they all follow the agents.
+    All,
+    /// It names no terminal: the last focused window places it.
+    LastFocused,
+    /// A terminal of this machine no window has a pane of.
+    None,
+}
+
+pub(super) fn hook_window(routes: &TerminalRoutes, message: &CognoMessage) -> HookWindow {
+    let pane = message
+        .terminal_id
+        .as_deref()
+        .and_then(|id| routes.pane_window(id));
+    match (pane, &message.host, &message.terminal_id) {
+        (Some(window), _, _) => HookWindow::One(window),
+        (None, Some(_), _) => HookWindow::All,
+        (None, None, None) => HookWindow::LastFocused,
+        (None, None, Some(_)) => HookWindow::None,
+    }
+}
+
 impl WebviewEvents {
     pub fn new(app: AppHandle, routes: Arc<TerminalRoutes>) -> Self {
         Self {
@@ -315,14 +340,11 @@ impl HostEvents for EventsOf {
 }
 
 impl WebviewEvents {
-    /// Every window hears `message`. Of this machine one window at most has
-    /// what it is about, and notifies; of another all have, and the last
-    /// focused one does.
+    /// Every window hears `message`; the last focused one notifies of it.
     fn tell_all_windows(&self, message: CognoMessage) {
         let focused = self.app.state::<WindowRegistry>().last_focused();
         for label in self.app.webview_windows().into_keys() {
-            let notify =
-                message.host.is_none() || focused.as_ref().is_none_or(|focused| *focused == label);
+            let notify = focused.as_ref().is_none_or(|focused| *focused == label);
             let message = CognoMessage {
                 notify,
                 ..message.clone()
@@ -372,27 +394,17 @@ impl WebviewEvents {
             Event::SessionsChanged => {
                 let _ = self.app.emit(HOST_SESSIONS_CHANGED_EVENT, host);
             }
-            // A coding agent's hook, in a terminal this app shows: to its
-            // window. One that names none is this machine's last focused
-            // window's to place. Of every other all windows hear, and each
-            // takes what is of a terminal it has.
             Event::AgentHook { hook, replayed } => {
-                let shown = hook
-                    .terminal_id
-                    .as_deref()
-                    .is_some_and(|id| self.routes.window_of(id).is_some());
-                let unplaced_here = hook.terminal_id.is_none() && host.is_none();
-                let terminal_id = hook.terminal_id.clone();
                 let message = CognoMessage::of_agent_hook(hook, replayed, host.map(str::to_string));
-                if shown || unplaced_here {
-                    route(
-                        &self.app,
-                        COGNO_MESSAGE_EVENT,
-                        message,
-                        terminal_id.as_deref(),
-                    );
-                } else {
-                    self.tell_all_windows(message);
+                match hook_window(&self.routes, &message) {
+                    HookWindow::One(window) => {
+                        let _ = self.app.emit_to(window, COGNO_MESSAGE_EVENT, message);
+                    }
+                    HookWindow::All => self.tell_all_windows(message),
+                    HookWindow::LastFocused => {
+                        route(&self.app, COGNO_MESSAGE_EVENT, message, None);
+                    }
+                    HookWindow::None => {}
                 }
             }
             Event::AgentGone { terminal_id } => {

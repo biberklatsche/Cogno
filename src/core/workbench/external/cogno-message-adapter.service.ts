@@ -20,8 +20,8 @@ const MOST_HELD = 500;
 
 /**
  * Hands what processes say to Cogno - a coding agent's hooks, through the
- * host of the machine they run on - to the dispatcher, as far as it is about
- * this window's terminals: of a terminal no window shows all windows hear.
+ * host of the machine they run on - to the dispatcher. Of this machine the
+ * app sends a window only what is of its panes; of another all windows hear.
  *
  * A message of another machine is passed on once the shells of that machine
  * are known, and only about those: no machine speaks for the terminals of
@@ -52,16 +52,18 @@ export class CognoMessageAdapterService {
       .then((unlisten) => {
         ref.onDestroy(() => unlisten());
         // What was said before this window listened.
-        return hosts.replayHooks();
+        return hosts.keptHooks();
+      })
+      .then((kept) => {
+        for (const message of kept ?? []) this.take(message);
       })
       .catch(() => undefined);
   }
 
   private take(message: TerminalIpcMessage): void {
+    // Of this machine the app sends only what is of this window.
     if (!isRemote(message)) {
-      if (!message.terminalId || this.openAs(message.terminalId) === undefined) {
-        this.dispatcher.dispatch(message);
-      }
+      this.dispatcher.dispatch(message);
       return;
     }
     const waits = this.held.some(

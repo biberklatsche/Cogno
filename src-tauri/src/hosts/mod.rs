@@ -19,6 +19,7 @@ use cogno_host::protocol::{
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::cogno_message::CognoMessage;
 use crate::command_error::{AppErrorCode, CommandError, CommandResult, ErrorCode};
 use crate::host_connection::{Ending, HostConnection, OnLost};
 use connections::Connections;
@@ -135,6 +136,46 @@ impl Hosts {
     /// The processes under every terminal's shell, on every machine, every
     /// host asked at once: a slow one must not hold up the others, and one
     /// that does not answer in time has none to show.
+    fn kept_hooks(&self, window: &str) -> Vec<CognoMessage> {
+        let connections = self.connections.all_by_host();
+        let answers: Vec<_> = std::thread::scope(|scope| {
+            let asked: Vec<_> = connections
+                .iter()
+                .map(|(host, connection)| {
+                    scope.spawn(move || {
+                        (
+                            host,
+                            connection.request_within(Request::KeptHooks, PROCESSES_PATIENCE),
+                        )
+                    })
+                })
+                .collect();
+            asked
+                .into_iter()
+                .filter_map(|answer| answer.join().ok())
+                .collect()
+        });
+        answers
+            .into_iter()
+            .filter_map(|(host, answer)| match answer {
+                Some(Ok(Response::KeptHooks { hooks })) => Some((host, hooks)),
+                _ => None,
+            })
+            .flat_map(|(host, hooks)| {
+                hooks
+                    .into_iter()
+                    .map(move |hook| CognoMessage::of_agent_hook(hook, true, host.clone()))
+            })
+            .filter(
+                |message| match webview::hook_window(&self.routes, message) {
+                    webview::HookWindow::One(of) => of == window,
+                    webview::HookWindow::All | webview::HookWindow::LastFocused => true,
+                    webview::HookWindow::None => false,
+                },
+            )
+            .collect()
+    }
+
     fn terminal_processes(&self) -> Vec<HostProcess> {
         let connections = self.connections.all_by_host();
         std::thread::scope(|scope| {
@@ -489,12 +530,12 @@ impl HostState {
         .map(|_| ())
     }
 
-    /// What was kept of agents' hooks comes again, for a window that has just
-    /// begun.
-    pub fn replay_hooks(&self) {
-        for connection in self.0.connections.all() {
-            let _ = connection.post(Request::FollowHooks);
-        }
+    /// What was kept of agents' hooks on every machine, as Cogno messages:
+    /// for `window`, which has just begun. What is of a terminal of this
+    /// machine only where its pane is that window's.
+    pub async fn kept_hooks(&self, window: WindowLabel) -> CommandResult<Vec<CognoMessage>> {
+        let hosts = self.0.clone();
+        blocking(move || Ok(hosts.kept_hooks(&window))).await
     }
 
     /// The machine `id` says whether it shares its agents.

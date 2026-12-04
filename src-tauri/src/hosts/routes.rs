@@ -24,7 +24,12 @@ pub struct Route {
 }
 
 #[derive(Default)]
-pub struct TerminalRoutes(Mutex<HashMap<TerminalId, Route>>);
+pub struct TerminalRoutes(
+    Mutex<HashMap<TerminalId, Route>>,
+    /// The terminals of this machine a window lost to another Cogno: its
+    /// pane stays, and says so. Until the terminal is routed again or ends.
+    Mutex<HashMap<TerminalId, WindowLabel>>,
+);
 
 impl TerminalRoutes {
     /// Routes `terminal_id` before its request goes out: the shell's first
@@ -32,6 +37,7 @@ impl TerminalRoutes {
     /// route is taken back when the returned guard goes, and what routed the
     /// id before (a shell that already runs under it) does again.
     pub fn register(&self, terminal_id: &TerminalId, route: Route) -> PendingRoute<'_> {
+        lock(&self.1).remove(terminal_id);
         let previous = lock(&self.0).insert(terminal_id.clone(), route);
         PendingRoute {
             routes: self,
@@ -63,6 +69,13 @@ impl TerminalRoutes {
             .map(|route| route.window.clone())
     }
 
+    /// The window with the terminal's pane: the one that shows it, or the
+    /// one that lost a terminal of this machine to another Cogno.
+    pub fn pane_window(&self, terminal_id: &str) -> Option<WindowLabel> {
+        self.window_of(terminal_id)
+            .or_else(|| lock(&self.1).get(terminal_id).cloned())
+    }
+
     /// Whether `host` (this machine's when `None`) may report about the
     /// terminal: not about one that came through another host. One without
     /// a route may have been its own.
@@ -73,6 +86,7 @@ impl TerminalRoutes {
     }
 
     pub fn remove(&self, terminal_id: &str) -> Option<Route> {
+        lock(&self.1).remove(terminal_id);
         lock(&self.0).remove(terminal_id)
     }
 
@@ -83,9 +97,12 @@ impl TerminalRoutes {
         let mut routes = lock(&self.0);
         if routes
             .get(terminal_id)
-            .is_some_and(|route| route.window == window)
+            .is_none_or(|route| route.window != window)
         {
-            routes.remove(terminal_id);
+            return;
+        }
+        if let Some(Route { host: None, .. }) = routes.remove(terminal_id) {
+            lock(&self.1).insert(terminal_id.to_string(), window.to_string());
         }
     }
 
@@ -98,6 +115,7 @@ impl TerminalRoutes {
 
     /// Takes out every terminal of `window`.
     pub fn drain_window(&self, window: &str) -> Vec<Route> {
+        lock(&self.1).retain(|_, lost_by| lost_by != window);
         lock(&self.0)
             .extract_if(|_, route| route.window == window)
             .map(|(_, route)| route)
@@ -161,6 +179,21 @@ mod tests {
         routes.remove_of_window("t1", "main");
 
         assert!(routes.of_window("t1", "main").is_err());
+    }
+
+    #[test]
+    fn a_window_that_lost_a_terminal_of_this_machine_keeps_its_pane_until_it_is_routed_again() {
+        let routes = routed_to("main");
+
+        routes.remove_of_window("t1", "main");
+        assert_eq!(routes.pane_window("t1").as_deref(), Some("main"));
+
+        routes
+            .register(&"t1".to_string(), route("window-2", 2))
+            .commit();
+        assert_eq!(routes.pane_window("t1").as_deref(), Some("window-2"));
+        routes.remove("t1");
+        assert_eq!(routes.pane_window("t1"), None);
     }
 
     #[test]
