@@ -10,7 +10,9 @@ import {
 import { ActionCatalog, ActionDispatcher } from "@cogno/core/api/action-catalog-port";
 import { ApplicationConfigurationPort } from "@cogno/core/api/application-configuration-port";
 import { CommandRunner } from "@cogno/core/api/command-runner-port";
+import { HookSharingPort } from "@cogno/core/api/hook-sharing-port";
 import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
+import { OpenedHerePort } from "@cogno/core/api/opened-here-port";
 import { PairingPort } from "@cogno/core/api/pairing-port";
 import { RemoteShellsPort } from "@cogno/core/api/remote-shells-port";
 import { SessionApi } from "@cogno/core/api/session-api";
@@ -34,7 +36,9 @@ import { FilesystemHostService } from "@cogno/core/session/exec/filesystem-host.
 import { ActionCatalogAdapterService } from "@cogno/core/workbench/actions/action-catalog.adapter.service";
 import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
 import { ConfigActionsHandler } from "@cogno/core/workbench/actions/config-actions.handler";
+import { HookSharingAdapterService } from "@cogno/core/workbench/api-adapters/hook-sharing.adapter.service";
 import { NotificationCenterPortAdapterService } from "@cogno/core/workbench/api-adapters/notification-center-port.adapter.service";
+import { OpenedHereAdapterService } from "@cogno/core/workbench/api-adapters/opened-here.adapter.service";
 import { RemoteShellsAdapterService } from "@cogno/core/workbench/api-adapters/remote-shells.adapter.service";
 import { TerminalAnimationAdapterService } from "@cogno/core/workbench/api-adapters/terminal-animation.adapter.service";
 import { TerminalGatewayService } from "@cogno/core/workbench/api-adapters/terminal-gateway.service";
@@ -54,7 +58,6 @@ import { FEATURE_DEFINITIONS } from "@cogno/core/workbench/feature-host/feature-
 import { FeatureHost } from "@cogno/core/workbench/feature-host/feature-host";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { PaneLayoutLookup } from "@cogno/core/workbench/grid-list/+state/pane-layout-lookup";
-import { AgentSharing } from "@cogno/core/workbench/hosts/agent-sharing.service";
 import { PairingService } from "@cogno/core/workbench/hosts/pairing.service";
 import { ProfileOffer } from "@cogno/core/workbench/hosts/profile-offer.service";
 import { SessionPlacementPublisher } from "@cogno/core/workbench/hosts/session-placement.publisher";
@@ -104,6 +107,8 @@ export const appConfig: ApplicationConfig = {
     { provide: TerminalProcessesPort, useExisting: TerminalProcessesAdapterService },
     { provide: TerminalIpcPort, useExisting: TerminalIpcAdapterService },
     { provide: RemoteShellsPort, useExisting: RemoteShellsAdapterService },
+    { provide: OpenedHerePort, useExisting: OpenedHereAdapterService },
+    { provide: HookSharingPort, useExisting: HookSharingAdapterService },
     { provide: PairingPort, useExisting: PairingService },
     provideZonelessChangeDetection(),
     provideEnvironmentInitializer(() => {
@@ -164,7 +169,6 @@ export const appConfig: ApplicationConfig = {
         eager(WorkspaceShortcutActionService);
         eager(SessionPlacementPublisher);
         eager(ProfileOffer);
-        eager(AgentSharing);
 
         // Construct the tab-list so its actions register, then verify every core
         // action has a handler (a catalog action nothing handles is a bug).

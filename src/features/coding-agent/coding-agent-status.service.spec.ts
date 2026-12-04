@@ -1,4 +1,5 @@
 import type { DestroyRef } from "@angular/core";
+import type { HookSharingPort, NotSharing } from "@cogno/core/api/hook-sharing-port";
 import type { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
 import type { TerminalAnimationPort } from "@cogno/core/api/terminal-animation-port";
 import type {
@@ -76,6 +77,9 @@ describe("CodingAgentStatusService", () => {
   let codexEvents: Subject<AgentSessionEvent>;
   let activity: Subject<TerminalActivityEvent>;
   let terminated: Subject<string>;
+  let programGone: Subject<string>;
+  let notSharing: Subject<readonly NotSharing[]>;
+  let panes: Set<string>;
   let processes: TerminalProcess[];
   let snapshot: ReturnType<typeof vi.fn>;
   let animation: { register: ReturnType<typeof vi.fn>; unregister: ReturnType<typeof vi.fn> };
@@ -124,6 +128,9 @@ describe("CodingAgentStatusService", () => {
     codexEvents = new Subject<AgentSessionEvent>();
     activity = new Subject<TerminalActivityEvent>();
     terminated = new Subject<string>();
+    programGone = new Subject<string>();
+    notSharing = new Subject<readonly NotSharing[]>();
+    panes = new Set();
     processes = [];
     snapshot = vi.fn(async () => processes);
     animation = { register: vi.fn(), unregister: vi.fn() };
@@ -148,6 +155,8 @@ describe("CodingAgentStatusService", () => {
         getCwd: () => "/repo",
         activity$: activity,
         terminated$: terminated,
+        programGone$: programGone,
+        hasPane: (id: string) => panes.has(id),
         cwdChanges$: new Subject(),
       } as unknown as TerminalMonitorPort,
       {
@@ -157,6 +166,7 @@ describe("CodingAgentStatusService", () => {
       { snapshot } as unknown as TerminalProcessesPort,
       destroyRef,
       notificationCenter as unknown as NotificationCenterPort,
+      { notSharing$: notSharing } as unknown as HookSharingPort,
     );
     service.start();
   });
@@ -658,6 +668,33 @@ describe("CodingAgentStatusService", () => {
         ...extra,
       });
     }
+
+    it("lets an agent go when its machine says the program is gone", () => {
+      remotePing("working", "UserPromptSubmit");
+      expect(service.activeAgents()).toHaveLength(1);
+
+      programGone.next("t-9");
+
+      expect(service.activeAgents()).toEqual([]);
+    });
+
+    it("forgets the agents of a machine that does not share them, but of a pane here, and says so", () => {
+      remotePing("working", "UserPromptSubmit");
+      claudeEvents.next({
+        sessionId: "s-2",
+        terminalId: "t-8",
+        cwd: "/repo",
+        sentAt: 0,
+        host: "office",
+        event: interpretClaudeStyleHook("UserPromptSubmit", "working", undefined),
+      });
+      panes.add("t-8");
+
+      notSharing.next([{ host: "office", name: "office" }]);
+
+      expect(service.activeAgents().map(({ terminalId }) => terminalId)).toEqual(["t-8"]);
+      expect(service.notSharing()).toEqual(["office"]);
+    });
 
     it("keeps sessions of different machines apart, though they name themselves alike", () => {
       ping("working", "UserPromptSubmit");

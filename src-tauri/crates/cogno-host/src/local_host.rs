@@ -64,7 +64,7 @@ fn watch_agents(host: Weak<Host>) {
     std::thread::spawn(move || loop {
         std::thread::sleep(AGENTS_LOOKED_AT_EVERY);
         let Some(host) = host.upgrade() else { return };
-        host.look_for_gone_agents();
+        host.look_for_gone_programs();
     });
 }
 

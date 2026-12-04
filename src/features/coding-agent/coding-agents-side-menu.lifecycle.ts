@@ -3,6 +3,7 @@ import {
   SideMenuFeatureHandleContract,
   SideMenuFeatureLifecycleContract,
 } from "@cogno/core/api/contributions";
+import { AgentSharing } from "./agent-sharing.service";
 import { CodingAgentStartupService } from "./coding-agent-startup.service";
 import { CodingAgentStatusService } from "./coding-agent-status.service";
 
@@ -16,6 +17,7 @@ export class CodingAgentsSideMenuLifecycle {
   constructor(
     private readonly startupService: CodingAgentStartupService,
     private readonly statusService: CodingAgentStatusService,
+    private readonly sharing: AgentSharing,
   ) {}
 
   create(
@@ -30,9 +32,11 @@ export class CodingAgentsSideMenuLifecycle {
         badgeEffect = undefined;
         if (mode !== "on") {
           this.statusService.stop();
+          this.sharing.stop();
           return;
         }
         this.statusService.start();
+        this.sharing.start();
         void this.startupService.rescan();
         // The dot on the menu entry says an agent needs the user, even while the panel is closed.
         badgeEffect = effect(

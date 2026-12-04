@@ -1,7 +1,6 @@
 import { Injectable } from "@angular/core";
 import {
   HostShells,
-  OpenedHere,
   RemoteHost,
   RemoteShell,
   RemoteShellsPort,
@@ -15,7 +14,6 @@ import { RemoteShellStarter } from "@cogno/core/workbench/hosts/remote-shell-sta
 import { RemoteTerminals } from "@cogno/core/workbench/hosts/remote-terminals.service";
 import { shownByOtherCogno } from "@cogno/core/workbench/hosts/running-shell";
 import { KnownSessions } from "@cogno/core/workbench/hosts/sessions-reading";
-import { ShellsOpenedHere } from "@cogno/core/workbench/hosts/shells-opened-here.service";
 import { TerminalOpener } from "@cogno/core/workbench/hosts/terminal-opener.service";
 import { isHostError, PairedMachineContract, Pairing, SeenSessionContract } from "@cogno/platform";
 import { HostConnectionContract, Hosts } from "@cogno/platform/hosts";
@@ -36,7 +34,8 @@ function shownWhere(session: SeenSessionContract): RemoteShell["shown"] {
   }
 }
 
-function toRemoteShell(session: SeenSessionContract): RemoteShell {
+/** A shell as a Cogno that looks at its machine shows it. */
+export function toRemoteShell(session: SeenSessionContract): RemoteShell {
   const { placement, attached } = session;
   return {
     terminalId: session.terminalId,
@@ -89,8 +88,6 @@ function toRemoteHost(
     id: machine.endpointId,
     name: machine.name,
     connection: connection?.status ?? "disconnected",
-    agentsShared:
-      connection?.status === "connected" ? (connection.agentsShared ?? undefined) : undefined,
     failure:
       connection?.status === "failed"
         ? {
@@ -105,7 +102,6 @@ function toRemoteHost(
 export class RemoteShellsAdapterService extends RemoteShellsPort {
   readonly hosts$: Observable<readonly RemoteHost[]>;
   readonly shells$: Observable<ReadonlyMap<string, HostShells>>;
-  readonly openedHere$: Observable<readonly OpenedHere[]>;
 
   constructor(
     private readonly remoteHosts: RemoteHostsService,
@@ -115,7 +111,6 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
     private readonly opener: TerminalOpener,
     private readonly starter: RemoteShellStarter,
     remoteTerminals: RemoteTerminals,
-    shellsOpenedHere: ShellsOpenedHere,
   ) {
     super();
     this.hosts$ = combineLatest([
@@ -129,10 +124,6 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
     this.shells$ = remoteTerminals.sessions$.pipe(
       map((hosts) => new Map([...hosts].map(([id, known]) => [id, toHostShells(known)]))),
     );
-    this.openedHere$ = combineLatest([
-      shellsOpenedHere.sessions$,
-      this.pairingService.machines$,
-    ]).pipe(map(([sessions]) => this.byMachine(sessions)));
   }
 
   renameHost(host: string, name: string): Promise<void> {
@@ -170,37 +161,21 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
     return this.starter.open(host, profile);
   }
 
-  showOpenedHere(terminalId: TerminalId): Promise<void> {
-    return this.opener.showHere(terminalId);
-  }
-
-  endOpenedHere(terminalId: TerminalId): Promise<void> {
-    return this.endOn(undefined, terminalId);
-  }
-
   end(host: string, terminalId: TerminalId): Promise<void> {
-    return this.endOn(host, terminalId);
+    return endShell(this.hosts, host, terminalId);
   }
+}
 
-  private byMachine(sessions: readonly SeenSessionContract[]): OpenedHere[] {
-    const machines = new Map<string, RemoteShell[]>();
-    for (const session of sessions) {
-      const machine = session.openedBy?.machine;
-      if (machine === undefined) continue;
-      machines.set(machine, [...(machines.get(machine) ?? []), toRemoteShell(session)]);
-    }
-    return [...machines].map(([machine, shells]) => ({
-      machine: this.pairingService.labelOf(machine),
-      shells,
-    }));
-  }
-
-  private async endOn(host: string | undefined, terminalId: TerminalId): Promise<void> {
-    try {
-      await this.hosts.killSession(host, terminalId);
-    } catch (error) {
-      // Ended already: what was asked for is done.
-      if (!isHostError(error, "sessionNotFound")) throw error;
-    }
+/** Ends the shell on `host`, this machine when none is named. One that ended already is no failure. */
+export async function endShell(
+  hosts: Hosts,
+  host: string | undefined,
+  terminalId: TerminalId,
+): Promise<void> {
+  try {
+    await hosts.killSession(host, terminalId);
+  } catch (error) {
+    // Ended already: what was asked for is done.
+    if (!isHostError(error, "sessionNotFound")) throw error;
   }
 }

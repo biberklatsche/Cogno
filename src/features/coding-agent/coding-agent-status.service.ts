@@ -1,4 +1,5 @@
 import { computed, DestroyRef, Injectable, Signal, signal } from "@angular/core";
+import { HookSharingPort } from "@cogno/core/api/hook-sharing-port";
 import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
 import { TerminalAnimationPort } from "@cogno/core/api/terminal-animation-port";
 import { TerminalMonitorPort } from "@cogno/core/api/terminal-monitor-port";
@@ -140,6 +141,9 @@ export class CodingAgentStatusService {
   private readonly _activeAgents = signal<ReadonlyArray<ActiveAgent>>([]);
 
   readonly activeAgents: Signal<ReadonlyArray<ActiveAgent>> = this._activeAgents.asReadonly();
+  private readonly _notSharing = signal<readonly string[]>([]);
+  /** What the connected machines are called that do not share their agents. */
+  readonly notSharing: Signal<readonly string[]> = this._notSharing.asReadonly();
   readonly attention: Signal<AgentAttention> = computed(() => {
     const agents = this._activeAgents();
     if (agents.some((agent) => agent.status === "error")) return "error";
@@ -155,6 +159,7 @@ export class CodingAgentStatusService {
     private readonly processes: TerminalProcessesPort,
     destroyRef: DestroyRef,
     private readonly notificationCenterPort: NotificationCenterPort,
+    private readonly hookSharing: HookSharingPort,
   ) {
     destroyRef.onDestroy(() => this.stop());
   }
@@ -203,8 +208,24 @@ export class CodingAgentStatusService {
           filter(({ isBusy }) => !isBusy),
           map(({ terminalId }) => terminalId),
         ),
+        this.monitor.programGone$,
         this.monitor.terminated$,
       ).subscribe((terminalId) => this.forgetTerminal(terminalId)),
+    );
+
+    // A machine that shares its agents no more says nothing of them - but of
+    // a terminal with a pane here, which it shows.
+    running.add(
+      this.hookSharing.notSharing$.subscribe((machines) => {
+        this._notSharing.set(machines.map(({ name }) => name));
+        const hosts = new Set(machines.map(({ host }) => host));
+        for (const [key, { host, agent }] of this.states) {
+          if (host === undefined || !hosts.has(host)) continue;
+          if (agent.terminalId === undefined || !this.monitor.hasPane(agent.terminalId)) {
+            this.forget(key);
+          }
+        }
+      }),
     );
   }
 
@@ -219,6 +240,7 @@ export class CodingAgentStatusService {
     }
     this.states.clear();
     this.foreign.clear();
+    this._notSharing.set([]);
     this.publish();
   }
 

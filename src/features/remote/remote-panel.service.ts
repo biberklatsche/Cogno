@@ -1,15 +1,15 @@
 import { DestroyRef, Injectable, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
+import { OpenedHere, OpenedHerePort } from "@cogno/core/api/opened-here-port";
 import {
   HostShells,
-  OpenedHere,
   RemoteHost,
   RemoteShell,
   RemoteShellsPort,
 } from "@cogno/core/api/remote-shells-port";
-import { TerminalStatusPort } from "@cogno/core/api/terminal-status-port";
-import type { StatusIndicator } from "@cogno/shared/ui";
+import { TerminalStatus, TerminalStatusPort } from "@cogno/core/api/terminal-status-port";
+import { isHostError } from "@cogno/platform";
 import { Subscription } from "rxjs";
 
 /** How long a menu waits for what a machine offers. */
@@ -30,11 +30,11 @@ export class RemotePanelService {
   private readonly failureSignal = signal<string | undefined>(undefined);
 
   private readonly openedHereSignal = signal<readonly OpenedHere[]>([]);
-  private readonly indicatorsSignal = signal<ReadonlyMap<string, StatusIndicator>>(new Map());
+  private readonly statusesSignal = signal<ReadonlyMap<string, TerminalStatus>>(new Map());
   private looking?: Subscription;
 
   /** What goes on in the terminals something goes on in. */
-  readonly indicators = this.indicatorsSignal.asReadonly();
+  readonly statuses = this.statusesSignal.asReadonly();
 
   /** The shells paired machines opened on this one; known while the panel is open. */
   readonly openedHere = this.openedHereSignal.asReadonly();
@@ -46,13 +46,14 @@ export class RemotePanelService {
 
   constructor(
     private readonly port: RemoteShellsPort,
+    private readonly openedHerePort: OpenedHerePort,
     private readonly notifications: NotificationCenterPort,
     terminalStatus: TerminalStatusPort,
     destroyRef: DestroyRef,
   ) {
-    terminalStatus.indicators$
+    terminalStatus.statuses$
       .pipe(takeUntilDestroyed(destroyRef))
-      .subscribe((indicators) => this.indicatorsSignal.set(indicators));
+      .subscribe((statuses) => this.statusesSignal.set(statuses));
     this.port.hosts$
       .pipe(takeUntilDestroyed(destroyRef))
       .subscribe((hosts) => this.hostsSignal.set(hosts));
@@ -62,7 +63,9 @@ export class RemotePanelService {
   }
 
   open(): void {
-    this.looking ??= this.port.openedHere$.subscribe((opened) => this.openedHereSignal.set(opened));
+    this.looking ??= this.openedHerePort.openedHere$.subscribe((opened) =>
+      this.openedHereSignal.set(opened),
+    );
   }
 
   /** The panel closed: what did not work back then is no news when it opens. */
@@ -116,7 +119,15 @@ export class RemotePanelService {
 
   /** Opens a new shell on `host`, by its profile of that name or its default one. */
   openShell(host: string, profile?: string): Promise<void> {
-    return this.attempt(() => this.port.open(host, profile));
+    return this.attempt(async () => {
+      try {
+        await this.port.open(host, profile);
+      } catch (error) {
+        if (!isHostError(error, "newShellsOff")) throw error;
+        const name = this.hosts().find(({ id }) => id === host)?.name ?? "that machine";
+        throw new Error(`New shells are off on ${name}. Switch on remote.new_shells there.`);
+      }
+    });
   }
 
   /** The profiles a shell may be opened by on `host`; none when that is not known. */
@@ -129,11 +140,11 @@ export class RemotePanelService {
   }
 
   showOpenedHere(shell: RemoteShell): Promise<void> {
-    return this.attempt(() => this.port.showOpenedHere(shell.terminalId));
+    return this.attempt(() => this.openedHerePort.show(shell.terminalId));
   }
 
   endOpenedHere(shell: RemoteShell): Promise<void> {
-    return this.attempt(() => this.port.endOpenedHere(shell.terminalId));
+    return this.attempt(() => this.openedHerePort.end(shell.terminalId));
   }
 
   /** Ends the shell. */

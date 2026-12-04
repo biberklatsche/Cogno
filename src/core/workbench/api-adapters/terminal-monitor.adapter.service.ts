@@ -7,7 +7,6 @@ import {
 } from "@cogno/core/api/terminal-monitor-port";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
-import { RemoteHostsService } from "@cogno/core/workbench/hosts/remote-hosts.service";
 import { RemoteTerminals } from "@cogno/core/workbench/hosts/remote-terminals.service";
 import { KnownSessions } from "@cogno/core/workbench/hosts/sessions-reading";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
@@ -19,11 +18,13 @@ import { filter, map, Observable, Subject } from "rxjs";
 export class TerminalMonitorAdapterService extends TerminalMonitorPort {
   private readonly _activity$ = new Subject<TerminalActivityEvent>();
   private readonly _terminated$ = new Subject<TerminalId>();
+  private readonly _programGone$ = new Subject<TerminalId>();
   /** The terminals of other machines, by machine, as last said. */
   private readonly remoteTerminalIds = new Map<string, ReadonlySet<TerminalId>>();
 
   readonly activity$: Observable<TerminalActivityEvent> = this._activity$.asObservable();
   readonly terminated$: Observable<TerminalId> = this._terminated$.asObservable();
+  readonly programGone$: Observable<TerminalId> = this._programGone$.asObservable();
   readonly cwdChanges$: Observable<TerminalCwdChangeEvent>;
 
   constructor(
@@ -32,7 +33,6 @@ export class TerminalMonitorAdapterService extends TerminalMonitorPort {
     private readonly sessionRegistry: TerminalSessionRegistry,
     private readonly remoteTerminals: RemoteTerminals,
     private readonly gridList: GridListService,
-    remoteHosts: RemoteHostsService,
     hosts: Hosts,
   ) {
     super();
@@ -56,18 +56,10 @@ export class TerminalMonitorAdapterService extends TerminalMonitorPort {
       for (const terminalId of this.goneSince(known)) this._terminated$.next(terminalId);
     });
     void hosts
-      .onAgentGone((terminalId, host) => {
-        if (this.runsOn(terminalId, host)) this._activity$.next({ terminalId, isBusy: false });
+      .onProgramGone((terminalId, host) => {
+        if (this.runsOn(terminalId, host)) this._programGone$.next(terminalId);
       })
       .then((unlisten) => destroyRef.onDestroy(unlisten));
-    // A machine that shares its agents no more says nothing of them.
-    remoteHosts.connections$.pipe(takeUntilDestroyed(destroyRef)).subscribe((connections) => {
-      for (const [host, connection] of connections) {
-        if (connection.status === "connected" && connection.agentsShared === false) {
-          this.forgetAgentsOf(host);
-        }
-      }
-    });
 
     this.cwdChanges$ = this.sessionRegistry.facts$.pipe(
       map(({ terminalId, fact }) =>
@@ -81,6 +73,10 @@ export class TerminalMonitorAdapterService extends TerminalMonitorPort {
     return (
       this.sessionRegistry.has(terminalId) || this.remoteTerminals.hostOf(terminalId) !== undefined
     );
+  }
+
+  hasPane(terminalId: TerminalId): boolean {
+    return this.gridList.findTabIdByTerminalId(terminalId) !== undefined;
   }
 
   getCwd(terminalId: TerminalId): string | undefined {
@@ -97,13 +93,6 @@ export class TerminalMonitorAdapterService extends TerminalMonitorPort {
       return this.gridList.findHostByTerminalId(terminalId) === host;
     }
     return host !== undefined && this.remoteTerminals.sessionOf(host, terminalId) !== undefined;
-  }
-
-  private forgetAgentsOf(host: string): void {
-    for (const terminalId of this.remoteTerminalIds.get(host) ?? []) {
-      if (this.sessionRegistry.has(terminalId)) continue;
-      this._activity$.next({ terminalId, isBusy: false });
-    }
   }
 
   /** The terminals of other machines that were known and are not any more. */

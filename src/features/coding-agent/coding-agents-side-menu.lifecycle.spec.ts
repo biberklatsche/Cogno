@@ -3,6 +3,7 @@ import { TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 import type { SideMenuFeatureHandleContract } from "@cogno/core/api/contributions";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AgentSharing } from "./agent-sharing.service";
 import type { CodingAgentStartupService } from "./coding-agent-startup.service";
 import type { AgentAttention, CodingAgentStatusService } from "./coding-agent-status.service";
 import { CodingAgentsSideMenuLifecycle } from "./coding-agents-side-menu.lifecycle";
@@ -17,6 +18,7 @@ describe("CodingAgentsSideMenuLifecycle", () => {
     start: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>;
   };
+  let sharing: { start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> };
   let handle: SideMenuFeatureHandleContract;
   let lifecycle: ReturnType<CodingAgentsSideMenuLifecycle["create"]>;
 
@@ -25,6 +27,7 @@ describe("CodingAgentsSideMenuLifecycle", () => {
     attention = signal<AgentAttention>(undefined);
     rescan = vi.fn().mockResolvedValue(undefined);
     statusService = { attention, start: vi.fn(), stop: vi.fn() };
+    sharing = { start: vi.fn(), stop: vi.fn() };
     handle = {
       dismiss: vi.fn(),
       registerKeybindListener: vi.fn(),
@@ -33,16 +36,19 @@ describe("CodingAgentsSideMenuLifecycle", () => {
     lifecycle = new CodingAgentsSideMenuLifecycle(
       { rescan } as unknown as CodingAgentStartupService,
       statusService as unknown as CodingAgentStatusService,
+      sharing as unknown as AgentSharing,
     ).create(TestBed.inject(Injector), handle);
   });
 
   it("follows the agents and scans for them while the feature is on, and stops when it is off", () => {
     lifecycle.onModeChange?.("on");
     expect(statusService.start).toHaveBeenCalledOnce();
+    expect(sharing.start).toHaveBeenCalledOnce();
     expect(rescan).toHaveBeenCalledOnce();
 
     lifecycle.onModeChange?.("off");
     expect(statusService.stop).toHaveBeenCalledOnce();
+    expect(sharing.stop).toHaveBeenCalledOnce();
   });
 
   it("colours the menu badge by attention while the feature is on", () => {

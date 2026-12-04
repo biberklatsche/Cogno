@@ -244,11 +244,11 @@ export const defaultSettings = {
     coding_agents: {
       mode: "on",
       order: "20",
+      share: "off",
     },
   },
   remote: {
     new_shells: "off",
-    share_agents: "off",
     relay: "https://relay.cogno.rocks",
   },
   clipboard: {

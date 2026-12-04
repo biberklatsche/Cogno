@@ -538,9 +538,9 @@ impl HostState {
         blocking(move || Ok(hosts.kept_hooks(&window))).await
     }
 
-    /// The machine `id` says whether it shares its agents.
-    fn agents_shared(&self, id: &str, shared: bool) {
-        self.0.connections.agents_shared(id, shared);
+    /// The machine `id` says whether it shares its hooks.
+    fn hooks_shared(&self, id: &str, shared: bool) {
+        self.0.connections.hooks_shared(id, shared);
     }
 
     /// The processes under every terminal's shell, on every machine.
