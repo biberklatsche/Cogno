@@ -248,6 +248,15 @@ impl Host {
                     .acknowledge(client.id, &terminal_id, stream, seq);
                 Ok(Response::Done)
             }
+            Request::PtyReplayed {
+                terminal_id,
+                stream,
+                size,
+            } => {
+                self.sessions
+                    .replayed(client.id, &terminal_id, stream, size);
+                Ok(Response::Done)
+            }
             Request::PaneClosed {
                 terminal_id,
                 window,
@@ -782,6 +791,15 @@ mod tests {
                 "timed out waiting until {what}"
             );
             std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The client took in what was played back under `stream`; its pane is not shown.
+    fn replayed_request(stream: u64) -> Request {
+        Request::PtyReplayed {
+            terminal_id: "t1".to_string(),
+            stream: StreamId(stream),
+            size: None,
         }
     }
 
@@ -1945,25 +1963,9 @@ mod tests {
         assert!(hooks_of(&on_the_laptop).is_empty());
         // An ack of the stream the laptop had before is late: it releases
         // nothing.
-        host.handle(
-            &laptop,
-            Request::PtyAck {
-                terminal_id: "t1".to_string(),
-                stream: StreamId(4),
-                seq: 0,
-            },
-        )
-        .unwrap();
+        host.handle(&laptop, replayed_request(4)).unwrap();
         assert!(hooks_of(&on_the_laptop).is_empty());
-        host.handle(
-            &laptop,
-            Request::PtyAck {
-                terminal_id: "t1".to_string(),
-                stream: StreamId(5),
-                seq: 0,
-            },
-        )
-        .unwrap();
+        host.handle(&laptop, replayed_request(5)).unwrap();
         // Not news: it was kept, and comes because the laptop attached.
         assert_eq!(
             hooks_of(&on_the_laptop),
@@ -2000,18 +2002,30 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(300));
         assert!(!on_the_laptop.output_of(5).contains("drawn"));
 
-        let ack = |seq| Request::PtyAck {
-            terminal_id: "t1".to_string(),
-            stream: StreamId(5),
-            seq,
-        };
-        host.handle(&laptop, ack(0)).unwrap();
+        host.handle(
+            &laptop,
+            Request::PtyReplayed {
+                terminal_id: "t1".to_string(),
+                stream: StreamId(5),
+                size: Some(TerminalSize {
+                    cols: 100,
+                    rows: 30,
+                }),
+            },
+        )
+        .unwrap();
 
         wait_until("it drew again", || {
             on_the_laptop.output_of(5).contains("drawn")
         });
-        // Asked once, not with every acknowledgement.
-        host.handle(&laptop, ack(1)).unwrap();
+        // Asked once: not again for an ack, nor for a second word of the replay.
+        let ack = Request::PtyAck {
+            terminal_id: "t1".to_string(),
+            stream: StreamId(5),
+            seq: 1,
+        };
+        host.handle(&laptop, ack).unwrap();
+        host.handle(&laptop, replayed_request(5)).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(300));
         assert_eq!(on_the_laptop.output_of(5).matches("drawn").count(), 1);
         host.shut_down_all();
@@ -2129,6 +2143,7 @@ mod tests {
                 .unwrap();
         }
         host.handle(&laptop, attach_request("t1", 5)).unwrap();
+        host.handle(&laptop, replayed_request(5)).unwrap();
         host.handle(&laptop, Request::FollowHooks).unwrap();
 
         host.handle(&agent, hook(Some("t1"), "Stop")).unwrap();
@@ -2242,21 +2257,13 @@ mod tests {
         }
         assert!(host.sessions.kept_hooks(second.id).is_empty());
         let before = hooks_of(&at_the_office).len();
-        host.handle(
-            &office,
-            Request::PtyAck {
-                terminal_id: "t1".to_string(),
-                stream: StreamId(9),
-                seq: 0,
-            },
-        )
-        .unwrap();
+        host.handle(&office, replayed_request(9)).unwrap();
         assert_eq!(hooks_of(&at_the_office).len(), before);
         host.shut_down_all();
     }
 
     #[test]
-    fn hooks_held_for_a_replay_come_before_a_newer_one() {
+    fn hooks_said_during_a_replay_come_after_it_in_order() {
         let (office, at_the_office) = client(1);
         let (laptop, on_the_laptop) = client(2);
         let (agent, _) = client(3);
@@ -2273,16 +2280,21 @@ mod tests {
         });
         host.handle(&laptop, attach_request("t1", 5)).unwrap();
 
-        // No acknowledgement yet, and the agent says something new.
+        // The replay is not taken in yet, and the agent says something new.
         host.handle(&agent, hook(Some("t1"), "Stop")).unwrap();
+        assert!(hooks_of(&on_the_laptop).is_empty());
 
+        host.handle(&laptop, replayed_request(5)).unwrap();
         assert_eq!(
             hooks_of(&on_the_laptop),
             [
                 ("UserPromptSubmit".to_string(), true),
-                ("Stop".to_string(), false)
+                ("Stop".to_string(), true)
             ]
         );
+        // Taken in once: a second word of it changes nothing.
+        host.handle(&laptop, replayed_request(5)).unwrap();
+        assert_eq!(hooks_of(&on_the_laptop).len(), 2);
         host.shut_down_all();
     }
 

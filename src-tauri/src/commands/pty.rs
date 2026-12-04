@@ -136,3 +136,15 @@ pub fn pty_ack(
 ) -> CommandResult<()> {
     hosts.acknowledge(window.label(), terminal_id, channel, seq)
 }
+
+/// The webview has taken in what was played back to it, and its pane has
+/// `size` - none while the pane is not shown.
+#[tauri::command]
+pub fn pty_replayed(
+    window: tauri::WebviewWindow,
+    hosts: State<'_, HostState>,
+    terminal_id: String,
+    size: Option<TerminalSize>,
+) -> CommandResult<()> {
+    hosts.replayed(window.label(), terminal_id, size)
+}

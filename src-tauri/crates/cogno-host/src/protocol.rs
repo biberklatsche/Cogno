@@ -380,12 +380,21 @@ pub enum Request {
         terminal_id: TerminalId,
     },
     /// Everything up to and including output `seq` of `stream` has been
-    /// taken in. An ack of a stream that is no longer the session's (it was
-    /// taken over, or attached again) changes nothing.
+    /// taken in: credit for more. An ack of a stream that is no longer the
+    /// session's (it was taken over, or attached again) changes nothing.
     PtyAck {
         terminal_id: TerminalId,
         stream: StreamId,
         seq: u32,
+    },
+    /// The client has taken in what was played back under `stream`, and its
+    /// pane has `size` (none: the pane is not shown). The host sizes the
+    /// session, asks the program in front to draw again and sends what the
+    /// agent's hooks said meanwhile.
+    PtyReplayed {
+        terminal_id: TerminalId,
+        stream: StreamId,
+        size: Option<TerminalSize>,
     },
     /// A window of the caller closed: the sessions it owns end, the ones it
     /// borrowed are let go.
@@ -485,6 +494,7 @@ impl Request {
             | Request::PtyKill { terminal_id }
             | Request::PaneClosed { terminal_id, .. }
             | Request::PtyAck { terminal_id, .. }
+            | Request::PtyReplayed { terminal_id, .. }
             | Request::ProcessTree { terminal_id }
             | Request::TerminateProcess { terminal_id, .. }
             | Request::TerminateForegroundJob { terminal_id }
@@ -537,6 +547,7 @@ impl Request {
             | Request::PtyKill { .. }
             | Request::PaneClosed { .. }
             | Request::PtyAck { .. }
+            | Request::PtyReplayed { .. }
             | Request::WindowClosed { .. }
             | Request::ListSessions
             | Request::GetSession { .. }
@@ -569,6 +580,7 @@ impl Request {
             Request::PtyWrite { .. }
             | Request::PtyResize { .. }
             | Request::PtyAck { .. }
+            | Request::PtyReplayed { .. }
             | Request::PtyPlace { .. }
             | Request::OfferProfiles { .. }
             | Request::FollowHooks

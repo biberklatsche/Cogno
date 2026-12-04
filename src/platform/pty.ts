@@ -375,6 +375,15 @@ export class PtyTransport {
   }
 
   /**
+   * What was played back is taken in, and the pane has `size` (none while
+   * it is not shown): the host sizes the shell, asks the program in front to
+   * draw again, and sends what the agent's hooks said meanwhile.
+   */
+  replayed(terminalId: string, size?: TerminalSizeContract): Promise<void> {
+    return invokeHost("pty_replayed", { terminalId, size: size ?? null });
+  }
+
+  /**
    * The pane of a shell on `host` (this machine when none is named) is gone
    * for good. What becomes of the shell that host decides: it ends where it
    * belongs to this window or machine, and is let go where it was borrowed.

@@ -41,6 +41,7 @@ vi.mock("@cogno/core/terminal/pty", () => {
     onHandedBack = vi.fn().mockReturnValue({ dispose: vi.fn() });
     attach = vi.fn().mockResolvedValue(undefined);
     watchShownElsewhere = vi.fn().mockResolvedValue(undefined);
+    replayed = vi.fn();
     isLive = true;
     faults$ = new Subject();
   }

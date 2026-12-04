@@ -573,16 +573,32 @@ impl Sessions {
 
     /// The client has taken in every piece of output of `stream` up to and
     /// including `seq`. Acks for sessions that already ended are expected
-    /// (output was still on its way) and accepted. Once that is all that was
-    /// played back to it, the program in the foreground is asked to draw
-    /// again, behind the replay and for the size the client has by now.
+    /// (output was still on its way) and accepted.
     pub fn acknowledge(&self, client: ClientId, terminal_id: &str, stream: StreamId, seq: u32) {
-        let shared = self
-            .table()
-            .live
-            .get(terminal_id)
-            .map(|session| session.shared.clone());
-        let Some(size) = shared.and_then(|shared| shared.acknowledge(client, stream, seq)) else {
+        if let Some(shared) = self.shared(terminal_id) {
+            shared.acknowledge(client, stream, seq);
+        }
+    }
+
+    /// The client has taken in what was played back under `stream`, and its
+    /// pane has `size`, if it is shown. The session takes that size, and the
+    /// program in the foreground is asked to draw again for it, behind the
+    /// replay.
+    pub fn replayed(
+        &self,
+        client: ClientId,
+        terminal_id: &str,
+        stream: StreamId,
+        size: Option<TerminalSize>,
+    ) {
+        if let Some(size) = size {
+            // Not the client's to size: it learns nothing from it either.
+            let _ = self.resize(client, terminal_id, size);
+        }
+        let Some(size) = self
+            .shared(terminal_id)
+            .and_then(|shared| shared.replayed(client, stream))
+        else {
             return;
         };
         if let Some(session) = self.table().live.get(terminal_id) {
@@ -590,6 +606,13 @@ impl Sessions {
                 log::debug!(target: "pty", "terminal_id={terminal_id}: {error}");
             }
         }
+    }
+
+    fn shared(&self, terminal_id: &str) -> Option<Arc<SharedSession>> {
+        self.table()
+            .live
+            .get(terminal_id)
+            .map(|session| session.shared.clone())
     }
 
     /// A window or a client leaves. The sessions it owns end with it, shut
@@ -716,12 +739,7 @@ impl Sessions {
                 }
             }
         };
-        let attachment = shared.take_hook(hook, other_in_front);
-        let shown_by = attachment.as_ref().map(|attachment| attachment.client);
-        if let Some(attachment) = attachment {
-            attachment.send_hook(hook.clone());
-        }
-        Some(shown_by)
+        Some(shared.take_hook(hook, other_in_front))
     }
 
     /// What was kept of the hooks in the sessions `client` does not show.

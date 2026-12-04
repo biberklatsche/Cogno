@@ -456,7 +456,8 @@ export class SessionHost {
       },
       onReplayed: () => {
         // Off screen there is no size to have: the next attach gives it.
-        if (this.display === "attached") this.resizeHandler?.resizeAfterHold();
+        const size = this.display === "attached" ? this.resizeHandler?.sizeAfterHold() : undefined;
+        this.pty.replayed(size);
       },
       onTakenOver: (by) => {
         this.stopWatchingForHandshake();

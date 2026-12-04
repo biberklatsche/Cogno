@@ -100,25 +100,25 @@ describe("a shell shown anew, in a real terminal", () => {
     expect(write).toHaveBeenCalledOnce();
   });
 
-  it("has its own size before the host hears that the replay was taken in", async () => {
+  it("is over once parsed, and only then", async () => {
     replayed(0, "before", WIDE, true);
     expect(handler.isReplaying).toBe(true);
+    expect(onReplayed).not.toHaveBeenCalled();
     await parsed();
-    await Promise.resolve();
 
     expect(handler.isReplaying).toBe(false);
-    expect(onReplayed.mock.invocationCallOrder[0]).toBeLessThan(ack.mock.invocationCallOrder[0]);
+    expect(onReplayed).toHaveBeenCalledOnce();
   });
 
-  it("is not taken in before it is parsed, also in a hidden window", async () => {
+  it("is over only once parsed, also in a hidden window, which acks it early", async () => {
     hidden = true;
     replayed(0, "before", WIDE, true);
     await Promise.resolve();
-    expect(ack).not.toHaveBeenCalled();
+    expect(ack).toHaveBeenCalledOnce();
+    expect(onReplayed).not.toHaveBeenCalled();
 
     await parsed();
-    await Promise.resolve();
-    expect(ack).toHaveBeenCalledOnce();
+    expect(onReplayed).toHaveBeenCalledOnce();
   });
 
   it("is over with the first output of now, should the last piece be lost", async () => {

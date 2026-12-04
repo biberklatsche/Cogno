@@ -172,6 +172,7 @@ pub fn run(cli: Cli) {
             crate::commands::pty::pty_resize,
             crate::commands::pty::pty_pane_closed,
             crate::commands::pty::pty_ack,
+            crate::commands::pty::pty_replayed,
             crate::commands::processes::pty_get_process_tree_by_terminal_id,
             crate::commands::processes::pty_list_terminal_processes,
             crate::commands::processes::pty_terminate_process,
