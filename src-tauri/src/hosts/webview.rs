@@ -249,9 +249,9 @@ pub struct WebviewEvents {
 
 /// Which window a coding agent's hook is for.
 pub(super) enum HookWindow {
-    /// The one with the terminal's pane.
+    /// Of this machine: the one with the terminal's pane.
     One(WindowLabel),
-    /// Every window: of another machine they all follow the hooks.
+    /// Of another machine: every window, they all follow its hooks.
     All,
     /// It names no terminal: the last focused window places it.
     LastFocused,
@@ -265,8 +265,9 @@ pub(super) fn hook_window(routes: &TerminalRoutes, message: &CognoMessage) -> Ho
         .as_deref()
         .and_then(|id| routes.pane_window(id));
     match (pane, &message.host, &message.terminal_id) {
-        (Some(window), _, _) => HookWindow::One(window),
-        (None, Some(_), _) => HookWindow::All,
+        // Its agent shows in every window, with a pane or without.
+        (_, Some(_), _) => HookWindow::All,
+        (Some(window), None, _) => HookWindow::One(window),
         (None, None, None) => HookWindow::LastFocused,
         (None, None, Some(_)) => HookWindow::None,
     }
@@ -384,7 +385,7 @@ impl WebviewEvents {
                 window,
                 by,
             } => {
-                self.routes.remove_of_window(&terminal_id, &window);
+                self.routes.lost_to_another(&terminal_id, &window);
                 let _ = self.app.emit_to(
                     window.as_str(),
                     &terminal_event(PTY_TAKEN_OVER_EVENT, &terminal_id),
@@ -437,6 +438,44 @@ impl WebviewEvents {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hook_of(host: Option<&str>, terminal_id: Option<&str>) -> CognoMessage {
+        CognoMessage {
+            command: "hook".into(),
+            args: Vec::new(),
+            terminal_id: terminal_id.map(str::to_string),
+            payload: serde_json::Value::Null,
+            host: host.map(str::to_string),
+            notify: true,
+        }
+    }
+
+    #[test]
+    fn a_hook_goes_to_the_pane_of_this_machine_s_terminal_and_of_another_machine_to_every_window() {
+        let routes = TerminalRoutes::default();
+        for (id, host) in [("local", None), ("remote", Some("office".to_string()))] {
+            let route = super::super::routes::Route {
+                host,
+                connection: 1,
+                window: "second".into(),
+                stream: StreamId(1),
+            };
+            routes.register(&id.to_string(), route).commit();
+        }
+        let window = |host, id| match hook_window(&routes, &hook_of(host, id)) {
+            HookWindow::One(window) => window,
+            HookWindow::All => "all".into(),
+            HookWindow::LastFocused => "last focused".into(),
+            HookWindow::None => "none".into(),
+        };
+
+        assert_eq!(window(None, Some("local")), "second");
+        // Its agent shows in every window, also where no pane has it.
+        assert_eq!(window(Some("office"), Some("remote")), "all");
+        assert_eq!(window(Some("office"), Some("other")), "all");
+        assert_eq!(window(None, None), "last focused");
+        assert_eq!(window(None, Some("nowhere")), "none");
+    }
 
     /// A stream whose pieces were cut into these many chunks each.
     fn delivered(pieces: &[usize]) -> (Streams, StreamId, u32) {

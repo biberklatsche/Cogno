@@ -7,7 +7,11 @@ describe("AgentSharing", () => {
 
   function sharing(share = vi.fn().mockResolvedValue(undefined)) {
     const configuration$ = new Subject<unknown>();
-    const agentSharing = new AgentSharing({ configuration$ } as never, { share } as never);
+    const agentSharing = new AgentSharing(
+      { configuration$ } as never,
+      { share } as never,
+      { onDestroy: () => () => undefined } as never,
+    );
     return { configuration$, share, agentSharing };
   }
 
@@ -24,6 +28,21 @@ describe("AgentSharing", () => {
     await vi.waitFor(() => expect(share.mock.calls).toEqual([[false], [true], [false]]));
     configuration$.next(configured("on"));
     expect(share).toHaveBeenCalledTimes(3);
+  });
+
+  it("says that it shares no more only after what is on its way", async () => {
+    let arrived!: () => void;
+    const { configuration$, share, agentSharing } = sharing(
+      vi.fn(() => new Promise<void>((resolve) => (arrived = resolve))),
+    );
+    agentSharing.start();
+    configuration$.next(configured("on"));
+
+    agentSharing.stop();
+    expect(share.mock.calls).toEqual([[true]]);
+
+    arrived();
+    await vi.waitFor(() => expect(share.mock.calls).toEqual([[true], [false]]));
   });
 
   it("says the next one only when the last has arrived", async () => {

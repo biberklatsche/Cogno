@@ -133,9 +133,8 @@ impl Hosts {
         }
     }
 
-    /// The processes under every terminal's shell, on every machine, every
-    /// host asked at once: a slow one must not hold up the others, and one
-    /// that does not answer in time has none to show.
+    /// What was kept of the hooks on every machine, as far as it is for
+    /// `window`; every host asked at once, as for the processes.
     fn kept_hooks(&self, window: &str) -> Vec<CognoMessage> {
         let connections = self.connections.all_by_host();
         let answers: Vec<_> = std::thread::scope(|scope| {
@@ -176,6 +175,9 @@ impl Hosts {
             .collect()
     }
 
+    /// The processes under every terminal's shell, on every machine, every
+    /// host asked at once: a slow one must not hold up the others, and one
+    /// that does not answer in time has none to show.
     fn terminal_processes(&self) -> Vec<HostProcess> {
         let connections = self.connections.all_by_host();
         std::thread::scope(|scope| {
@@ -497,7 +499,7 @@ impl HostState {
         let hosts = self.0.clone();
         // Off the thread of the UI: the connection may have to be set up.
         blocking(move || {
-            hosts.routes.remove_of_window(&terminal_id, &window);
+            hosts.routes.pane_closed(&terminal_id, &window);
             hosts
                 .connection(host.as_deref())?
                 .post(Request::PaneClosed {
