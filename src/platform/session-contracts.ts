@@ -28,8 +28,11 @@ type PlacedSplitContract = {
 
 /** Where a shell sits in the Cogno it belongs to, in that Cogno's words. */
 export type SessionPlacementContract = {
-  /** Told from others by its id; names may be alike. `position` is its place among them. */
-  workspace?: { id: string; name: string; position: number } | null;
+  /**
+   * Told from others by its id; names may be alike. `position` is its place
+   * among them, `color` what its colour is called, if its Cogno said.
+   */
+  workspace?: { id: string; name: string; position: number; color?: string | null } | null;
   /** Told from others by its id; titles may be alike. `position` is its place in the workspace. */
   tab?: { id: string; title: string; position: number } | null;
   /** The way from the tab to the shell's pane, split by split. */

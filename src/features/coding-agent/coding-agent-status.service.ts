@@ -141,9 +141,6 @@ export class CodingAgentStatusService {
   private readonly _activeAgents = signal<ReadonlyArray<ActiveAgent>>([]);
 
   readonly activeAgents: Signal<ReadonlyArray<ActiveAgent>> = this._activeAgents.asReadonly();
-  private readonly _notSharing = signal<readonly string[]>([]);
-  /** What the connected machines are called that do not share their agents. */
-  readonly notSharing: Signal<readonly string[]> = this._notSharing.asReadonly();
   readonly attention: Signal<AgentAttention> = computed(() => {
     const agents = this._activeAgents();
     if (agents.some((agent) => agent.status === "error")) return "error";
@@ -217,8 +214,7 @@ export class CodingAgentStatusService {
     // a terminal with a pane here, which it shows.
     running.add(
       this.hookSharing.notSharing$.subscribe((machines) => {
-        this._notSharing.set(machines.map(({ name }) => name));
-        const hosts = new Set(machines.map(({ host }) => host));
+        const hosts = new Set(machines);
         for (const [key, { host, agent }] of this.states) {
           if (host === undefined || !hosts.has(host)) continue;
           if (agent.terminalId === undefined || !this.monitor.hasPane(agent.terminalId)) {
@@ -240,7 +236,6 @@ export class CodingAgentStatusService {
     }
     this.states.clear();
     this.foreign.clear();
-    this._notSharing.set([]);
     this.publish();
   }
 

@@ -2,7 +2,7 @@ import { OpenedHere } from "@cogno/core/api/opened-here-port";
 import { HostShells, RemoteHost, RemoteShell } from "@cogno/core/api/remote-shells-port";
 
 /**
- * A line of the panel's tree: a host, under it a heading per workspace and
+ * A line of the panel's tree: a host, under it a line per workspace and
  * the tabs - with their shells under them, where there are several - or a
  * line that says why there is nothing to show yet.
  */
@@ -11,6 +11,7 @@ export type RemoteTreeNode = {
   readonly children: readonly RemoteTreeNode[];
 } & (
   | { readonly kind: "host"; readonly host: RemoteHost }
+  | { readonly kind: "workspace"; readonly name: string; readonly color?: string }
   | { readonly kind: "heading"; readonly name: string }
   | {
       /** One shell, or all of a tab. */
@@ -107,10 +108,7 @@ function workspaceNodes(host: string, shells: readonly RemoteShell[]): RemoteTre
   const own = shells.filter(({ openedFrom }) => openedFrom === undefined);
   return [
     ...grouped(own, (shell) => shell.workspace?.id).flatMap(([workspaceId, inWorkspace]) => [
-      heading(
-        keyOf("workspace", host, workspaceId),
-        inWorkspace[0]?.workspace?.name ?? UNNAMED_WORKSPACE,
-      ),
+      workspaceNode(keyOf("workspace", host, workspaceId), inWorkspace[0]?.workspace),
       ...grouped(inWorkspace, (shell) => shell.tab?.id).flatMap(([tabId, inTab]) =>
         tabId === undefined
           ? inTab.map((shell) => shellNode(host, shell))
@@ -126,6 +124,12 @@ function workspaceNodes(host: string, shells: readonly RemoteShell[]): RemoteTre
       ];
     }),
   ];
+}
+
+/** The line of a workspace, or of the shells whose Cogno named none. */
+function workspaceNode(key: string, workspace: RemoteShell["workspace"]): RemoteTreeNode {
+  if (!workspace) return heading(key, UNNAMED_WORKSPACE);
+  return { kind: "workspace", key, name: workspace.name, color: workspace.color, children: [] };
 }
 
 function heading(key: string, name: string): RemoteTreeNode {

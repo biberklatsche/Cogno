@@ -114,6 +114,12 @@ export class GridListService implements PaneLayoutLookup {
     return this.locate(terminalId)?.node.data?.shellName;
   }
 
+  /** The terminals of a tab, in the shown workspace. */
+  findTerminalIdsByTabId(tabId: TabId): TerminalId[] {
+    const grid = this.activeState()?.grids[tabId];
+    return grid ? this.leafTerminalIds(grid) : [];
+  }
+
   /** The machines the shells of a tab run on, in the shown workspace; none for this one. */
   findHostsByTabId(tabId: TabId): (string | undefined)[] {
     const grid = this.activeState()?.grids[tabId];

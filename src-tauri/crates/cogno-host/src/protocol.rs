@@ -141,6 +141,9 @@ pub struct PlacedWorkspace {
     pub name: String,
     /// Its place among the workspaces.
     pub position: u32,
+    /// What its colour is called, if its Cogno said.
+    #[serde(default)]
+    pub color: Option<String>,
 }
 
 /// A tab, told from others by its id; titles may be alike.

@@ -1,30 +1,28 @@
 import { Injectable } from "@angular/core";
-import { HookSharingPort, NotSharing } from "@cogno/core/api/hook-sharing-port";
-import { PairingService } from "@cogno/core/workbench/hosts/pairing.service";
+import { HookSharingPort } from "@cogno/core/api/hook-sharing-port";
 import { RemoteHostsService } from "@cogno/core/workbench/hosts/remote-hosts.service";
 import { Hosts } from "@cogno/platform/hosts";
-import { combineLatest, distinctUntilChanged, map, Observable } from "rxjs";
+import { distinctUntilChanged, map, Observable } from "rxjs";
 
 @Injectable({ providedIn: "root" })
 export class HookSharingAdapterService extends HookSharingPort {
-  readonly notSharing$: Observable<readonly NotSharing[]>;
+  readonly notSharing$: Observable<readonly string[]>;
 
   constructor(
     private readonly hosts: Hosts,
     remoteHosts: RemoteHostsService,
-    pairing: PairingService,
   ) {
     super();
-    this.notSharing$ = combineLatest([pairing.machines$, remoteHosts.connections$]).pipe(
-      map(([machines, connections]) =>
-        machines
-          .filter(({ endpointId }) => {
-            const connection = connections.get(endpointId);
-            return connection?.status === "connected" && connection.hooksShared === false;
-          })
-          .map(({ endpointId, name }) => ({ host: endpointId, name })),
+    this.notSharing$ = remoteHosts.connections$.pipe(
+      map((connections) =>
+        [...connections]
+          .filter(
+            ([, connection]) =>
+              connection.status === "connected" && connection.hooksShared === false,
+          )
+          .map(([host]) => host),
       ),
-      distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+      distinctUntilChanged((a, b) => a.join() === b.join()),
     );
   }
 

@@ -34,7 +34,12 @@ export type RemoteShell = {
    * Where it sits in the Cogno it belongs to, as far as that Cogno said.
    * Told apart by their ids: names may be alike.
    */
-  readonly workspace?: { readonly id: string; readonly name: string };
+  readonly workspace?: {
+    readonly id: string;
+    readonly name: string;
+    /** What its colour is called, if its Cogno said. */
+    readonly color?: string;
+  };
   readonly tab?: { readonly id: string; readonly title: string };
   readonly title?: string;
   readonly directory?: string;

@@ -170,10 +170,25 @@
   flex: 0 1 auto;
 }
 
+// None of the tab's shells is to be seen here: another Cogno shows them.
+.tab.is-away .title {
+  opacity: 0.55;
+}
+
 // At the right: the left place is the busy indicator's.
 app-machine-badge {
   flex: 0 1 auto;
   margin-left: auto;
+}
+
+// Two badges share the room one has, so the title keeps its own.
+app-machine-badge + app-machine-badge {
+  margin-left: 0;
+}
+
+app-machine-badge:has(+ app-machine-badge),
+app-machine-badge + app-machine-badge {
+  max-width: 22%;
 }
 
 @container (max-width: 90px) {

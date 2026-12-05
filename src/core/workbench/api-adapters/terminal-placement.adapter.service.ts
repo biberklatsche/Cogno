@@ -9,6 +9,7 @@ import { DEFAULT_WORKSPACE_COLOR } from "@cogno/core/workbench/workspace/workspa
 import { WorkspaceHostApplicationService } from "@cogno/core/workbench/workspace/workspace-host-application.service";
 import { SessionPlacementContract } from "@cogno/platform";
 import { TerminalId } from "@cogno/shared/domain";
+import { knownColorName } from "@cogno/shared/support";
 import { map, merge, Observable } from "rxjs";
 
 /** More workspaces than anybody has. */
@@ -84,12 +85,13 @@ export class TerminalPlacementAdapterService extends TerminalPlacementPort {
 function workspaceOn(
   host: string,
   machine: string,
-  workspace: { id: string; name: string; position: number } | undefined,
+  workspace: { id: string; name: string; position: number; color?: string | null } | undefined,
 ) {
   return {
     workspaceId: `${host}:${workspace?.id ?? ""}`,
     workspaceName: workspace ? `${machine}: ${workspace.name}` : machine,
-    workspaceColor: DEFAULT_WORKSPACE_COLOR,
+    // Another Cogno may name a colour this one does not have.
+    workspaceColor: knownColorName(workspace?.color) ?? DEFAULT_WORKSPACE_COLOR,
     workspacePosition: AFTER_ALL_HERE + (workspace?.position ?? AFTER_ALL_HERE),
   };
 }

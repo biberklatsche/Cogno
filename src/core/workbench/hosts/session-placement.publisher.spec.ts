@@ -36,6 +36,7 @@ function placedIn(name: string): Partial<TerminalPlacement> {
   return {
     workspaceId: `ws-${name}`,
     workspaceName: name,
+    workspaceColor: "blue",
     workspacePosition: 1,
     tabTitle: "build",
     tabIndex: 2,
@@ -108,7 +109,7 @@ describe("SessionPlacementPublisher", () => {
     expect(place).toHaveBeenCalledExactlyOnceWith(
       "t1",
       {
-        workspace: { id: "ws-Cogno", name: "Cogno", position: 1 },
+        workspace: { id: "ws-Cogno", name: "Cogno", position: 1, color: "blue" },
         tab: { id: "tab-1", title: "build", position: 2 },
         splits: [split],
         title: undefined,
@@ -146,7 +147,9 @@ describe("SessionPlacementPublisher", () => {
     vi.advanceTimersByTime(1000);
     expect(place).toHaveBeenLastCalledWith(
       "t1",
-      expect.objectContaining({ workspace: { id: "ws-Other", name: "Other", position: 1 } }),
+      expect.objectContaining({
+        workspace: { id: "ws-Other", name: "Other", position: 1, color: "blue" },
+      }),
       undefined,
     );
     expect(place).toHaveBeenCalledTimes(3);

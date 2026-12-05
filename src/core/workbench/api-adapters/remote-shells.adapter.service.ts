@@ -18,6 +18,7 @@ import { TerminalOpener } from "@cogno/core/workbench/hosts/terminal-opener.serv
 import { isHostError, PairedMachineContract, Pairing, SeenSessionContract } from "@cogno/platform";
 import { HostConnectionContract, Hosts } from "@cogno/platform/hosts";
 import { TerminalId } from "@cogno/shared/domain";
+import { knownColorName } from "@cogno/shared/support";
 import { combineLatest, map, Observable } from "rxjs";
 
 /** Where `session` is shown, from this window's side. */
@@ -39,7 +40,13 @@ export function toRemoteShell(session: SeenSessionContract): RemoteShell {
   const { placement, attached } = session;
   return {
     terminalId: session.terminalId,
-    workspace: placement.workspace ?? undefined,
+    workspace: placement.workspace
+      ? {
+          id: placement.workspace.id,
+          name: placement.workspace.name,
+          color: knownColorName(placement.workspace.color),
+        }
+      : undefined,
     tab: placement.tab ?? undefined,
     title: placement.title ?? undefined,
     directory: placement.directory ?? undefined,

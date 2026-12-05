@@ -11,6 +11,7 @@ export * from "./common/toggle-switch/toggle-switch.component";
 export * from "./common/tooltip/tooltip.directive";
 export * from "./common/tree/tree.component";
 export * from "./common/workspace-group/workspace-group.component";
+export * from "./common/workspace-group/workspace-label.component";
 export * from "./context-menu-item";
 export * from "./dialog/confirm-dialog.component";
 export * from "./dialog/dialog.component";

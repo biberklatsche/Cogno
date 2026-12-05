@@ -118,6 +118,18 @@ describe("hostNodes", () => {
     });
   });
 
+  it("gives a workspace its line with its colour, and shells without one a plain heading", () => {
+    const nodes = treeOf(
+      shell("t1", { workspace: { ...named("Cogno"), color: "blue" } }),
+      shell("t2"),
+    );
+
+    expect(nodes[0]?.children.filter((node) => node.kind !== "shells")).toMatchObject([
+      { kind: "workspace", name: "Cogno", color: "blue" },
+      { kind: "heading", name: "No workspace" },
+    ]);
+  });
+
   it("tells workspaces and tabs of the same name apart", () => {
     const nodes = treeOf(
       shell("t1", { workspace: named("Cogno", "a"), tab: titled("zsh", "x") }),

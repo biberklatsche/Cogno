@@ -9,6 +9,12 @@ class TestableRemoteShellRow extends RemoteShellRowComponent {
   override shownWhere() {
     return super.shownWhere();
   }
+  override canBring() {
+    return super.canBring();
+  }
+  override bringTooltip() {
+    return super.bringTooltip();
+  }
   override show(): void {
     super.show();
   }
@@ -59,7 +65,7 @@ describe("RemoteShellRowComponent", () => {
 
   it("says where a shell is shown, where that says something", () => {
     showing({ terminalId: "t1", shown: "thisWindow" });
-    expect(component.shownWhere()).toBe("here");
+    expect(component.shownWhere()).toBeUndefined();
     showing({ terminalId: "t1", shown: "otherWindow" });
     expect(component.shownWhere()).toBe("other window");
     showing({ terminalId: "t1", shown: "otherCogno", shownBy: "tablet" });
@@ -71,6 +77,18 @@ describe("RemoteShellRowComponent", () => {
     expect(component.shownWhere()).toBeUndefined();
     showing({ terminalId: "t1", shown: "nowhere" });
     expect(component.shownWhere()).toBeUndefined();
+  });
+
+  it("offers to bring here what this window does not show all of, and says from whom", () => {
+    showing({ terminalId: "t1", shown: "thisWindow" });
+    expect(component.canBring()).toBe(false);
+
+    showing({ terminalId: "t1", shown: "thisWindow" }, { terminalId: "t2", shown: "itsCogno" });
+    expect(component.canBring()).toBe(true);
+    expect(component.bringTooltip()).toBe("Show it here");
+
+    showing({ terminalId: "t1", shown: "otherCogno", shownBy: "tablet" });
+    expect(component.bringTooltip()).toBe("Take it over from tablet");
   });
 
   it("says of a tab how many shells it has, and whom a click takes one from", () => {

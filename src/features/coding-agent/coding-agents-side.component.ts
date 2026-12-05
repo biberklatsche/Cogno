@@ -95,10 +95,6 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
         </header>
 
         <div class="active-list">
-          @for (machine of notSharing(); track machine) {
-            <!-- Else the panel looked as if nothing ran there. -->
-            <div class="not-sharing">{{ machine }} does not share its agents.</div>
-          }
           @if (activeAgents().length === 0) {
             <div class="empty-state">
               <span>No agents currently active</span>
@@ -360,12 +356,6 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
       min-height: 0;
     }
 
-    .not-sharing {
-      padding: 0.25rem 0.5rem;
-      font-size: 0.8rem;
-      opacity: 0.6;
-    }
-
     .empty-state {
       display: flex;
       align-items: center;
@@ -548,7 +538,6 @@ export class CodingAgentsSideComponent {
   readonly installedProviders = this.startupService.installedProviders;
   readonly isScanning = this.startupService.isScanning;
   readonly activeAgents = this.statusService.activeAgents;
-  readonly notSharing = this.statusService.notSharing;
   readonly groups = computed(() =>
     groupByWorkspace(this.activeAgents(), (agent) => agent.placement),
   );
