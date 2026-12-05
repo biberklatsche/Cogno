@@ -1380,8 +1380,9 @@ Rechners; eine von außen geöffnete Sitzung behält ihren Besitzer.
 **Ein anderer Rechner öffnet eine Shell nur nach Profilen dieses Rechners.**
 Die App bietet dem Host ihre Profile an (`OfferProfiles`), solange
 `remote.new_shells` an ist; sonst keine, und ohne Angebot scheitert jeder
-Start mit `newShellsOff`. Ein gekoppelter Rechner liest die Namen
-(`ListProfiles`) und startet eines (`StartShell`: Name, Ordner). Programm,
+Start mit `newShellsOff`. Ein gekoppelter Rechner hört die Namen, wenn er
+sich verbindet und sooft sie sich ändern (`ProfilesOffered`), und startet
+eines (`StartShell`: Name, Ordner). Programm,
 Argumente und Umgebung stehen im Profil; Terminal-Id und Sitzungsgeheimnis
 macht der Host. Das Angebot gilt, solange die App verbunden ist, die es
 machte. Was git in einer solchen Shell fragt (`TerminalOwner`), geht an diese

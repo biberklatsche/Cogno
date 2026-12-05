@@ -1,6 +1,7 @@
 //! The host: answers what its clients ask (`protocol::Request`) and tells
 //! them what happens (`protocol::Event`).
 
+use std::collections::HashMap;
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -106,12 +107,22 @@ impl Offer {
     }
 }
 
+/// What a paired machine hears of `offer`.
+fn offered(offer: Option<&Offer>) -> Event {
+    Event::ProfilesOffered {
+        names: offer.into_iter().flat_map(Offer::names).collect(),
+        default: offer.and_then(|offer| offer.default.clone()),
+    }
+}
+
 pub struct Host {
     sessions: Sessions,
     /// What the clients have for each other.
     relay: Relay,
     /// What the app of this machine lets paired ones start.
     offer: Mutex<Option<Offer>>,
+    /// The connected clients on paired machines: they hear what is offered.
+    machines: Mutex<HashMap<ClientId, Client>>,
     followers: Followers,
     /// The Cogno home the host belongs to.
     home: PathBuf,
@@ -129,6 +140,7 @@ impl Host {
             sessions: Sessions::default(),
             relay: Relay::default(),
             offer: Mutex::new(None),
+            machines: Mutex::default(),
             followers: Followers::default(),
             home,
             endpoint,
@@ -187,14 +199,8 @@ impl Host {
                     profiles,
                     default,
                 });
+                self.tell_offer();
                 Ok(Response::Done)
-            }
-            Request::ListProfiles => {
-                let offer = lock(&self.offer);
-                Ok(Response::Profiles {
-                    names: offer.iter().flat_map(Offer::names).collect(),
-                    default: offer.as_ref().and_then(|offer| offer.default.clone()),
-                })
             }
             Request::StartShell {
                 profile,
@@ -429,15 +435,31 @@ impl Host {
     pub fn client_came(&self, client: &Client) {
         if let Some(machine) = client.machine() {
             self.sessions.machine_came(machine);
+            // Under the offer's lock: a change that crosses this is told after.
+            let offer = lock(&self.offer);
+            lock(&self.machines).insert(client.id, client.clone());
+            client.sink.event(offered(offer.as_ref()));
         }
         self.relay.came(client);
+    }
+
+    /// Tells every paired machine what is offered now.
+    fn tell_offer(&self) {
+        let offer = lock(&self.offer);
+        for machine in lock(&self.machines).values() {
+            machine.sink.event(offered(offer.as_ref()));
+        }
     }
 
     /// The client is gone, for whatever reason. Its sessions end with it;
     /// the ones it borrowed go back to their windows.
     pub fn client_gone(&self, client: ClientId) {
         self.relay.gone(client);
-        lock(&self.offer).take_if(|offer| offer.by == client);
+        lock(&self.machines).remove(&client);
+        let withdrawn = lock(&self.offer).take_if(|offer| offer.by == client);
+        if withdrawn.is_some() {
+            self.tell_offer();
+        }
         for follower in self.followers.gone(client) {
             follower.sink.event(Event::HooksShared { shared: false });
         }
@@ -677,6 +699,8 @@ mod tests {
         hooks: Vec<(String, bool)>,
         programs_gone: Vec<String>,
         hooks_shared: Vec<bool>,
+        /// Names and default of every offer this client heard of.
+        profiles_offered: Vec<(Vec<String>, Option<String>)>,
         /// Every question passed on to this client, with whom it named.
         asked: Vec<(RelayId, Addressee, String)>,
         /// Every reply that came later than its request: what was answered,
@@ -712,6 +736,9 @@ mod tests {
                 Event::AgentHook { hook, replayed } => recorded.hooks.push((hook.event, replayed)),
                 Event::ProgramGone { terminal_id } => recorded.programs_gone.push(terminal_id),
                 Event::HooksShared { shared } => recorded.hooks_shared.push(shared),
+                Event::ProfilesOffered { names, default } => {
+                    recorded.profiles_offered.push((names, default));
+                }
                 Event::Asked {
                     relay,
                     to,
@@ -1162,11 +1189,6 @@ mod tests {
         // Nothing is offered: no new shells.
         assert_eq!(code(start(None)), HostErrorCode::NewShellsOff);
         offer(&host, &office, &["zsh", "bash"]);
-        assert!(matches!(
-            host.handle(&laptop, Request::ListProfiles),
-            Ok(Response::Profiles { names, default })
-                if names == ["zsh", "bash"] && default.as_deref() == Some("zsh")
-        ));
         assert_eq!(code(start(Some("fish"))), HostErrorCode::InvalidRequest);
         // Nothing of its own: neither profiles nor a program.
         let own = Request::OfferProfiles {
@@ -1193,6 +1215,45 @@ mod tests {
         offer(&host, &office, &["zsh"]);
         host.client_gone(office.id);
         assert_eq!(code(start(None)), HostErrorCode::NewShellsOff);
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn a_paired_machine_hears_what_is_offered_when_it_comes_and_when_that_changes() {
+        let (office, office_sink) = client(1);
+        let (laptop, laptop_sink) = other_machine(2, Some("laptop"));
+        let host = host();
+        let heard =
+            |sink: &RecordingSink| std::mem::take(&mut sink.0.lock().unwrap().profiles_offered);
+        let names = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>()
+        };
+
+        // Nothing is offered yet: it hears that too.
+        host.client_came(&office);
+        host.client_came(&laptop);
+        assert_eq!(heard(&laptop_sink), [(vec![], None)]);
+
+        offer(&host, &office, &["zsh", "bash"]);
+        assert_eq!(
+            heard(&laptop_sink),
+            [(names(&["zsh", "bash"]), Some("zsh".to_string()))]
+        );
+        // One that comes later hears what stands.
+        let (desktop, desktop_sink) = other_machine(3, Some("desktop"));
+        host.client_came(&desktop);
+        assert_eq!(heard(&desktop_sink).len(), 1);
+
+        // A machine that is gone hears no more; the app gone withdraws the offer.
+        host.client_gone(desktop.id);
+        host.client_gone(office.id);
+        assert_eq!(heard(&laptop_sink), [(vec![], None)]);
+        assert!(heard(&desktop_sink).is_empty());
+        // This machine's own clients are not told.
+        assert!(heard(&office_sink).is_empty());
         host.shut_down_all();
     }
 

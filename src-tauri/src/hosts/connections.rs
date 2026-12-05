@@ -20,6 +20,9 @@ pub enum RemoteState {
         /// before it said so.
         #[serde(rename = "hooksShared")]
         hooks_shared: Option<bool>,
+        /// What the profiles are called a shell may be started by there,
+        /// the default one first; none when that machine lets nobody.
+        profiles: Vec<String>,
     },
     Failed {
         failure: CommandError,
@@ -50,6 +53,8 @@ struct Remote {
     /// What the machine said of its hooks, over the connection that stands
     /// or is being set up.
     hooks_shared: Option<bool>,
+    /// What the machine said it offers, over that connection.
+    profiles: Vec<String>,
     /// Held while a connection to the host is set up: two panes of one host
     /// restored together share a connection instead of each starting one.
     /// A turn per machine: one that is not reached holds up no other.
@@ -199,7 +204,10 @@ impl Connections {
         if given_up() {
             return Err(hung_up());
         }
-        self.with(id, |remote| remote.hooks_shared = None);
+        self.with(id, |remote| {
+            remote.hooks_shared = None;
+            remote.profiles.clear();
+        });
         let (starting, ender) = start()?;
         // Hung up on before the ender was there to be called.
         let too_late = self.with(id, |remote| {
@@ -229,6 +237,7 @@ impl Connections {
             remote.connection = Some(connection.clone());
             remote.state = Some(RemoteState::Connected {
                 hooks_shared: remote.hooks_shared,
+                profiles: remote.profiles.clone(),
             });
             true
         });
@@ -246,9 +255,19 @@ impl Connections {
     pub fn hooks_shared(&self, id: &str, shared: bool) {
         self.with(id, |remote| {
             remote.hooks_shared = Some(shared);
-            if let Some(RemoteState::Connected { hooks_shared }) = &mut remote.state {
+            if let Some(RemoteState::Connected { hooks_shared, .. }) = &mut remote.state {
                 *hooks_shared = Some(shared);
             }
+        });
+    }
+
+    /// The machine `id` says what profiles it offers, the default one first.
+    pub fn profiles_offered(&self, id: &str, offered: Vec<String>) {
+        self.with(id, |remote| {
+            if let Some(RemoteState::Connected { profiles, .. }) = &mut remote.state {
+                profiles.clone_from(&offered);
+            }
+            remote.profiles = offered;
         });
     }
 
@@ -351,15 +370,49 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
-    fn a_connected_machine_says_whether_it_shares_its_hooks_as_the_webview_reads_it() {
+    fn a_connected_machine_says_what_it_shares_and_offers_as_the_webview_reads_it() {
         let state = RemoteState::Connected {
             hooks_shared: Some(false),
+            profiles: vec!["zsh".to_string()],
         };
 
         assert_eq!(
             serde_json::to_value(state).unwrap(),
-            serde_json::json!({ "status": "connected", "hooksShared": false })
+            serde_json::json!({ "status": "connected", "hooksShared": false, "profiles": ["zsh"] })
         );
+    }
+
+    #[test]
+    fn what_a_machine_offers_is_known_from_its_connect_on_and_forgotten_with_the_next() {
+        let connections = Connections::telling(|| {});
+        let offered = |id: &str| match connections.states().get(id) {
+            Some(RemoteState::Connected { profiles, .. }) => profiles.clone(),
+            other => panic!("not connected: {other:?}"),
+        };
+        let zsh = || vec!["zsh".to_string()];
+
+        // Said while the connection is set up: there once it stands.
+        let connected = connections
+            .connect_remote(
+                "office",
+                || Ok(setting()),
+                |_| {
+                    connections.profiles_offered("office", zsh());
+                    Ok(a_standing_connection())
+                },
+            )
+            .unwrap();
+        assert_eq!(offered("office"), zsh());
+        connections.profiles_offered("office", vec![]);
+        assert!(offered("office").is_empty());
+
+        // The next connection knows nothing of what the last one heard.
+        connections.profiles_offered("office", zsh());
+        assert!(connections.ended(Some("office"), connected.id(), Ending::Lost));
+        connections
+            .connect_remote("office", || Ok(setting()), |_| Ok(a_standing_connection()))
+            .unwrap();
+        assert!(offered("office").is_empty());
     }
     use std::sync::mpsc;
     use std::time::Duration;
@@ -451,7 +504,10 @@ mod tests {
             .unwrap();
         assert_eq!(
             state("office"),
-            Some(RemoteState::Connected { hooks_shared: None })
+            Some(RemoteState::Connected {
+                hooks_shared: None,
+                profiles: vec![]
+            })
         );
         // Connecting, failed, connecting, connected.
         assert_eq!(told.load(Ordering::SeqCst), 4);
@@ -466,7 +522,10 @@ mod tests {
         assert!(!connections.ended(Some("office"), connected.id() + 1, Ending::Lost));
         assert_eq!(
             state("office"),
-            Some(RemoteState::Connected { hooks_shared: None })
+            Some(RemoteState::Connected {
+                hooks_shared: None,
+                profiles: vec![]
+            })
         );
         assert!(connections.ended(Some("office"), connected.id(), Ending::Lost));
         assert!(matches!(state("office"), Some(RemoteState::Failed { .. })));

@@ -59,8 +59,19 @@ describe("RemoteShellsAdapterService", () => {
     let hosts: readonly RemoteHost[] = [];
     adapter.hosts$.subscribe((next) => (hosts = next));
     expect(hosts).toEqual([
-      { id: "office-id", name: "office", connection: "disconnected", failure: undefined },
+      {
+        id: "office-id",
+        name: "office",
+        connection: "disconnected",
+        failure: undefined,
+        profiles: [],
+      },
     ]);
+
+    connections$.next(
+      new Map([["office-id", { status: "connected", hooksShared: null, profiles: ["zsh"] }]]),
+    );
+    expect(hosts[0]).toMatchObject({ connection: "connected", profiles: ["zsh"] });
 
     connections$.next(
       new Map([

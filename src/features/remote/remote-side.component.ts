@@ -97,6 +97,8 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
           [childrenOf]="childrenOf"
           [keyOf]="keyOf"
           [closedAtFirst]="closedAtFirst"
+          [unfetched]="unconnected"
+          (fetch)="connect($event)"
         >
           <ng-template appTreeRow [appTreeRowOf]="nodes()" let-node let-toggle="toggle" let-open="open">
             @switch (node.kind) {
@@ -111,15 +113,18 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
                     <span class="connection" [class]="node.host.connection"></span>
                     <span class="name">{{ node.host.name }}</span>
                   </button>
-                  <button
-                    type="button"
-                    class="button icon-button"
-                    [appTooltip]="'New shell on ' + node.host.name"
-                    (click)="panel.openShell(node.host.id)"
-                    (contextmenu)="openProfiles($event, node.host)"
-                  >
-                    <app-icon name="mdiPlus"></app-icon>
-                  </button>
+                  <!-- The tooltip is the span's: a button that is off hears no pointer. -->
+                  <span class="new-shell" [appTooltip]="newShellHint(node.host)">
+                    <button
+                      type="button"
+                      class="button icon-button"
+                      [disabled]="letsNobody(node.host)"
+                      (click)="panel.openShell(node.host.id)"
+                      (contextmenu)="openProfiles($event, node.host)"
+                    >
+                      <app-icon name="mdiPlus"></app-icon>
+                    </button>
+                  </span>
                   <button
                     #menuButton
                     type="button"
@@ -211,6 +216,14 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
       min-height: 26px;
     }
 
+    .new-shell {
+      display: inline-flex;
+    }
+
+    .new-shell > :disabled {
+      pointer-events: none;
+    }
+
     .host-name {
       flex: 1;
       min-width: 0;
@@ -269,7 +282,12 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
   `,
 })
 export class RemoteSideComponent {
-  readonly failure = this.panel.failure;
+  /** What did not work and belongs to no remote in the tree: it stands above them. */
+  readonly failure = computed(() => {
+    const failure = this.panel.failure();
+    if (!failure || this.panel.hosts().some(({ id }) => id === failure.host)) return undefined;
+    return failure.message;
+  });
   readonly form = signal<OpenForm | null>(null);
   /** What the open form is called, above it. */
   protected readonly formTitle = computed(() => {
@@ -279,13 +297,17 @@ export class RemoteSideComponent {
 
   /** The tree the panel shows: the hosts with what runs on them, and what they opened here. */
   readonly nodes = computed(() => [
-    ...hostNodes(this.panel.hosts(), this.panel.shells()),
+    ...hostNodes(this.panel.hosts(), this.panel.shells(), this.panel.failure()),
     ...openedHereNodes(this.panel.openedHere()),
   ]);
   readonly childrenOf = (node: RemoteTreeNode): readonly RemoteTreeNode[] => node.children;
   readonly keyOf = (node: RemoteTreeNode): string => node.key;
   /** A tab is one line until its shells are asked for. */
   readonly closedAtFirst = (node: RemoteTreeNode): boolean => node.kind === "shells";
+
+  /** A machine that is not connected has an arrow that connects it. */
+  readonly unconnected = (node: RemoteTreeNode): boolean =>
+    node.kind === "host" && node.host.connection === "disconnected";
 
   constructor(
     protected readonly panel: RemotePanelService,
@@ -302,6 +324,11 @@ export class RemoteSideComponent {
     this.form.set({ kind: "host", host });
   }
 
+  /** The arrow of a machine that is not connected connects it. */
+  protected connect(node: RemoteTreeNode): void {
+    if (node.kind === "host") this.panel.connect(node.host.id);
+  }
+
   /** A click on a machine connects it; on one that is connected, it folds its shells. */
   protected onHost(host: RemoteHost, toggle: () => void): void {
     if (host.connection === "connected") toggle();
@@ -314,22 +341,36 @@ export class RemoteSideComponent {
     return host.connection === "disconnected";
   }
 
-  protected async openMenu(host: RemoteHost, button: HTMLElement): Promise<void> {
-    const items = this.menuOf(host, await this.panel.profiles(host));
+  /**
+   * Whether the machine is known to let nobody open a shell there. One that
+   * is not connected has not said: opening a shell connects it first.
+   */
+  protected letsNobody(host: RemoteHost): boolean {
+    return host.connection === "connected" && host.profiles.length === 0;
+  }
+
+  protected newShellHint(host: RemoteHost): string {
+    return this.letsNobody(host)
+      ? `New shells are off on ${host.name}. Switch on remote.new_shells there.`
+      : `New shell on ${host.name}`;
+  }
+
+  protected openMenu(host: RemoteHost, button: HTMLElement): void {
+    const items = this.menuOf(host);
     this.menu.openAtElement(button, { items }, { horizontalAlign: "right", toggle: true });
   }
 
   /** The profiles to open a shell by; the default one opens with a plain click. */
-  protected async openProfiles(event: MouseEvent, host: RemoteHost): Promise<void> {
+  protected openProfiles(event: MouseEvent, host: RemoteHost): void {
     event.preventDefault();
-    const button = event.currentTarget as HTMLElement;
-    const items = this.profileItems(host, await this.panel.profiles(host));
+    const items = this.profileItems(host);
     if (items.length === 0) return;
+    const button = event.currentTarget as HTMLElement;
     this.menu.openAtElement(button, { items }, { horizontalAlign: "right" });
   }
 
-  protected menuOf(host: RemoteHost, profiles: readonly string[]): ContextMenuItem[] {
-    const newShells = this.profileItems(host, profiles);
+  protected menuOf(host: RemoteHost): ContextMenuItem[] {
+    const newShells = this.profileItems(host);
     return [
       ...newShells,
       ...(newShells.length > 0 ? [{ separator: true }] : []),
@@ -339,8 +380,8 @@ export class RemoteSideComponent {
     ];
   }
 
-  private profileItems(host: RemoteHost, profiles: readonly string[]): ContextMenuItem[] {
-    return profiles.map((profile) => ({
+  private profileItems(host: RemoteHost): ContextMenuItem[] {
+    return host.profiles.map((profile) => ({
       label: `New ${profile} shell`,
       action: () => void this.panel.openShell(host.id, profile),
     }));

@@ -4,7 +4,7 @@ import { RemoteHostFormComponent } from "./remote-host-form.component";
 import type { RemotePanelService } from "./remote-panel.service";
 
 function remote(name: string): RemoteHost {
-  return { id: `${name}-id`, name, connection: "disconnected" };
+  return { id: `${name}-id`, name, connection: "disconnected", profiles: [] };
 }
 
 describe("RemoteHostFormComponent", () => {

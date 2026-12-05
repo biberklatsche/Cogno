@@ -12,8 +12,8 @@ import { TerminalStatus, TerminalStatusPort } from "@cogno/core/api/terminal-sta
 import { isHostError } from "@cogno/platform";
 import { Subscription } from "rxjs";
 
-/** How long a menu waits for what a machine offers. */
-const PROFILES_PATIENCE_MS = 800;
+/** What did not work, and on which machine; none when it was about no paired one. */
+export type PanelFailure = { readonly host?: string; readonly message: string };
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -27,7 +27,7 @@ function messageOf(error: unknown): string {
 export class RemotePanelService {
   private readonly hostsSignal = signal<readonly RemoteHost[]>([]);
   private readonly shellsSignal = signal<ReadonlyMap<string, HostShells>>(new Map());
-  private readonly failureSignal = signal<string | undefined>(undefined);
+  private readonly failureSignal = signal<PanelFailure | undefined>(undefined);
 
   private readonly openedHereSignal = signal<readonly OpenedHere[]>([]);
   private readonly statusesSignal = signal<ReadonlyMap<string, TerminalStatus>>(new Map());
@@ -82,7 +82,7 @@ export class RemotePanelService {
   }
 
   disconnect(host: string): Promise<void> {
-    return this.attempt(() => this.port.disconnect(host));
+    return this.attempt(host, () => this.port.disconnect(host));
   }
 
   /** Renames a machine; resolves with why not, if it did not. */
@@ -100,7 +100,7 @@ export class RemotePanelService {
    * notified: that stays to be read, whatever the panel does meanwhile.
    */
   removeHost(host: RemoteHost): Promise<void> {
-    return this.attempt(async () => {
+    return this.attempt(host.id, async () => {
       if (await this.port.removeHost(host.id)) return;
       this.notifications.dispatch({
         header: `Removed ${host.name} here only`,
@@ -114,12 +114,12 @@ export class RemotePanelService {
   /** Shows the shells in this window. */
   show(host: string, shells: readonly RemoteShell[]): Promise<void> {
     const terminalIds = shells.map(({ terminalId }) => terminalId);
-    return this.attempt(() => this.port.show(host, terminalIds));
+    return this.attempt(host, () => this.port.show(host, terminalIds));
   }
 
   /** Opens a new shell on `host`, by its profile of that name or its default one. */
   openShell(host: string, profile?: string): Promise<void> {
-    return this.attempt(async () => {
+    return this.attempt(host, async () => {
       try {
         await this.port.open(host, profile);
       } catch (error) {
@@ -130,34 +130,26 @@ export class RemotePanelService {
     });
   }
 
-  /** The profiles a shell may be opened by on `host`; none when that is not known. */
-  async profiles(host: RemoteHost): Promise<readonly string[]> {
-    if (host.connection !== "connected") return [];
-    const unknown = new Promise<readonly string[]>((resolve) =>
-      setTimeout(() => resolve([]), PROFILES_PATIENCE_MS),
-    );
-    return Promise.race([this.port.profiles(host.id).catch(() => []), unknown]);
-  }
-
   showOpenedHere(shell: RemoteShell): Promise<void> {
-    return this.attempt(() => this.openedHerePort.show(shell.terminalId));
+    return this.attempt(undefined, () => this.openedHerePort.show(shell.terminalId));
   }
 
   endOpenedHere(shell: RemoteShell): Promise<void> {
-    return this.attempt(() => this.openedHerePort.end(shell.terminalId));
+    return this.attempt(undefined, () => this.openedHerePort.end(shell.terminalId));
   }
 
   /** Ends the shell. */
   end(host: string, shell: RemoteShell): Promise<void> {
-    return this.attempt(() => this.port.end(host, shell.terminalId));
+    return this.attempt(host, () => this.port.end(host, shell.terminalId));
   }
 
-  private async attempt(action: () => Promise<void>): Promise<void> {
+  /** Does what the user asked for on `host`; why not shows there. */
+  private async attempt(host: string | undefined, action: () => Promise<void>): Promise<void> {
     this.failureSignal.set(undefined);
     try {
       await action();
     } catch (error) {
-      this.failureSignal.set(messageOf(error));
+      this.failureSignal.set({ host, message: messageOf(error) });
     }
   }
 }

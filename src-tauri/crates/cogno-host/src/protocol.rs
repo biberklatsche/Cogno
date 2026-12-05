@@ -342,8 +342,6 @@ pub enum Request {
         /// The one that is started when none is named.
         default: Option<String>,
     },
-    /// What the profiles offered are called.
-    ListProfiles,
     /// Starts a shell by a profile offered here, shown by nobody: the caller
     /// attaches to it. It belongs to the caller's machine.
     StartShell {
@@ -507,7 +505,6 @@ impl Request {
             | Request::ListSessions
             | Request::TerminalProcesses
             | Request::OfferProfiles { .. }
-            | Request::ListProfiles
             | Request::StartShell { .. }
             | Request::FollowHooks
             | Request::KeptHooks
@@ -545,7 +542,6 @@ impl Request {
             | Request::PtyPlace { .. }
             | Request::FollowHooks
             | Request::KeptHooks
-            | Request::ListProfiles
             | Request::StartShell { .. }
             | Request::PtyWrite { .. }
             | Request::PtyLineEditorAction { .. }
@@ -592,7 +588,6 @@ impl Request {
             | Request::FollowHooks
             | Request::KeptHooks
             | Request::ShareHooks { .. }
-            | Request::ListProfiles
             | Request::WindowClosed { .. }
             | Request::ListSessions
             | Request::GetSession { .. }
@@ -619,12 +614,6 @@ pub enum Response {
     /// A shell was started (`StartShell`): it runs under this id.
     Started {
         terminal_id: TerminalId,
-    },
-    /// What the offered profiles are called, in their order; none when paired
-    /// machines start no shells here.
-    Profiles {
-        names: Vec<String>,
-        default: Option<String>,
     },
     /// The caller is attached; this is the session it is attached to.
     Attached {
@@ -791,6 +780,13 @@ pub enum Event {
     ProgramGone { terminal_id: TerminalId },
     /// To a paired machine that follows: whether this one shares its hooks.
     HooksShared { shared: bool },
+    /// To a paired machine: what the profiles are called it may start a
+    /// shell by here (`StartShell`), in their order; none when it starts no
+    /// shells here. Said when it connects, and whenever they change.
+    ProfilesOffered {
+        names: Vec<String>,
+        default: Option<String>,
+    },
     /// A question for this client, as `to` named it; it answers with
     /// `Request::Answer` under `relay`.
     Asked {

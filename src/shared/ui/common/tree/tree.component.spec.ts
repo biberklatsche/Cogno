@@ -12,7 +12,7 @@ type Node = { name: string; children?: Node[] };
   standalone: true,
   imports: [TreeComponent, TreeRowDirective, TreeDetailDirective],
   template: `
-    <app-tree [nodes]="nodes()" [childrenOf]="childrenOf" [keyOf]="keyOf" [expandAll]="expandAll()" [closedAtFirst]="closedAtFirst()">
+    <app-tree [nodes]="nodes()" [childrenOf]="childrenOf" [keyOf]="keyOf" [expandAll]="expandAll()" [closedAtFirst]="closedAtFirst()" [unfetched]="unfetched" (fetch)="fetched.push($event.name)">
       <ng-template appTreeRow [appTreeRowOf]="nodes()" let-node let-open="open" let-toggle="toggle">
         <button class="name" [attr.data-open]="open" (click)="toggle()">
           {{ node.name }}
@@ -34,6 +34,8 @@ class HostComponent {
   readonly expandAll = signal(false);
   readonly closedAtFirst = signal<(node: Node) => boolean>(() => false);
   readonly childrenOf = (node: Node) => node.children ?? [];
+  readonly unfetched = (node: Node) => node.name === "remote";
+  readonly fetched: string[] = [];
   readonly keyOf = (node: Node) => node.name;
 }
 
@@ -110,6 +112,35 @@ describe("TreeComponent", () => {
     await fixture.whenStable();
 
     expect(names()).toEqual(["src", "app"]);
+  });
+
+  it("gives an unfetched node a closed arrow that asks for what is under it", async () => {
+    const { nodes, fetched } = fixture.componentInstance;
+    nodes.set([{ name: "remote" }]);
+    await fixture.whenStable();
+    expect(arrowOf("remote")?.getAttribute("aria-expanded")).toBe("false");
+
+    arrowOf("remote")?.click();
+    expect(fetched).toEqual(["remote"]);
+
+    nodes.set([{ name: "remote", children: [{ name: "shell" }] }]);
+    await fixture.whenStable();
+    expect(names()).toEqual(["remote", "shell"]);
+  });
+
+  it("opens a folded node again when what is under it is asked for anew", async () => {
+    const { nodes } = fixture.componentInstance;
+    nodes.set([{ name: "remote", children: [{ name: "shell" }] }]);
+    await fixture.whenStable();
+    arrowOf("remote")?.click();
+    nodes.set([{ name: "remote" }]);
+    await fixture.whenStable();
+
+    arrowOf("remote")?.click();
+    nodes.set([{ name: "remote", children: [{ name: "shell" }] }]);
+    await fixture.whenStable();
+
+    expect(names()).toEqual(["remote", "shell"]);
   });
 
   it("shows everything while asked to, and what was folded is folded again after", async () => {

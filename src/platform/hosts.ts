@@ -16,8 +16,12 @@ export type HostInfo = {
  */
 export type HostConnectionContract =
   | { status: "connecting" }
-  /** `hooksShared`: whether it shares its hooks; null before it said so. */
-  | { status: "connected"; hooksShared: boolean | null }
+  /**
+   * `hooksShared`: whether it shares its hooks; null before it said so.
+   * `profiles`: what the profiles are called a shell may be started by
+   * there, its default one first; none when it lets nobody.
+   */
+  | { status: "connected"; hooksShared: boolean | null; profiles: string[] }
   | { status: "failed"; failure: ConnectFailure };
 
 /** Why a connection failed: a host's or the app's code, and words for the user. */
@@ -95,14 +99,6 @@ export class Hosts {
    */
   offerProfiles(profiles: OfferedProfileContract[], defaultName?: string): Promise<void> {
     return invokeHost("host_offer_profiles", { profiles, default: defaultName ?? null });
-  }
-
-  /**
-   * What the profiles are called by which a shell may be started on the
-   * paired machine `host`, its default one first; none when it lets nobody.
-   */
-  profiles(host: string): Promise<string[]> {
-    return invokeHost<string[]>("host_profiles", { host });
   }
 
   /**

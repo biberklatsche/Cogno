@@ -2,7 +2,8 @@ import { signal } from "@angular/core";
 import type { HostShells, RemoteHost } from "@cogno/core/api/remote-shells-port";
 import type { Opener } from "@cogno/platform";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RemotePanelService } from "./remote-panel.service";
+import type { PanelFailure, RemotePanelService } from "./remote-panel.service";
+import type { RemoteTreeNode } from "./remote-shell-tree";
 import { RemoteSideComponent } from "./remote-side.component";
 
 /** The component's own decisions, without its template. */
@@ -10,20 +11,29 @@ class TestableRemoteSide extends RemoteSideComponent {
   override onHost(host: RemoteHost, toggle: () => void): void {
     super.onHost(host, toggle);
   }
-  override menuOf(host: RemoteHost, profiles: readonly string[] = []) {
-    return super.menuOf(host, profiles);
+  override connect(node: RemoteTreeNode): void {
+    super.connect(node);
+  }
+  override menuOf(host: RemoteHost) {
+    return super.menuOf(host);
+  }
+  override letsNobody(host: RemoteHost): boolean {
+    return super.letsNobody(host);
+  }
+  override newShellHint(host: RemoteHost): string {
+    return super.newShellHint(host);
   }
 }
 
 function office(overrides: Partial<RemoteHost> = {}): RemoteHost {
-  return { id: "office-id", name: "office", connection: "connected", ...overrides };
+  return { id: "office-id", name: "office", connection: "connected", profiles: [], ...overrides };
 }
 
 describe("RemoteSideComponent", () => {
   let panel: {
     hosts: ReturnType<typeof signal<readonly RemoteHost[]>>;
     shells: ReturnType<typeof signal<ReadonlyMap<string, HostShells>>>;
-    failure: ReturnType<typeof signal<string | undefined>>;
+    failure: ReturnType<typeof signal<PanelFailure | undefined>>;
     removeHost: ReturnType<typeof vi.fn>;
     connect: ReturnType<typeof vi.fn>;
     disconnect: ReturnType<typeof vi.fn>;
@@ -37,7 +47,7 @@ describe("RemoteSideComponent", () => {
     panel = {
       hosts: signal<readonly RemoteHost[]>([]),
       shells: signal<ReadonlyMap<string, HostShells>>(new Map()),
-      failure: signal<string | undefined>(undefined),
+      failure: signal<PanelFailure | undefined>(undefined),
       removeHost: vi.fn().mockResolvedValue(undefined),
       connect: vi.fn(),
       disconnect: vi.fn(),
@@ -79,6 +89,17 @@ describe("RemoteSideComponent", () => {
     expect(toggle).toHaveBeenCalledOnce();
   });
 
+  it("gives only a machine that is not connected the arrow that connects it", () => {
+    panel.hosts.set([office({ connection: "disconnected" }), office({ id: "home-id" })]);
+    const [off, on] = component.nodes() as [RemoteTreeNode, RemoteTreeNode];
+
+    expect(component.unconnected(off)).toBe(true);
+    expect(component.unconnected(on)).toBe(false);
+
+    component.connect(off);
+    expect(panel.connect).toHaveBeenCalledExactlyOnceWith("office-id");
+  });
+
   it("offers in the menu what can be done with the machine now", () => {
     expect(labels(office())).toEqual(["Disconnect", "Rename", "Remove"]);
     expect(labels(office({ connection: "connecting" }))).toEqual(["Cancel", "Rename", "Remove"]);
@@ -88,7 +109,7 @@ describe("RemoteSideComponent", () => {
   });
 
   it("offers new shells by the profiles of the machine", () => {
-    const menu = component.menuOf(office(), ["zsh", "bash"]);
+    const menu = component.menuOf(office({ profiles: ["zsh", "bash"] }));
     expect(menu.slice(0, 3)).toMatchObject([
       { label: "New zsh shell" },
       { label: "New bash shell" },
@@ -97,6 +118,37 @@ describe("RemoteSideComponent", () => {
 
     menu[1]?.action?.();
     expect(panel.openShell).toHaveBeenCalledWith("office-id", "bash");
+  });
+
+  it("offers no new shell on a machine that is known to let nobody", () => {
+    expect(component.letsNobody(office())).toBe(true);
+    expect(component.newShellHint(office())).toBe(
+      "New shells are off on office. Switch on remote.new_shells there.",
+    );
+
+    expect(component.letsNobody(office({ profiles: ["zsh"] }))).toBe(false);
+    // It has not said yet: a new shell connects it first.
+    const off = office({ connection: "disconnected" });
+    expect(component.letsNobody(off)).toBe(false);
+    expect(component.newShellHint(off)).toBe("New shell on office");
+  });
+
+  it("says under a machine what did not work there, and above them what is about none", () => {
+    panel.hosts.set([office()]);
+    const under = () =>
+      component.nodes()[0]?.children.map((node) => (node.kind === "status" ? node.text : ""));
+
+    panel.failure.set({ host: "office-id", message: "The shell is gone" });
+    expect(under()).toEqual(["The shell is gone", "Looking for shells..."]);
+    expect(component.failure()).toBeUndefined();
+
+    panel.failure.set({ message: "Not shown" });
+    expect(under()).toEqual(["Looking for shells..."]);
+    expect(component.failure()).toBe("Not shown");
+
+    // Its machine is not among the remotes any more.
+    panel.failure.set({ host: "gone-id", message: "Not removed" });
+    expect(component.failure()).toBe("Not removed");
   });
 
   it("hangs up, and opens the form to rename", () => {

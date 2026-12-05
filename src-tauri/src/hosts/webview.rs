@@ -320,6 +320,7 @@ fn terminal_of(event: &Event) -> Option<&str> {
         Event::PtyStreamEnded { .. }
         | Event::SessionsChanged
         | Event::HooksShared { .. }
+        | Event::ProfilesOffered { .. }
         | Event::Asked { .. }
         | Event::Unknown => None,
     }
@@ -420,6 +421,14 @@ impl WebviewEvents {
                     self.app
                         .state::<super::HostState>()
                         .hooks_shared(host, shared);
+                }
+            }
+            Event::ProfilesOffered { mut names, default } => {
+                if let Some(host) = host {
+                    names.sort_by_key(|name| Some(name) != default.as_ref());
+                    self.app
+                        .state::<super::HostState>()
+                        .profiles_offered(host, names);
                 }
             }
             Event::Asked {
