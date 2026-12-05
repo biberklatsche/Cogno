@@ -4,8 +4,10 @@ html {
     --panel-font-size: 1rem;
     /* The corners of everything that has a frame: a pane, a panel, a menu. */
     --frame-border-radius: 6px;
-    /* What lies between two panes; each keeps half of it from the window's edges. */
-    --pane-gap: 8px;
+    /* What lies between two panes, and what they keep from the window's edges:
+       nearly the same, so the panes stand evenly. */
+    --pane-gap: 6px;
+    --pane-edge: 4px;
 }
 
 :root {

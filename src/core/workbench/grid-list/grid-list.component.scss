@@ -15,8 +15,9 @@
    out against this host. */
 .main {
   /* The framed panes keep off the window's edges, by what the side panels
-     keep (side-menu.component). */
-  margin: 2px calc(var(--pane-gap) / 2) calc(var(--pane-gap) / 2);
+     keep (side-menu.component); towards those and the rail they keep half
+     the gap, and the panel keeps the other half. */
+  margin: 2px calc(var(--pane-gap) / 2) var(--pane-edge) var(--pane-edge);
   flex: 1 1 auto;
   min-width: 0;
   position: relative;

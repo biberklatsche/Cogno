@@ -251,7 +251,7 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
             /* The offsets of every panel, floating or pinned: the ones the
                terminals' panes keep from the window's edges (grid-list.component). */
             margin-top: 2px;
-            margin-bottom: 4px;
+            margin-bottom: var(--pane-edge);
             position: relative;
             z-index: 2;
             display: flex;
@@ -296,7 +296,7 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
             &.expanded {
                 background-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-1)), var(--background-color));
                 box-shadow: none;
-                left: var(--panel-gap);
+                left: var(--pane-edge);
             }
 
             .resize-handle {
