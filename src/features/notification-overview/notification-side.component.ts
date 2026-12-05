@@ -1,5 +1,4 @@
 import { Component, Signal } from "@angular/core";
-import { ActionDispatcher } from "@cogno/core/api/action-catalog-port";
 import { IconComponent, NOTIFICATION_GLYPH_PATHS, TooltipDirective } from "@cogno/shared/ui";
 import {
   NotificationCenterItemContract,
@@ -15,9 +14,6 @@ import { NotificationCenterStateService } from "./notification-center-state.serv
     <section class="notification-header">
       <button class="button" type="button" [disabled]="notifications().length === 0" (click)="clearAll()">
         Clear
-      </button>
-      <button class="button icon-button" type="button" appTooltip="Notification settings" (click)="openSettings()">
-        <app-icon name="mdiCog"></app-icon>
       </button>
     </section>
 
@@ -188,16 +184,8 @@ export class NotificationSideComponent {
   readonly notifications: Signal<NotificationCenterItemContract[]>;
   readonly glyphPaths = NOTIFICATION_GLYPH_PATHS;
 
-  constructor(
-    private readonly notificationCenterStateService: NotificationCenterStateService,
-    private readonly actions: ActionDispatcher,
-  ) {
+  constructor(private readonly notificationCenterStateService: NotificationCenterStateService) {
     this.notifications = this.notificationCenterStateService.notifications;
-  }
-
-  /** Which events notify, and where, is set in the settings; this panel only shows what came. */
-  openSettings(): void {
-    this.actions.dispatchAction({ actionName: "open_settings", args: ["notification"] });
   }
 
   remove(notificationId: NotificationCenterItemIdContract): void {

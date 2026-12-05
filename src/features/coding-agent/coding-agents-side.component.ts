@@ -87,7 +87,7 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
               appTooltip="Detected agents"
               (click)="showDetected()"
             >
-              <app-icon name="mdiCog"></app-icon>
+              <app-icon name="mdiPlus"></app-icon>
             </button>
           </div>
         </header>
