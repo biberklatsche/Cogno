@@ -339,17 +339,41 @@ progress with `printf` examples; the clipboard and why reading asks first, that
 pasting is not affected; images (off by default, the storage limit). Settings: `clipboard.*`, `terminal.images.*`,
 `notification.source.terminal.osc9.enabled`, `terminal.progress_bar.*`.
 
+### Page 14 — Remote Hosts
+
+**Write to:** `../meetcogno/src/content/docs/remote-hosts.md`
+
+**Sources:**
+- `ARCHITECTURE.md` section 2.7 — pairing, connecting, borrowing, who ends a shell
+- `src/features/remote/` — the panel, the pairing page and every text the user sees
+- `src/platform/host-error.ts`, `src-tauri/src/pairing/mod.rs`, `src-tauri/crates/cogno-host/src/protocol.rs` — the messages of the troubleshooting table
+- `src/core/infrastructure/config/models/remote-config.ts` — `remote.*`
+- `src-tauri/src/hosts/questions.rs`, `src-tauri/src/cli.rs` — what a shell shown on another machine is refused
+- `src/core/session/exec/`, `src/core/session/handlers/link.handler.ts` — what does not work in a tab of another machine
+
+**Required sections:** what it is for and the two words (pair once, connect
+afterwards); what is needed; pairing in the same network and, with an
+invitation and the relay, across networks; opening the tabs of the other
+machine and taking a shell over; new shells there (`remote.new_shells`, off by
+default, set on the machine that is accessed); who ends a shell; what works in
+a tab of another machine and what does not; coding agents of other machines
+(`feature.coding_agents.share`); the troubleshooting table with the messages as
+the app prints them. Say that only own machines are paired: a paired machine
+can type into the shells. Settings: `remote.*`, `feature.remote.mode`,
+`feature.coding_agents.share`. Action: `open_remote`.
+
 ---
 
-## Sidebar (`../meetcogno/astro.config.mjs`)
+## Sidebar (`../meetcogno/src/lib/docs-sidebar.mjs`)
 
 Grouped, most important first. Features are ordered by how central they are to
 Cogno, not alphabetically.
 
 ```text
 Getting started
-Features        Coding Agents · Workspaces · Tabs & Stacks · Autocomplete & History
-                · Command Palette · Search · Notifications · Git · Process Info
+Features        Coding Agents · Workspaces · Tabs & Stacks · Remote Hosts
+                · Autocomplete & History · Command Palette · Search · Notifications
+                · Git · Process Info
 Configuration   Overview · Shell profiles · Prompt · Keybindings · All settings · All actions
 CLI
 Escape sequences
