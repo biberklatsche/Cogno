@@ -321,7 +321,7 @@ Opacity of the background image, 0-100.
 
 ### `background_image.blur`
 
-Blur radius applied to the background image, 0-10.
+Blur radius of the background image behind the panes, 0-10. Between them it stays sharp.
 
 **Type:** integer 0-10 · **Default:** `0`
 

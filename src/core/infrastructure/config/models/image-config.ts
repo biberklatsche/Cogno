@@ -18,5 +18,7 @@ export const ImageSchema = z.strictObject({
     .min(0, "Blur must be at least 0")
     .max(10, "Blur must be at most 10")
     .optional()
-    .describe("Blur radius applied to the background image, 0-10."),
+    .describe(
+      "Blur radius of the background image behind the panes, 0-10. Between them it stays sharp.",
+    ),
 });

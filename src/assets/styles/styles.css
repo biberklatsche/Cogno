@@ -50,7 +50,7 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Standard-Background ohne Bild */
 body {
-    background: var(--background-color);
+    background: var(--app-background);
 }
 
 /* Bild + Overlay-Gradient als fixierte Ebene */
@@ -63,8 +63,8 @@ body.has-background::before {
     background-position: center center, center center;
     background-size: cover, cover;
     background-repeat: no-repeat, no-repeat;
-    /* Blur optional */
-    filter: blur(var(--background-blur, 0px));
+    /* The image itself is sharp: only the panes blur what lies behind them
+       (.pane-frame in theme.css). */
     /* WebKit-Repaint-Stabilizer */
     transform: translateZ(0);
 }

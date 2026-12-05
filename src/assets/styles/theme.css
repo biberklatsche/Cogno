@@ -2,6 +2,12 @@ html {
     --button-border-radius:6px;
     /* The text size of the side panels, relative to the app font size. */
     --panel-font-size: 1rem;
+    /* The corners of everything that has a frame: a pane, a panel, a menu. */
+    --frame-border-radius: 6px;
+    /* What lies between two panes, and what they keep from the window's edges:
+       nearly the same, so the panes stand evenly. */
+    --pane-gap: 6px;
+    --pane-edge: 4px;
 }
 
 :root {
@@ -29,6 +35,10 @@ html {
     --selected-background: color-mix(in srgb, color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--background-color)) var(--menu-opacity-ct), transparent);
     --hover-border-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-4)), var(--background-color));
     --hover-background: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-3)), var(--background-color));
+    /* What lies behind the tabs and the panes: the colour of a pane without
+       the keyboard (.without-keyboard), so the one that has it stands out. */
+    --app-background: color-mix(in srgb, black calc(var(--inactive-overlay-opacity, 0.3) * 100%), var(--background-color));
+    --frame-border-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--background-color));
 }
 
 h1, h2, h3, h4, h5, h6, p {
@@ -100,15 +110,44 @@ button, a {
         position: absolute;
         inset: 0;
         z-index: 100;
+        /* The pane's frame is rounded, and the dimming ends where it does. */
+        border-radius: inherit;
         background: rgb(0 0 0 / var(--inactive-overlay-opacity, 0.3));
+        pointer-events: none;
+    }
+}
+
+/* The frame every pane of a tab has: a terminal, and a pinned side panel. */
+.pane-frame {
+    border: 1px solid var(--frame-border-color);
+    border-radius: var(--frame-border-radius);
+    background: var(--background-color);
+}
+
+/* Over a background image a pane has no surface: it shows the image, blurred
+   as far as background_image.blur says. Between the panes the image is sharp. */
+body.has-background .pane-frame {
+    background: none;
+
+    /* The blur is a layer of its own behind the pane's content, not a filter
+       on the pane: that would lay out what is fixed inside a pane - the
+       autocomplete, the composer, the history - against the pane instead of
+       the window. */
+    &::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        border-radius: inherit;
+        backdrop-filter: blur(var(--background-blur, 0px));
         pointer-events: none;
     }
 }
 
 .base-overlay {
     background-color: color-mix(in srgb, color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-1)), var(--background-color)) var(--menu-opacity-ct), transparent);
-    border: 1px solid color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--background-color));
-    border-radius: 6px;
+    border: 1px solid var(--frame-border-color);
+    border-radius: var(--frame-border-radius);
     backdrop-filter: blur(5px);
     color: var(--foreground-color);
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.15);
