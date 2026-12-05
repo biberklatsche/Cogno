@@ -98,6 +98,9 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
                 }
                 <header>
                     <h3>{{ item.label }}</h3>
+                    @if (item.pro) {
+                        <span class="pro-mark">Pro</span>
+                    }
                     <div class="btn-list">
                         <button class="button icon-button" (click)="togglePin(item.label)"
                                 [appTooltip]="isPinned(item.label) ? 'Unpin panel' : 'Pin panel beside the terminals'">
@@ -127,9 +130,6 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
                         [appTooltip]="isPinned(menuItem.label) ? tooltipOf(menuItem) + ' (pinned)' : tooltipOf(menuItem)"
                         [appTooltipSecondary]="menuItem.actionName | actionkeybinding">
                     <app-icon [name]="menuItem.icon || 'mdiAbTesting'"></app-icon>
-                    @if (menuItem.pro) {
-                        <span class="pro-badge">Pro</span>
-                    }
                     @if (menuItem.badgeColor) {
                         <span class="badge" [style.background-color]="menuItem.badgeColor"></span>
                     }
@@ -214,20 +214,6 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
 
             .menu-spacer {
                 flex: 1 1 auto;
-            }
-
-            .pro-badge {
-                position: absolute;
-                top: 0;
-                right: 0;
-                padding: 0 2px;
-                border-radius: 3px;
-                font-size: 8px;
-                line-height: 10px;
-                font-weight: 600;
-                color: var(--background-color);
-                background-color: var(--highlight-color);
-                pointer-events: none;
             }
 
             .badge {
@@ -341,8 +327,22 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
                 z-index: 1;
 
                 h3 {
-                    flex: 1 1 auto;
+                    flex: 0 1 auto;
                     min-width: 0;
+                }
+
+                /* A Pro feature says so beside its title; the rail shows
+                   state only. */
+                .pro-mark {
+                    flex: none;
+                    /* Half the header's gap: it belongs to the title. */
+                    margin-left: -0.5rem;
+                    padding: 0 0.35em;
+                    border: 1px solid color-mix(in srgb, var(--highlight-color) var(--opacity-subtle), transparent);
+                    border-radius: calc(var(--button-border-radius) - 2px);
+                    font-size: 0.7em;
+                    line-height: 1.4;
+                    color: var(--highlight-color);
                 }
 
                 .btn-list {
