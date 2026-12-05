@@ -35,7 +35,7 @@ describe("TerminalPlacementAdapterService", () => {
       hostOf: (id: string) => (id === "r-1" ? "office-id" : undefined),
       sessionOf: () => ({
         placement: {
-          workspace: { id: "w", name: "Cogno", position: 2 },
+          workspace: { id: "w", name: "Cogno", position: 2, color: "magenta" },
           tab: { id: "t", title: "claude", position: 4 },
         },
       }),
@@ -92,6 +92,7 @@ describe("TerminalPlacementAdapterService", () => {
     expect(service.getPlacement("r-1")).toMatchObject({
       workspaceId: "office-id:w",
       workspaceName: "office: Cogno",
+      workspaceColor: "magenta",
       tabTitle: "claude",
       tabIndex: 4,
       machine: "office",

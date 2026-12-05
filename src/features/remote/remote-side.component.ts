@@ -1,6 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, signal } from "@angular/core";
 import { RemoteHost } from "@cogno/core/api/remote-shells-port";
-import { Opener } from "@cogno/platform";
 import {
   ConfirmDialogComponent,
   ConfirmDialogData,
@@ -11,6 +10,7 @@ import {
   TooltipDirective,
   TreeComponent,
   TreeRowDirective,
+  WorkspaceLabelComponent,
 } from "@cogno/shared/ui";
 import { RemoteHostFormComponent } from "./remote-host-form.component";
 import { RemotePairFormComponent } from "./remote-pair-form.component";
@@ -18,7 +18,13 @@ import { RemotePanelService } from "./remote-panel.service";
 import { RemoteShellRowComponent } from "./remote-shell-row.component";
 import { hostNodes, openedHereNodes, RemoteTreeNode } from "./remote-shell-tree";
 
-const DOCUMENTATION_URL = "https://cogno.rocks/docs/remote-hosts/";
+/** How far the connection to a machine is, as its line says it. */
+const CONNECTION_WORDS: Record<RemoteHost["connection"], string> = {
+  connected: "connected",
+  connecting: "connecting",
+  disconnected: "offline",
+  failed: "failed",
+};
 
 /** The form that is open: one to pair with a machine, or one to rename `host`. */
 type OpenForm = { readonly kind: "pair" } | { readonly kind: "host"; readonly host: RemoteHost };
@@ -38,6 +44,7 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
     TooltipDirective,
     TreeComponent,
     TreeRowDirective,
+    WorkspaceLabelComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -62,14 +69,6 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
         }
       } @else {
         <header class="panel-header">
-          <button
-            type="button"
-            class="button icon-button"
-            appTooltip="How to set up a remote"
-            (click)="openDocumentation()"
-          >
-            <app-icon name="mdiTooltipQuestion"></app-icon>
-          </button>
           <button
             type="button"
             class="button icon-button"
@@ -110,8 +109,12 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
                     [attr.aria-expanded]="open"
                     (click)="onHost(node.host, toggle)"
                   >
-                    <span class="connection" [class]="node.host.connection"></span>
-                    <span class="name">{{ node.host.name }}</span>
+                    <span class="name" [class.failed]="node.host.connection === 'failed'">{{
+                      node.host.name
+                    }}</span>
+                    <span class="connection" [class.failed]="node.host.connection === 'failed'">{{
+                      connectionWords[node.host.connection]
+                    }}</span>
                   </button>
                   <!-- The tooltip is the span's: a button that is off hears no pointer. -->
                   <span class="new-shell" [appTooltip]="newShellHint(node.host)">
@@ -135,6 +138,13 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
                     <app-icon name="mdiDotsHorizontal"></app-icon>
                   </button>
                 </div>
+              }
+              @case ("workspace") {
+                <app-workspace-label
+                  class="workspace"
+                  [name]="node.name"
+                  [color]="node.color"
+                ></app-workspace-label>
               }
               @case ("heading") {
                 <span class="heading">{{ node.name }}</span>
@@ -248,36 +258,33 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
       white-space: nowrap;
     }
 
-    /* Whether the machine is reached: grey, yellow while trying, green, red. */
+    /* How far the connection to the machine is, in a word at the end of its name. */
     .connection {
       flex: none;
-      width: 8px;
-      height: 8px;
-      margin: 0 4px;
-      border-radius: 50%;
-      background: color-mix(in srgb, var(--foreground-color) 35%, transparent);
+      font-size: 0.8rem;
+      font-weight: 400;
+      color: color-mix(in srgb, var(--foreground-color) var(--opacity-subtle), transparent);
     }
 
-    .connection.connecting {
-      background: var(--color-yellow);
-    }
-
-    .connection.connected {
-      background: var(--color-green);
-    }
-
+    .name.failed,
     .connection.failed {
-      background: var(--color-red);
+      color: var(--color-red);
+    }
+
+    /* A workspace's line and the other headings stand alike over their shells. */
+    .workspace,
+    .heading {
+      min-width: 0;
+      padding-top: 6px;
     }
 
     .heading {
-      min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      padding-top: 6px;
-      font-size: 0.85rem;
-      opacity: 0.7;
+      font-size: 0.8rem;
+      font-weight: 500;
+      opacity: 0.75;
     }
   `,
 })
@@ -289,6 +296,7 @@ export class RemoteSideComponent {
     return failure.message;
   });
   readonly form = signal<OpenForm | null>(null);
+  protected readonly connectionWords = CONNECTION_WORDS;
   /** What the open form is called, above it. */
   protected readonly formTitle = computed(() => {
     const open = this.form();
@@ -311,14 +319,9 @@ export class RemoteSideComponent {
 
   constructor(
     protected readonly panel: RemotePanelService,
-    private readonly opener: Opener,
     private readonly menu: ContextMenuOverlayService,
     private readonly dialogs: DialogService,
   ) {}
-
-  openDocumentation(): void {
-    void this.opener.openUrl(DOCUMENTATION_URL);
-  }
 
   edit(host: RemoteHost): void {
     this.form.set({ kind: "host", host });

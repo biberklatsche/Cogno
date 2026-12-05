@@ -75,17 +75,19 @@
 <!-- A tab as a slot of its own (`slotIndex` set) or as a segment of an expanded stack (`stackId` set). -->
 <ng-template #tabButton let-tab let-slotIndex="slotIndex" let-stackId="stackId">
     @let tabAnimationCount = (getTabAnimationCount$(tab.id) | async) ?? 0;
+    @let shownElsewhere = getTabShownElsewhere$(tab.id) | async;
     <button
             type="button"
             class="tab"
             [class.segment]="!!stackId"
             [class.is-active]="tab.isActive"
             [class.is-busy]="tabAnimationCount > 0"
+            [class.is-away]="shownElsewhere?.all"
             [class.is-dragging]="dragged()?.id === tab.id"
             [class.is-stack-target]="stackTarget() === tab.id"
             [class.has-color]="!!tab.color"
             [style.--tab-color]="colorVariable(tab.color)"
-            [appTooltip]="displayTitle(tab)"
+            [appTooltip]="tooltipOf(tab, shownElsewhere)"
             [appTooltipSecondary]="stackId ? undefined : (getTabShortcutActionName(slotIndex) | actionkeybinding)"
             [animate.enter]="'animate-tab-enter'"
             (animate.leave)="animateTabLeave($event)"
@@ -119,6 +121,9 @@
             <span class="title" [appStartEllipsis]="displayTitle(tab)"></span>
             @if (getTabMachines$(tab.id) | async; as machines) {
                 <app-machine-badge [name]="machines"></app-machine-badge>
+            }
+            @if (shownElsewhere) {
+                <app-machine-badge [name]="shownElsewhere.by" [shownThere]="true"></app-machine-badge>
             }
         }
         <span class="close" (click)="$event.stopPropagation(); closeTab(tab.id)">

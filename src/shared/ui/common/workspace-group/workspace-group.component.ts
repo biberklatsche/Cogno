@@ -8,6 +8,7 @@ import {
   OnDestroy,
   signal,
 } from "@angular/core";
+import { WorkspaceLabelComponent } from "./workspace-label.component";
 
 /**
  * The tiles of one workspace in a side panel, under its colour dot and name.
@@ -18,6 +19,7 @@ import {
 @Component({
   selector: "app-workspace-group",
   standalone: true,
+  imports: [WorkspaceLabelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <span class="rest-mark" aria-hidden="true"></span>
@@ -27,8 +29,7 @@ import {
         [class.stuck]="stuck()"
         [style.--workspace-color]="color() ? 'var(--color-' + color() + ')' : null"
       >
-        <span class="dot"></span>
-        <span class="name">{{ name() }}</span>
+        <app-workspace-label [name]="name() ?? ''" [color]="color()"></app-workspace-label>
       </header>
     }
     <ng-content></ng-content>
@@ -72,14 +73,10 @@ import {
       position: sticky;
       top: 0;
       z-index: 1;
-      display: flex;
-      align-items: center;
-      gap: 0.4rem;
       min-width: 0;
       padding: 0.25rem 0.5rem;
       margin-bottom: -0.25rem;
       border-radius: var(--button-border-radius);
-      font-size: 0.8rem;
       background-color: transparent;
       transition:
         background-color 120ms ease-out,
@@ -102,23 +99,6 @@ import {
       .header {
         transition: none;
       }
-    }
-
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 2px;
-      flex-shrink: 0;
-      opacity: 0.75;
-      background-color: var(--workspace-color);
-    }
-
-    .name {
-      font-weight: 500;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      opacity: 0.75;
     }
   `,
 })

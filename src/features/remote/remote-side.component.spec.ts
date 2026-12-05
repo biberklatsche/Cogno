@@ -1,6 +1,5 @@
 import { signal } from "@angular/core";
 import type { HostShells, RemoteHost } from "@cogno/core/api/remote-shells-port";
-import type { Opener } from "@cogno/platform";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PanelFailure, RemotePanelService } from "./remote-panel.service";
 import type { RemoteTreeNode } from "./remote-shell-tree";
@@ -56,7 +55,6 @@ describe("RemoteSideComponent", () => {
     };
     component = new TestableRemoteSide(
       panel as unknown as RemotePanelService,
-      { openUrl: vi.fn() } as unknown as Opener,
       {} as never,
       { open: () => ({ result: Promise.resolve(confirmed) }) } as never,
     );

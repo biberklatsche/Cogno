@@ -20,7 +20,7 @@ import { ColorSelectComponent } from "@cogno/core/workbench/color/color-select.c
 import { DragPreviewService } from "@cogno/core/workbench/drag-preview/drag-preview.service";
 import { trackPointerDrag } from "@cogno/core/workbench/drag-preview/pointer-drag";
 import { StackId, TabId } from "@cogno/core/workbench/grid-layout";
-import { MachineNames } from "@cogno/core/workbench/hosts/machine-names.service";
+import { MachineNames, ShownElsewhere } from "@cogno/core/workbench/hosts/machine-names.service";
 import { IdCreator } from "@cogno/core/workbench/id-creator";
 import {
   flatTabs,
@@ -76,6 +76,7 @@ export class TabListComponent implements OnDestroy {
   private readonly animationCountCache = new Map<string, Observable<number>>();
   private readonly stackBusyCache = new Map<string, Observable<TabId | undefined>>();
   private readonly machinesCache = new Map<TabId, Observable<string>>();
+  private readonly shownElsewhereCache = new Map<TabId, Observable<ShownElsewhere | undefined>>();
 
   readonly slots: Signal<TabList>;
   readonly showRename: Signal<TabId | StackId | undefined>;
@@ -127,6 +128,9 @@ export class TabListComponent implements OnDestroy {
       }
       for (const key of this.machinesCache.keys()) {
         if (!currentKeys.has(key)) this.machinesCache.delete(key);
+      }
+      for (const key of this.shownElsewhereCache.keys()) {
+        if (!currentKeys.has(key)) this.shownElsewhereCache.delete(key);
       }
       for (const key of this.stackBusyCache.keys()) {
         if (!currentKeys.has(key)) this.stackBusyCache.delete(key);
@@ -213,6 +217,23 @@ export class TabListComponent implements OnDestroy {
       this.machinesCache.set(tabId, names);
     }
     return names;
+  }
+
+  /** The tab's shells another Cogno shows right now; undefined while all are shown here. */
+  getTabShownElsewhere$(tabId: TabId): Observable<ShownElsewhere | undefined> {
+    let shown = this.shownElsewhereCache.get(tabId);
+    if (!shown) {
+      shown = this.machineNames.shownElsewhereForTab$(tabId);
+      this.shownElsewhereCache.set(tabId, shown);
+    }
+    return shown;
+  }
+
+  /** The tab's title, and where its shells are shown when not all here. */
+  tooltipOf(tab: Tab, shown: ShownElsewhere | null | undefined): string {
+    if (!shown) return this.displayTitle(tab);
+    const where = shown.by ? `on ${shown.by}` : "in another Cogno";
+    return `${this.displayTitle(tab)} - ${shown.all ? "shown" : "partly shown"} ${where}`;
   }
 
   /**

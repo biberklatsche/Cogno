@@ -1,5 +1,5 @@
 import type { DestroyRef } from "@angular/core";
-import type { HookSharingPort, NotSharing } from "@cogno/core/api/hook-sharing-port";
+import type { HookSharingPort } from "@cogno/core/api/hook-sharing-port";
 import type { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
 import type { TerminalAnimationPort } from "@cogno/core/api/terminal-animation-port";
 import type {
@@ -78,7 +78,7 @@ describe("CodingAgentStatusService", () => {
   let activity: Subject<TerminalActivityEvent>;
   let terminated: Subject<string>;
   let programGone: Subject<string>;
-  let notSharing: Subject<readonly NotSharing[]>;
+  let notSharing: Subject<readonly string[]>;
   let panes: Set<string>;
   let processes: TerminalProcess[];
   let snapshot: ReturnType<typeof vi.fn>;
@@ -129,7 +129,7 @@ describe("CodingAgentStatusService", () => {
     activity = new Subject<TerminalActivityEvent>();
     terminated = new Subject<string>();
     programGone = new Subject<string>();
-    notSharing = new Subject<readonly NotSharing[]>();
+    notSharing = new Subject<readonly string[]>();
     panes = new Set();
     processes = [];
     snapshot = vi.fn(async () => processes);
@@ -678,7 +678,7 @@ describe("CodingAgentStatusService", () => {
       expect(service.activeAgents()).toEqual([]);
     });
 
-    it("forgets the agents of a machine that does not share them, but of a pane here, and says so", () => {
+    it("forgets the agents of a machine that does not share them, but of a pane here", () => {
       remotePing("working", "UserPromptSubmit");
       claudeEvents.next({
         sessionId: "s-2",
@@ -690,10 +690,9 @@ describe("CodingAgentStatusService", () => {
       });
       panes.add("t-8");
 
-      notSharing.next([{ host: "office", name: "office" }]);
+      notSharing.next(["office"]);
 
       expect(service.activeAgents().map(({ terminalId }) => terminalId)).toEqual(["t-8"]);
-      expect(service.notSharing()).toEqual(["office"]);
     });
 
     it("keeps sessions of different machines apart, though they name themselves alike", () => {

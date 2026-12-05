@@ -39,6 +39,16 @@ type RowAction = "copy" | "edit" | "delete";
         <span class="shown" [class.elsewhere]="elsewhere()">{{ where }}</span>
       }
     </button>
+    @if (canBring()) {
+      <button
+        type="button"
+        class="button icon-button"
+        [appTooltip]="bringTooltip()"
+        (click)="show()"
+      >
+        <app-icon name="mdiArrowBottomLeft"></app-icon>
+      </button>
+    }
     @if (canEnd()) {
       <!-- Ends the shell and what runs in it; asks once more. -->
       <app-copy-edit-delete
@@ -162,12 +172,12 @@ export class RemoteShellRowComponent {
 
   /**
    * Where the shells are shown right now, in words, where that says
-   * something: not for those only their own Cogno shows, or nothing.
+   * something: not for those this window shows, only their own Cogno, or
+   * nothing.
    */
   protected shownWhere(): string | undefined {
     const elsewhere = this.elsewhere();
     if (elsewhere) return `on ${elsewhere.shownBy ?? "another Cogno"}`;
-    if (this.shells.some(({ shown }) => shown === "thisWindow")) return "here";
     if (this.shells.some(({ shown }) => shown === "otherWindow")) return "other window";
     return undefined;
   }
@@ -176,6 +186,16 @@ export class RemoteShellRowComponent {
     const elsewhere = this.elsewhere();
     if (elsewhere) return `A click takes it over from ${elsewhere.shownBy ?? "another Cogno"}`;
     return this.detail();
+  }
+
+  /** Whether there is something to bring here: not when this window shows all of it. */
+  protected canBring(): boolean {
+    return this.shells.some(({ shown }) => shown !== "thisWindow");
+  }
+
+  protected bringTooltip(): string {
+    const elsewhere = this.elsewhere();
+    return elsewhere ? `Take it over from ${elsewhere.shownBy ?? "another Cogno"}` : "Show it here";
   }
 
   protected show(): void {

@@ -80,6 +80,7 @@ export class SessionPlacementPublisher {
           id: placed.workspaceId,
           name: placed.workspaceName,
           position: placed.workspacePosition,
+          color: placed.workspaceColor,
         },
         tab: this.tabOf(terminalId, placed),
       }),

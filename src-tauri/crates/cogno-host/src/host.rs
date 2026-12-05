@@ -1055,6 +1055,7 @@ mod tests {
                 id: "ws-1".to_string(),
                 name: "Backend".to_string(),
                 position: 0,
+                color: Some("blue".to_string()),
             }),
             tab: Some(PlacedTab {
                 id: "tab-1".to_string(),
