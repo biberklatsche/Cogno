@@ -170,22 +170,27 @@ export class RemoteShellRowComponent {
     return this.shells.find(({ shown }) => where.includes(shown));
   }
 
+  /** The Cogno that shows them instead of this one, by its machine's name if it said it. */
+  private shownBy(): string | undefined {
+    const elsewhere = this.elsewhere();
+    return elsewhere && (elsewhere.shownBy ?? "another Cogno");
+  }
+
   /**
    * Where the shells are shown right now, in words, where that says
    * something: not for those this window shows, only their own Cogno, or
    * nothing.
    */
   protected shownWhere(): string | undefined {
-    const elsewhere = this.elsewhere();
-    if (elsewhere) return `on ${elsewhere.shownBy ?? "another Cogno"}`;
+    const shownBy = this.shownBy();
+    if (shownBy) return `on ${shownBy}`;
     if (this.shells.some(({ shown }) => shown === "otherWindow")) return "other window";
     return undefined;
   }
 
   protected tooltip(): string {
-    const elsewhere = this.elsewhere();
-    if (elsewhere) return `A click takes it over from ${elsewhere.shownBy ?? "another Cogno"}`;
-    return this.detail();
+    const shownBy = this.shownBy();
+    return shownBy ? `A click takes it over from ${shownBy}` : this.detail();
   }
 
   /** Whether there is something to bring here: not when this window shows all of it. */
@@ -194,8 +199,8 @@ export class RemoteShellRowComponent {
   }
 
   protected bringTooltip(): string {
-    const elsewhere = this.elsewhere();
-    return elsewhere ? `Take it over from ${elsewhere.shownBy ?? "another Cogno"}` : "Show it here";
+    const shownBy = this.shownBy();
+    return shownBy ? `Take it over from ${shownBy}` : "Show it here";
   }
 
   protected show(): void {

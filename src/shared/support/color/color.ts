@@ -1,6 +1,13 @@
 import { TinyColor } from "@ctrl/tinycolor";
 
-export type ColorName = "red" | "green" | "yellow" | "blue" | "magenta" | "cyan" | "grey";
+const COLOR_NAMES = ["red", "green", "yellow", "blue", "magenta", "cyan", "grey"] as const;
+
+export type ColorName = (typeof COLOR_NAMES)[number];
+
+/** The colour something from outside names - another Cogno - if this one knows it. */
+export function knownColorName(said: string | null | undefined): ColorName | undefined {
+  return COLOR_NAMES.find((name) => name === said);
+}
 
 export const Color = {
   getHexOpacity(opacity: number | undefined | null): string {
@@ -42,21 +49,6 @@ export const Color = {
       const positiveHash = hash >>> 0; // unsigned machen
       return positiveHash % maxExclusive;
     };
-    switch (stringToIndex(text)) {
-      case 0:
-        return "red";
-      case 1:
-        return "green";
-      case 2:
-        return "yellow";
-      case 3:
-        return "blue";
-      case 4:
-        return "magenta";
-      case 5:
-        return "cyan";
-      default:
-        return "grey";
-    }
+    return COLOR_NAMES[stringToIndex(text)];
   },
 };

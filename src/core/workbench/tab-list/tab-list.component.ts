@@ -123,17 +123,15 @@ export class TabListComponent implements OnDestroy {
         ...flatTabs(slots).map((tab) => tab.id),
         ...slots.filter(isStack).map((stack) => this.stackAnimationKey(stack)),
       ]);
-      for (const key of this.animationCountCache.keys()) {
-        if (!currentKeys.has(key)) this.animationCountCache.delete(key);
-      }
-      for (const key of this.machinesCache.keys()) {
-        if (!currentKeys.has(key)) this.machinesCache.delete(key);
-      }
-      for (const key of this.shownElsewhereCache.keys()) {
-        if (!currentKeys.has(key)) this.shownElsewhereCache.delete(key);
-      }
-      for (const key of this.stackBusyCache.keys()) {
-        if (!currentKeys.has(key)) this.stackBusyCache.delete(key);
+      for (const cache of [
+        this.animationCountCache,
+        this.machinesCache,
+        this.shownElsewhereCache,
+        this.stackBusyCache,
+      ]) {
+        for (const key of cache.keys()) {
+          if (!currentKeys.has(key)) cache.delete(key);
+        }
       }
     });
 
@@ -199,34 +197,23 @@ export class TabListComponent implements OnDestroy {
   }
 
   getTabAnimationCount$(tabId: TabId): Observable<number> {
-    let obs = this.animationCountCache.get(tabId);
-    if (!obs) {
-      obs = this.busyIndicatorService
+    return cached(this.animationCountCache, tabId, () =>
+      this.busyIndicatorService
         .forTab$(tabId)
-        .pipe(map((regs) => new Set(regs.map((r) => r.terminalId)).size));
-      this.animationCountCache.set(tabId, obs);
-    }
-    return obs;
+        .pipe(map((regs) => new Set(regs.map((r) => r.terminalId)).size)),
+    );
   }
 
   /** The other machines the tab's shells run on; empty for this one. */
   getTabMachines$(tabId: TabId): Observable<string> {
-    let names = this.machinesCache.get(tabId);
-    if (!names) {
-      names = this.machineNames.forTab$(tabId);
-      this.machinesCache.set(tabId, names);
-    }
-    return names;
+    return cached(this.machinesCache, tabId, () => this.machineNames.forTab$(tabId));
   }
 
   /** The tab's shells another Cogno shows right now; undefined while all are shown here. */
   getTabShownElsewhere$(tabId: TabId): Observable<ShownElsewhere | undefined> {
-    let shown = this.shownElsewhereCache.get(tabId);
-    if (!shown) {
-      shown = this.machineNames.shownElsewhereForTab$(tabId);
-      this.shownElsewhereCache.set(tabId, shown);
-    }
-    return shown;
+    return cached(this.shownElsewhereCache, tabId, () =>
+      this.machineNames.shownElsewhereForTab$(tabId),
+    );
   }
 
   /** The tab's title, and where its shells are shown when not all here. */
@@ -450,4 +437,18 @@ export class TabListComponent implements OnDestroy {
     if (!(eventTarget instanceof HTMLElement)) return false;
     return !!eventTarget.closest(".close, .inline-input, .stack-chevron");
   }
+}
+
+/** The stream kept for `key`, made the first time it is asked for: the template asks on every check. */
+function cached<K, T>(
+  cache: Map<K, Observable<T>>,
+  key: K,
+  make: () => Observable<T>,
+): Observable<T> {
+  let stream = cache.get(key);
+  if (!stream) {
+    stream = make();
+    cache.set(key, stream);
+  }
+  return stream;
 }

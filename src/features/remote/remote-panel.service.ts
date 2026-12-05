@@ -15,6 +15,11 @@ import { Subscription } from "rxjs";
 /** What did not work, and on which machine; none when it was about no paired one. */
 export type PanelFailure = { readonly host?: string; readonly message: string };
 
+/** What says that `machine` lets nobody open a shell there, and where to change it. */
+export function newShellsOff(machine: string): string {
+  return `New shells are off on ${machine}. Switch on remote.new_shells there.`;
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -125,7 +130,7 @@ export class RemotePanelService {
       } catch (error) {
         if (!isHostError(error, "newShellsOff")) throw error;
         const name = this.hosts().find(({ id }) => id === host)?.name ?? "that machine";
-        throw new Error(`New shells are off on ${name}. Switch on remote.new_shells there.`);
+        throw new Error(newShellsOff(name));
       }
     });
   }
