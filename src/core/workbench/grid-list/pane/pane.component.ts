@@ -35,23 +35,24 @@ import { PaneHeaderComponent } from "./pane-header.component";
       flex-direction: column;
       height: 100%;
       width: 100%;
+      /* Every pane has its frame, a single one too; what it shows ends at the
+         rounded corners. */
+      box-sizing: border-box;
+      border: 1px solid var(--pane-border-color);
+      border-radius: var(--pane-border-radius);
+      overflow: hidden;
   }
 
   /* A maximized pane looks like an expanded side panel (side-menu.component):
-     an opaque surface with the same edge and offsets, over the other panes
-     of the tab but not over the pinned panels beside them. */
+     an opaque surface over the other panes of the tab, filling the place
+     they have, but not over the pinned panels beside them. */
   :host.is-maximized {
       position: absolute;
-      top: 2px;
-      bottom: 4px;
-      left: 4px;
-      right: 4px;
+      inset: 0;
       width: auto;
       height: auto;
       z-index: 20;
       padding: 6px;
-      border: 1px solid color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--background-color));
-      border-radius: 6px;
       background-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-1)), var(--background-color));
   }
 

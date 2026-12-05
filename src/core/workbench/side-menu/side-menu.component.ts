@@ -136,7 +136,9 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
             /* The rail's button and its margins; what a pinned panel adds to its width. */
             --rail-width: 32px;
             --panel-padding: 6px;
-            --panel-divider: 2px;
+            --panel-border: 1px;
+            /* What a pinned panel keeps free on each side, half the gap between two panes. */
+            --panel-gap: 4px;
         }
 
         h3 {
@@ -232,15 +234,17 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
                it takes closing a panel to get them back. */
             min-width: min(
                 var(--panel-min-width),
-                calc((100% - var(--rail-width)) / var(--open-pinned-panels) - 2 * var(--panel-padding) - var(--panel-divider))
+                calc((100% - var(--rail-width)) / var(--open-pinned-panels) - 2 * var(--panel-padding) - 2 * var(--panel-border) - 2 * var(--panel-gap))
             );
             padding: var(--panel-padding);
-            border-left: var(--panel-divider) solid transparent;
+            border: var(--panel-border) solid transparent;
+            margin-left: var(--panel-gap);
+            margin-right: var(--panel-gap);
         }
 
         aside {
-            /* The floating panel's offsets; a pinned one has them inside
-               (below), so changing between the two does not shift the content. */
+            /* The offsets of every panel, floating or pinned: the ones the
+               terminals' panes keep from the window's edges (grid-list.component). */
             margin-top: 2px;
             margin-bottom: 4px;
             position: relative;
@@ -264,18 +268,14 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
 
             /* A pinned panel is no overlay but one more pane of the tab: no
                surface of its own, so it shows what the terminals show - the
-               background colour, or the background image - and the divider
-               between panes towards the terminals. That it stays is visible
-               at once. Pinned panels stand side by side. Its divider runs the
-               full height of the row, like the dividers between the terminals;
-               the aside's offsets move into its padding, so its content stays
-               where it is floating and pinning does not move it. */
+               background colour, or the background image - and the frame the
+               terminals' panes have (pane.component). That it stays is visible
+               at once. Pinned panels stand side by side. Its box is the
+               floating panel's - same offsets, border and padding - so pinning
+               does not move its content. */
             &.in-row {
-                border-left-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--background-color));
-                margin-top: 0;
-                margin-bottom: 0;
-                padding-top: calc(var(--panel-padding) + 2px);
-                padding-bottom: calc(var(--panel-padding) + 4px);
+                border-color: var(--pane-border-color);
+                border-radius: var(--pane-border-radius);
             }
 
             /* The floating and the expanded panel are laid out against the

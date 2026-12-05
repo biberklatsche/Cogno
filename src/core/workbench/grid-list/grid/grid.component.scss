@@ -8,21 +8,39 @@
   height:100%;
   width:100%;
 }
+/* Between two panes is a gap, not a line: each pane has its frame (pane.component).
+   The whole gap drags; the line only shows where the pointer can take hold. */
 .divider{
-  background: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--background-color));
-  &:hover{
+  position: relative;
+  &::after{
+    content: "";
+    position: absolute;
+    border-radius: 1px;
     background: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-3)), var(--background-color));
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+  }
+  &:hover::after{
+    opacity: 1;
   }
 }
 .divider.horizontal {
-  align-self: center;
   cursor:ns-resize;
-  height:2px;
+  &::after{
+    left: 0;
+    right: 0;
+    top: calc(50% - 1px);
+    height: 2px;
+  }
 }
 .divider.vertical {
-  justify-self: center;
   cursor:ew-resize;
-  width:2px;
+  &::after{
+    top: 0;
+    bottom: 0;
+    left: calc(50% - 1px);
+    width: 2px;
+  }
 }
 .cell{
   overflow:hidden;
