@@ -8,7 +8,7 @@ const remoteFeatureId = "remote";
 
 const remoteSideMenuFeatureDefinition = {
   id: remoteFeatureId,
-  title: "Remote",
+  title: "Machines",
   icon: "mdiConnection",
   order: 90,
   actionName: "open_remote",
@@ -20,7 +20,6 @@ const remoteSideMenuFeatureDefinition = {
 export const remoteFeature: FeatureDefinition = {
   mode: "on",
   target: "workbench",
-  pro: true,
   id: remoteSideMenuFeatureDefinition.id,
   sideMenu: [remoteSideMenuFeatureDefinition],
 };

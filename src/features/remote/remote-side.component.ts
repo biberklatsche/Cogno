@@ -50,13 +50,13 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
   template: `
     <div class="remote-panel">
       @if (form(); as open) {
-        <!-- A form stands alone, like a page: the arrow leads back to the remotes. -->
+        <!-- A form stands alone, like a page: the arrow leads back to the machines. -->
         <header class="panel-header">
           <span class="panel-title">{{ formTitle() }}</span>
           <button
             type="button"
             class="button icon-button"
-            appTooltip="Back to the remotes"
+            appTooltip="Back to the machines"
             (click)="form.set(null)"
           >
             <app-icon name="mdiArrowLeft"></app-icon>
@@ -398,7 +398,7 @@ export class RemoteSideComponent {
 
   private async remove(host: RemoteHost): Promise<void> {
     const dialog = this.dialogs.open<ConfirmDialogData, boolean>(ConfirmDialogComponent, {
-      title: "Remote",
+      title: "Machines",
       data: {
         message: `Remove ${host.name}? To reach it again, the two machines have to be paired anew.`,
         confirmLabel: "Remove",

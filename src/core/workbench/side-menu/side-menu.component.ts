@@ -37,11 +37,6 @@ function contentWidth(panel: HTMLElement): number {
   return Number.parseFloat(getComputedStyle(panel).width);
 }
 
-/** What the entry's tooltip says: its label, and for a Pro feature that it is Pro. */
-export function sideMenuTooltip(menuItem: SideMenuItem): string {
-  return menuItem.pro ? `${menuItem.label} (Pro, free during alpha and beta)` : menuItem.label;
-}
-
 /**
  * The width a panel gets while its edge is dragged: it follows the pointer,
  * but grows no further than the room the terminals have left above their floor.
@@ -98,9 +93,6 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
                 }
                 <header>
                     <h3>{{ item.label }}</h3>
-                    @if (item.pro) {
-                        <span class="pro-mark">Pro</span>
-                    }
                     <div class="btn-list">
                         <button class="button icon-button" (click)="togglePin(item.label)"
                                 [appTooltip]="isPinned(item.label) ? 'Unpin panel' : 'Pin panel beside the terminals'">
@@ -127,7 +119,7 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
                         [class.floating]="floatingLabel() === menuItem.label"
                         [class.standing]="isPinned(menuItem.label) && isOpen(menuItem.label)"
                         [class.keyboard]="focusedLabel() === menuItem.label"
-                        [appTooltip]="isPinned(menuItem.label) ? tooltipOf(menuItem) + ' (pinned)' : tooltipOf(menuItem)"
+                        [appTooltip]="isPinned(menuItem.label) ? menuItem.label + ' (pinned)' : menuItem.label"
                         [appTooltipSecondary]="menuItem.actionName | actionkeybinding">
                     <app-icon [name]="menuItem.icon || 'mdiAbTesting'"></app-icon>
                     @if (menuItem.badgeColor) {
@@ -327,22 +319,8 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
                 z-index: 1;
 
                 h3 {
-                    flex: 0 1 auto;
+                    flex: 1 1 auto;
                     min-width: 0;
-                }
-
-                /* A Pro feature says so beside its title; the rail shows
-                   state only. */
-                .pro-mark {
-                    flex: none;
-                    /* Half the header's gap: it belongs to the title. */
-                    margin-left: -0.5rem;
-                    padding: 0 0.35em;
-                    border: 1px solid color-mix(in srgb, var(--highlight-color) var(--opacity-subtle), transparent);
-                    border-radius: calc(var(--button-border-radius) - 2px);
-                    font-size: 0.7em;
-                    line-height: 1.4;
-                    color: var(--highlight-color);
                 }
 
                 .btn-list {
@@ -474,10 +452,6 @@ export class SideMenuComponent implements OnDestroy {
     const panel =
       target instanceof Element ? target.closest<HTMLElement>("aside[data-label]") : null;
     return panel && this.host.nativeElement.contains(panel) ? panel.dataset["label"] : undefined;
-  }
-
-  tooltipOf(menuItem: SideMenuItem): string {
-    return sideMenuTooltip(menuItem);
   }
 
   /** A click on a panel's icon does what its shortcut does. */

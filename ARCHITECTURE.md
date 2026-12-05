@@ -2367,17 +2367,16 @@ Feature = {
   notificationSources?                   // Deklaration: Quellen und Ereignisse für notification.source.<id>
   sideMenu?, notificationChannels?, suggestors? // Aktivierung: nur bei mode: on
   mode: "on" | "off"                      // jedes Feature; Default "on"
-  pro?: true                             // Pro-Feature; zeigt ein Abzeichen
 }
 ```
 
-**Pro gilt für ganze Features, nie für Teile davon.** Ein Pro-Feature trägt
-`pro: true`; das Side-Menu zeigt dann ein Abzeichen. Eine Prüfung, ob
-jemand Pro hat, gibt es noch nicht (während Alpha und Beta ist alles frei).
-Kommt sie, sitzt sie an einer Stelle: im Feature-Host für das Ein- und
-Ausschalten, und auf dem eigenen Server für das, was dort Kosten verursacht
-(Relay). Was im Client geprüft wird, lässt sich bei offenem Code umgehen;
-das wird hingenommen, solange es keine Kosten verursacht.
+**Kein Feature ist Pro.** Der Client kennt keine Bezahlung: kein Feld, kein
+Abzeichen, keine Prüfung. Kosten soll nur, was auf dem eigenen Server Kosten
+verursacht - das Relay `relay.cogno.rocks` (2.7.3). Rechner im selben Netz und
+solche mit einem eigenen Relay bleiben frei. Eine Prüfung gibt es noch nicht
+(während Alpha und Beta ist alles frei). Kommt sie, sitzt sie am Relay, das
+je Rechner-ID fragt, ob sie darf: Was im Client geprüft wird, lässt sich bei
+offenem Code umgehen.
 
 `mode` ist der persistierte, per Hot-Reload wechselbare Produktzustand. Davon
 getrennt hat die Runtime einen nicht persistierten Status:
