@@ -95,6 +95,7 @@ function toRemoteHost(
             worthRetrying: isWorthRetrying(connection.failure),
           }
         : undefined,
+    profiles: connection?.status === "connected" ? connection.profiles : [],
   };
 }
 
@@ -151,10 +152,6 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
 
   show(host: string, terminalIds: readonly TerminalId[]): Promise<void> {
     return this.opener.showOf(host, terminalIds);
-  }
-
-  profiles(host: string): Promise<readonly string[]> {
-    return this.hosts.profiles(host);
   }
 
   open(host: string, profile?: string): Promise<void> {

@@ -146,7 +146,9 @@ describe("WaitingPanes", () => {
 
     // The user connects from the Remote panel, in whichever window.
     connect.mockResolvedValue({ os: "macos" });
-    connections.next(new Map([["office-id", { status: "connected", hooksShared: null }]]));
+    connections.next(
+      new Map([["office-id", { status: "connected", hooksShared: null, profiles: [] }]]),
+    );
     await settle();
 
     expect(found).toEqual([{ session: TauriMockFactory.createSessionInfo("t1"), os: "macos" }]);

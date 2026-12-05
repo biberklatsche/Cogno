@@ -41,24 +41,39 @@ function lastSegment(directory: string | undefined): string | undefined {
   return segments?.at(-1) ?? directory;
 }
 
-/** The panel's tree: every remote, with what is known of its shells. */
+/**
+ * The panel's tree: every remote, with what is known of its shells. What the
+ * user asked of a remote and did not work (`failure`) stands first under it.
+ */
 export function hostNodes(
   hosts: readonly RemoteHost[],
   shells: ReadonlyMap<string, HostShells>,
+  failure?: { readonly host?: string; readonly message: string },
 ): RemoteTreeNode[] {
   return hosts.map((host) => ({
     kind: "host",
     key: keyOf("host", host.id),
     host,
-    children: underHost(host, shells.get(host.id)),
+    children: [
+      ...(failure?.host === host.id ? askedInVain(host, failure.message) : []),
+      ...underHost(host, shells.get(host.id)),
+    ],
   }));
+}
+
+/** Why what was asked of `host` did not work, unless its connection says the same. */
+function askedInVain(host: RemoteHost, message: string): RemoteTreeNode[] {
+  if (host.failure?.message === message) return [];
+  return [
+    { kind: "status", key: keyOf("asked", host.id), text: message, failure: true, children: [] },
+  ];
 }
 
 /** What stands under a host: its shells, or how far getting them is. */
 function underHost(host: RemoteHost, shells: HostShells | undefined): RemoteTreeNode[] {
   switch (host.connection) {
     case "disconnected":
-      return [statusNode(host.id, "Click to connect")];
+      return [];
     case "connecting":
       return [statusNode(host.id, `Connecting to ${host.name}...`)];
     case "failed":

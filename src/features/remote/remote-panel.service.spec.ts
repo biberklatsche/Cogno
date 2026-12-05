@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RemotePanelService } from "./remote-panel.service";
 
 function host(name: string, connection: RemoteHost["connection"]): RemoteHost {
-  return { id: name, name, connection };
+  return { id: name, name, connection, profiles: [] };
 }
 
 function shell(terminalId: string, overrides: Partial<RemoteShell> = {}): RemoteShell {
@@ -31,7 +31,6 @@ describe("RemotePanelService", () => {
       | "show"
       | "end"
       | "open"
-      | "profiles"
       | "connect"
       | "disconnect"
       | "renameHost"
@@ -48,7 +47,6 @@ describe("RemotePanelService", () => {
       show: vi.fn().mockResolvedValue(undefined),
       end: vi.fn().mockResolvedValue(undefined),
       open: vi.fn().mockResolvedValue(undefined),
-      profiles: vi.fn().mockResolvedValue(["zsh"]),
       connect: vi.fn().mockResolvedValue(undefined),
       disconnect: vi.fn().mockResolvedValue(undefined),
       renameHost: vi.fn().mockResolvedValue(undefined),
@@ -101,23 +99,10 @@ describe("RemotePanelService", () => {
       new HostError("newShellsOff", "This machine lets others open none"),
     );
     await service.openShell("office");
-    expect(service.failure()).toBe(
-      "New shells are off on office. Switch on remote.new_shells there.",
-    );
-  });
-
-  it("knows the profiles of a connected machine, and waits for them only so long", async () => {
-    await expect(service.profiles(host("office", "connected"))).resolves.toEqual(["zsh"]);
-    await expect(service.profiles(host("office", "disconnected"))).resolves.toEqual([]);
-    port.profiles.mockRejectedValueOnce(new Error("gone"));
-    await expect(service.profiles(host("office", "connected"))).resolves.toEqual([]);
-
-    vi.useFakeTimers();
-    port.profiles.mockReturnValueOnce(new Promise(() => undefined));
-    const silent = service.profiles(host("office", "connected"));
-    await vi.advanceTimersByTimeAsync(1000);
-    await expect(silent).resolves.toEqual([]);
-    vi.useRealTimers();
+    expect(service.failure()).toEqual({
+      host: "office",
+      message: "New shells are off on office. Switch on remote.new_shells there.",
+    });
   });
 
   it("shows and ends a shell", async () => {
@@ -131,7 +116,7 @@ describe("RemotePanelService", () => {
   it("says why something did not work, until the next thing is tried or the panel closes", async () => {
     port.end.mockRejectedValueOnce(new Error("The host is not connected"));
     await service.end("office", shell("t1"));
-    expect(service.failure()).toBe("The host is not connected");
+    expect(service.failure()).toEqual({ host: "office", message: "The host is not connected" });
 
     await service.end("office", shell("t1"));
     expect(service.failure()).toBeUndefined();

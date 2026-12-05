@@ -4,7 +4,9 @@ import {
   Component,
   ContentChild,
   Directive,
+  EventEmitter,
   Input,
+  Output,
   signal,
   TemplateRef,
 } from "@angular/core";
@@ -69,6 +71,10 @@ export class TreeDetailDirective<T> {
  *
  * Every branch is open at first, unless `closedAtFirst` says otherwise. A node keeps its state by its key, so the
  * tree can be rebuilt from new data without folding or opening anything.
+ *
+ * A node with nothing under it has no arrow, unless it is `unfetched`: then
+ * its arrow is closed, and a click on it asks the caller (`fetch`) for what
+ * belongs under it.
  */
 @Component({
   selector: "app-tree",
@@ -85,15 +91,15 @@ export class TreeDetailDirective<T> {
         @for (node of siblings; track keyOf(node)) {
           <li>
             <div class="tree-row">
-              @if (hasChildren(node)) {
+              @if (hasArrow(node)) {
                 <button
                   type="button"
                   class="tree-toggle"
-                  [attr.aria-expanded]="isOpen(node)"
-                  [attr.aria-label]="isOpen(node) ? 'Collapse' : 'Expand'"
-                  (click)="toggle(node)"
+                  [attr.aria-expanded]="shows(node)"
+                  [attr.aria-label]="shows(node) ? 'Collapse' : 'Expand'"
+                  (click)="onArrow(node)"
                 >
-                  <app-icon [name]="isOpen(node) ? 'mdiChevronDown' : 'mdiChevronRight'"></app-icon>
+                  <app-icon [name]="shows(node) ? 'mdiChevronDown' : 'mdiChevronRight'"></app-icon>
                 </button>
               } @else {
                 <span class="tree-toggle"></span>
@@ -109,7 +115,7 @@ export class TreeDetailDirective<T> {
                 ></ng-container>
               </div>
             }
-            @if (hasChildren(node) && isOpen(node)) {
+            @if (shows(node)) {
               <ng-container
                 *ngTemplateOutlet="
                   branch;
@@ -199,6 +205,11 @@ export class TreeComponent<T> {
   /** The branches that are closed until they are opened. */
   @Input() closedAtFirst: (node: T) => boolean = () => false;
 
+  /** The nodes with nothing under them yet that can be asked for it. */
+  @Input() unfetched: (node: T) => boolean = () => false;
+  /** The arrow of an unfetched node was clicked. */
+  @Output() readonly fetch = new EventEmitter<T>();
+
   /** The branches that are not as they were at first. */
   private readonly toggled = signal<ReadonlySet<string | number>>(new Set());
 
@@ -217,6 +228,26 @@ export class TreeComponent<T> {
       if (!next.delete(key)) next.add(key);
       return next;
     });
+  }
+
+  protected hasArrow(node: T): boolean {
+    return this.hasChildren(node) || this.unfetched(node);
+  }
+
+  /** Whether something stands under the node right now. */
+  protected shows(node: T): boolean {
+    return this.hasChildren(node) && this.isOpen(node);
+  }
+
+  /** Folds or opens a branch; of an unfetched node, asks for what belongs under it. */
+  protected onArrow(node: T): void {
+    if (this.hasChildren(node)) {
+      this.toggle(node);
+      return;
+    }
+    // Open once it comes.
+    if (!this.isOpen(node)) this.toggle(node);
+    this.fetch.emit(node);
   }
 
   protected contextOf(node: T): TreeRowContext<T> {

@@ -545,6 +545,11 @@ impl HostState {
         self.0.connections.hooks_shared(id, shared);
     }
 
+    /// The machine `id` says what profiles it offers, the default one first.
+    fn profiles_offered(&self, id: &str, profiles: Vec<String>) {
+        self.0.connections.profiles_offered(id, profiles);
+    }
+
     /// The processes under every terminal's shell, on every machine.
     pub async fn terminal_processes(&self) -> CommandResult<Vec<HostProcess>> {
         let hosts = self.0.clone();

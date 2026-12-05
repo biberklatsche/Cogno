@@ -15,6 +15,7 @@ function host(name: string, connection: RemoteHost["connection"], failure?: stri
     id: name,
     name,
     connection,
+    profiles: [],
     failure: failure === undefined ? undefined : { message: failure, worthRetrying: true },
   };
 }
@@ -71,7 +72,7 @@ describe("hostNodes", () => {
     );
 
     expect(outline(nodes)).toEqual([
-      ["off", ["(Click to connect)"]],
+      "off",
       ["dialing", ["(Connecting to dialing...)"]],
       ["refused", ["(Permission denied)"]],
       ["asking", ["(Looking for shells...)"]],
@@ -80,6 +81,22 @@ describe("hostNodes", () => {
     ]);
     expect(nodes[2]?.children[0]).toMatchObject({ kind: "status", failure: true });
     expect(nodes[3]?.children[0]).toMatchObject({ kind: "status", failure: false });
+  });
+
+  it("puts first under a host what was asked of it in vain, unless its connection says so", () => {
+    const hosts = [host("office", "connected"), host("refused", "failed", "Permission denied")];
+    const under = (failure: { host?: string; message: string }) =>
+      outline(hostNodes(hosts, new Map(), failure));
+
+    expect(under({ host: "office", message: "The shell is gone" })).toEqual([
+      ["office", ["(The shell is gone)", "(Looking for shells...)"]],
+      ["refused", ["(Permission denied)"]],
+    ]);
+    expect(under({ host: "refused", message: "Permission denied" })[1]).toEqual([
+      "refused",
+      ["(Permission denied)"],
+    ]);
+    expect(under({ message: "About no host" })[0]).toEqual(["office", ["(Looking for shells...)"]]);
   });
 
   it("puts shells under workspace and tab in the order they come; a tab is one line", () => {

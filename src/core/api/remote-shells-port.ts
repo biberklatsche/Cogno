@@ -13,6 +13,11 @@ export type RemoteHost = {
   readonly connection: "disconnected" | "connecting" | "connected" | "failed";
   /** Why the connection failed; only while `failed`. */
   readonly failure?: RemoteHostFailure;
+  /**
+   * What the profiles are called a shell may be opened by there, its default
+   * one first. None while it is not connected, and when it lets nobody.
+   */
+  readonly profiles: readonly string[];
 };
 
 /** Why connecting to a machine failed. */
@@ -82,11 +87,6 @@ export abstract class RemoteShellsPort {
    * none left, goes to the pane of the first.
    */
   abstract show(host: string, terminalIds: readonly TerminalId[]): Promise<void>;
-  /**
-   * What the profiles are called a shell may be opened by on `host`, its
-   * default one first; none when it lets nobody. Rejects when not connected.
-   */
-  abstract profiles(host: string): Promise<readonly string[]>;
   /**
    * Opens a new shell on `host` in a new tab, by its profile of that name or
    * its default one; connects first. Rejects with a `HostError`:

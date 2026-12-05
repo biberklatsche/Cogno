@@ -158,22 +158,6 @@ pub async fn host_kept_hooks(
     hosts.kept_hooks(window.label().to_string()).await
 }
 
-/// What the profiles are called by which a shell may be started on a paired
-/// machine, the default one first.
-#[tauri::command]
-pub async fn host_profiles(
-    hosts: State<'_, HostState>,
-    host: String,
-) -> CommandResult<Vec<String>> {
-    match hosts.request_on(Some(host), Request::ListProfiles).await? {
-        Response::Profiles { mut names, default } => {
-            names.sort_by_key(|name| Some(name) != default.as_ref());
-            Ok(names)
-        }
-        _ => Err(CommandError::unexpected_reply()),
-    }
-}
-
 /// Starts a shell on a paired machine, by a profile of that one; returns the
 /// id it runs under.
 #[tauri::command]
