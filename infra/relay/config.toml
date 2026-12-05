@@ -1,0 +1,24 @@
+# relay.cogno.rocks: a stock iroh-relay (ARCHITECTURE.md 2.7.3).
+# On the server: /etc/iroh-relay/config.toml
+# Its version follows the `iroh` of src-tauri/Cargo.lock.
+
+# Tells a machine the address its router gives it, so two machines find a
+# direct way to each other. UDP 7842.
+enable_quic_addr_discovery = true
+
+# Nothing reads them.
+enable_metrics = false
+
+[tls]
+cert_mode = "LetsEncrypt"
+hostname = "relay.cogno.rocks"
+# The relay renews its certificate itself, a third of its lifetime before it
+# runs out. Let's Encrypt wants a contact for the account.
+contact = "CONTACT_EMAIL"
+cert_dir = "/var/lib/iroh-relay"
+
+# What one machine may send through the relay when no direct way exists:
+# enough for a terminal, too little to be worth using as a free tunnel.
+[limits.client.rx]
+bytes_per_second = 524288
+max_burst_bytes = 2097152
