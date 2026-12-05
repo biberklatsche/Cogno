@@ -1,5 +1,6 @@
 import { OpenedHere } from "@cogno/core/api/opened-here-port";
 import { HostShells, RemoteHost, RemoteShell } from "@cogno/core/api/remote-shells-port";
+import type { PanelFailure } from "./remote-panel.service";
 
 /**
  * A line of the panel's tree: a host, under it a line per workspace and
@@ -49,7 +50,7 @@ function lastSegment(directory: string | undefined): string | undefined {
 export function hostNodes(
   hosts: readonly RemoteHost[],
   shells: ReadonlyMap<string, HostShells>,
-  failure?: { readonly host?: string; readonly message: string },
+  failure?: PanelFailure,
 ): RemoteTreeNode[] {
   return hosts.map((host) => ({
     kind: "host",

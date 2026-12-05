@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Color } from "./color";
+import { Color, knownColorName } from "./color";
 
 describe("Color", () => {
   it("should return no hex opacity if value is null or undefined", () => {
@@ -52,5 +52,12 @@ describe("Color", () => {
     expect(discoveredColorNames).toEqual(
       new Set(["red", "green", "yellow", "blue", "magenta", "cyan"]),
     );
+  });
+
+  it("knows a colour another Cogno names only if it has it", () => {
+    expect(knownColorName("blue")).toBe("blue");
+    expect(knownColorName("teal")).toBeUndefined();
+    expect(knownColorName("")).toBeUndefined();
+    expect(knownColorName(null)).toBeUndefined();
   });
 });

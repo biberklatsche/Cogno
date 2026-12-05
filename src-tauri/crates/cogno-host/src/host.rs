@@ -122,7 +122,7 @@ pub struct Host {
     /// What the app of this machine lets paired ones start.
     offer: Mutex<Option<Offer>>,
     /// The connected clients on paired machines: they hear what is offered.
-    machines: Mutex<HashMap<ClientId, Client>>,
+    machines: Mutex<HashMap<ClientId, Arc<dyn EventSink>>>,
     followers: Followers,
     /// The Cogno home the host belongs to.
     home: PathBuf,
@@ -437,7 +437,7 @@ impl Host {
             self.sessions.machine_came(machine);
             // Under the offer's lock: a change that crosses this is told after.
             let offer = lock(&self.offer);
-            lock(&self.machines).insert(client.id, client.clone());
+            lock(&self.machines).insert(client.id, client.sink.clone());
             client.sink.event(offered(offer.as_ref()));
         }
         self.relay.came(client);
@@ -447,7 +447,7 @@ impl Host {
     fn tell_offer(&self) {
         let offer = lock(&self.offer);
         for machine in lock(&self.machines).values() {
-            machine.sink.event(offered(offer.as_ref()));
+            machine.event(offered(offer.as_ref()));
         }
     }
 

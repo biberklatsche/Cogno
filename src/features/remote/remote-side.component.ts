@@ -14,7 +14,7 @@ import {
 } from "@cogno/shared/ui";
 import { RemoteHostFormComponent } from "./remote-host-form.component";
 import { RemotePairFormComponent } from "./remote-pair-form.component";
-import { RemotePanelService } from "./remote-panel.service";
+import { newShellsOff, RemotePanelService } from "./remote-panel.service";
 import { RemoteShellRowComponent } from "./remote-shell-row.component";
 import { hostNodes, openedHereNodes, RemoteTreeNode } from "./remote-shell-tree";
 
@@ -353,9 +353,7 @@ export class RemoteSideComponent {
   }
 
   protected newShellHint(host: RemoteHost): string {
-    return this.letsNobody(host)
-      ? `New shells are off on ${host.name}. Switch on remote.new_shells there.`
-      : `New shell on ${host.name}`;
+    return this.letsNobody(host) ? newShellsOff(host.name) : `New shell on ${host.name}`;
   }
 
   protected openMenu(host: RemoteHost, button: HTMLElement): void {
