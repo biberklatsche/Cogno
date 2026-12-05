@@ -19,6 +19,7 @@ import { PaneHeaderComponent } from "./pane-header.component";
   selector: "app-pane",
   imports: [PaneHeaderComponent],
   host: {
+    class: "pane-frame",
     "(mouseenter)": "updatePaneSwapTarget()",
     "[class.is-maximized]": "isMaximizedPane()",
     "[class.is-hidden-during-maximize]": "isHiddenDuringMaximize()",
@@ -35,25 +36,19 @@ import { PaneHeaderComponent } from "./pane-header.component";
       flex-direction: column;
       height: 100%;
       width: 100%;
-      /* Every pane has its frame, a single one too; what it shows ends at the
-         rounded corners. */
+      /* Every pane has its frame (.pane-frame), a single one too; what it
+         shows ends at the rounded corners. */
       box-sizing: border-box;
-      border: 1px solid var(--pane-border-color);
-      border-radius: var(--pane-border-radius);
       overflow: hidden;
   }
 
-  /* A maximized pane looks like an expanded side panel (side-menu.component):
-     an opaque surface over the other panes of the tab, filling the place
-     they have, but not over the pinned panels beside them. */
+  /* A maximized pane fills the place the panes of the tab have (the tab's
+     grid in grid-list.component); the others are hidden meanwhile. It does
+     not lie over the pinned panels beside them. */
   :host.is-maximized {
       position: absolute;
       inset: 0;
-      width: auto;
-      height: auto;
       z-index: 20;
-      padding: 6px;
-      background-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-1)), var(--background-color));
   }
 
   :host.is-hidden-during-maximize {

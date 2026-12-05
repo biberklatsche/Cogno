@@ -81,6 +81,7 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
             <aside [attr.data-label]="item.label"
                    [class.base-overlay]="!inRow"
                    [class.in-row]="inRow"
+                   [class.pane-frame]="inRow"
                    [class.floating]="floating"
                    [class.without-keyboard]="!floating && focusedLabel() !== item.label"
                    [class.expanded]="expanded"
@@ -136,9 +137,10 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
             /* The rail's button and its margins; what a pinned panel adds to its width. */
             --rail-width: 32px;
             --panel-padding: 6px;
+            /* The width of the frame a pinned panel has (.pane-frame). */
             --panel-border: 1px;
             /* What a pinned panel keeps free on each side, half the gap between two panes. */
-            --panel-gap: 4px;
+            --panel-gap: calc(var(--pane-gap) / 2);
         }
 
         h3 {
@@ -237,9 +239,12 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
                 calc((100% - var(--rail-width)) / var(--open-pinned-panels) - 2 * var(--panel-padding) - 2 * var(--panel-border) - 2 * var(--panel-gap))
             );
             padding: var(--panel-padding);
+            margin-inline: var(--panel-gap);
+        }
+
+        /* The place keeps the room of the panel's frame. */
+        .row-slot {
             border: var(--panel-border) solid transparent;
-            margin-left: var(--panel-gap);
-            margin-right: var(--panel-gap);
         }
 
         aside {
@@ -266,17 +271,12 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
                 opacity: 0;
             }
 
-            /* A pinned panel is no overlay but one more pane of the tab: no
-               surface of its own, so it shows what the terminals show - the
-               background colour, or the background image - and the frame the
-               terminals' panes have (pane.component). That it stays is visible
-               at once. Pinned panels stand side by side. Its box is the
-               floating panel's - same offsets, border and padding - so pinning
-               does not move its content. */
-            &.in-row {
-                border-color: var(--pane-border-color);
-                border-radius: var(--pane-border-radius);
-            }
+            /* A pinned panel is no overlay but one more pane of the tab: it
+               has the frame and the surface the terminals' panes have
+               (.pane-frame). That it stays is visible at once. Pinned panels
+               stand side by side. Its box is the floating panel's - same
+               offsets, border and padding - so pinning does not move its
+               content. */
 
             /* The floating and the expanded panel are laid out against the
                row, beside the rail, over the terminals and the pinned panels. */
@@ -296,7 +296,7 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
             &.expanded {
                 background-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-1)), var(--background-color));
                 box-shadow: none;
-                left: 4px;
+                left: var(--panel-gap);
             }
 
             .resize-handle {

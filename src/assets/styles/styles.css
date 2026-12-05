@@ -50,7 +50,7 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Standard-Background ohne Bild */
 body {
-    background: var(--background-color);
+    background: var(--app-background);
 }
 
 /* Bild + Overlay-Gradient als fixierte Ebene */

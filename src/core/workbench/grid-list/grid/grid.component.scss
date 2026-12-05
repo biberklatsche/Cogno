@@ -16,7 +16,7 @@
     content: "";
     position: absolute;
     border-radius: 1px;
-    background: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-3)), var(--background-color));
+    background: var(--hover-background);
     opacity: 0;
     transition: opacity 120ms ease-out;
   }

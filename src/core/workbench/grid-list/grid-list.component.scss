@@ -14,20 +14,19 @@
    terminals go below their floor. The floating and the expanded panel are laid
    out against this host. */
 .main {
+  /* The framed panes keep off the window's edges, by what the side panels
+     keep (side-menu.component). */
+  margin: 2px calc(var(--pane-gap) / 2) calc(var(--pane-gap) / 2);
   flex: 1 1 auto;
   min-width: 0;
   position: relative;
   z-index: 1;
-  /* The framed panes keep off the window's edges, by what the side panels
-     keep (side-menu.component). */
   app-grid {
     position: absolute;
-    left: 4px;
-    right: 4px;
-    top: 2px;
-    bottom: 4px;
-    width: auto;
-    height: auto;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
     &.hidden {
       transform: translateX(-1000000px);
     }
