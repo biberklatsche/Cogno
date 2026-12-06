@@ -52,7 +52,7 @@ describe("SelectionHandler", () => {
 
   describe("selectedByPointer$", () => {
     let element: HTMLElement;
-    let selected: ReturnType<typeof vi.fn>;
+    let selected: ReturnType<typeof vi.fn<() => void>>;
     let xtermReportsASelection: () => void;
 
     beforeEach(() => {
@@ -64,7 +64,7 @@ describe("SelectionHandler", () => {
       handler.registerTerminal(mockTerminal);
       xtermReportsASelection = vi.mocked(mockTerminal.onSelectionChange).mock
         .calls[0]?.[0] as () => void;
-      selected = vi.fn();
+      selected = vi.fn<() => void>();
       handler.selectedByPointer$.subscribe(selected);
     });
 
