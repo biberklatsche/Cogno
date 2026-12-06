@@ -19,6 +19,7 @@ describe("RemotePairFormComponent", () => {
   let setOpen: ReturnType<typeof vi.fn>;
   let writeText: ReturnType<typeof vi.fn>;
   let dispatch: ReturnType<typeof vi.fn>;
+  let agreed: boolean;
   let destroy: () => void;
   let form: RemotePairFormComponent;
   let destroyed: (() => void)[];
@@ -29,6 +30,7 @@ describe("RemotePairFormComponent", () => {
       { state$: states, pair, setOpen } as unknown as PairingPort,
       { writeText } as never,
       { dispatch } as unknown as NotificationCenterPort,
+      { agreed: () => Promise.resolve(agreed) } as never,
       { onDestroy: (callback: () => void) => destroyed.push(callback) } as unknown as DestroyRef,
     );
 
@@ -46,6 +48,7 @@ describe("RemotePairFormComponent", () => {
     };
     writeText = vi.fn().mockResolvedValue(undefined);
     dispatch = vi.fn();
+    agreed = true;
     form = formOn(state$);
   });
 
@@ -210,7 +213,7 @@ describe("RemotePairFormComponent", () => {
     });
   });
 
-  it("says how long pairing stays open, and offers to open it again once it closed by itself", () => {
+  it("says how long pairing stays open, and offers to open it again once it closed by itself", async () => {
     state$.next({ available: true, openUntil: Date.now() + 272_400, nearby: [] });
     expect(form.left()).toBe("4:33");
     expect(form.view()).toBe("nearby");
@@ -224,9 +227,20 @@ describe("RemotePairFormComponent", () => {
     expect(form.view()).toBe("nearby");
     state$.next({ available: true, nearby: [] });
 
-    form.openAgain();
+    await form.openAgain();
     expect(setOpen).toHaveBeenLastCalledWith(true);
     expect(form.view()).toBe("nearby");
+  });
+
+  it("stays closed when the user does not agree to be reachable again", async () => {
+    state$.next({ available: true, nearby: [] });
+    setOpen.mockClear();
+    agreed = false;
+
+    await form.openAgain();
+
+    expect(setOpen).not.toHaveBeenCalled();
+    expect(form.view()).toBe("ended");
   });
 
   it("does not say pairing ended before it was open", () => {

@@ -353,7 +353,9 @@ pasting is not affected; images (off by default, the storage limit). Settings: `
 
 **Required sections:** what it is for and the two words (pair once, connect
 afterwards); what is needed; pairing in the same network and, with an
-invitation and the relay, across networks; opening the tabs of the other
+invitation and the relay, across networks; when a machine is reachable (never
+before the user agreed in the dialog that comes before the first pairing, then
+for as long as a machine is paired) and what the relay sees; opening the tabs of the other
 machine and taking a shell over; new shells there (`remote.new_shells`, off by
 default, set on the machine that is accessed); who ends a shell; what works in
 a tab of another machine and what does not; coding agents of other machines

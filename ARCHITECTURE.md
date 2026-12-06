@@ -1363,7 +1363,8 @@ Abbild, sodass älterer Verlauf nach einem Breitenwechsel weniger gut passt.
   prüft die ID des Partners gegen ihre Liste gekoppelter Rechner, öffnet den
   Strom (der Host spricht zuerst) und gibt ihn dem Host als Client eines
   anderen Rechners. Dafür bindet sie einen UDP-Port, nur solange das
-  Remote-Feature an ist. iroh hängt nur am App-Crate, nie an `cogno-host`.
+  Remote-Feature an ist und ein Rechner gekoppelt oder „Koppeln" offen ist
+  (2.7.3). iroh hängt nur am App-Crate, nie an `cogno-host`.
 - **Der Starter.** `~/.cogno/bin/cogno` ist eine kleine Datei, die die App
   beim Start in ihr Cogno-Home legt und die auf ihr Binary zeigt. Hook-Skripte
   und Plugins rufen Cogno darüber auf, unabhängig vom Installationsort (3.2).
@@ -1794,7 +1795,19 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Hooks.
 - **Identität.** Jeder Rechner hat einen geheimen Schlüssel (`pairing-key`);
   der öffentliche Teil ist seine ID. iroh beweist beim Aufbau jeder
   Verbindung beiden Seiten die ID der anderen.
-- **Finden im lokalen Netz.** Solange das Remote-Feature an ist, kündigt die
+- **Erreichbar erst nach einer Handlung des Nutzers.** Der Endpunkt läuft
+  nur, solange das Remote-Feature an ist **und** ein Rechner gekoppelt oder
+  „Koppeln" offen ist. Ein Cogno, das niemand gekoppelt hat, kündigt nichts
+  an, bindet keinen Port und verbindet sich mit keinem Relay. Das entscheidet
+  die App (`Pairing::follow`), nicht ein Fenster: `enable` sagt nur, dass das
+  Feature an ist und mit welchem Relay. Wer „Koppeln" öffnet, ohne dass ein
+  Rechner gekoppelt ist, wird vorher gefragt (`RemoteReachablePrompt`, im
+  Feature): Der Dialog sagt, was angekündigt wird und was das Relay sieht.
+  Gemerkt wird die Zustimmung nicht - erreichbar hält den Rechner die
+  Kopplung selbst (`paired.json`). Schließt „Koppeln", ohne dass gekoppelt
+  wurde, oder endet die letzte Kopplung, stoppt der Endpunkt wieder, nach den
+  Gesprächen zum Koppeln, die noch laufen; das nächste Öffnen fragt erneut.
+- **Finden im lokalen Netz.** Solange der Endpunkt läuft, kündigt die
   App ihre ID mit ihren Adressen im lokalen Netz an (mDNS, Dienst
   `_cogno._udp`): So findet ein gekoppelter Rechner sie ohne Server. Ihren
   **Namen** kündigt sie nur an, solange der Nutzer „Koppeln" offen hat –
@@ -1827,8 +1840,8 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Hooks.
 - **Verbinden.** Verbunden wird, wenn der Nutzer es im Remote-Panel verlangt
   oder ein Pane den Rechner braucht, ohne Rückfrage auf der anderen Seite.
   Die App nimmt Verbindungen gekoppelter Rechner an, solange Cogno mit dem
-  Remote-Feature läuft. Ist es aus, gibt es keinen Endpunkt und keinen
-  offenen Port.
+  Remote-Feature läuft. Ist es aus oder kein Rechner gekoppelt, gibt es
+  keinen Endpunkt und keinen offenen Port.
 - **Am gekoppelten Rechner** lässt sich nur der Name ändern, und er lässt
   sich entkoppeln. Der Name ist Anzeige: Panes, Verbindung und Historie
   hängen an der ID und bleiben beim Umbenennen, was sie sind. Wird ein
@@ -1849,7 +1862,8 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Hooks.
   lokale Netz); `PairingService` gibt sie beim Einschalten mit, auch wieder,
   wenn sie sich ändert. Den Endpunkt führt die App: Sie lässt ihn, wie er
   ist, wenn er schon mit diesem Relay läuft, und startet ihn einmal neu,
-  wenn ein anderes verlangt wird - gleich, wie viele Fenster fragen. Ist das Relay nicht erreichbar,
+  wenn ein anderes verlangt wird - gleich, wie viele Fenster fragen; dabei
+  schließt „Koppeln". Ist das Relay nicht erreichbar,
   bleibt das lokale Netz, wie es ist. Dienste Dritter werden nicht benutzt.
 - **Einladung.** Für einen Rechner in einem anderen Netz gibt es keine Liste
   „in der Nähe": A zeigt seine ID zum Kopieren (die Einladung, nur wenn ein

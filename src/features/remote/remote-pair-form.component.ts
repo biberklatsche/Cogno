@@ -19,6 +19,7 @@ import {
 import { ClipboardAccess, isHostError } from "@cogno/platform";
 import { TooltipDirective } from "@cogno/shared/ui";
 import { filter, interval } from "rxjs";
+import { RemoteReachablePrompt } from "./remote-reachable.prompt";
 
 /**
  * How far pairing is: choosing a machine, comparing the number, waiting for
@@ -453,6 +454,7 @@ export class RemotePairFormComponent {
     private readonly pairing: PairingPort,
     private readonly clipboard: ClipboardAccess,
     private readonly notifications: NotificationCenterPort,
+    private readonly reachable: RemoteReachablePrompt,
     destroyRef: DestroyRef,
   ) {
     pairing.state$.pipe(takeUntilDestroyed(destroyRef)).subscribe((state) => {
@@ -492,8 +494,12 @@ export class RemotePairFormComponent {
     });
   }
 
-  /** Opens pairing again, after it closed by itself. */
-  openAgain(): void {
+  /**
+   * Opens pairing again, after it closed by itself. With no machine paired,
+   * this one is reachable for nobody by now: the user agrees anew first.
+   */
+  async openAgain(): Promise<void> {
+    if (!(await this.reachable.agreed())) return;
     this.ended.set(false);
     this.setOpen(true);
   }

@@ -22,6 +22,9 @@ class TestableRemoteSide extends RemoteSideComponent {
   override newShellHint(host: RemoteHost): string {
     return super.newShellHint(host);
   }
+  override pair(): Promise<void> {
+    return super.pair();
+  }
 }
 
 function office(overrides: Partial<RemoteHost> = {}): RemoteHost {
@@ -40,6 +43,7 @@ describe("RemoteSideComponent", () => {
     openedHere: () => readonly never[];
   };
   let confirmed: boolean;
+  let agreed: boolean;
   let component: TestableRemoteSide;
 
   beforeEach(() => {
@@ -57,7 +61,18 @@ describe("RemoteSideComponent", () => {
       panel as unknown as RemotePanelService,
       {} as never,
       { open: () => ({ result: Promise.resolve(confirmed) }) } as never,
+      { agreed: () => Promise.resolve(agreed) } as never,
     );
+  });
+
+  it("opens the form to pair only once the user agreed to be reachable", async () => {
+    agreed = false;
+    await component.pair();
+    expect(component.form()).toBeNull();
+
+    agreed = true;
+    await component.pair();
+    expect(component.form()).toEqual({ kind: "pair" });
   });
 
   const labels = (host: RemoteHost) => component.menuOf(host).map(({ label }) => label);

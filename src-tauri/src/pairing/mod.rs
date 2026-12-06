@@ -2,7 +2,9 @@
 //! each other once and then connect over iroh - in the local network without
 //! any server, across networks through a relay.
 //!
-//! `Pairing` runs this machine's endpoint while the Remote feature is on.
+//! `Pairing` runs this machine's endpoint while the Remote feature is on and
+//! somebody needs it: a machine is paired, or the user has pairing open. A
+//! Cogno nobody paired announces nothing and connects to no relay.
 //! While the user has pairing open - for five minutes at most - it announces this machine's name, lists
 //! the machines nearby that do the same, asks one of them to pair and
 //! answers the requests of others - asking the user on both machines
@@ -173,6 +175,16 @@ impl From<PairingError> for CommandError {
     }
 }
 
+/// What the Remote feature asks for while it is on.
+#[derive(Clone)]
+struct Wanted {
+    /// The relay machines in other networks are reached through.
+    relay: Option<RelayUrl>,
+    /// Whether machines are announced and found in the local network: not
+    /// in tests of the way through the relay.
+    local_network: bool,
+}
+
 /// This machine's endpoint while it runs, and what only holds while it does:
 /// stopped, all of it is gone at once.
 struct Running {
@@ -201,6 +213,12 @@ struct Inner {
     /// Held while the endpoint starts or stops: several windows switch it,
     /// and a stop never comes before a start that is still on its way.
     switching: tokio::sync::Mutex<()>,
+    /// What the Remote feature asks for; none while it is off.
+    wanted: Mutex<Option<Wanted>>,
+    /// Read by every pairing conversation another machine began, for as
+    /// long as it lasts: an endpoint nobody needs any more stops after them,
+    /// so each still hears its answer.
+    conversing: tokio::sync::RwLock<()>,
     running: Mutex<Option<Running>>,
     /// The connections of paired machines handed to the host: cut off when
     /// their machine is unpaired.
@@ -223,6 +241,8 @@ impl Pairing {
             host,
             events,
             switching: tokio::sync::Mutex::new(()),
+            wanted: Mutex::new(None),
+            conversing: tokio::sync::RwLock::new(()),
             running: Mutex::new(None),
             passed: Mutex::new(Vec::new()),
             in_pairing: tokio::sync::Mutex::new(()),
@@ -232,11 +252,12 @@ impl Pairing {
         }))
     }
 
-    /// Starts this machine's endpoint: the Remote feature was switched on.
-    /// With `relay`, the address of a relay server, machines in other
-    /// networks are reached too; without, only the local network. An
-    /// endpoint that runs with that relay is left as it is, one that runs
-    /// with another starts again: every window asks, one endpoint follows.
+    /// The Remote feature was switched on. With `relay`, the address of a
+    /// relay server, machines in other networks are reached too; without,
+    /// only the local network. The endpoint itself runs only while a machine
+    /// is paired or pairing is open (`follow`): until the user pairs, this
+    /// machine announces nothing and connects nowhere. Every window asks,
+    /// one endpoint follows.
     pub async fn enable(&self, relay: Option<&str>) -> Result<(), PairingError> {
         let relay = relay
             .map(|address| {
@@ -245,26 +266,74 @@ impl Pairing {
                 })
             })
             .transpose()?;
-        self.start(relay, true).await
+        self.want(Wanted {
+            relay,
+            local_network: true,
+        })
+        .await
     }
 
-    /// Starts the endpoint. Without `local_network`, machines are neither
-    /// announced nor found there: for tests of the way through the relay,
-    /// which run one with a certificate of their own.
-    async fn start(
-        &self,
-        relay: Option<RelayUrl>,
-        local_network: bool,
-    ) -> Result<(), PairingError> {
+    async fn want(&self, wanted: Wanted) -> Result<(), PairingError> {
         let _switching = self.0.switching.lock().await;
-        let runs_as_wanted = lock(&self.0.running)
+        *lock(&self.0.wanted) = Some(wanted);
+        self.follow().await
+    }
+
+    /// Brings the endpoint to what is asked of it: it runs, with the relay
+    /// the feature names, while a machine is paired or pairing is open, and
+    /// not otherwise. One that runs with another relay stops first, and
+    /// pairing closes with it. Under `switching`.
+    async fn follow(&self) -> Result<(), PairingError> {
+        let wanted = lock(&self.0.wanted).clone();
+        let runs_with = lock(&self.0.running)
             .as_ref()
-            .map(|running| running.relay == relay);
-        match runs_as_wanted {
-            Some(true) => return Ok(()),
-            Some(false) => self.stop().await,
-            None => {}
+            .map(|running| (running.relay.clone(), running.open.is_some()));
+        let open = match (runs_with, &wanted) {
+            (Some((relay, open)), Some(wanted)) if relay == wanted.relay => open,
+            (Some(_), _) => {
+                self.stop().await;
+                false
+            }
+            (None, _) => false,
+        };
+        let Some(wanted) = wanted else {
+            return Ok(());
+        };
+        let runs = lock(&self.0.running).is_some();
+        match (runs, open || self.is_paired_with_any()) {
+            (false, true) => self.start(wanted).await,
+            (true, false) => {
+                self.stop().await;
+                Ok(())
+            }
+            _ => Ok(()),
         }
+    }
+
+    /// Lets the endpoint stop if nobody needs it any more, once the pairing
+    /// conversations under way are over. Needs a Tokio runtime.
+    fn rest(&self) {
+        let pairing = self.clone();
+        tokio::spawn(async move {
+            let _quiet = pairing.0.conversing.write().await;
+            let _switching = pairing.0.switching.lock().await;
+            if let Err(error) = pairing.follow().await {
+                log::warn!(target: "pairing", "the endpoint did not follow: {error:?}");
+            }
+        });
+    }
+
+    /// Whether any machine is paired; not when that cannot be read.
+    fn is_paired_with_any(&self) -> bool {
+        self.0.store.paired().is_ok_and(|paired| !paired.is_empty())
+    }
+
+    /// Starts the endpoint. Under `switching`, and only while none runs.
+    async fn start(&self, wanted: Wanted) -> Result<(), PairingError> {
+        let Wanted {
+            relay,
+            local_network,
+        } = wanted;
         let unreachable =
             |error: &dyn std::fmt::Display| PairingError::Unreachable(error.to_string());
         let relay_mode = match &relay {
@@ -378,6 +447,7 @@ impl Pairing {
     /// reachable any more; pairing is closed, a request is declined.
     pub async fn disable(&self) {
         let _switching = self.0.switching.lock().await;
+        *lock(&self.0.wanted) = None;
         self.stop().await;
     }
 
@@ -428,16 +498,22 @@ impl Pairing {
         })
     }
 
-    /// The user opened or closed pairing. While it is open, this machine
+    /// The user opened or closed pairing. Opening starts the endpoint if no
+    /// paired machine keeps it running. While it is open, this machine
     /// announces its name, so it is seen nearby, and takes requests to pair.
     /// Opened, it closes by itself after `OPEN_FOR`: a pairing page left
     /// standing keeps nothing open. Opened again, it stays open as long anew.
-    /// Needs a Tokio runtime.
-    pub fn set_open(&self, open: bool) -> Result<(), PairingError> {
+    /// Closed with no machine paired, the endpoint stops again.
+    pub async fn set_open(&self, open: bool) -> Result<(), PairingError> {
         if !open {
-            self.endpoint()?;
             self.close(None);
+            self.rest();
             return Ok(());
+        }
+        let _switching = self.0.switching.lock().await;
+        let wanted = lock(&self.0.wanted).clone().ok_or(PairingError::Off)?;
+        if lock(&self.0.running).is_none() {
+            self.start(wanted).await?;
         }
         let until = Instant::now() + OPEN_FOR;
         {
@@ -486,8 +562,10 @@ impl Pairing {
             let Some(pairing) = inner.upgrade().map(Pairing) else {
                 return;
             };
-            let _in_pairing = pairing.0.in_pairing.lock().await;
+            let in_pairing = pairing.0.in_pairing.lock().await;
             pairing.close(Some(until));
+            drop(in_pairing);
+            pairing.rest();
         })
         .abort_handle()
     }
@@ -634,7 +712,10 @@ impl Pairing {
             return Ok(false);
         };
         let there = self.address_of(machine.endpoint_id);
-        Ok(handshake::tell_unpaired(&endpoint, there, UNPAIR_PATIENCE).await)
+        let heard = handshake::tell_unpaired(&endpoint, there, UNPAIR_PATIENCE).await;
+        // The last one: nobody is to reach this machine any more.
+        self.rest();
+        Ok(heard)
     }
 
     /// Starts connecting to the paired machine `id`.
@@ -686,11 +767,14 @@ impl Pairing {
         if connection.alpn() == HOST_ALPN {
             return self.hand_to_host(connection).await;
         }
+        let _conversing = self.0.conversing.read().await;
         match handshake::receive(connection).await {
             Ok(Some(Incoming::Pair(asking))) => self.asked_to_pair(asking).await,
             Ok(Some(Incoming::Unpair(answering))) => {
                 self.forget(answering.peer);
                 let _ = answering.reply(&Message::Done).await;
+                // The last one: nobody is to reach this machine any more.
+                self.rest();
             }
             Ok(None) | Err(_) => {}
         }
@@ -853,11 +937,74 @@ mod tests {
         std::env::temp_dir().join(format!("cogno-pairing-{}", uuid::Uuid::new_v4().simple()))
     }
 
-    /// A machine with the Remote feature on, and no relay.
+    /// A machine with the Remote feature on and pairing open, so its
+    /// endpoint runs; no relay.
     async fn machine() -> (Pairing, Arc<Told>) {
         let (pairing, told) = machine_off();
         pairing.enable(None).await.unwrap();
+        pairing.set_open(true).await.unwrap();
         (pairing, told)
+    }
+
+    /// A machine with the Remote feature on that is paired with some
+    /// machine: its endpoint runs with pairing closed. No relay.
+    async fn machine_that_is_paired() -> (Pairing, Arc<Told>) {
+        let (pairing, told) = machine_off();
+        pairing
+            .0
+            .store
+            .change(|paired| {
+                paired.push(PairedMachine {
+                    name: "someone".into(),
+                    endpoint_id: iroh::SecretKey::generate().public(),
+                })
+            })
+            .unwrap();
+        pairing.enable(None).await.unwrap();
+        (pairing, told)
+    }
+
+    /// Waits until the endpoint of `pairing` stopped.
+    async fn until_unreachable(pairing: &Pairing) {
+        until(|| pairing.endpoint().is_err().then_some(())).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_machine_nobody_paired_is_reachable_only_while_pairing_is_open() {
+        let (office, _) = machine_off();
+        office.enable(None).await.unwrap();
+        // The feature is on, and nothing is announced or connected to.
+        assert!(office.endpoint().is_err());
+
+        office.set_open(true).await.unwrap();
+        assert!(office.endpoint().is_ok());
+
+        office.set_open(false).await.unwrap();
+        until_unreachable(&office).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pairing_does_not_open_while_the_feature_is_off() {
+        let (office, _) = machine_off();
+
+        let refused = office.set_open(true).await;
+
+        assert!(matches!(refused, Err(PairingError::Off)));
+        assert!(office.endpoint().is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_paired_machine_is_reachable_until_its_last_pairing_is_removed() {
+        let (office, laptop, office_id) = paired_pair().await;
+        // Pairing closed: each stays reachable for the other.
+        office.set_open(false).await.unwrap();
+        laptop.set_open(false).await.unwrap();
+        dial(&laptop, &office_id).await.unwrap().hang_up();
+
+        assert!(laptop.remove(&office_id).await.unwrap());
+
+        until_unreachable(&laptop).await;
+        until_unreachable(&office).await;
     }
 
     /// A machine whose Remote feature is not on yet.
@@ -871,7 +1018,12 @@ mod tests {
     /// announces itself in the local network nor finds anyone there.
     async fn machine_behind(relay: &RelayUrl) -> (Pairing, Arc<Told>) {
         let (pairing, told) = machine_off();
-        pairing.start(Some(relay.clone()), false).await.unwrap();
+        let wanted = Wanted {
+            relay: Some(relay.clone()),
+            local_network: false,
+        };
+        pairing.want(wanted).await.unwrap();
+        pairing.set_open(true).await.unwrap();
         pairing.endpoint().unwrap().online().await;
         (pairing, told)
     }
@@ -883,7 +1035,7 @@ mod tests {
         let (laptop, _) = machine_behind(&relay).await;
         // What the office shows to copy, and the laptop's user pastes.
         let invitation = office.view().unwrap().invitation.unwrap();
-        office.set_open(true).unwrap();
+        office.set_open(true).await.unwrap();
         answer_when_asked(&office, &office_told, true);
 
         let asking = laptop.clone();
@@ -908,8 +1060,9 @@ mod tests {
         let (laptop, _) = machine_off();
         office.enable(nowhere).await.unwrap();
         laptop.enable(nowhere).await.unwrap();
+        office.set_open(true).await.unwrap();
+        laptop.set_open(true).await.unwrap();
         let office_id = office.view().unwrap().invitation.unwrap();
-        office.set_open(true).unwrap();
         answer_when_asked(&office, &office_told, true);
 
         let asking = laptop.clone();
@@ -932,7 +1085,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn an_endpoint_starts_again_only_when_another_relay_is_asked_for() {
-        let (office, _) = machine().await;
+        let (office, _) = machine_that_is_paired().await;
         let first = office.endpoint().unwrap();
         // No invitation where only the local network is reached.
         assert!(office.view().unwrap().invitation.is_none());
@@ -1000,7 +1153,7 @@ mod tests {
         laptop: &Pairing,
         office_confirms: bool,
     ) -> Result<PairedMachine, PairingError> {
-        office.set_open(true).unwrap();
+        office.set_open(true).await.unwrap();
         // An earlier pairing is over there too.
         until(|| office.0.in_pairing.try_lock().ok().map(drop)).await;
         answer_when_asked(office, office_told, office_confirms);
@@ -1026,7 +1179,7 @@ mod tests {
     async fn two_machines_pair_when_both_users_confirm_the_same_number() {
         let (office, office_told) = machine().await;
         let (laptop, _) = machine().await;
-        office.set_open(true).unwrap();
+        office.set_open(true).await.unwrap();
         answer_when_asked(&office, &office_told, true);
         let shown = Arc::new(Mutex::new(None));
 
@@ -1056,7 +1209,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_machine_that_has_pairing_closed_takes_no_request() {
-        let (office, office_told) = machine().await;
+        let (office, office_told) = machine_that_is_paired().await;
         let (laptop, _) = machine().await;
 
         let refused = laptop.pair_at(address_of(&office), |_| {}).await;
@@ -1092,7 +1245,7 @@ mod tests {
     async fn an_asker_gets_no_number_before_the_user_lets_the_pairing_go_on() {
         let (office, office_told) = machine().await;
         let (laptop, _) = machine().await;
-        office.set_open(true).unwrap();
+        office.set_open(true).await.unwrap();
 
         let refused = asking(&laptop, &office);
         let asked = until(|| lock(&office_told.asked).first().cloned()).await;
@@ -1112,8 +1265,8 @@ mod tests {
         let (office, office_told) = machine().await;
         let (laptop, _) = machine().await;
         let (stranger, _) = machine().await;
-        office.set_open(true).unwrap();
-        laptop.set_open(true).unwrap();
+        office.set_open(true).await.unwrap();
+        laptop.set_open(true).await.unwrap();
         let first = asking(&laptop, &office);
         let asked = until(|| lock(&office_told.asked).first().cloned()).await;
 
@@ -1136,12 +1289,12 @@ mod tests {
     async fn closing_pairing_gives_up_on_a_machine_that_was_asked() {
         let (office, office_told) = machine().await;
         let (laptop, _) = machine().await;
-        office.set_open(true).unwrap();
-        laptop.set_open(true).unwrap();
+        office.set_open(true).await.unwrap();
+        laptop.set_open(true).await.unwrap();
         let given_up = asking(&laptop, &office);
         let asked = until(|| lock(&office_told.asked).first().cloned()).await;
 
-        laptop.set_open(false).unwrap();
+        laptop.set_open(false).await.unwrap();
 
         assert!(matches!(
             given_up.await.unwrap(),
@@ -1156,14 +1309,14 @@ mod tests {
     async fn closing_pairing_gives_up_on_a_request_that_waits_for_the_user() {
         let (office, office_told) = machine().await;
         let (laptop, _) = machine().await;
-        office.set_open(true).unwrap();
+        office.set_open(true).await.unwrap();
         let closing = office.clone();
         let told = office_told.clone();
         tokio::spawn(async move {
             let asked = until(|| lock(&told.asked).first().cloned()).await;
             closing.answer(asked.id, true);
             until(|| lock(&told.requests).first().cloned()).await;
-            closing.set_open(false).unwrap();
+            closing.set_open(false).await.unwrap();
         });
 
         let asking = laptop.clone();
@@ -1368,7 +1521,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_machine_is_seen_nearby_only_while_both_have_pairing_open() {
-        let (office, _) = machine().await;
+        let (office, _) = machine_that_is_paired().await;
         let (laptop, _) = machine().await;
         let office_id = office.endpoint().unwrap().id().to_string();
         let sees_the_office = || {
@@ -1379,12 +1532,12 @@ mod tests {
                 .iter()
                 .any(|nearby| nearby.id == office_id)
         };
-        laptop.set_open(true).unwrap();
+        laptop.set_open(true).await.unwrap();
         // The office is there, but has pairing closed.
         tokio::time::sleep(Duration::from_secs(2)).await;
         assert!(!sees_the_office());
 
-        office.set_open(true).unwrap();
+        office.set_open(true).await.unwrap();
         let started = std::time::Instant::now();
         while !sees_the_office() {
             assert!(
@@ -1395,7 +1548,7 @@ mod tests {
         }
 
         // Closed here, nothing is listed.
-        laptop.set_open(false).unwrap();
+        laptop.set_open(false).await.unwrap();
         assert!(laptop.view().unwrap().nearby.is_empty());
     }
 
@@ -1413,26 +1566,28 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn pairing_closes_by_itself_unless_it_was_opened_anew() {
         let (office, _) = machine().await;
-        office.set_open(true).unwrap();
+        office.set_open(true).await.unwrap();
         let left = office.view().unwrap().closes_in_ms.unwrap();
         assert!(left > OPEN_FOR.as_millis() as u64 - 5_000);
 
         let soon = Instant::now() + Duration::from_millis(200);
         closing_at(&office, soon);
         // Opened anew meanwhile: what was to close it closes nothing.
-        office.set_open(true).unwrap();
+        office.set_open(true).await.unwrap();
         tokio::time::sleep(Duration::from_millis(400)).await;
         assert!(office.view().unwrap().closes_in_ms.is_some());
 
         closing_at(&office, Instant::now() + Duration::from_millis(200));
         until(|| office.view().unwrap().closes_in_ms.is_none().then_some(())).await;
         assert!(office.open_endpoint().is_none());
+        // Nothing is paired: nobody reaches the office any more.
+        until_unreachable(&office).await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn pairing_under_way_is_not_closed_under_it() {
         let (office, _) = machine().await;
-        office.set_open(true).unwrap();
+        office.set_open(true).await.unwrap();
         let in_pairing = office.0.in_pairing.lock().await;
 
         closing_at(&office, Instant::now() + Duration::from_millis(100));

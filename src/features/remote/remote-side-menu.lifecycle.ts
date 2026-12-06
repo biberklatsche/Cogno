@@ -14,8 +14,9 @@ export class RemoteSideMenuLifecycle {
 
   create(): SideMenuFeatureLifecycleContract {
     return {
-      // Remote off: this machine is reachable for no one, and nobody asks
-      // to pair with it.
+      // Remote on: this machine is reachable for the machines it is paired
+      // with - with none, for nobody until the user opens pairing. Remote
+      // off: it is reachable for no one, and nobody asks to pair with it.
       onModeChange: (mode) => {
         if (mode === "on") {
           this.requests.listen();

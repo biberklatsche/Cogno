@@ -43,7 +43,7 @@ export class PairingService extends PairingPort {
   private reads = 0;
 
   readonly state$: Observable<PairingState>;
-  /** Whether this machine's endpoint runs: paired machines can be connected to. */
+  /** Whether the app was told the Remote feature is on: paired machines can be connected to. */
   readonly enabled$: Observable<boolean> = this.enabled.asObservable();
   /** The paired machines; none until they are known. */
   readonly machines$: Observable<readonly PairedMachineContract[]>;

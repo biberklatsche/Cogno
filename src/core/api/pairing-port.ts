@@ -50,12 +50,21 @@ export abstract class PairingPort {
   /** What there is to see of pairing; the current state first. */
   abstract readonly state$: Observable<PairingState>;
 
-  /** The Remote feature is on: this machine becomes reachable. A failure shows on `state$`. */
+  /**
+   * The Remote feature is on: this machine is reachable for the machines it
+   * is paired with. Paired with none, it announces nothing and connects
+   * nowhere until pairing is opened. A failure shows on `state$`.
+   */
   abstract enable(): Promise<void>;
   /** The Remote feature is off: nothing is reachable any more. */
   abstract disable(): Promise<void>;
 
-  /** Opens or closes pairing; opened, it closes by itself after five minutes. While open, this machine is seen nearby and takes requests. */
+  /**
+   * Opens or closes pairing; opened, it closes by itself after five minutes.
+   * While open, this machine is seen nearby and takes requests. With no
+   * machine paired, opening is what makes it reachable at all, and only for
+   * as long: whoever opens it then has asked the user first.
+   */
   abstract setOpen(open: boolean): Promise<void>;
 
   /**

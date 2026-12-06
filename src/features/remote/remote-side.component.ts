@@ -15,6 +15,7 @@ import {
 import { RemoteHostFormComponent } from "./remote-host-form.component";
 import { RemotePairFormComponent } from "./remote-pair-form.component";
 import { newShellsOff, RemotePanelService } from "./remote-panel.service";
+import { RemoteReachablePrompt } from "./remote-reachable.prompt";
 import { RemoteShellRowComponent } from "./remote-shell-row.component";
 import { hostNodes, openedHereNodes, RemoteTreeNode } from "./remote-shell-tree";
 
@@ -73,7 +74,7 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
             type="button"
             class="button icon-button"
             appTooltip="Pair with a machine"
-            (click)="form.set({ kind: 'pair' })"
+            (click)="pair()"
           >
             <app-icon name="mdiPlus"></app-icon>
           </button>
@@ -321,7 +322,13 @@ export class RemoteSideComponent {
     protected readonly panel: RemotePanelService,
     private readonly menu: ContextMenuOverlayService,
     private readonly dialogs: DialogService,
+    private readonly reachable: RemoteReachablePrompt,
   ) {}
+
+  /** Opens the form to pair; with no machine paired, only once the user agreed to be reachable. */
+  protected async pair(): Promise<void> {
+    if (await this.reachable.agreed()) this.form.set({ kind: "pair" });
+  }
 
   edit(host: RemoteHost): void {
     this.form.set({ kind: "host", host });

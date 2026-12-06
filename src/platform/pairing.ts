@@ -88,7 +88,11 @@ export class Pairing {
     return invokeHost("pairing_disable");
   }
 
-  /** Opens or closes pairing - for five minutes at most: while open, this machine is seen nearby and takes requests. */
+  /**
+   * Opens or closes pairing - for five minutes at most: while open, this
+   * machine is seen nearby and takes requests. Paired with no machine, it is
+   * reachable only for as long.
+   */
   setOpen(open: boolean): Promise<void> {
     return invokeHost("pairing_set_open", { open });
   }

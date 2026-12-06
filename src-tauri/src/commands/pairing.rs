@@ -1,11 +1,11 @@
 //! Pairing with another machine, as the webview drives it (ARCHITECTURE.md
 //! 2.7.3): the Remote feature switches it on and off; the panel opens and
-//! closes pairing, lists the machines nearby, asks one to pair, renames and
+//! closes pairing - which is what makes a machine nobody paired reachable -, lists the machines nearby, asks one to pair, renames and
 //! removes. A request of another machine reaches the last focused window;
 //! on both machines the user says whether the check number is the same.
 
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -29,7 +29,7 @@ const PAIRING_CHANGED_EVENT: &str = "pairing-changed";
 /// Pairing, when this machine's host is open, and the windows that have it
 /// open. The pair form of every window opens pairing while it is shown;
 /// pairing itself is open for as long as any of them does.
-pub struct PairingState(Option<Pairing>, Mutex<Openers>);
+pub struct PairingState(Option<Pairing>, Arc<tokio::sync::Mutex<Openers>>);
 
 /// The windows that have pairing open, by label.
 #[derive(Default)]
@@ -57,31 +57,19 @@ impl PairingState {
             let events = Arc::new(WebviewPairingEvents { app: app.clone() });
             Pairing::new(&home, host, events)
         });
-        Self(pairing, Mutex::new(Openers::default()))
-    }
-
-    /// The window with `label` opened or closed pairing.
-    fn set_open(&self, label: &str, open: bool) -> CommandResult<()> {
-        let pairing = self.pairing()?;
-        let mut openers = self
-            .1
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let Some(set_to) = openers.set(label, open) else {
-            return Ok(());
-        };
-        let result = pairing.set_open(set_to);
-        if result.is_err() && open {
-            // Not open after all: the window must not hold it open later.
-            openers.set(label, false);
-        }
-        result.map_err(CommandError::from)
+        Self(pairing, Arc::default())
     }
 
     /// A window is gone, and with it the pair form it may have shown.
     pub fn window_closed(&self, label: &str) {
-        // Pairing that is off has nothing open to close.
-        let _ = self.set_open(label, false);
+        let Some(pairing) = self.0.clone() else {
+            return;
+        };
+        let (openers, label) = (self.1.clone(), label.to_string());
+        tauri::async_runtime::spawn(async move {
+            // Pairing that is off has nothing open to close.
+            let _ = set_open(&pairing, &openers, &label, false).await;
+        });
     }
 
     pub(crate) fn pairing(&self) -> CommandResult<&Pairing> {
@@ -99,6 +87,26 @@ impl PairingState {
             tauri::async_runtime::block_on(pairing.disable());
         }
     }
+}
+
+/// The window with `label` opened or closed pairing. One at a time: pairing
+/// is as the windows asked, in the order they did.
+async fn set_open(
+    pairing: &Pairing,
+    openers: &tokio::sync::Mutex<Openers>,
+    label: &str,
+    open: bool,
+) -> CommandResult<()> {
+    let mut openers = openers.lock().await;
+    let Some(set_to) = openers.set(label, open) else {
+        return Ok(());
+    };
+    let result = pairing.set_open(set_to).await;
+    if result.is_err() && open {
+        // Not open after all: the window must not hold it open later.
+        openers.set(label, false);
+    }
+    result.map_err(CommandError::from)
 }
 
 struct WebviewPairingEvents {
@@ -128,9 +136,10 @@ pub fn pairing_state(state: State<'_, PairingState>) -> CommandResult<PairingVie
     state.pairing()?.view().map_err(CommandError::from)
 }
 
-/// The Remote feature was switched on: this machine becomes reachable for
-/// the machines it is paired with - with `relay`, the address of a relay
-/// server, also for those in other networks.
+/// The Remote feature was switched on: this machine is reachable for the
+/// machines it is paired with - with `relay`, the address of a relay server,
+/// also for those in other networks. Paired with none, it is reachable for
+/// nobody until the user opens pairing.
 #[tauri::command]
 pub async fn pairing_enable(
     state: State<'_, PairingState>,
@@ -154,14 +163,15 @@ pub async fn pairing_disable(state: State<'_, PairingState>) -> CommandResult<()
 
 /// The user opened or closed pairing in the calling window. While any window
 /// has it open - five minutes at most -, this machine is seen by the
-/// machines nearby and takes their requests to pair.
+/// machines nearby and takes their requests to pair. Paired with none, it is
+/// reachable only for as long.
 #[tauri::command]
 pub async fn pairing_set_open(
     window: tauri::Window,
     state: State<'_, PairingState>,
     open: bool,
 ) -> CommandResult<()> {
-    state.set_open(window.label(), open)
+    set_open(state.pairing()?, &state.1, window.label(), open).await
 }
 
 /// Asks the machine with `id` to pair: one nearby, or one whose invitation
