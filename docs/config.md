@@ -403,6 +403,12 @@ Clear the selection right after copying.
 
 **Type:** boolean · **Default:** `false`
 
+### `selection.copy_on_select`
+
+Copy text to the clipboard as soon as you select it with the mouse. The selection stays.
+
+**Type:** boolean · **Default:** `false`
+
 ### `selection.background_color`
 
 Background color of selected text in the focused terminal.

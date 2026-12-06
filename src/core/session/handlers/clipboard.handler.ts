@@ -5,6 +5,7 @@ import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
 import { bytesToBase64, ClipboardAccess } from "@cogno/platform/clipboard";
 import { IDisposable } from "@cogno/shared/support";
 import { Terminal } from "@xterm/xterm";
+import { Subscription } from "rxjs";
 import { TerminalInputWriter } from "../editor/input-writer";
 import { CommandLineBuffer } from "../model/command-line.buffer";
 import { SessionModel } from "../model/session-model";
@@ -36,6 +37,7 @@ export const CLIPBOARD_ANSWER_WINDOW_MS = 10_000;
 export class ClipboardHandler implements ITerminalHandler {
   private _terminal?: Terminal;
   private osc52Disposable?: IDisposable;
+  private pointerSelections?: Subscription;
   /** A read the user has been asked about and not answered yet. */
   private readAwaitingAnswer?: {
     readonly expiry: ReturnType<typeof setTimeout>;
@@ -56,6 +58,8 @@ export class ClipboardHandler implements ITerminalHandler {
   dispose(): void {
     this.osc52Disposable?.dispose();
     this.osc52Disposable = undefined;
+    this.pointerSelections?.unsubscribe();
+    this.pointerSelections = undefined;
     this.closeReadQuestion();
   }
 
@@ -85,6 +89,9 @@ export class ClipboardHandler implements ITerminalHandler {
       void this.handleOsc52(data);
       return true;
     });
+    this.pointerSelections = this.selectionHandler.selectedByPointer$.subscribe(() => {
+      void this.copyPointerSelection();
+    });
     return this;
   }
 
@@ -95,6 +102,17 @@ export class ClipboardHandler implements ITerminalHandler {
     if (this.configService.config.selection?.clear_on_copy) {
       this.selectionHandler.clearSelection();
     }
+  }
+
+  /**
+   * `selection.copy_on_select`: what the pointer selected goes to the
+   * clipboard. The selection stays, also with `selection.clear_on_copy`: it
+   * was only just made.
+   */
+  private async copyPointerSelection(): Promise<void> {
+    if (!this.configService.config.selection?.copy_on_select) return;
+    const text = this.getSelectionText();
+    if (text !== "") await this._clipboard.writeText(text);
   }
 
   private getSelectionText(): string {

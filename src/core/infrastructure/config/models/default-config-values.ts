@@ -84,6 +84,7 @@ export const defaultSettings = {
   },
   selection: {
     clear_on_copy: "false",
+    copy_on_select: "false",
     background_color: "34bbfecc",
     inactive_background_color: "34bbfe66",
     right_click_selects_word: "false",
