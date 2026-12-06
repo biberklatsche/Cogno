@@ -8,6 +8,7 @@ import { SelectionHandler } from "@cogno/core/terminal/handlers/selection.handle
 import type { IPty } from "@cogno/core/terminal/pty";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import type { Terminal } from "@xterm/xterm";
+import { Subject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withExpectedCursor } from "../../../__test__/mocks/expected-cursor.mock";
 import { TerminalMockFactory } from "../../../__test__/mocks/terminal-mock.factory";
@@ -23,6 +24,7 @@ function makeConfigService(
     write?: "allow" | "deny";
     trim_trailing_spaces?: boolean;
     clear_on_copy?: boolean;
+    copy_on_select?: boolean;
   } = {},
 ): ConfigService {
   return {
@@ -34,13 +36,19 @@ function makeConfigService(
       },
       selection: {
         clear_on_copy: overrides.clear_on_copy ?? false,
+        copy_on_select: overrides.copy_on_select ?? false,
       },
     },
   } as unknown as ConfigService;
 }
 
+/** The pointer selections of the selection handler made last. */
+let selectedByPointer: Subject<void>;
+
 function makeMockSelectionHandler(): SelectionHandler {
+  selectedByPointer = new Subject<void>();
   return {
+    selectedByPointer$: selectedByPointer,
     hasSelection: vi.fn().mockReturnValue(false),
     getSelection: vi.fn().mockReturnValue(""),
     getSelectionPosition: vi.fn().mockReturnValue(undefined),
@@ -335,6 +343,49 @@ describe("ClipboardHandler", () => {
 
       await vi.waitFor(() => expect(clipboardStub.writeText).toHaveBeenCalled());
       expect(mockSelectionHandler.clearSelection).toHaveBeenCalled();
+    });
+  });
+
+  describe("copy on select", () => {
+    function selectWithThePointer(config: ConfigService, text = "selected text"): void {
+      handler.dispose();
+      handler = createHandler(config);
+      handler.registerTerminal(mockTerminal);
+      vi.mocked(mockSelectionHandler.hasSelection).mockReturnValue(true);
+      vi.mocked(mockSelectionHandler.getSelection).mockReturnValue(text);
+      selectedByPointer.next();
+    }
+
+    it("copies what the pointer selected and leaves the selection, also with clear_on_copy", async () => {
+      selectWithThePointer(makeConfigService({ copy_on_select: true, clear_on_copy: true }));
+
+      await vi.waitFor(() => expect(clipboardStub.writeText).toHaveBeenCalledWith("selected text"));
+      expect(mockSelectionHandler.clearSelection).not.toHaveBeenCalled();
+    });
+
+    it("leaves the clipboard alone when copy_on_select is off", async () => {
+      selectWithThePointer(makeConfigService({ copy_on_select: false }));
+      await Promise.resolve();
+
+      expect(clipboardStub.writeText).not.toHaveBeenCalled();
+    });
+
+    it("does not replace the clipboard with nothing", async () => {
+      selectWithThePointer(makeConfigService({ copy_on_select: true }), "   ");
+      await Promise.resolve();
+
+      expect(clipboardStub.writeText).not.toHaveBeenCalled();
+    });
+
+    it("copies no more once the session is gone", async () => {
+      selectWithThePointer(makeConfigService({ copy_on_select: true }));
+      await vi.waitFor(() => expect(clipboardStub.writeText).toHaveBeenCalledTimes(1));
+
+      handler.dispose();
+      selectedByPointer.next();
+      await Promise.resolve();
+
+      expect(clipboardStub.writeText).toHaveBeenCalledTimes(1);
     });
   });
 
