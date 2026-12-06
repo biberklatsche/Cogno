@@ -65,8 +65,8 @@ The pages live in `src/content/docs/` (configuration pages in `config/`); the
 `slug: docs/config`, `config/prompt.md` → `slug: docs/config/prompt`).
 
 `getting-started.md`, `troubleshooting.md` and `index.md` are maintained by hand and not
-generated. When a page is added or removed, update the link lists in
-`index.md` and at the end of `getting-started.md` as well.
+generated. When a page is added or removed, update the link list in
+`index.md` as well; `getting-started.md` links there instead of repeating it.
 
 - **Language:** English
 - `##` for top-level sections, `###` for sub-sections
