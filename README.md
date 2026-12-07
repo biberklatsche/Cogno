@@ -171,6 +171,9 @@ pnpm build         # build the web application for production
 pnpm build:desktop # build the desktop application bundle
 ```
 
+Every build writes `src/assets/third-party-licenses.txt`, the licenses of the crates and npm
+packages Cogno ships; **About Cogno** shows it.
+
 ### Repository Layout
 
 The TypeScript code lives in layers under `src/`, each importing only

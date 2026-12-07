@@ -68,3 +68,4 @@ scripts/fig-commands/
 *.pfx
 .cogno-secrets/
 release.settings.json
+/src/assets/third-party-licenses.txt

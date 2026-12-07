@@ -7,7 +7,7 @@
   "packageManager": "pnpm@12.16.1+sha512.091d1dee7927575661b25dab3c2ae31cafc1c54d6b71ed6a6600cf0c1cb10434a447eae14015f1b23e2e6bedeed79df94a932e2164d2832280dce3fb32f656d1",
   "scripts": {
     "dev": "pnpm exec tauri dev --config src-tauri/tauri.dev.conf.json",
-    "dev:web": "ng serve --configuration development",
+    "dev:web": "pnpm generate:licenses && ng serve --configuration development",
     "lint": "pnpm lint:code && pnpm lint:architecture && pnpm lint:fallow && pnpm generate:actions:check && pnpm generate:config-docs:check",
     "lint:fallow": "fallow dead-code -q --baseline fallow-baselines/dead-code.json --fail-on-stale-baseline && fallow dupes -q --baseline fallow-baselines/dupes.json --fail-on-issues --fail-on-stale-baseline && fallow health -q --complexity --baseline fallow-baselines/health.json --fail-on-stale-baseline",
     "lint:fallow:prune": "fallow baselines prune",
@@ -21,8 +21,8 @@
     "verify": "pnpm verify:web && pnpm verify:rust",
     "verify:web": "pnpm lint && pnpm typecheck && pnpm test",
     "verify:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path src-tauri/Cargo.toml",
-    "build:dev": "pnpm lint && ng build --configuration development",
-    "build": "pnpm lint && ng build --configuration production",
+    "build:dev": "pnpm lint && pnpm generate:licenses && ng build --configuration development",
+    "build": "pnpm lint && pnpm generate:licenses && ng build --configuration production",
     "build:desktop": "pnpm exec tauri build --config src-tauri/tauri.conf.json",
     "release:build": "node ./scripts/release-build.mjs",
     "release:build:test": "node ./scripts/release-build.mjs --test --allow-dirty",
@@ -31,6 +31,7 @@
     "generate:actions:check": "tsx scripts/generate-actions.ts --check",
     "generate:config-docs": "tsx scripts/generate-config-docs.ts",
     "generate:config-docs:check": "tsx scripts/generate-config-docs.ts --check",
+    "generate:licenses": "tsx scripts/generate-third-party-licenses.ts",
     "generate:site-docs": "tsx scripts/generate-config-docs.ts --site && tsx scripts/generate-actions.ts --site"
   },
   "private": false,
