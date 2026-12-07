@@ -12,7 +12,8 @@ import { AppInfo } from "@cogno/platform/app-info";
 import { Opener } from "@cogno/platform/opener";
 import { Paths } from "@cogno/platform/path";
 import { UpdaterState } from "@cogno/platform/updater";
-import { Icon, IconComponent } from "@cogno/shared/ui";
+import { DialogService, Icon, IconComponent } from "@cogno/shared/ui";
+import { ThirdPartyLicensesDialogComponent } from "./third-party-licenses-dialog.component";
 import { UpdaterService } from "./updater.service";
 
 /** What Cogno is, which version runs and whether a newer one waits. */
@@ -77,6 +78,7 @@ import { UpdaterService } from "./updater.service";
         </button>
         <button type="button" class="link" (click)="openDocumentation()">Documentation</button>
         <button type="button" class="link" (click)="openLog()">Open log</button>
+        <button type="button" class="link" (click)="openLicenses()">Third-party licenses</button>
       </div>
     </div>
   `,
@@ -235,6 +237,7 @@ export class UpdaterSideComponent implements OnInit {
     private readonly opener: Opener,
     private readonly paths: Paths,
     private readonly bus: AppBus,
+    private readonly dialogs: DialogService,
   ) {
     this.state = this.updaterService.state;
   }
@@ -257,6 +260,13 @@ export class UpdaterSideComponent implements OnInit {
 
   openDocumentation(): void {
     this.bus.publish(ActionFired.create("open_documentation"));
+  }
+
+  openLicenses(): void {
+    this.dialogs.open(ThirdPartyLicensesDialogComponent, {
+      title: "Third-party licenses",
+      showCloseButton: true,
+    });
   }
 
   async openLog(): Promise<void> {
