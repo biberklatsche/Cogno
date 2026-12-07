@@ -241,7 +241,7 @@ export class PaneSessionManager {
     if (isRemote(pane)) {
       // The terminal stays: features must not hear that it went.
       this.closeSession(terminalId, false);
-      this.waitingPanes.showGone(pane, (found) => this.openFound(terminalId, pane, found));
+      this.waitingPanes.showGone(pane);
       this.mountWaiting(terminalId);
       return;
     }

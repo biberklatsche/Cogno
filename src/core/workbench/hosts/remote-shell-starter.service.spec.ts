@@ -19,8 +19,7 @@ describe("RemoteShellStarter", () => {
     inActiveTab = true;
     publish = vi.fn();
     starter = new RemoteShellStarter(
-      { startShell } as never,
-      { connect } as never,
+      { startShell, connect } as never,
       { labelOf: () => "office" } as never,
       { showOf } as never,
       {

@@ -1,6 +1,6 @@
 import { DestroyRef, Injectable } from "@angular/core";
 import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
-import { ConnectFailure, HostConnectionContract, HostInfo, Hosts } from "@cogno/platform/hosts";
+import { ConnectFailure, HostConnectionContract, Hosts } from "@cogno/platform/hosts";
 import { BehaviorSubject, Observable } from "rxjs";
 
 /**
@@ -13,9 +13,10 @@ export function isWorthRetrying(failure: ConnectFailure): boolean {
 }
 
 /**
- * The connections to the paired machines. A connection is set up when it is
- * asked for - by the user, or by a pane that shows a shell of that machine -
- * and stands until it breaks, is hung up or Cogno ends.
+ * How far the connections to the paired machines are. A connection is set
+ * up when the app is asked for it (`Hosts.connect`) - by the user, or by a
+ * pane that shows a shell of that machine - and stands until it breaks, is
+ * hung up or Cogno ends.
  *
  * The connections are the app's, one per machine for all its windows, and
  * so is how far each is: this window reads it again whenever the app says
@@ -44,23 +45,6 @@ export class RemoteHostsService {
       .onConnectionsChanged(() => void this.read())
       .then((unlisten) => destroyRef.onDestroy(unlisten));
     void this.read();
-  }
-
-  /**
-   * Connects to the host unless the connection stands; the app sets one up
-   * once, however many ask. Resolves with what the host says about itself;
-   * rejects with a `HostError`.
-   */
-  connect(id: string): Promise<HostInfo> {
-    return this.hosts.connect(id);
-  }
-
-  /**
-   * Hangs up on the host, or gives up connecting to it, for every window.
-   * The panes that show its shells close; the shells themselves run on.
-   */
-  disconnect(id: string): Promise<void> {
-    return this.hosts.disconnect(id);
   }
 
   private async read(): Promise<void> {

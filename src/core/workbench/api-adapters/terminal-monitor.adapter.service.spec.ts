@@ -77,6 +77,15 @@ describe("TerminalMonitorAdapterService, for other machines", () => {
     expect(terminated).toEqual(["r1", "r2"]);
   });
 
+  it("does not say that a terminal with a pane here is gone: out of reach, it waits", () => {
+    says(loaded("r1", "r2"));
+    openHere.set("r1", "office");
+
+    says();
+
+    expect(terminated).toEqual(["r2"]);
+  });
+
   it("takes the word of the machine a terminal runs on alone that its program is gone", () => {
     says(loaded("r1"));
     openHere.set("local", undefined);

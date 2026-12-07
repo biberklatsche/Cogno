@@ -469,7 +469,7 @@ mod tests {
                 window: "second".into(),
                 stream: StreamId(1),
             };
-            routes.register(&id.to_string(), route).commit();
+            routes.register(&id.to_string(), route).unwrap().commit();
         }
         let window = |host, id| match hook_window(&routes, &hook_of(host, id)) {
             HookWindow::One(window) => window,

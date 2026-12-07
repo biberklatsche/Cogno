@@ -41,8 +41,8 @@ describe("WaitingPanes", () => {
       TestBed.inject(EnvironmentInjector),
       TestBed.inject(ApplicationRef),
       { publish } as never,
-      { connections$: connections, connect } as unknown as RemoteHostsService,
-      { session } as unknown as Hosts,
+      { connections$: connections } as unknown as RemoteHostsService,
+      { session, connect } as unknown as Hosts,
       { enabled$, machines$: new BehaviorSubject([]), labelOf: () => "office" } as never,
       { onDestroy: vi.fn() } as never,
     );

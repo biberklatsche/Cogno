@@ -18,10 +18,16 @@ struct Pending {
     answerer: ClientId,
 }
 
+fn sink_of(client: &Client) -> Arc<dyn EventSink> {
+    client.sink.clone()
+}
+
 #[derive(Default)]
 struct RelayState {
-    /// The clients connected now.
-    clients: HashMap<ClientId, Arc<dyn EventSink>>,
+    /// The clients connected now: the one list of them. Who follows hooks
+    /// (`Followers`) and who read the sessions (`sessions::Readers`) are
+    /// what clients asked for, not who is there.
+    clients: HashMap<ClientId, Client>,
     /// Which client answers the prompts of a prompt session.
     prompt_owners: HashMap<String, ClientId>,
     pending: HashMap<RelayId, Pending>,
@@ -40,7 +46,14 @@ impl Relay {
 
     /// `client` is connected: questions and hooks can reach it.
     pub fn came(&self, client: &Client) {
-        self.state().clients.insert(client.id, client.sink.clone());
+        self.state().clients.insert(client.id, client.clone());
+    }
+
+    /// Where what the connected clients on paired machines hear goes.
+    pub fn on_other_machines(&self) -> Vec<Arc<dyn EventSink>> {
+        let state = self.state();
+        let elsewhere = state.clients.values().filter(|c| c.machine().is_some());
+        elsewhere.map(|client| client.sink.clone()).collect()
     }
 
     /// `client` is gone. What it was to answer fails for whoever asked; what
@@ -61,7 +74,7 @@ impl Relay {
                     continue;
                 }
                 if let Some(asker) = state.clients.get(&question.asker) {
-                    unanswered.push((asker.clone(), question.request));
+                    unanswered.push((asker.sink.clone(), question.request));
                 }
             }
             unanswered
@@ -79,7 +92,7 @@ impl Relay {
 
     /// Tells `client`, if it is connected.
     pub fn tell(&self, client: ClientId, event: Event) {
-        let sink = self.state().clients.get(&client).cloned();
+        let sink = self.state().clients.get(&client).map(sink_of);
         if let Some(sink) = sink {
             sink.event(event);
         }
@@ -116,7 +129,7 @@ impl Relay {
     ) -> Result<(), HostError> {
         let (sink, relay) = {
             let mut state = self.state();
-            let Some(sink) = state.clients.get(&answerer).cloned() else {
+            let Some(sink) = state.clients.get(&answerer).map(sink_of) else {
                 return Err(no_addressee());
             };
             state.next_relay += 1;
@@ -153,7 +166,7 @@ impl Relay {
             state
                 .clients
                 .get(&question.asker)
-                .map(|sink| (sink.clone(), question.request))
+                .map(|asker| (asker.sink.clone(), question.request))
         };
         if let Some((asker, request)) = asker {
             asker.reply(request, Ok(Response::Answered { answer }));

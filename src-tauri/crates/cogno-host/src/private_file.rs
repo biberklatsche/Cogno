@@ -1,6 +1,6 @@
 //! Files only their owner can read: the host's endpoint with its token,
-//! and the app's pairing key and list of paired machines (ARCHITECTURE.md
-//! 2.7.1, 2.7.3).
+//! and the app's pairing key, list of paired machines, index of sign-ins
+//! and config file for git (ARCHITECTURE.md 2.7.1, 2.7.3).
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -69,24 +69,24 @@ pub fn create(path: &Path) -> io::Result<std::fs::File> {
 
 /// Replaces `path` with `content` at once: written to a file beside it that
 /// only the owner can read, then moved over it. A reader never sees half a
-/// file, and a crash leaves the old one.
+/// file, and a crash leaves the old one. Each write has a file of its own
+/// beside it, so two at once do not collide: the one that moves last stays.
 pub fn write_atomically(path: &Path, content: &[u8]) -> io::Result<()> {
     if let Some(directory) = path.parent() {
         std::fs::create_dir_all(directory)?;
     }
     let mut beside = path.as_os_str().to_owned();
-    beside.push(".new");
+    beside.push(format!(".{}.new", uuid::Uuid::new_v4().simple()));
     let beside = std::path::PathBuf::from(beside);
-    let _ = std::fs::remove_file(&beside);
     let written = create(&beside).and_then(|mut file| {
         file.write_all(content)?;
         file.sync_all()
     });
-    if let Err(error) = written {
+    let moved = written.and_then(|()| std::fs::rename(&beside, path));
+    if moved.is_err() {
         let _ = std::fs::remove_file(&beside);
-        return Err(error);
     }
-    std::fs::rename(&beside, path)
+    moved
 }
 
 #[cfg(test)]

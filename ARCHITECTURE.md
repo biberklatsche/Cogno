@@ -1369,6 +1369,14 @@ Abbild, sodass älterer Verlauf nach einem Breitenwechsel weniger gut passt.
   beim Start in ihr Cogno-Home legt und die auf ihr Binary zeigt. Hook-Skripte
   und Plugins rufen Cogno darüber auf, unabhängig vom Installationsort (3.2).
 
+**Kein Client füllt den Speicher des Hosts.** Ausgabe wartet auf die
+Bestätigungen des Clients, Antworten und Ereignisse auf nichts: Was auf einen
+Client wartet, ist darum in der Summe begrenzt, und wer so weit zurückliegt,
+wird nicht mehr bedient. Ebenso begrenzt ist, was getippt auf eine Shell
+wartet, die nicht liest, und wie viele länger laufende Anfragen eines Clients
+zugleich beantwortet werden; weitere warten, statt je einen Thread zu
+bekommen (`server.rs`, `ShellInput`).
+
 **Zwei Arten von Clients.** Der Host weiß von jeder Verbindung, woher sie
 kommt: von diesem Rechner (über Loopback) oder von einem gekoppelten (von der
 App hereingereicht, mit der ID, die iroh bewiesen hat; nichts, was der andere
@@ -1376,6 +1384,15 @@ sagt, ändert sie). Was nur dieser Rechner darf - Shells mit eigenem Programm
 starten, Profile anbieten, Skripte der Shell-Integration ablegen, Prompts
 übernehmen, Hooks melden und Fragen stellen -, nimmt der Host von keinem
 anderen an (`Request::only_from_this_machine`).
+
+**Was ein gekoppelter Rechner darf.** Alles Übrige: jede Sitzung dieses
+Rechners sehen (mit ihrem Profil, also auch dessen Umgebung), sie leihen,
+hineintippen, ihre Prozesse ansehen und beenden und sie selbst beenden -
+auch ohne angedockt zu sein. Das ist keine Lücke, sondern die Kopplung: Wer
+in einer Shell dieses Rechners tippen darf, kann dort ohnehin alles, was
+dessen Nutzer kann. Eine feinere Grenze zwischen einzelnen Anfragen gäbe nur
+den Anschein von Schutz. Die Grenze ist das Koppeln selbst (2.7.3) und was
+oben nur dieser Rechner darf.
 
 **Wem eine Sitzung gehört** (`SessionOwner`). Entweder einem Fenster dieses
 Rechners oder einem gepaarten Rechner, der sie hier öffnete. Alle anderen
@@ -1404,7 +1421,10 @@ daraus folgt, entscheidet der Host.
 
 **Umgekehrt genauso.** Die App weiß von jedem Ereignis, welcher Host es
 schickt (`EventsOf`). Was der Host eines anderen Rechners über Terminals und
-Ausgabeströme eines anderen Hosts meldet, nimmt sie nicht an, und Fragen
+Ausgabeströme eines anderen Hosts meldet, nimmt sie nicht an - auch nicht,
+wenn er eine Sitzung unter der Id eines Terminals eines anderen Hosts nennt:
+Öffnen und Beenden rühren nur die Route des eigenen Hosts an
+(`TerminalRoutes`) -, und Fragen
 (`Event::Asked`) beantwortet sie nur dem Host dieses Rechners: Eine Anmeldung
 verlässt ihn nicht, und `cogno action run` in einer geliehenen Shell löst hier
 nichts aus (`ActionRunStatus::Refused`).
@@ -1618,10 +1638,11 @@ Die Zuständigkeiten:
   **Wo eine Shell läuft, sagt der Tab** (`MachineNames`): Ein Tab nennt rechts
   den Rechner jeder entfernten Shell, die er zeigt, ein Pane den seinen. Der
   linke Platz gehört dem Status. Der Name kommt aus dem Pairing, nie vom
-  anderen Rechner selbst. `PairingService` führt, was vom Koppeln zu sehen ist. Den
-  Nutzer fragt das Feature, wenn ein anderer Rechner koppeln will
-  (`RemotePairingRequestPrompt`): Core kennt weder den Dialog noch seine
-  Texte.
+  anderen Rechner selbst. `PairingService` führt, was vom Koppeln zu sehen ist, in
+  beiden Richtungen: Auch was ein anderer Rechner fragt, der koppeln will,
+  reicht er über `PairingPort` weiter (`requests$`). Den Nutzer fragt das
+  Feature (`RemotePairingRequestPrompt`): Core kennt weder den Dialog noch
+  seine Texte, das Feature nicht die Plattform.
 - **Vertrag und Feature:** `RemoteShellsPort` (`core/api/`, Adapter in
   `core/workbench/api-adapters/`) gibt einem Feature die Remotes (die
   gekoppelten Rechner, 2.7.3) mit ihrem Verbindungsstand (bei einem
@@ -1847,7 +1868,9 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Hooks.
   hängen an der ID und bleiben beim Umbenennen, was sie sind. Wird ein
   Rechner erneut gekoppelt, behält er den Namen, den der Nutzer ihm gab. Entkoppeln sagt es dem anderen, wenn er erreichbar ist;
   sonst lehnt er beim nächsten Versuch ab (`notPaired`) und bietet dort das
-  Entfernen an.
+  Entfernen an. Wer auch entkoppelt hat: Beide Seiten trennen sofort, was
+  zwischen ihnen steht, die angenommenen Verbindungen wie die eigene
+  (`PairingEvents::unpaired`).
 - **Geschützt** ist der Weg durch QUIC mit gegenseitig bewiesenen IDs: Die
   App spricht dort nur mit Rechnern ihrer Liste und, solange „Koppeln" offen
   ist, mit einem, der koppeln will. HTTP spricht sie nicht.

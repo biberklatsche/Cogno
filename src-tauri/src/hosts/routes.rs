@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use cogno_host::protocol::{HostError, StreamId, TerminalId, WindowLabel};
 use cogno_host::sync::lock;
 
-use crate::command_error::CommandResult;
+use crate::command_error::{AppErrorCode, CommandError, CommandResult};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Route {
@@ -36,14 +36,32 @@ impl TerminalRoutes {
     /// output and its end can overtake the reply. Unless committed, the
     /// route is taken back when the returned guard goes, and what routed the
     /// id before (a shell that already runs under it) does again.
-    pub fn register(&self, terminal_id: &TerminalId, route: Route) -> PendingRoute<'_> {
+    ///
+    /// Not an id that routes to another host: every host makes up its own
+    /// ids, and one that names a terminal of another under its id takes
+    /// nothing from it.
+    pub fn register(
+        &self,
+        terminal_id: &TerminalId,
+        route: Route,
+    ) -> CommandResult<PendingRoute<'_>> {
+        let mut routes = lock(&self.0);
+        if routes
+            .get(terminal_id)
+            .is_some_and(|routed| routed.host != route.host)
+        {
+            return Err(CommandError::new(
+                AppErrorCode::UnexpectedReply,
+                "A terminal of another machine has this id here",
+            ));
+        }
         lock(&self.1).remove(terminal_id);
-        let previous = lock(&self.0).insert(terminal_id.clone(), route);
-        PendingRoute {
+        let previous = routes.insert(terminal_id.clone(), route);
+        Ok(PendingRoute {
             routes: self,
             terminal_id: terminal_id.clone(),
             previous: Some(previous),
-        }
+        })
     }
 
     /// The route of a terminal of `window`: a window that lost the terminal
@@ -90,6 +108,20 @@ impl TerminalRoutes {
     pub fn remove(&self, terminal_id: &str) -> Option<Route> {
         lock(&self.1).remove(terminal_id);
         lock(&self.0).remove(terminal_id)
+    }
+
+    /// Takes out the terminal if it came through `host` (this machine's
+    /// when `None`): what one host says ended is no other host's terminal.
+    pub fn remove_of_host(&self, terminal_id: &str, host: Option<&str>) -> Option<Route> {
+        let mut routes = lock(&self.0);
+        if routes
+            .get(terminal_id)
+            .is_none_or(|route| route.host.as_deref() != host)
+        {
+            return None;
+        }
+        lock(&self.1).remove(terminal_id);
+        routes.remove(terminal_id)
     }
 
     /// The window lost the terminal to another Cogno. That other one may be
@@ -186,6 +218,7 @@ mod tests {
         let routes = TerminalRoutes::default();
         routes
             .register(&"t1".to_string(), route(window, 1))
+            .unwrap()
             .commit();
         routes
     }
@@ -208,6 +241,7 @@ mod tests {
 
         routes
             .register(&"t1".to_string(), route("window-2", 2))
+            .unwrap()
             .commit();
         assert_eq!(routes.pane_window("t1").as_deref(), Some("window-2"));
         routes.remove("t1");
@@ -243,7 +277,10 @@ mod tests {
             host: Some("office".to_string()),
             ..route("main", 2)
         };
-        routes.register(&"t2".to_string(), borrowed).commit();
+        routes
+            .register(&"t2".to_string(), borrowed)
+            .unwrap()
+            .commit();
 
         assert!(routes.may_report(None, "t1"));
         assert!(!routes.may_report(Some("office"), "t1"));
@@ -262,11 +299,37 @@ mod tests {
         let routes = routed_to("main");
 
         // A start under the same id that the host turned down.
-        drop(routes.register(&"t1".to_string(), route("main", 2)));
+        drop(
+            routes
+                .register(&"t1".to_string(), route("main", 2))
+                .unwrap(),
+        );
         assert_eq!(routes.of_window("t1", "main").unwrap().stream, StreamId(1));
 
         // A first route that failed leaves nothing behind.
-        drop(routes.register(&"t2".to_string(), route("main", 3)));
+        drop(
+            routes
+                .register(&"t2".to_string(), route("main", 3))
+                .unwrap(),
+        );
         assert_eq!(routes.window_of("t2"), None);
+    }
+
+    #[test]
+    fn a_host_takes_no_terminal_of_another_host_by_naming_its_id() {
+        let routes = routed_to("main");
+        let of_the_office = Route {
+            host: Some("office".into()),
+            ..route("main", 2)
+        };
+
+        // Neither by opening one under the id ...
+        assert!(routes.register(&"t1".to_string(), of_the_office).is_err());
+        // ... nor by saying that it ended.
+        assert_eq!(routes.remove_of_host("t1", Some("office")), None);
+        assert_eq!(routes.of_window("t1", "main").unwrap().stream, StreamId(1));
+
+        assert!(routes.remove_of_host("t1", None).is_some());
+        assert_eq!(routes.window_of("t1"), None);
     }
 }

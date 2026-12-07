@@ -62,20 +62,6 @@ describe("RemoteHostsService", () => {
     }
   });
 
-  it("asks the app to connect and to hang up, and keeps nothing of its own", async () => {
-    service = create();
-    service.connections$.subscribe((connections) => (seen = connections));
-
-    await expect(service.connect("box")).resolves.toEqual({ os: "linux" });
-    await service.disconnect("box");
-    await settled();
-
-    expect(connect).toHaveBeenCalledWith("box");
-    expect(hangUp).toHaveBeenCalledWith("box");
-    // The app said nothing of a connection: none is shown.
-    expect(seen.size).toBe(0);
-  });
-
   it("calls a failure worth retrying unless the machine has to be paired first", () => {
     expect(isWorthRetrying({ code: "connectFailed", message: "" })).toBe(true);
     expect(isWorthRetrying({ code: "noCognoThere", message: "" })).toBe(true);

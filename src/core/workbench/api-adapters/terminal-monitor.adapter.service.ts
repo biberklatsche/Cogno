@@ -53,7 +53,10 @@ export class TerminalMonitorAdapterService extends TerminalMonitorPort {
     // Of the shells on other machines that are not open here, their machines
     // are asked: what ended there or is out of reach is gone.
     this.remoteTerminals.sessions$.pipe(takeUntilDestroyed(destroyRef)).subscribe((known) => {
-      for (const terminalId of this.goneSince(known)) this._terminated$.next(terminalId);
+      for (const terminalId of this.goneSince(known)) {
+        // One with a pane here ends with its pane: out of reach, it only waits.
+        if (!this.hasPane(terminalId)) this._terminated$.next(terminalId);
+      }
     });
     void hosts
       .onProgramGone((terminalId, host) => {

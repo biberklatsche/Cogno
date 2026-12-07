@@ -39,7 +39,7 @@ describe("RemoteShellsAdapterService", () => {
     showHere = vi.fn().mockResolvedValue(undefined);
     open = vi.fn().mockResolvedValue(undefined);
     adapter = new RemoteShellsAdapterService(
-      { connections$, connect: vi.fn(), disconnect } as never,
+      { connections$ } as never,
       {
         machines$,
         labelOf: (id: string) => machines$.value.find((m) => m.endpointId === id)?.name,
@@ -48,7 +48,7 @@ describe("RemoteShellsAdapterService", () => {
         },
       } as never,
       { rename, remove: removePaired } as never,
-      { killSession } as never,
+      { killSession, disconnect, connect: vi.fn() } as never,
       { showOf, showHere } as never,
       { open } as never,
       { sessions$ } as never,

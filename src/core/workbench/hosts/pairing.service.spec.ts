@@ -23,6 +23,9 @@ async function settled(): Promise<void> {
 
 describe("PairingService", () => {
   let changed: () => void;
+  let asked: (asked: { id: number; name: string }) => void;
+  let requested: (request: { id: number; name: string; check: string }) => void;
+  let ended: (id: number) => void;
   let pairing: {
     [K in "state" | "enable" | "disable" | "pair" | "answer" | "setOpen"]: ReturnType<typeof vi.fn>;
   };
@@ -36,6 +39,18 @@ describe("PairingService", () => {
         ...pairing,
         onChanged: vi.fn((listener) => {
           changed = listener;
+          return Promise.resolve(() => undefined);
+        }),
+        onAsked: vi.fn((listener) => {
+          asked = listener;
+          return Promise.resolve(() => undefined);
+        }),
+        onRequest: vi.fn((listener) => {
+          requested = listener;
+          return Promise.resolve(() => undefined);
+        }),
+        onRequestEnded: vi.fn((listener) => {
+          ended = listener;
           return Promise.resolve(() => undefined);
         }),
       } as unknown as Pairing,
@@ -67,6 +82,34 @@ describe("PairingService", () => {
   });
 
   afterEach(() => vi.useRealTimers());
+
+  it("passes on what another machine asks, and the answer to it", async () => {
+    create();
+    const requests: { id: number; name: string; check?: string }[] = [];
+    const over: number[] = [];
+    service.requests$.subscribe(({ id, name, check, answer }) => {
+      requests.push({ id, name, check });
+      answer(check !== undefined);
+    });
+    service.requestEnded$.subscribe((id) => over.push(id));
+    // Over already: an answer nobody waits for is no failure.
+    pairing.answer.mockRejectedValueOnce(new Error("over"));
+
+    asked({ id: 7, name: "laptop" });
+    requested({ id: 7, name: "laptop", check: "123456" });
+    ended(7);
+    await settled();
+
+    expect(requests).toEqual([
+      { id: 7, name: "laptop", check: undefined },
+      { id: 7, name: "laptop", check: "123456" },
+    ]);
+    expect(pairing.answer.mock.calls).toEqual([
+      [7, false],
+      [7, true],
+    ]);
+    expect(over).toEqual([7]);
+  });
 
   it("says nothing until pairing answered, then reads again whenever it changed", async () => {
     create();

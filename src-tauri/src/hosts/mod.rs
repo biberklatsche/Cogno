@@ -235,7 +235,7 @@ impl Hosts {
                         window,
                         stream,
                     },
-                );
+                )?;
                 let opened = accept(&terminal_id, connection.request(ask(stream))?)?;
                 route.commit();
                 Ok(opened)
@@ -389,7 +389,7 @@ impl HostState {
     ) -> CommandResult<()> {
         let killed = self
             .request_on(
-                host,
+                host.clone(),
                 Request::PtyKill {
                     terminal_id: terminal_id.clone(),
                 },
@@ -400,7 +400,9 @@ impl HostState {
             Err(error) => error.code == ErrorCode::Host(HostErrorCode::SessionNotFound),
         };
         if ended {
-            if let Some(route) = self.0.routes.remove(&terminal_id) {
+            // Only its own: a host ends no terminal of another by its id.
+            let routed = self.0.routes.remove_of_host(&terminal_id, host.as_deref());
+            if let Some(route) = routed {
                 self.0.events.streams.close(route.stream);
                 self.0.events.exit(
                     &route.window,

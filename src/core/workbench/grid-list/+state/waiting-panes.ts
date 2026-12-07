@@ -121,22 +121,16 @@ export class WaitingPanes {
   }
 
   /**
-   * The pane's shell is gone; the pane says so until it is closed. `onFound`
-   * is told should the shell be found after all.
+   * The shell of a pane that showed it is gone; the pane says so until it is
+   * closed. It is not looked for again.
    */
-  showGone(pane: Pane & { host: string }, onFound: (found: FoundShell) => void): void {
+  showGone(pane: Pane & { host: string }): void {
     const terminalId = pane.terminalId;
     if (!terminalId) return;
-    const waiting = this.waiting.get(terminalId);
-    if (waiting) {
-      waiting.attempt += 1;
-      this.setState(waiting, { status: "shellGone" });
-      return;
-    }
     this.waiting.set(terminalId, {
       terminalId,
       host: pane.host,
-      onFound,
+      onFound: () => undefined,
       state: { status: "shellGone" },
       attempt: 0,
     });
@@ -177,7 +171,7 @@ export class WaitingPanes {
    */
   private connect(waiting: WaitingPane): void {
     const attempt = this.begin(waiting, { status: "connecting" });
-    this.remoteHosts.connect(waiting.host).then(
+    this.hosts.connect(waiting.host).then(
       (info) => this.isCurrent(waiting, attempt) && this.lookForShell(waiting, info),
       (error: unknown) => {
         if (!this.isCurrent(waiting, attempt)) return;

@@ -2,7 +2,8 @@
 //! ending it. What the shell writes is read by whoever started it.
 
 use std::io::{Read, Write};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc};
 
 use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
 
@@ -14,12 +15,28 @@ use crate::protocol::{HostError, HostErrorCode, TerminalSize};
 /// block (the shell stops reading while it is blocked writing its output),
 /// so nobody else ever writes to the PTY directly.
 #[derive(Clone)]
-pub(crate) struct ShellInput(mpsc::Sender<Vec<u8>>);
+pub(crate) struct ShellInput {
+    sender: mpsc::Sender<Vec<u8>>,
+    queued_bytes: Arc<AtomicUsize>,
+}
+
+/// How much of what was typed may wait for a shell that does not read. More
+/// is refused: nobody types or pastes that much, and the host's memory is
+/// not to fill with it.
+const MAX_QUEUED_INPUT_BYTES: usize = 16 * 1024 * 1024;
 
 impl ShellInput {
     /// Hands `bytes` to the writer thread. Never blocks.
     pub fn queue(&self, bytes: Vec<u8>) -> Result<(), HostError> {
-        self.0
+        let count = bytes.len();
+        if self.queued_bytes.fetch_add(count, Ordering::AcqRel) + count > MAX_QUEUED_INPUT_BYTES {
+            self.queued_bytes.fetch_sub(count, Ordering::AcqRel);
+            return Err(HostError::new(
+                HostErrorCode::Io,
+                "The shell does not read what is typed: too much waits for it",
+            ));
+        }
+        self.sender
             .send(bytes)
             .map_err(|_| HostError::new(HostErrorCode::SessionClosing, "The shell is ending"))
     }
@@ -56,6 +73,7 @@ pub(crate) struct StartedShell {
 pub(crate) struct InputWriter {
     writer: Box<dyn Write + Send>,
     queued: mpsc::Receiver<Vec<u8>>,
+    queued_bytes: Arc<AtomicUsize>,
 }
 
 impl InputWriter {
@@ -74,6 +92,7 @@ impl InputWriter {
                     on_failure(error);
                     return;
                 }
+                self.queued_bytes.fetch_sub(bytes.len(), Ordering::AcqRel);
             }
         });
     }
@@ -97,18 +116,26 @@ impl ShellProcess {
             .map_err(|error| spawn_failed("The PTY output could not be read", &error))?;
         let writer = master_writer(&*pair.master)?;
         let (sender, queued) = mpsc::channel();
+        let queued_bytes = Arc::new(AtomicUsize::new(0));
         Ok(StartedShell {
             process: ShellProcess {
                 killer: child.clone_killer(),
                 master: pair.master,
-                input: ShellInput(sender),
+                input: ShellInput {
+                    sender,
+                    queued_bytes: queued_bytes.clone(),
+                },
                 #[cfg(windows)]
                 _job: pid.and_then(join_job),
                 pid,
             },
             child,
             output,
-            input: InputWriter { writer, queued },
+            input: InputWriter {
+                writer,
+                queued,
+                queued_bytes,
+            },
         })
     }
 

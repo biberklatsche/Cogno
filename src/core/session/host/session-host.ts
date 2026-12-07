@@ -17,8 +17,6 @@ import { MachineState, MachineStateSnapshot } from "@cogno/core/terminal/machine
 import { IPty, Pty } from "@cogno/core/terminal/pty";
 import { IRenderer, Renderer } from "@cogno/core/terminal/renderer";
 import {
-  HostError,
-  HostErrorCode,
   isHostError,
   Opener,
   OsPlatform,
@@ -161,8 +159,6 @@ export type SessionRuntime = {
   readonly status: SessionRuntimeStatus;
   /** Why the start failed; only while `failed`. */
   readonly reason?: string;
-  /** The host's code for why the start failed, when a host said it; only while `failed`. */
-  readonly code?: HostErrorCode;
   /** How the shell ended; only from `exited` on. */
   readonly exit?: TerminalExitContract;
   /** What the machine is called that shows the shell; only while `takenOver`. */
@@ -1111,8 +1107,7 @@ export class SessionHost {
 
   private fail(error: unknown): void {
     const reason = error instanceof Error ? error.message : String(error);
-    const code = error instanceof HostError ? error.code : undefined;
-    this.setRuntime({ status: "failed", reason, code });
+    this.setRuntime({ status: "failed", reason });
     ErrorReporter.reportException({
       error,
       handled: true,

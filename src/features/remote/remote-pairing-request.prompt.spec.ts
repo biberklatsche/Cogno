@@ -1,64 +1,62 @@
 import type { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
-import type { Pairing, PairingAskedContract, PairingRequestContract } from "@cogno/platform";
+import type { PairingPort, PairingRequest } from "@cogno/core/api/pairing-port";
 import { DialogRef, type DialogService } from "@cogno/shared/ui";
+import { Subject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RemotePairingRequestPrompt } from "./remote-pairing-request.prompt";
 
 describe("RemotePairingRequestPrompt", () => {
-  let asked: (asked: PairingAskedContract) => void;
+  let requests$: Subject<PairingRequest>;
+  let requestEnded$: Subject<number>;
   let dispatch: ReturnType<typeof vi.fn>;
-  let request: (request: PairingRequestContract) => void;
-  let ended: (id: number) => void;
-  let answer: ReturnType<typeof vi.fn>;
+  let answer: (id: number, confirmed: boolean) => void;
   let open: ReturnType<typeof vi.fn>;
   let dialog: DialogRef<boolean>;
-  let unlisten: ReturnType<typeof vi.fn>;
-  let onRequest: ReturnType<typeof vi.fn>;
   let prompt: RemotePairingRequestPrompt;
 
+  const asked = ({ id, name }: { id: number; name: string }) =>
+    requests$.next({ id, name, answer: (confirmed) => answer(id, confirmed) });
+  const request = ({ id, name, check }: { id: number; name: string; check: string }) =>
+    requests$.next({ id, name, check, answer: (confirmed) => answer(id, confirmed) });
+  const ended = (id: number) => requestEnded$.next(id);
+
   beforeEach(() => {
-    answer = vi.fn().mockResolvedValue(undefined);
+    requests$ = new Subject();
+    requestEnded$ = new Subject();
+    answer = vi.fn<(id: number, confirmed: boolean) => void>();
     open = vi.fn(() => {
       dialog = new DialogRef<boolean>(1, () => undefined);
       return dialog;
     });
-    unlisten = vi.fn();
     dispatch = vi.fn();
-    onRequest = vi.fn((listener) => {
-      request = listener;
-      return Promise.resolve(unlisten);
-    });
     prompt = new RemotePairingRequestPrompt(
-      {
-        answer,
-        onAsked: vi.fn((listener) => {
-          asked = listener;
-          return Promise.resolve(unlisten);
-        }),
-        onRequest,
-        onRequestEnded: vi.fn((listener) => {
-          ended = listener;
-          return Promise.resolve(unlisten);
-        }),
-      } as unknown as Pairing,
+      { requests$, requestEnded$ } as unknown as PairingPort,
       { open } as unknown as DialogService,
       { dispatch } as unknown as NotificationCenterPort,
     );
     prompt.listen();
   });
 
-  it("listens once while it does, and not at all once it was stopped", async () => {
+  it("listens once while it does, and not at all once it was stopped", () => {
     prompt.listen();
-    expect(onRequest).toHaveBeenCalledOnce();
+    request({ id: 1, name: "laptop", check: "123456" });
+    expect(open).toHaveBeenCalledOnce();
 
     prompt.stop();
-    await Promise.resolve();
-    await Promise.resolve();
-    // Every listener is gone.
-    expect(unlisten).toHaveBeenCalledTimes(3);
+    request({ id: 2, name: "laptop", check: "123456" });
+    expect(open).toHaveBeenCalledOnce();
 
     prompt.listen();
-    expect(onRequest).toHaveBeenCalledTimes(2);
+    request({ id: 3, name: "laptop", check: "123456" });
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("declines what is still asked when it is stopped", async () => {
+    asked({ id: 1, name: "laptop" });
+
+    prompt.stop();
+
+    await vi.waitFor(() => expect(answer).toHaveBeenCalledWith(1, false));
   });
 
   it("asks whether the pairing goes on before there is a number", async () => {

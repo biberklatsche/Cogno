@@ -11,7 +11,6 @@ mod host_connection;
 pub mod host_endpoint;
 mod hosts;
 mod pairing;
-mod private_file;
 mod relayed;
 mod runnable_actions;
 mod shell_bootstrap_logs;

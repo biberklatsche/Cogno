@@ -126,6 +126,15 @@ impl PairingEvents for WebviewPairingEvents {
         let _ = self.app.emit(PAIRING_REQUEST_ENDED_EVENT, id);
     }
 
+    fn unpaired(&self, id: &str) {
+        let (app, id) = (self.app.clone(), id.to_string());
+        tauri::async_runtime::spawn(async move {
+            if let Some(hosts) = app.try_state::<crate::hosts::HostState>() {
+                hosts.disconnect(id).await;
+            }
+        });
+    }
+
     fn changed(&self) {
         let _ = self.app.emit(PAIRING_CHANGED_EVENT, ());
     }

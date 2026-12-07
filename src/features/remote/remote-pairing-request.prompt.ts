@@ -1,20 +1,21 @@
 import { Injectable } from "@angular/core";
 import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
-import { Pairing, PairingAskedContract, PairingRequestContract } from "@cogno/platform";
+import { PairingPort, PairingRequest } from "@cogno/core/api/pairing-port";
 import {
   ConfirmDialogComponent,
   ConfirmDialogData,
   DialogRef,
   DialogService,
 } from "@cogno/shared/ui";
+import { Subscription } from "rxjs";
 
 /** How wide the question is, and how wide at most in a narrow window. */
 const DIALOG_WIDTH = "32rem";
 const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
 
 /**
- * Asks the user when another machine wants to pair with this one, and tells
- * the app the answer: first whether it goes on - no number is made before -
+ * Asks the user when another machine wants to pair with this one, and gives
+ * the answer back: first whether it goes on - no number is made before -
  * then whether both machines show the same check number. Closing a dialog any
  * other way than by its confirming button declines; a request that ends first (declined there, given
  * up, timed out) closes its dialog unanswered.
@@ -26,54 +27,47 @@ export class RemotePairingRequestPrompt {
   /** The machines the user let go on, until their check number is there. */
   private readonly goingOn = new Map<number, string>();
 
-  /** What ends the listening, while it listens. */
-  private listening?: Promise<ReadonlyArray<() => void>>;
+  /** While it listens. */
+  private listening?: Subscription;
 
   constructor(
-    private readonly pairing: Pairing,
+    private readonly pairing: PairingPort,
     private readonly dialogs: DialogService,
     private readonly notifications: NotificationCenterPort,
   ) {}
 
   /** Takes the requests from now on; a no-op while it does. */
   listen(): void {
-    this.listening ??= Promise.all([
-      this.pairing.onAsked((asked) => void this.askWhetherItGoesOn(asked)),
-      this.pairing.onRequest((request) => void this.askForTheCheck(request)),
-      this.pairing.onRequestEnded((id) => this.end(id)),
-    ]);
+    if (this.listening) return;
+    this.listening = this.pairing.requests$.subscribe((request) => void this.ask(request));
+    this.listening.add(this.pairing.requestEnded$.subscribe((id) => this.end(id)));
   }
 
-  /** Takes no requests any more: the feature is off, and nothing of it stays. */
+  /**
+   * Takes no requests any more: the feature is off, and nothing of it stays -
+   * what is still asked is declined.
+   */
   stop(): void {
-    void this.listening?.then((unlisten) => {
-      for (const end of unlisten) end();
-    });
+    this.listening?.unsubscribe();
     this.listening = undefined;
+    for (const dialog of this.open.values()) dialog.close(false);
+    this.goingOn.clear();
   }
 
-  private async askWhetherItGoesOn({ id, name }: PairingAskedContract): Promise<void> {
-    await this.ask(
-      id,
-      {
-        message: `${name} wants to pair with this machine. Continue only if you started this there.`,
-        confirmLabel: "Continue",
-        cancelLabel: "Decline",
-      },
-      () => this.goingOn.set(id, name),
-    );
-  }
-
-  private async askForTheCheck({ id, name, check }: PairingRequestContract): Promise<void> {
+  private async ask({ id, name, check, answer }: PairingRequest): Promise<void> {
     this.goingOn.delete(id);
-    await this.ask(id, {
-      message: `Does ${name} show ${check}?`,
-      confirmLabel: "They match",
-      cancelLabel: "Decline",
-    });
-  }
-
-  private async ask(id: number, data: ConfirmDialogData, onConfirmed?: () => void): Promise<void> {
+    const data: ConfirmDialogData =
+      check === undefined
+        ? {
+            message: `${name} wants to pair with this machine. Continue only if you started this there.`,
+            confirmLabel: "Continue",
+            cancelLabel: "Decline",
+          }
+        : {
+            message: `Does ${name} show ${check}?`,
+            confirmLabel: "They match",
+            cancelLabel: "Decline",
+          };
     const dialog = this.dialogs.open<ConfirmDialogData, boolean>(ConfirmDialogComponent, {
       title: "Pairing",
       data,
@@ -85,8 +79,8 @@ export class RemotePairingRequestPrompt {
     const confirmed = (await dialog.result) ?? false;
     // Over already: nobody waits for the answer.
     if (!this.open.delete(id)) return;
-    if (confirmed) onConfirmed?.();
-    await this.pairing.answer(id, confirmed);
+    if (confirmed && check === undefined) this.goingOn.set(id, name);
+    answer(confirmed);
   }
 
   private end(id: number): void {

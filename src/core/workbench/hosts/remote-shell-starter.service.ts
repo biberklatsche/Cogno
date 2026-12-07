@@ -7,7 +7,6 @@ import { toHostError } from "@cogno/platform";
 import { Hosts } from "@cogno/platform/hosts";
 import { TerminalId } from "@cogno/shared/domain";
 import { PairingService } from "./pairing.service";
-import { RemoteHostsService } from "./remote-hosts.service";
 import { TerminalOpener } from "./terminal-opener.service";
 
 /**
@@ -18,7 +17,6 @@ import { TerminalOpener } from "./terminal-opener.service";
 export class RemoteShellStarter {
   constructor(
     private readonly hosts: Hosts,
-    private readonly remoteHosts: RemoteHostsService,
     private readonly pairing: PairingService,
     private readonly opener: TerminalOpener,
     private readonly gridList: GridListService,
@@ -31,7 +29,7 @@ export class RemoteShellStarter {
    * a `HostError`: `newShellsOff` when that machine lets nobody.
    */
   async open(host: string, profile?: string): Promise<void> {
-    await this.remoteHosts.connect(host);
+    await this.hosts.connect(host);
     const terminalId = await this.hosts.startShell(host, { profile });
     await this.opener.showOf(host, [terminalId]);
   }

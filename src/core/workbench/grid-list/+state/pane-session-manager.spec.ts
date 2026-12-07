@@ -343,7 +343,7 @@ describe("PaneSessionManager", () => {
 
       // The terminal stays: features must not hear that it went.
       expect(closed).toEqual([{ terminalId: "t2", removed: false }]);
-      expect(waitingPanes.showGone).toHaveBeenCalledWith(remotePane, expect.any(Function));
+      expect(waitingPanes.showGone).toHaveBeenCalledWith(remotePane);
       expect(waitingPanes.mount).toHaveBeenLastCalledWith("t2", mountPoint);
       expect(opened).toHaveLength(1);
     });

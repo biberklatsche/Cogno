@@ -39,16 +39,40 @@ export type PairingCheck = {
   answer(same: boolean): void;
 };
 
+/** Another machine asks to pair with this one: what the user is asked. */
+export type PairingRequest = {
+  /** The same for both questions of one pairing. */
+  readonly id: number;
+  /** What the other machine is called: as it calls itself. */
+  readonly name: string;
+  /**
+   * The number both machines show. None for the first question: whether the
+   * pairing goes on at all - no number is made before.
+   */
+  readonly check?: string;
+  /** Whether it goes on, then whether the other machine shows the same number. */
+  answer(confirmed: boolean): void;
+};
+
 /**
  * Pairing this machine with others (ARCHITECTURE.md 2.7.3): opening pairing,
- * so two machines of one network see each other, and asking one to pair -
- * one seen nearby, or one in another network by its invitation. The paired machines themselves are remotes (`RemoteShellsPort`).
+ * so two machines of one network see each other, asking one to pair - one
+ * seen nearby, or one in another network by its invitation - and being asked
+ * by one. The paired machines themselves are remotes (`RemoteShellsPort`).
  * Failures reject with a `HostError` whose code says why (`pairingDeclined`, `pairingBusy`,
  * `pairingUnreachable`, `pairingOff`) and whose message is for the user.
  */
 export abstract class PairingPort {
   /** What there is to see of pairing; the current state first. */
   abstract readonly state$: Observable<PairingState>;
+
+  /**
+   * What other machines ask this one, as they ask: first whether the pairing
+   * goes on, then, under the same id, whether the number is the same.
+   */
+  abstract readonly requests$: Observable<PairingRequest>;
+  /** The request `id` is over: answered, given up there or timed out. */
+  abstract readonly requestEnded$: Observable<number>;
 
   /**
    * The Remote feature is on: this machine is reachable for the machines it

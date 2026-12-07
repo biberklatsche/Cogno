@@ -423,7 +423,6 @@ describe("SessionHost lifecycle (ARCHITECTURE.md 2.3)", () => {
     expect(host.runtime).toEqual({
       status: "failed",
       reason: "The connection is gone",
-      code: "connectionLost",
     });
   });
 

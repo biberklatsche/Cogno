@@ -1,6 +1,11 @@
 import { DestroyRef, Injectable } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { PairingCheck, PairingPort, PairingState } from "@cogno/core/api/pairing-port";
+import {
+  PairingCheck,
+  PairingPort,
+  PairingRequest,
+  PairingState,
+} from "@cogno/core/api/pairing-port";
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
 import { Config } from "@cogno/core/infrastructure/config/models/config";
 import { NO_RELAY } from "@cogno/core/infrastructure/config/models/remote-config";
@@ -12,6 +17,7 @@ import {
   filter,
   map,
   Observable,
+  Subject,
   skip,
 } from "rxjs";
 
@@ -41,8 +47,12 @@ export class PairingService extends PairingPort {
   private readonly enabled = new BehaviorSubject(false);
   /** The newest question; an answer to an older one is no news. */
   private reads = 0;
+  private readonly requests = new Subject<PairingRequest>();
+  private readonly requestEnded = new Subject<number>();
 
   readonly state$: Observable<PairingState>;
+  readonly requests$: Observable<PairingRequest> = this.requests.asObservable();
+  readonly requestEnded$: Observable<number> = this.requestEnded.asObservable();
   /** Whether the app was told the Remote feature is on: paired machines can be connected to. */
   readonly enabled$: Observable<boolean> = this.enabled.asObservable();
   /** The paired machines; none until they are known. */
@@ -59,9 +69,16 @@ export class PairingService extends PairingPort {
       this.enableFailure,
     ]).pipe(map(([read, enableFailure]) => toState(read, enableFailure)));
     this.machines$ = this.read.pipe(map(machinesOf));
-    void pairing
-      .onChanged(() => void this.readState())
-      .then((unlisten) => destroyRef.onDestroy(unlisten));
+    const asked = (id: number, name: string, check?: string) =>
+      this.requests.next({ id, name, check, answer: (confirmed) => this.answer(id, confirmed) });
+    for (const listening of [
+      pairing.onChanged(() => void this.readState()),
+      pairing.onAsked(({ id, name }) => asked(id, name)),
+      pairing.onRequest(({ id, name, check }) => asked(id, name, check)),
+      pairing.onRequestEnded((id) => this.requestEnded.next(id)),
+    ]) {
+      void listening.then((unlisten) => destroyRef.onDestroy(unlisten));
+    }
     void this.readState();
     // Another relay: the app starts the endpoint again with it, once,
     // however many windows ask.
@@ -108,10 +125,16 @@ export class PairingService extends PairingPort {
       onCheck({
         check: request.check,
         name: request.name,
-        answer: (same) => void this.pairing.answer(request.id, same),
+        answer: (same) => this.answer(request.id, same),
       }),
     );
     return paired.name;
+  }
+
+  private answer(id: number, confirmed: boolean): void {
+    // Over already (given up there, timed out): nobody waits for the answer,
+    // and that it ended is told by itself.
+    void this.pairing.answer(id, confirmed).catch(() => undefined);
   }
 
   private async readState(): Promise<void> {

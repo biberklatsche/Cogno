@@ -108,6 +108,9 @@ pub trait PairingEvents: Send + Sync + 'static {
     fn request(&self, request: PairRequest);
     /// The request is over: answered, given up or timed out.
     fn request_ended(&self, id: u64);
+    /// The machine `id` is paired no more, by either side: the app hangs up
+    /// on it.
+    fn unpaired(&self, id: &str);
     /// What `Pairing::view` shows changed.
     fn changed(&self);
 }
@@ -771,10 +774,14 @@ impl Pairing {
         match handshake::receive(connection).await {
             Ok(Some(Incoming::Pair(asking))) => self.asked_to_pair(asking).await,
             Ok(Some(Incoming::Unpair(answering))) => {
-                self.forget(answering.peer);
+                let forgotten = self.forget(answering.peer);
                 let _ = answering.reply(&Message::Done).await;
                 // The last one: nobody is to reach this machine any more.
-                self.rest();
+                // Only a machine that was paired brings that about: anyone
+                // may say so, and `rest` holds up the conversations after it.
+                if forgotten {
+                    self.rest();
+                }
             }
             Ok(None) | Err(_) => {}
         }
@@ -866,23 +873,29 @@ impl Pairing {
         paired.is_ok_and(|paired| paired.iter().any(|m| m.endpoint_id == peer))
     }
 
-    /// The machine `peer` removed the pairing: so does this one.
-    fn forget(&self, peer: EndpointId) {
+    /// The machine `peer` removed the pairing: so does this one. Whether it
+    /// was paired.
+    fn forget(&self, peer: EndpointId) -> bool {
         let forgotten = self.0.store.change(|paired| {
             let before = paired.len();
             paired.retain(|machine| machine.endpoint_id != peer);
             paired.len() != before
         });
         // Anyone may say so: one that was not paired has nothing to cut off.
-        if matches!(forgotten, Ok(true)) {
+        let forgotten = matches!(forgotten, Ok(true));
+        if forgotten {
             self.cut_off(peer);
             self.0.events.changed();
         }
+        forgotten
     }
 
     /// The machine `peer` is paired no more: closes its connections that the
-    /// host serves, and ends the shells it started here.
+    /// host serves, ends the shells it started here, and has the app hang up
+    /// on it. From then on nothing of it is heard, whoever removed the
+    /// pairing.
     fn cut_off(&self, peer: EndpointId) {
+        self.0.events.unpaired(&peer.to_string());
         for connection in lock(&self.0.passed).iter() {
             if connection.remote_id() == peer {
                 connection.close(refusal::NOT_PAIRED.into(), b"cut off");
@@ -918,6 +931,7 @@ mod tests {
         asked: Mutex<Vec<AskedRequest>>,
         requests: Mutex<Vec<PairRequest>>,
         ended: Mutex<Vec<u64>>,
+        unpaired: Mutex<Vec<String>>,
     }
 
     impl PairingEvents for Told {
@@ -929,6 +943,9 @@ mod tests {
         }
         fn request_ended(&self, id: u64) {
             lock(&self.ended).push(id);
+        }
+        fn unpaired(&self, id: &str) {
+            lock(&self.unpaired).push(id.to_string());
         }
         fn changed(&self) {}
     }
@@ -1477,9 +1494,23 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn unpairing_removes_the_pairing_on_both_machines() {
-        let (office, laptop, office_id) = paired_pair().await;
+        let (office, office_told) = machine().await;
+        let (laptop, laptop_told) = machine().await;
+        let office_id = asked_to_pair(&office, &office_told, &laptop, true)
+            .await
+            .unwrap()
+            .endpoint_id
+            .to_string();
+        let laptop_id = laptop.endpoint().unwrap().id().to_string();
 
         let heard = laptop.remove(&office_id).await.unwrap();
+
+        // Each hangs up on the other, whoever removed the pairing.
+        assert_eq!(
+            lock(&laptop_told.unpaired).as_slice(),
+            std::slice::from_ref(&office_id)
+        );
+        assert_eq!(*lock(&office_told.unpaired), [laptop_id]);
 
         assert!(heard);
         assert!(laptop.view().unwrap().machines.is_empty());

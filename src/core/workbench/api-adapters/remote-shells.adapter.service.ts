@@ -145,16 +145,16 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
   async removeHost(host: string): Promise<boolean> {
     // The panes of its shells close here; those of that
     // machine run on there, those opened from here end.
-    await this.remoteHosts.disconnect(host);
+    await this.hosts.disconnect(host);
     return this.pairing.remove(host);
   }
 
   async connect(host: string): Promise<void> {
-    await this.remoteHosts.connect(host);
+    await this.hosts.connect(host);
   }
 
   disconnect(host: string): Promise<void> {
-    return this.remoteHosts.disconnect(host);
+    return this.hosts.disconnect(host);
   }
 
   show(host: string, terminalIds: readonly TerminalId[]): Promise<void> {

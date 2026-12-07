@@ -1,7 +1,6 @@
 //! The host: answers what its clients ask (`protocol::Request`) and tells
 //! them what happens (`protocol::Event`).
 
-use std::collections::HashMap;
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -121,8 +120,6 @@ pub struct Host {
     relay: Relay,
     /// What the app of this machine lets paired ones start.
     offer: Mutex<Option<Offer>>,
-    /// The connected clients on paired machines: they hear what is offered.
-    machines: Mutex<HashMap<ClientId, Arc<dyn EventSink>>>,
     followers: Followers,
     /// The Cogno home the host belongs to.
     home: PathBuf,
@@ -140,7 +137,6 @@ impl Host {
             sessions: Sessions::default(),
             relay: Relay::default(),
             offer: Mutex::new(None),
-            machines: Mutex::default(),
             followers: Followers::default(),
             home,
             endpoint,
@@ -433,20 +429,21 @@ impl Host {
 
     /// `client` is connected: what others have for it can reach it.
     pub fn client_came(&self, client: &Client) {
-        if let Some(machine) = client.machine() {
-            self.sessions.machine_came(machine);
-            // Under the offer's lock: a change that crosses this is told after.
-            let offer = lock(&self.offer);
-            lock(&self.machines).insert(client.id, client.sink.clone());
-            client.sink.event(offered(offer.as_ref()));
-        }
+        let Some(machine) = client.machine() else {
+            self.relay.came(client);
+            return;
+        };
+        self.sessions.machine_came(machine);
+        // Under the offer's lock: a change that crosses this is told after.
+        let offer = lock(&self.offer);
         self.relay.came(client);
+        client.sink.event(offered(offer.as_ref()));
     }
 
     /// Tells every paired machine what is offered now.
     fn tell_offer(&self) {
         let offer = lock(&self.offer);
-        for machine in lock(&self.machines).values() {
+        for machine in self.relay.on_other_machines() {
             machine.event(offered(offer.as_ref()));
         }
     }
@@ -455,7 +452,6 @@ impl Host {
     /// the ones it borrowed go back to their windows.
     pub fn client_gone(&self, client: ClientId) {
         self.relay.gone(client);
-        lock(&self.machines).remove(&client);
         let withdrawn = lock(&self.offer).take_if(|offer| offer.by == client);
         if withdrawn.is_some() {
             self.tell_offer();

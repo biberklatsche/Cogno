@@ -36,7 +36,7 @@ export type PairingStateContract = {
 };
 
 /** Another machine asks to pair: this machine's user says whether it goes on. */
-export type PairingAskedContract = {
+type PairingAskedContract = {
   /** The request it goes on as has the same. */
   id: number;
   /** What the other machine is called: as it calls itself. */
@@ -44,7 +44,7 @@ export type PairingAskedContract = {
 };
 
 /** A pairing waits for this machine's user: both machines show `check`. */
-export type PairingRequestContract = {
+type PairingRequestContract = {
   id: number;
   /** What the other machine is called: as it calls itself. */
   name: string;
