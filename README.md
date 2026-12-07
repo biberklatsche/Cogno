@@ -168,8 +168,12 @@ pnpm lint          # run code, architecture and fallow linting
 pnpm typecheck     # run the TypeScript compiler without emitting files
 pnpm test          # run the automated test suite
 pnpm build         # build the web application for production
-pnpm build:desktop # build the desktop application bundle
+pnpm build:desktop # build the installers for this platform into release-artifacts/local
 ```
+
+`pnpm build:desktop` needs no signing key. When it is done, it prints the full path of each
+installer it built (`.dmg` on macOS, `.msi`/`.exe` on Windows, `.deb`/`.rpm`/`.AppImage` on
+Linux).
 
 Every build writes `src/assets/third-party-licenses.txt`, the licenses of the crates and npm
 packages Cogno ships; **About Cogno** shows it.

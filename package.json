@@ -23,7 +23,7 @@
     "verify:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path src-tauri/Cargo.toml",
     "build:dev": "pnpm lint && pnpm generate:licenses && ng build --configuration development",
     "build": "pnpm lint && pnpm generate:licenses && ng build --configuration production",
-    "build:desktop": "pnpm exec tauri build --config src-tauri/tauri.conf.json",
+    "build:desktop": "node ./scripts/build-desktop.mjs",
     "release:build": "node ./scripts/release-build.mjs",
     "release:build:test": "node ./scripts/release-build.mjs --test --allow-dirty",
     "release:test": "node ./scripts/release-build.mjs --test",
