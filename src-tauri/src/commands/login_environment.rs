@@ -69,6 +69,90 @@ fn detect_login_environment() -> LoginEnvironment {
     }
 }
 
+/// The PATH a shell started now would get, read afresh, so a program
+/// installed after Cogno started is found. Unix asks the login shell again;
+/// on Windows the process keeps the PATH it started with, so the machine's
+/// and the user's PATH are read from the registry, where installers put them.
+#[cfg(unix)]
+pub fn current_path() -> Option<String> {
+    detect_login_path().or_else(|| std::env::var("PATH").ok())
+}
+
+#[cfg(windows)]
+pub fn current_path() -> Option<String> {
+    use winapi::um::winreg::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+    // The order Windows builds a new process's PATH in: the machine's, then the user's.
+    let parts: Vec<String> = [
+        registry_string(
+            HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+            "Path",
+        ),
+        registry_string(HKEY_CURRENT_USER, "Environment", "Path"),
+        std::env::var("PATH").ok(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|part| !part.trim().is_empty())
+    .collect();
+    (!parts.is_empty()).then(|| parts.join(";"))
+}
+
+/// A string value of the registry, with `%VARIABLES%` expanded.
+#[cfg(windows)]
+fn registry_string(root: winapi::shared::minwindef::HKEY, key: &str, name: &str) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use winapi::shared::minwindef::DWORD;
+    use winapi::shared::winerror::ERROR_SUCCESS;
+    use winapi::um::winreg::{RegGetValueW, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ};
+
+    let wide = |text: &str| -> Vec<u16> {
+        std::ffi::OsStr::new(text)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    };
+    let (key, name) = (wide(key), wide(name));
+    // Asking for REG_SZ lets RegGetValueW expand a REG_EXPAND_SZ.
+    let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
+    let mut size: DWORD = 0;
+    let status = unsafe {
+        RegGetValueW(
+            root,
+            key.as_ptr(),
+            name.as_ptr(),
+            flags,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut size,
+        )
+    };
+    if status != ERROR_SUCCESS as i32 || size == 0 {
+        return None;
+    }
+    let mut buffer = vec![0u16; (size as usize).div_ceil(2)];
+    let status = unsafe {
+        RegGetValueW(
+            root,
+            key.as_ptr(),
+            name.as_ptr(),
+            flags,
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if status != ERROR_SUCCESS as i32 {
+        return None;
+    }
+    let length = buffer
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(buffer.len());
+    Some(String::from_utf16_lossy(&buffer[..length]))
+}
+
 #[cfg(unix)]
 const PATH_MARKER_BEGIN: &str = "COGNO_LOGIN_PATH_BEGIN>";
 #[cfg(unix)]

@@ -47,6 +47,7 @@ export const ANTIGRAVITY_CONFIG = {
   configFileName: "hooks.json",
   hookName: "cogno-status",
   /** Antigravity is an IDE; its hooks carry the terminal, so no process is matched. */
+  cli: { names: ["agy"], installUrl: "https://antigravity.google/docs/cli" },
   processNames: [],
   // PreToolUse is intentionally not hooked: its "decision" output would override Antigravity's
   // own permission flow, which is a side effect a status reporter must not introduce.

@@ -29,6 +29,7 @@ import { interpretGeminiHook } from "./gemini-hook.interpreter";
 export class GeminiProvider implements ICodingAgentProvider {
   readonly id = GEMINI_CONFIG.id;
   readonly name = GEMINI_CONFIG.name;
+  readonly cli = GEMINI_CONFIG.cli;
   readonly processNames = GEMINI_CONFIG.processNames;
   readonly events$: Observable<AgentSessionEvent>;
 
@@ -45,7 +46,7 @@ export class GeminiProvider implements ICodingAgentProvider {
     });
   }
 
-  async isAgentInstalled(): Promise<boolean> {
+  async hasConfig(): Promise<boolean> {
     return this.configFile.exists(await this.configDir());
   }
 

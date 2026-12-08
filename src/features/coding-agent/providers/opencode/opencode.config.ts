@@ -45,6 +45,7 @@ export const OPENCODE_CONFIG = {
   pluginFileName: "index.js",
   /** The single-file plugin an earlier Cogno wrote; OpenCode 2 ignores it, Cogno clears it. */
   legacyPluginFileName: "cogno-status.js",
+  cli: { names: ["opencode"], installUrl: "https://opencode.ai/docs/" },
   processNames: ["opencode", "opencode.exe"],
   hookEvents: [
     ...SUBSCRIBED_EVENTS,

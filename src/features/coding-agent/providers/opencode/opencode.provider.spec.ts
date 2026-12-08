@@ -54,9 +54,9 @@ describe("OpenCodeProvider", () => {
   });
 
   it("is installed when OpenCode's config directory exists", async () => {
-    expect(await provider.isAgentInstalled()).toBe(true);
+    expect(await provider.hasConfig()).toBe(true);
     dirs.delete("/home/.config/opencode");
-    expect(await provider.isAgentInstalled()).toBe(false);
+    expect(await provider.hasConfig()).toBe(false);
   });
 
   it("writes the plugin folder with the endpoint file baked in, and leaves other plugins alone", async () => {

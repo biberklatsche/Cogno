@@ -23,6 +23,7 @@ import { interpretOpenCodeEvent, openCodeSession } from "./opencode-event.interp
 export class OpenCodeProvider implements ICodingAgentProvider {
   readonly id = OPENCODE_CONFIG.id;
   readonly name = OPENCODE_CONFIG.name;
+  readonly cli = OPENCODE_CONFIG.cli;
   readonly processNames = OPENCODE_CONFIG.processNames;
   readonly events$: Observable<AgentSessionEvent>;
 
@@ -38,7 +39,7 @@ export class OpenCodeProvider implements ICodingAgentProvider {
     });
   }
 
-  async isAgentInstalled(): Promise<boolean> {
+  async hasConfig(): Promise<boolean> {
     return this.configFile.exists(await this.configDir());
   }
 

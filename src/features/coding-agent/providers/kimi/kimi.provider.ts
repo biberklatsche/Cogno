@@ -25,6 +25,7 @@ import { KIMI_CONFIG, KimiConfig } from "./kimi.config";
 export class KimiProvider implements ICodingAgentProvider {
   readonly id = KIMI_CONFIG.id;
   readonly name = KIMI_CONFIG.name;
+  readonly cli = KIMI_CONFIG.cli;
   readonly processNames = KIMI_CONFIG.processNames;
   readonly events$: Observable<AgentSessionEvent>;
 
@@ -40,7 +41,7 @@ export class KimiProvider implements ICodingAgentProvider {
     });
   }
 
-  async isAgentInstalled(): Promise<boolean> {
+  async hasConfig(): Promise<boolean> {
     return this.configFile.exists(await this.configDir());
   }
 

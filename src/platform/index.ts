@@ -6,6 +6,7 @@ export * from "./cogno-message";
 export * from "./command-runner";
 export * from "./database";
 export * from "./default-config";
+export * from "./executables";
 export * from "./folder-picker";
 export * from "./fs";
 export * from "./http-server";

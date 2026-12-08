@@ -36,6 +36,7 @@ import {
 export class ClaudeCodeProvider implements ICodingAgentProvider {
   readonly id = CLAUDE_CODE_CONFIG.id;
   readonly name = CLAUDE_CODE_CONFIG.name;
+  readonly cli = CLAUDE_CODE_CONFIG.cli;
   readonly processNames = CLAUDE_CODE_CONFIG.processNames;
   readonly events$: Observable<AgentSessionEvent>;
 
@@ -51,7 +52,7 @@ export class ClaudeCodeProvider implements ICodingAgentProvider {
     });
   }
 
-  async isAgentInstalled(): Promise<boolean> {
+  async hasConfig(): Promise<boolean> {
     return this.configFile.exists(await this.configDir());
   }
 

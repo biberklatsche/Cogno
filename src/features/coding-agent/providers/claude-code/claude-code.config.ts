@@ -30,6 +30,7 @@ export const CLAUDE_CODE_CONFIG = {
   configSubDir: ".claude",
   configFileName: "settings.json",
   /** Its hooks run inside the agent in its terminal and always name it: nothing to look for. */
+  cli: { names: ["claude"], installUrl: "https://code.claude.com/docs/en/setup" },
   processNames: [],
   hookEvents: [
     { eventName: CLAUDE_STYLE_HOOK_EVENT.userPromptSubmit, status: "working" as AgentStatus },

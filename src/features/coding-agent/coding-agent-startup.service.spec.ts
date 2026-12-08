@@ -1,4 +1,5 @@
 import type { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
+import type { Executables } from "@cogno/platform/executables";
 import type { ConfirmDialogData, DialogConfig, DialogService } from "@cogno/shared/ui";
 import { EMPTY } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,14 +11,17 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function providerDouble(
   id: string,
-  options: { installed?: boolean; hook?: boolean | "outdated" } = {},
+  options: { config?: boolean; cli?: boolean; hook?: boolean | "outdated" } = {},
 ) {
   let hook: HookState =
     options.hook === "outdated" ? "outdated" : options.hook ? "current" : "missing";
   return {
     id,
     name: id.toUpperCase(),
-    isAgentInstalled: vi.fn(async () => options.installed ?? true),
+    cli: { names: [`${id}-cli`], installUrl: `https://${id}.example/install` },
+    /** Whether the double's CLI is in the PATH the scan looks in. */
+    onPath: options.cli ?? true,
+    hasConfig: vi.fn(async () => options.config ?? true),
     hookState: vi.fn(async () => hook),
     installHook: vi.fn(async () => {
       hook = "current";
@@ -47,11 +51,18 @@ describe("CodingAgentStartupService", () => {
     (open.mock.calls[call][1] as DialogConfig<ConfirmDialogData>).data?.message;
 
   /** The service as the feature turning on leaves it: constructed, first scan running. */
-  function start(providers: ReadonlyArray<ReturnType<typeof providerDouble>>) {
+  function start(
+    providers: ReadonlyArray<ReturnType<typeof providerDouble>>,
+    find: Executables["find"] = async () =>
+      Object.fromEntries(
+        providers.filter((p) => p.onPath).map((p) => [p.cli.names[0], `/bin/${p.cli.names[0]}`]),
+      ),
+  ) {
     const service = new CodingAgentStartupService(
       { providers } as unknown as CodingAgentProviderRegistry,
       { open } as unknown as DialogService,
       { dispatch } as unknown as NotificationCenterPort,
+      { find } as unknown as Executables,
     );
     void service.rescan();
     return service;
@@ -65,7 +76,7 @@ describe("CodingAgentStartupService", () => {
       const service = start([
         providerDouble("claude", { hook: true }),
         providerDouble("codex", { hook: false }),
-        providerDouble("gemini", { installed: false }),
+        providerDouble("gemini", { config: false, cli: false }),
       ]);
       await settle();
 
@@ -75,6 +86,34 @@ describe("CodingAgentStartupService", () => {
       ]);
       expect(hookOf(service, "claude")).toBe(true);
       expect(hookOf(service, "codex")).toBe(false);
+    });
+
+    it("tells an agent whose CLI is missing apart, and does not offer it the hook", async () => {
+      answer = true;
+      const codex = providerDouble("codex", { cli: false });
+      const service = start([codex]);
+      await settle();
+
+      expect(service.installedProviders()).toEqual([
+        expect.objectContaining({ hasCli: false, hasHook: false }),
+      ]);
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("lists an agent whose CLI is there before it made its config folder", async () => {
+      const service = start([providerDouble("kimi", { config: false })]);
+      await settle();
+
+      expect(service.installedProviders()).toEqual([expect.objectContaining({ hasCli: true })]);
+    });
+
+    it("when the lookup fails, nobody is told their CLI is missing", async () => {
+      const service = start([providerDouble("claude", { hook: true })], async () => {
+        throw new Error("no login shell");
+      });
+      await settle();
+
+      expect(service.installedProviders()).toEqual([expect.objectContaining({ hasCli: true })]);
     });
   });
 
@@ -194,8 +233,9 @@ describe("CodingAgentStartupService", () => {
 
   it("scans again when asked while a scan runs, so a hook installed meanwhile shows", async () => {
     let answerFirstScan!: () => void;
-    const claude = providerDouble("claude", { hook: true });
-    claude.isAgentInstalled.mockImplementationOnce(
+    // Without its CLI the scan asks for the config folder, and is held there.
+    const claude = providerDouble("claude", { hook: true, cli: false });
+    claude.hasConfig.mockImplementationOnce(
       () =>
         new Promise<boolean>((resolve) => {
           answerFirstScan = () => resolve(true);
@@ -204,10 +244,11 @@ describe("CodingAgentStartupService", () => {
     const service = start([claude]);
 
     void service.rescan();
+    await settle(); // past the PATH lookup, held at the config folder
     answerFirstScan();
     await settle();
 
-    expect(claude.isAgentInstalled).toHaveBeenCalledTimes(2);
+    expect(claude.hasConfig).toHaveBeenCalledTimes(2);
   });
 
   describe("from the panel", () => {

@@ -2,6 +2,7 @@ import type { DestroyRef } from "@angular/core";
 import { signal } from "@angular/core";
 import type { SessionApi } from "@cogno/core/api/session-api";
 import type { TerminalNavigator } from "@cogno/core/api/terminal-navigator-port";
+import type { Opener } from "@cogno/platform/opener";
 import { of } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CodingAgentStartupService } from "./coding-agent-startup.service";
@@ -55,6 +56,7 @@ describe("CodingAgentsSideComponent", () => {
       } as unknown as CodingAgentStartupService,
       { activeAgents } as unknown as CodingAgentStatusService,
       { navigateToTerminal } as unknown as TerminalNavigator,
+      {} as unknown as Opener,
       { boundSession$: of({ status: "unbound" }) } as unknown as SessionApi,
       { onDestroy: () => () => {} } as unknown as DestroyRef,
     );

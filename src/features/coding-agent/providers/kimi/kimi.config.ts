@@ -18,6 +18,7 @@ export const KIMI_CONFIG = {
   configSubDir: ".kimi",
   configFileName: "config.toml",
   /** Its hooks run inside the agent in its terminal and always name it: nothing to look for. */
+  cli: { names: ["kimi"], installUrl: "https://github.com/MoonshotAI/kimi-code" },
   processNames: [],
   hookEvents: [
     { eventName: CLAUDE_STYLE_HOOK_EVENT.sessionStart, status: "ready" as AgentStatus },
