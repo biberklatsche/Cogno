@@ -425,7 +425,7 @@ export class RemoteSideComponent {
 
   private async remove(host: RemoteHost): Promise<void> {
     const dialog = this.dialogs.open<ConfirmDialogData, boolean>(ConfirmDialogComponent, {
-      title: "Machines",
+      title: "Remote Machines",
       data: {
         message: `Remove ${host.name}? To reach it again, the two machines have to be paired anew.`,
         confirmLabel: "Remove",

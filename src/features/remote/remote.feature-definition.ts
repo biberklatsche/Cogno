@@ -8,7 +8,7 @@ const remoteFeatureId = "remote";
 
 const remoteSideMenuFeatureDefinition = {
   id: remoteFeatureId,
-  title: "Machines",
+  title: "Remote Machines",
   icon: "mdiConnection",
   order: 90,
   actionName: "open_remote",

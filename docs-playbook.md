@@ -339,9 +339,9 @@ progress with `printf` examples; the clipboard and why reading asks first, that
 pasting is not affected; images (off by default, the storage limit). Settings: `clipboard.*`, `terminal.images.*`,
 `notification.source.terminal.osc9.enabled`, `terminal.progress_bar.*`.
 
-### Page 14 — Machines
+### Page 14 — Remote Machines
 
-**Write to:** `../meetcogno/src/content/docs/machines.md`
+**Write to:** `../meetcogno/src/content/docs/remote-machines.md`
 
 **Sources:**
 - `ARCHITECTURE.md` section 2.7 — pairing, connecting, borrowing, who ends a shell
@@ -363,7 +363,7 @@ a tab of another machine and what does not; coding agents of other machines
 the app prints them. Say that only own machines are paired: a paired machine
 can type into the shells. Settings: `remote.*`, `feature.remote.mode`,
 `feature.coding_agents.share`. Action: `open_remote`. The panel is called
-**Machines**; the settings and the action keep `remote` in their names.
+**Remote Machines**; the settings and the action keep `remote` in their names.
 
 ---
 
@@ -374,7 +374,7 @@ Cogno, not alphabetically.
 
 ```text
 Getting started
-Features        Coding Agents · Workspaces · Tabs & Stacks · Machines
+Features        Coding Agents · Workspaces · Tabs & Stacks · Remote Machines
                 · Autocomplete & History · Command Palette · Search · Notifications
                 · Git · Process Info
 Configuration   Overview · Shell profiles · Prompt · Keybindings · All settings · All actions
