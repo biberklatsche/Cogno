@@ -255,14 +255,14 @@ describe("CodingAgentStartupService", () => {
     let releaseFirstLookup!: () => void;
     let installed = false;
     const claude = providerDouble("claude", { hook: true });
-    const find = vi.fn(async () => {
+    const find = vi.fn<Executables["find"]>(async () => {
       const found = installed;
       if (find.mock.calls.length === 1) {
         await new Promise<void>((resolve) => {
           releaseFirstLookup = resolve;
         });
       }
-      return found ? { "claude-cli": "/bin/claude-cli" } : {};
+      return found ? { "claude-cli": "/bin/claude-cli" } : ({} as Record<string, string>);
     });
     const service = start([claude], find);
 
