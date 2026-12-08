@@ -39,16 +39,6 @@ type RowAction = "copy" | "edit" | "delete";
         <span class="shown" [class.elsewhere]="elsewhere()">{{ where }}</span>
       }
     </button>
-    @if (canBring()) {
-      <button
-        type="button"
-        class="button icon-button"
-        [appTooltip]="bringTooltip()"
-        (click)="show()"
-      >
-        <app-icon name="mdiArrowBottomLeft"></app-icon>
-      </button>
-    }
     @if (canEnd()) {
       <!-- Ends the shell and what runs in it; asks once more. -->
       <app-copy-edit-delete
@@ -57,6 +47,16 @@ type RowAction = "copy" | "edit" | "delete";
         deleteTooltip="End the shell"
         (onEvent)="onAction($event)"
       ></app-copy-edit-delete>
+    }
+    @if (canBring()) {
+      <button
+        type="button"
+        class="button icon-button bring"
+        [appTooltip]="bringTooltip()"
+        (click)="show()"
+      >
+        <app-icon name="mdiArrowBottomLeft"></app-icon>
+      </button>
     }
   `,
   styles: `
@@ -133,6 +133,11 @@ type RowAction = "copy" | "edit" | "delete";
     .row-action {
       flex: none;
       visibility: hidden;
+    }
+
+    /* Last in every line and never squeezed, so the arrows stand in one column. */
+    .bring {
+      flex: none;
     }
 
     :host(:hover) > .row-action,
