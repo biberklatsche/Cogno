@@ -27,8 +27,8 @@ type HookDecision = "declined" | "removed";
 export class CodingAgentStartupService {
   private readonly _installedProviders = signal<ReadonlyArray<InstalledProviderEntry>>([]);
   private readonly _isScanning = signal(false);
-  /** A scan was asked for while one ran; it runs once that one is done. */
-  private rescanRequested = false;
+  /** A scan asked for while one ran; it runs once that one is done, looking for CLIs if any request did. */
+  private requestedRescan: { lookForClis: boolean } | undefined;
   /**
    * Providers whose problem was already reported. Said once, not on every scan,
    * until the provider scans cleanly again.
@@ -51,13 +51,37 @@ export class CodingAgentStartupService {
   /** Scans the agents; `lookForClis` false reuses the last lookup (it starts a login shell on macOS and Linux). */
   async rescan(lookForClis = true): Promise<void> {
     if (this._isScanning()) {
-      this.rescanRequested = true;
+      this.requestedRescan = {
+        lookForClis: lookForClis || (this.requestedRescan?.lookForClis ?? false),
+      };
       return;
     }
     this._isScanning.set(true);
 
     if (lookForClis || !this.clis) this.clis = await this.findClis();
-    const clis = this.clis;
+    const installed = await this.scanAll(this.clis);
+    const needsHooks = installed.filter((entry) => entry.offerHook).map((entry) => entry.provider);
+
+    this._installedProviders.set(installed);
+    this._isScanning.set(false);
+
+    const requested = this.requestedRescan;
+    if (requested) {
+      // Something changed during the scan (a hook installed from the panel):
+      // this result may be stale, the next scan decides what to offer.
+      this.requestedRescan = undefined;
+      await this.rescan(requested.lookForClis);
+      return;
+    }
+    if (needsHooks.length > 0) {
+      await this.offerHookInstallation(needsHooks);
+    }
+  }
+
+  /** Every agent that is there, in the registry's order. */
+  private async scanAll(
+    clis: Readonly<Record<string, string>> | undefined,
+  ): Promise<ScannedProviderEntry[]> {
     const installed: ScannedProviderEntry[] = [];
     for (const provider of this.registry.providers) {
       // Unknown when the lookup itself failed: then nobody is told their CLI is missing.
@@ -65,21 +89,7 @@ export class CodingAgentStartupService {
       const entry = await this.scan(provider, hasCli);
       if (entry) installed.push(entry);
     }
-    const needsHooks = installed.filter((entry) => entry.offerHook).map((entry) => entry.provider);
-
-    this._installedProviders.set(installed);
-    this._isScanning.set(false);
-
-    if (this.rescanRequested) {
-      // Something changed during the scan (a hook installed from the panel):
-      // this result may be stale, the next scan decides what to offer.
-      this.rescanRequested = false;
-      await this.rescan(false);
-      return;
-    }
-    if (needsHooks.length > 0) {
-      await this.offerHookInstallation(needsHooks);
-    }
+    return installed;
   }
 
   /**

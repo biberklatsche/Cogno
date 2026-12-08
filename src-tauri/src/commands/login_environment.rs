@@ -1,4 +1,6 @@
-use std::sync::{Condvar, Mutex, Once};
+use std::sync::Once;
+#[cfg(unix)]
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 /// Environment values captured from the user's real login shell.
@@ -13,7 +15,9 @@ pub struct LoginEnvironment {
     pub path: Option<String>,
 }
 
+#[cfg(unix)]
 static LOGIN_ENVIRONMENT: Mutex<Option<LoginEnvironment>> = Mutex::new(None);
+#[cfg(unix)]
 static LOGIN_ENVIRONMENT_READY: Condvar = Condvar::new();
 static DETECTION_STARTED: Once = Once::new();
 
@@ -24,23 +28,39 @@ pub fn prefetch_login_environment() {
         std::thread::spawn(|| {
             // Cheap; warmed first so it never waits on the login shell.
             fallback_lang();
-            let environment = detect_login_environment();
-            log::info!(
-                target: "login_environment",
-                "login environment detected path_present={}",
-                environment.path.is_some()
-            );
-            remember(environment);
+            #[cfg(unix)]
+            {
+                let environment = LoginEnvironment {
+                    path: detect_login_path(),
+                };
+                log::info!(
+                    target: "login_environment",
+                    "login environment detected path_present={}",
+                    environment.path.is_some()
+                );
+                remember(environment);
+            }
         });
     });
 }
 
+#[cfg(unix)]
 fn remember(environment: LoginEnvironment) {
     let mut slot = LOGIN_ENVIRONMENT
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     *slot = Some(environment);
     LOGIN_ENVIRONMENT_READY.notify_all();
+}
+
+/// The login environment captured last, if any, without waiting.
+#[cfg(unix)]
+fn remembered_path() -> Option<String> {
+    LOGIN_ENVIRONMENT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .and_then(|environment| environment.path.clone())
 }
 
 /// Returns the captured login environment, waiting at most `max_wait` for the
@@ -72,31 +92,24 @@ pub fn get_login_environment(_max_wait: Duration) -> LoginEnvironment {
     }
 }
 
-#[cfg(windows)]
-fn detect_login_environment() -> LoginEnvironment {
-    // Read for every spawn instead (get_login_environment); nothing to capture.
-    LoginEnvironment::default()
-}
-
-#[cfg(unix)]
-fn detect_login_environment() -> LoginEnvironment {
-    LoginEnvironment {
-        path: detect_login_path(),
-    }
-}
-
 /// The PATH a shell started now would get, read afresh, so a program
 /// installed after Cogno started is found. Unix asks the login shell again;
 /// on Windows the process keeps the PATH it started with, so the machine's
 /// and the user's PATH are read from the registry, where installers put them.
 #[cfg(unix)]
 pub fn current_path() -> Option<String> {
-    let path = detect_login_path();
-    if path.is_some() {
-        // What a new terminal gets from now on, too.
-        remember(LoginEnvironment { path: path.clone() });
+    match detect_login_path() {
+        Some(path) => {
+            // What a new terminal gets from now on, too.
+            remember(LoginEnvironment {
+                path: Some(path.clone()),
+            });
+            Some(path)
+        }
+        // A login shell that timed out this once: the PATH it gave before
+        // beats the bare one a GUI app is started with.
+        None => remembered_path().or_else(|| std::env::var("PATH").ok()),
     }
-    path.or_else(|| std::env::var("PATH").ok())
 }
 
 #[cfg(windows)]

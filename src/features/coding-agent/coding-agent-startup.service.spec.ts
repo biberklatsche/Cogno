@@ -251,6 +251,30 @@ describe("CodingAgentStartupService", () => {
     expect(claude.hasConfig).toHaveBeenCalledTimes(2);
   });
 
+  it("looks for the CLIs again when asked to while a scan runs, so a CLI installed meanwhile shows", async () => {
+    let releaseFirstLookup!: () => void;
+    let installed = false;
+    const claude = providerDouble("claude", { hook: true });
+    const find = vi.fn(async () => {
+      const found = installed;
+      if (find.mock.calls.length === 1) {
+        await new Promise<void>((resolve) => {
+          releaseFirstLookup = resolve;
+        });
+      }
+      return found ? { "claude-cli": "/bin/claude-cli" } : {};
+    });
+    const service = start([claude], find);
+
+    installed = true;
+    void service.rescan();
+    releaseFirstLookup();
+    await settle();
+
+    expect(find).toHaveBeenCalledTimes(2);
+    expect(service.installedProviders()).toEqual([expect.objectContaining({ hasCli: true })]);
+  });
+
   describe("from the panel", () => {
     it("removeHook removes it, rescans and is not offered again", async () => {
       answer = false;
