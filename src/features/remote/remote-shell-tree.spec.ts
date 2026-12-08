@@ -108,10 +108,16 @@ describe("hostNodes", () => {
     );
 
     expect(outline(nodes)).toEqual([
-      ["office", ["Site", "t3", "Cogno", ["build", ["t1", "t2"]], "t4"]],
+      [
+        "office",
+        [
+          ["Site", ["t3"]],
+          ["Cogno", [["build", ["t1", "t2"]], "t4"]],
+        ],
+      ],
     ]);
     // A click on the tab shows all of it.
-    expect(nodes[0]?.children[3]).toMatchObject({
+    expect(nodes[0]?.children[1]?.children[0]).toMatchObject({
       kind: "shells",
       host: "office",
       shells: [{ terminalId: "t1" }, { terminalId: "t2" }],
@@ -124,7 +130,7 @@ describe("hostNodes", () => {
       shell("t2"),
     );
 
-    expect(nodes[0]?.children.filter((node) => node.kind !== "shells")).toMatchObject([
+    expect(nodes[0]?.children).toMatchObject([
       { kind: "workspace", name: "Cogno", color: "blue" },
       { kind: "heading", name: "No workspace" },
     ]);
@@ -137,7 +143,15 @@ describe("hostNodes", () => {
       shell("t3", { workspace: named("Cogno", "b"), tab: titled("zsh", "z") }),
     );
 
-    expect(outline(nodes)).toEqual([["office", ["Cogno", "t1", "t2", "Cogno", "t3"]]]);
+    expect(outline(nodes)).toEqual([
+      [
+        "office",
+        [
+          ["Cogno", ["t1", "t2"]],
+          ["Cogno", ["t3"]],
+        ],
+      ],
+    ]);
   });
 
   it("calls a tab by its title, and a shell without a tab by its own", () => {
@@ -147,12 +161,14 @@ describe("hostNodes", () => {
       shell("t3"),
     );
 
-    expect(officeNode?.children.map((node) => ("name" in node ? node.name : node.kind))).toEqual([
-      "Cogno",
-      "editor",
-      "htop",
-      "No workspace",
-      "t3",
+    const names = (nodes: readonly RemoteTreeNode[]): unknown[] =>
+      nodes.map((node) => [
+        "name" in node ? node.name : node.kind,
+        ...(node.children.length > 0 ? [names(node.children)] : []),
+      ]);
+    expect(names(officeNode?.children ?? [])).toEqual([
+      ["Cogno", [["editor"], ["htop"]]],
+      ["No workspace", [["t3"]]],
     ]);
   });
 
@@ -164,15 +180,22 @@ describe("hostNodes", () => {
     );
 
     expect(outline(nodes)).toEqual([
-      ["office", ["Cogno", "t3", "Opened from here", "t2", "Opened from another machine", "t1"]],
+      [
+        "office",
+        [
+          ["Cogno", ["t3"]],
+          ["Opened from here", ["t2"]],
+          ["Opened from another machine", ["t1"]],
+        ],
+      ],
     ]);
   });
 
   it("shows what paired machines opened on this one", () => {
     const nodes = openedHereNodes([{ machine: "laptop", shells: [shell("t1")] }]);
 
-    expect(outline(nodes)).toEqual(["Opened by laptop", "t1"]);
-    expect(nodes[1]).toMatchObject({ kind: "shells", host: undefined });
+    expect(outline(nodes)).toEqual([["Opened by laptop", ["t1"]]]);
+    expect(nodes[0]?.children[0]).toMatchObject({ kind: "shells", host: undefined });
   });
 
   it("tells every line from every other, also the same names on two hosts", () => {

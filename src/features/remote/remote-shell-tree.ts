@@ -3,8 +3,8 @@ import { HostShells, RemoteHost, RemoteShell } from "@cogno/core/api/remote-shel
 import type { PanelFailure } from "./remote-panel.service";
 
 /**
- * A line of the panel's tree: a host, under it a line per workspace and
- * the tabs - with their shells under them, where there are several - or a
+ * A line of the panel's tree: a host, under it its workspaces, under each
+ * its tabs - with their shells under them, where there are several - or a
  * line that says why there is nothing to show yet.
  */
 export type RemoteTreeNode = {
@@ -108,41 +108,54 @@ function underConnectedHost(host: string, shells: HostShells | undefined): Remot
 function workspaceNodes(host: string, shells: readonly RemoteShell[]): RemoteTreeNode[] {
   const own = shells.filter(({ openedFrom }) => openedFrom === undefined);
   return [
-    ...grouped(own, (shell) => shell.workspace?.id).flatMap(([workspaceId, inWorkspace]) => [
-      workspaceNode(keyOf("workspace", host, workspaceId), inWorkspace[0]?.workspace),
-      ...grouped(inWorkspace, (shell) => shell.tab?.id).flatMap(([tabId, inTab]) =>
-        tabId === undefined
-          ? inTab.map((shell) => shellNode(host, shell))
-          : [tabNode(host, keyOf("tab", host, workspaceId, tabId), inTab)],
+    ...grouped(own, (shell) => shell.workspace?.id).map(([workspaceId, inWorkspace]) =>
+      workspaceNode(
+        keyOf("workspace", host, workspaceId),
+        inWorkspace[0]?.workspace,
+        grouped(inWorkspace, (shell) => shell.tab?.id).flatMap(([tabId, inTab]) =>
+          tabId === undefined
+            ? inTab.map((shell) => shellNode(host, shell))
+            : [tabNode(host, keyOf("tab", host, workspaceId, tabId), inTab)],
+        ),
       ),
-    ]),
+    ),
     ...OPENED_HEADINGS.flatMap(([from, name]) => {
       const opened = shells.filter(({ openedFrom }) => openedFrom === from);
       if (opened.length === 0) return [];
       return [
-        heading(keyOf("opened", host, from), name),
-        ...opened.map((shell) => shellNode(host, shell)),
+        heading(
+          keyOf("opened", host, from),
+          name,
+          opened.map((shell) => shellNode(host, shell)),
+        ),
       ];
     }),
   ];
 }
 
-/** The line of a workspace, or of the shells whose Cogno named none. */
-function workspaceNode(key: string, workspace: RemoteShell["workspace"]): RemoteTreeNode {
-  if (!workspace) return heading(key, UNNAMED_WORKSPACE);
-  return { kind: "workspace", key, name: workspace.name, color: workspace.color, children: [] };
+/** The line of a workspace, or of the shells whose Cogno named none, with what belongs to it. */
+function workspaceNode(
+  key: string,
+  workspace: RemoteShell["workspace"],
+  children: readonly RemoteTreeNode[],
+): RemoteTreeNode {
+  if (!workspace) return heading(key, UNNAMED_WORKSPACE, children);
+  return { kind: "workspace", key, name: workspace.name, color: workspace.color, children };
 }
 
-function heading(key: string, name: string): RemoteTreeNode {
-  return { kind: "heading", key, name, children: [] };
+function heading(key: string, name: string, children: readonly RemoteTreeNode[]): RemoteTreeNode {
+  return { kind: "heading", key, name, children };
 }
 
 /** What paired machines opened on this one, by machine. */
 export function openedHereNodes(opened: readonly OpenedHere[]): RemoteTreeNode[] {
-  return opened.flatMap(({ machine, shells }, index) => [
-    heading(keyOf("opened-by", machine, `${index}`), `Opened by ${machine}`),
-    ...shells.map((shell) => shellNode(undefined, shell)),
-  ]);
+  return opened.map(({ machine, shells }, index) =>
+    heading(
+      keyOf("opened-by", machine, `${index}`),
+      `Opened by ${machine}`,
+      shells.map((shell) => shellNode(undefined, shell)),
+    ),
+  );
 }
 
 /** A tab: one line, whose shells stand under it where there are several. */
