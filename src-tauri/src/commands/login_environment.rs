@@ -30,19 +30,25 @@ pub fn prefetch_login_environment() {
                 "login environment detected path_present={}",
                 environment.path.is_some()
             );
-            let mut slot = LOGIN_ENVIRONMENT
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            *slot = Some(environment);
-            LOGIN_ENVIRONMENT_READY.notify_all();
+            remember(environment);
         });
     });
+}
+
+fn remember(environment: LoginEnvironment) {
+    let mut slot = LOGIN_ENVIRONMENT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *slot = Some(environment);
+    LOGIN_ENVIRONMENT_READY.notify_all();
 }
 
 /// Returns the captured login environment, waiting at most `max_wait` for the
 /// background detection to finish. Falls back to an empty environment so a
 /// slow or hanging login shell can never block a terminal spawn for long;
-/// later spawns pick up the detected values once available.
+/// later spawns pick up the detected values once available. `current_path`
+/// detects it again, so a terminal opened after it sees what it found.
+#[cfg(unix)]
 pub fn get_login_environment(max_wait: Duration) -> LoginEnvironment {
     prefetch_login_environment();
 
@@ -55,10 +61,20 @@ pub fn get_login_environment(max_wait: Duration) -> LoginEnvironment {
     slot.clone().unwrap_or_default()
 }
 
+/// The PATH a terminal or run started now gets. Windows has no login shell to
+/// wait for, and a process keeps the PATH it started with: the registry is
+/// read afresh for each (two registry values), so a program installed after
+/// Cogno started runs in the next terminal.
+#[cfg(windows)]
+pub fn get_login_environment(_max_wait: Duration) -> LoginEnvironment {
+    LoginEnvironment {
+        path: current_path(),
+    }
+}
+
 #[cfg(windows)]
 fn detect_login_environment() -> LoginEnvironment {
-    // Windows GUI processes inherit the user's registry PATH; no login shell
-    // replay is needed there.
+    // Read for every spawn instead (get_login_environment); nothing to capture.
     LoginEnvironment::default()
 }
 
@@ -75,7 +91,12 @@ fn detect_login_environment() -> LoginEnvironment {
 /// and the user's PATH are read from the registry, where installers put them.
 #[cfg(unix)]
 pub fn current_path() -> Option<String> {
-    detect_login_path().or_else(|| std::env::var("PATH").ok())
+    let path = detect_login_path();
+    if path.is_some() {
+        // What a new terminal gets from now on, too.
+        remember(LoginEnvironment { path: path.clone() });
+    }
+    path.or_else(|| std::env::var("PATH").ok())
 }
 
 #[cfg(windows)]
