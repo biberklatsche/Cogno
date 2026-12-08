@@ -298,6 +298,9 @@ export class CodingAgentStatusService {
       state.subagentIds.clear();
       state.readyDeferred = false;
     }
+    // The agent knows best: a start or a stop that never arrived, or subagents
+    // a prompt made forget, are set right by what it says still runs.
+    if (hook.runningSubagents) state.subagentIds = new Set(hook.runningSubagents);
     const subagentsRunning = state.subagentIds.size > 0;
     if (hook.status === "ready" && subagentsRunning) state.readyDeferred = true;
 

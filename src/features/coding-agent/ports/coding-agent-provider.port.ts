@@ -25,6 +25,11 @@ export type AgentHookEvent =
       /** A session began or ended: nothing from before carries over. */
       readonly sessionBoundary: boolean;
       readonly details: HookDetails;
+      /**
+       * The subagents the agent itself says still run, by id, where its hook
+       * reports them. What was counted from their starts and stops gives way to it.
+       */
+      readonly runningSubagents?: ReadonlyArray<string>;
     }
   | {
       readonly kind: "subagent";

@@ -349,6 +349,43 @@ describe("CodingAgentStatusService", () => {
       expect(agent()?.status).toBe("working");
     });
 
+    it("stays working at a stop while the agent says a subagent still runs, though a prompt made forget it", () => {
+      ping("working", "UserPromptSubmit", { prompt: "Review the branch" });
+      ping("working", "SubagentStart", { agent_id: "a" });
+      // The user writes while the subagent runs: what was counted is forgotten.
+      ping("working", "UserPromptSubmit", { prompt: "And the tests?" });
+      ping("ready", "Stop", {
+        last_assistant_message: "Still reviewing.",
+        background_tasks: [
+          { id: "a", type: "subagent", status: "running" },
+          { id: "dev-server", type: "shell", status: "running" },
+        ],
+      });
+      vi.advanceTimersByTime(GRACE_MS);
+
+      expect(agent()?.status).toBe("working");
+      expect(agent()?.subagentCount).toBe(1);
+
+      ping("ready", "SubagentStop", { agent_id: "a" });
+      ping("ready", "Stop", {
+        last_assistant_message: "Reviewed.",
+        background_tasks: [{ id: "dev-server", type: "shell", status: "running" }],
+      });
+      vi.advanceTimersByTime(GRACE_MS);
+
+      expect(agent()?.status).toBe("ready");
+    });
+
+    it("is ready at a stop when the agent says no subagent runs, though a stop never arrived", () => {
+      ping("working", "UserPromptSubmit", { prompt: "Write a poem" });
+      ping("working", "SubagentStart", { agent_id: "lost" });
+      ping("ready", "Stop", { last_assistant_message: "Done.", background_tasks: [] });
+      vi.advanceTimersByTime(GRACE_MS);
+
+      expect(agent()?.status).toBe("ready");
+      expect(agent()?.subagentCount).toBe(0);
+    });
+
     it("does not stay working when a subagent's stop never arrives", () => {
       ping("working", "UserPromptSubmit", { prompt: "Write a poem" });
       ping("working", "SubagentStart", { agent_id: "lost" });

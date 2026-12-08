@@ -145,4 +145,20 @@ describe("interpretClaudeStyleHook", () => {
       details: { activity: "Context compacted" },
     });
   });
+
+  it("reads which subagents still run when the agent stops, and leaves a running shell out", () => {
+    expect(
+      interpret("Stop", "ready", {
+        background_tasks: [
+          { id: "a", type: "subagent", status: "running" },
+          { id: "b", type: "subagent", status: "completed" },
+          { id: "dev-server", type: "shell", status: "running" },
+        ],
+      }),
+    ).toMatchObject({ runningSubagents: ["a"] });
+    expect(interpret("Stop", "ready", { background_tasks: [] })).toMatchObject({
+      runningSubagents: [],
+    });
+    expect(interpret("Stop", "ready", {})).not.toHaveProperty("runningSubagents");
+  });
 });

@@ -57,6 +57,24 @@ export function interpretClaudeStyleHook(
       ...readDetails(hookEvent, fields),
       ...readModel(fields),
     },
+    ...readRunningSubagents(fields),
+  };
+}
+
+/**
+ * Claude Code lists what still runs in the background when the agent stops
+ * (`background_tasks`): its subagents count, a shell left running does not.
+ */
+function readRunningSubagents(fields: PayloadFields | undefined): {
+  readonly runningSubagents?: ReadonlyArray<string>;
+} {
+  const tasks = fields?.["background_tasks"];
+  if (!Array.isArray(tasks)) return {};
+  return {
+    runningSubagents: tasks.flatMap((task) => {
+      const { type, status, id } = (task ?? {}) as PayloadFields;
+      return type === "subagent" && status === "running" && typeof id === "string" ? [id] : [];
+    }),
   };
 }
 
