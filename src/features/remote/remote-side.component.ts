@@ -121,7 +121,7 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
                     (click)="onHost(node.host, toggle)"
                   >
                     <app-icon class="host-icon" name="mdiLaptop"></app-icon>
-                    <span class="name" [class.failed]="node.host.connection === 'failed'">{{
+                    <span class="name">{{
                       node.host.name
                     }}</span>
                     <span
@@ -292,7 +292,6 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
       color: color-mix(in srgb, var(--foreground-color) var(--opacity-subtle), transparent);
     }
 
-    .name.failed,
     .connection.failed {
       color: var(--color-red);
     }
