@@ -82,8 +82,11 @@ pub fn current_path() -> Option<String> {
 pub fn current_path() -> Option<String> {
     use winapi::um::winreg::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
-    // The order Windows builds a new process's PATH in: the machine's, then the user's.
-    let parts: Vec<String> = [
+    // The order Windows builds a new process's PATH in: the machine's, then the
+    // user's; then what only this process has. Each folder once: the process's
+    // PATH mostly repeats the other two.
+    let mut seen = std::collections::HashSet::new();
+    let folders: Vec<String> = [
         registry_string(
             HKEY_LOCAL_MACHINE,
             r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
@@ -94,9 +97,10 @@ pub fn current_path() -> Option<String> {
     ]
     .into_iter()
     .flatten()
-    .filter(|part| !part.trim().is_empty())
+    .flat_map(|path| path.split(';').map(str::to_owned).collect::<Vec<_>>())
+    .filter(|folder| !folder.trim().is_empty() && seen.insert(folder.to_lowercase()))
     .collect();
-    (!parts.is_empty()).then(|| parts.join(";"))
+    (!folders.is_empty()).then(|| folders.join(";"))
 }
 
 /// A string value of the registry, with `%VARIABLES%` expanded.

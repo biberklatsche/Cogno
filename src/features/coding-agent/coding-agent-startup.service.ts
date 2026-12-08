@@ -34,6 +34,8 @@ export class CodingAgentStartupService {
    * until the provider scans cleanly again.
    */
   private readonly reportedProblems = new Set<string>();
+  /** The last lookup's CLIs; a scan after a hook change reuses them, as no CLI came or went. */
+  private clis: Readonly<Record<string, string>> | undefined;
 
   readonly installedProviders: Signal<ReadonlyArray<InstalledProviderEntry>> =
     this._installedProviders.asReadonly();
@@ -46,18 +48,20 @@ export class CodingAgentStartupService {
     private readonly executables: Executables,
   ) {}
 
-  async rescan(): Promise<void> {
+  /** Scans the agents; `lookForClis` false reuses the last lookup (it starts a login shell on macOS and Linux). */
+  async rescan(lookForClis = true): Promise<void> {
     if (this._isScanning()) {
       this.rescanRequested = true;
       return;
     }
     this._isScanning.set(true);
 
-    const clis = await this.findClis();
+    if (lookForClis || !this.clis) this.clis = await this.findClis();
+    const clis = this.clis;
     const installed: ScannedProviderEntry[] = [];
     for (const provider of this.registry.providers) {
       // Unknown when the lookup itself failed: then nobody is told their CLI is missing.
-      const hasCli = clis ? provider.cli.names.some((name) => name in clis) : true;
+      const hasCli = clis ? provider.cli.name in clis : true;
       const entry = await this.scan(provider, hasCli);
       if (entry) installed.push(entry);
     }
@@ -70,7 +74,7 @@ export class CodingAgentStartupService {
       // Something changed during the scan (a hook installed from the panel):
       // this result may be stale, the next scan decides what to offer.
       this.rescanRequested = false;
-      await this.rescan();
+      await this.rescan(false);
       return;
     }
     if (needsHooks.length > 0) {
@@ -115,7 +119,7 @@ export class CodingAgentStartupService {
   /** The CLIs found, by executable name, all agents in one lookup; undefined when it failed. */
   private async findClis(): Promise<Readonly<Record<string, string>> | undefined> {
     try {
-      return await this.executables.find(this.registry.providers.flatMap((p) => p.cli.names));
+      return await this.executables.find(this.registry.providers.map((p) => p.cli.name));
     } catch (error) {
       Logger.warn(`Could not look for the coding agents' CLIs: ${String(error)}`);
       return undefined;
@@ -179,7 +183,7 @@ export class CodingAgentStartupService {
       this.notifyFailure(`Could not ${verb} the ${provider.name} hook`, error);
       return;
     }
-    await this.rescan();
+    await this.rescan(false);
   }
 
   private async offerHookInstallation(needsHooks: ICodingAgentProvider[]): Promise<void> {
@@ -207,7 +211,7 @@ export class CodingAgentStartupService {
       }
     }
 
-    await this.rescan();
+    await this.rescan(false);
   }
 
   private decisionFor(provider: ICodingAgentProvider): HookDecision | undefined {

@@ -29,7 +29,7 @@ export const KIMI_CONFIG = {
   name: "Kimi Code",
   configSubDir: ".kimi-code",
   configFileName: "config.toml",
-  cli: { names: ["kimi"], installUrl: "https://github.com/MoonshotAI/kimi-code" },
+  cli: { name: "kimi", installUrl: "https://github.com/MoonshotAI/kimi-code" },
   /** Its hooks run inside the agent in its terminal and always name it: nothing to look for. */
   processNames: [],
   // Kimi's `Notification` reports finished background tasks, not a question

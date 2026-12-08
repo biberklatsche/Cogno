@@ -34,8 +34,9 @@ export const CURSOR_CONFIG = {
   configSubDir: ".cursor",
   configFileName: "hooks.json",
   fileVersion: 1,
+  // Cursor's CLI install page now leads to Grok Build's.
+  cli: { name: "cursor-agent", installUrl: "https://docs.grok.com/build/overview" },
   /** Its hooks run inside the agent in its terminal and always name it: nothing to look for. */
-  cli: { names: ["cursor-agent"], installUrl: "https://docs.grok.com/build/overview" },
   processNames: [],
   // Only observing events are hooked. Cursor's permission hooks (preToolUse,
   // beforeShellExecution, beforeMCPExecution, beforeReadFile, subagentStart)

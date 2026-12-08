@@ -70,12 +70,12 @@ export interface ICodingAgentProvider {
   readonly id: string;
   readonly name: string;
   /**
-   * The agent's command-line program: the executable names it is installed
+   * The agent's command-line program: the executable name it is installed
    * under (`codex`; the Windows endings are added when looking), and the page
    * that tells how to install it. Without it the agent cannot run in a
    * terminal, even when its config folder is there.
    */
-  readonly cli: { readonly names: ReadonlyArray<string>; readonly installUrl: string };
+  readonly cli: { readonly name: string; readonly installUrl: string };
   /**
    * The executable names the agent runs under in a terminal (`codex`,
    * `codex.exe`), for matching a session without a terminal to one. Empty

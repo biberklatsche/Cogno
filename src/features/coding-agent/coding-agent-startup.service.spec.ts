@@ -18,7 +18,7 @@ function providerDouble(
   return {
     id,
     name: id.toUpperCase(),
-    cli: { names: [`${id}-cli`], installUrl: `https://${id}.example/install` },
+    cli: { name: `${id}-cli`, installUrl: `https://${id}.example/install` },
     /** Whether the double's CLI is in the PATH the scan looks in. */
     onPath: options.cli ?? true,
     hasConfig: vi.fn(async () => options.config ?? true),
@@ -55,7 +55,7 @@ describe("CodingAgentStartupService", () => {
     providers: ReadonlyArray<ReturnType<typeof providerDouble>>,
     find: Executables["find"] = async () =>
       Object.fromEntries(
-        providers.filter((p) => p.onPath).map((p) => [p.cli.names[0], `/bin/${p.cli.names[0]}`]),
+        providers.filter((p) => p.onPath).map((p) => [p.cli.name, `/bin/${p.cli.name}`]),
       ),
   ) {
     const service = new CodingAgentStartupService(

@@ -27,7 +27,7 @@ export const GROK_CONFIG = {
   configSubDir: ".grok",
   hooksSubDir: ".grok/hooks",
   hooksFileName: "cogno.json",
-  cli: { names: ["grok"], installUrl: "https://docs.grok.com/build/overview" },
+  cli: { name: "grok", installUrl: "https://docs.grok.com/build/overview" },
   /** Its hooks run inside the agent in its terminal and always name it: nothing to look for. */
   processNames: [],
   hookEvents: [

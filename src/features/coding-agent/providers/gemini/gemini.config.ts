@@ -36,8 +36,8 @@ export const GEMINI_CONFIG = {
   name: "Gemini CLI",
   configSubDir: ".gemini",
   configFileName: "settings.json",
+  cli: { name: "gemini", installUrl: "https://github.com/google-gemini/gemini-cli" },
   /** Its hooks run inside the agent in its terminal and always name it: nothing to look for. */
-  cli: { names: ["gemini"], installUrl: "https://github.com/google-gemini/gemini-cli" },
   processNames: [],
   hookEvents: [
     { eventName: GEMINI_HOOK_EVENT.sessionStart, status: "ready" as AgentStatus },
