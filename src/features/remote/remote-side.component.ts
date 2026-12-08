@@ -154,14 +154,19 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
                 </div>
               }
               @case ("workspace") {
-                <app-workspace-label
-                  class="workspace"
-                  [name]="node.name"
-                  [color]="node.color"
-                ></app-workspace-label>
+                <button type="button" class="fold" [attr.aria-expanded]="open" (click)="toggle()">
+                  <app-workspace-label [name]="node.name" [color]="node.color"></app-workspace-label>
+                </button>
               }
               @case ("heading") {
-                <span class="heading">{{ node.name }}</span>
+                <button
+                  type="button"
+                  class="fold heading"
+                  [attr.aria-expanded]="open"
+                  (click)="toggle()"
+                >
+                  {{ node.name }}
+                </button>
               }
               @case ("status") {
                 <div class="status" [class.failure]="node.failure">{{ node.text }}</div>
@@ -285,10 +290,16 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
     }
 
     /* A workspace's line and the other headings stand alike over their shells. */
-    .workspace,
-    .heading {
+    /* A workspace or a heading: the line folds what stands under it, as its arrow does. */
+    .fold {
+      flex: 1;
       min-width: 0;
-      padding-top: 6px;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      padding: 2px 0;
     }
 
     .heading {
@@ -334,9 +345,8 @@ export class RemoteSideComponent {
   /** A tab is one line until its shells are asked for. */
   readonly closedAtFirst = (node: RemoteTreeNode): boolean => node.kind === "shells";
 
-  /** A workspace, a heading and a status say something; there is nothing to click on them. */
-  readonly saysOnly = (node: RemoteTreeNode): boolean =>
-    node.kind === "workspace" || node.kind === "heading" || node.kind === "status";
+  /** A status says something; there is nothing to click on it. */
+  readonly saysOnly = (node: RemoteTreeNode): boolean => node.kind === "status";
 
   /** A machine that is not connected has an arrow that connects it. */
   readonly unconnected = (node: RemoteTreeNode): boolean =>
