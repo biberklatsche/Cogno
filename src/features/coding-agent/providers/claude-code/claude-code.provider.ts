@@ -23,6 +23,7 @@ import {
   withCurrentCognoHooks,
   withoutCognoHooksOnEveryEvent,
 } from "../_shared/hook-groups";
+import { payloadFields, stringField } from "../_shared/hook-payload";
 import { HookScriptPathsService } from "../_shared/hook-script-paths.service";
 import { hookSessionEvents$ } from "../_shared/hook-transport";
 import {
@@ -31,6 +32,15 @@ import {
   ClaudeHookGroup,
   ClaudeSettings,
 } from "./claude-code.config";
+
+/**
+ * Grok Build runs the hooks in Claude Code's settings too. Its payload carries
+ * the camelCase `hookEventName` beside Claude's fields, which Claude Code never
+ * sends; such a hook is Grok's, and Grok reports through hooks of its own.
+ */
+function isGrokPayload(payload: unknown): boolean {
+  return stringField(payloadFields(payload), "hookEventName") !== undefined;
+}
 
 @Injectable({ providedIn: "root" })
 export class ClaudeCodeProvider implements ICodingAgentProvider {
@@ -47,7 +57,8 @@ export class ClaudeCodeProvider implements ICodingAgentProvider {
   ) {
     this.events$ = hookSessionEvents$(ipc, this.id, {
       hookEvents: CLAUDE_CODE_CONFIG.hookEvents,
-      interpret: interpretClaudeStyleHook,
+      interpret: (hookEvent, status, payload) =>
+        isGrokPayload(payload) ? undefined : interpretClaudeStyleHook(hookEvent, status, payload),
       sessionOf: claudeStyleSession,
     });
   }

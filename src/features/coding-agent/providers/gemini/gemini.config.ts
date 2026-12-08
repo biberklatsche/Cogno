@@ -9,7 +9,7 @@ type GeminiHookCommand = {
   timeout?: number;
 };
 
-export type GeminiHookGroup = {
+type GeminiHookGroup = {
   matcher?: string;
   hooks: GeminiHookCommand[];
 };

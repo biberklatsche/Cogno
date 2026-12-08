@@ -8,21 +8,16 @@ import {
 import { Observable } from "rxjs";
 import { claudeStyleSession } from "../_shared/claude-style-hook.interpreter";
 import { ConfigFileService } from "../_shared/config-file.service";
+import { HookShell, hasCognoCommand } from "../_shared/hook-command";
 import {
-  HookShell,
-  hasCognoCommand,
-  hookCommand,
-  isCurrentHookCommand,
-} from "../_shared/hook-command";
-import {
-  HookMapFormat,
+  commandHookFormat,
   hookMapState,
   withCurrentCognoHooks,
   withoutCognoHooksOnEveryEvent,
 } from "../_shared/hook-groups";
 import { HookScriptPathsService } from "../_shared/hook-script-paths.service";
 import { hookSessionEvents$ } from "../_shared/hook-transport";
-import { GEMINI_CONFIG, GeminiHookEntry, GeminiHookGroup, GeminiSettings } from "./gemini.config";
+import { GEMINI_CONFIG, GeminiHookEntry, GeminiSettings } from "./gemini.config";
 import { interpretGeminiHook } from "./gemini-hook.interpreter";
 
 @Injectable({ providedIn: "root" })
@@ -76,20 +71,8 @@ export class GeminiProvider implements ICodingAgentProvider {
     await this.configFile.writeJson(configPath, settings);
   }
 
-  private async hookFormat(
-    shell: HookShell = "sh",
-  ): Promise<HookMapFormat<GeminiHookEntry, GeminiHookGroup>> {
-    const scripts = await this.scripts.get();
-    return {
-      groupFor: (entry) => ({
-        hooks: [
-          { type: "command", command: hookCommand(scripts, shell, this.id, entry.eventName) },
-        ],
-      }),
-      isCurrent: (hook, entry) =>
-        isCurrentHookCommand(hook.command, scripts, this.id, entry.eventName),
-      isCogno: hasCognoCommand,
-    };
+  private async hookFormat(shell: HookShell = "sh") {
+    return commandHookFormat<GeminiHookEntry>(await this.scripts.get(), shell, this.id);
   }
 
   private configDir(): Promise<string> {
