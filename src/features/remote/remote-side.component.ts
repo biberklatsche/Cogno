@@ -120,6 +120,7 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
                     [attr.aria-expanded]="open"
                     (click)="onHost(node.host, toggle)"
                   >
+                    <app-icon class="host-icon" name="mdiLaptop"></app-icon>
                     <span class="name" [class.failed]="node.host.connection === 'failed'">{{
                       node.host.name
                     }}</span>
@@ -251,6 +252,13 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
 
     .new-shell > :disabled {
       pointer-events: none;
+    }
+
+    .host-icon {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      opacity: 0.7;
     }
 
     .host-name {
