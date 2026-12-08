@@ -90,7 +90,7 @@ export class TreeDetailDirective<T> {
       <ul class="tree" [class.nested]="level > 0">
         @for (node of siblings; track keyOf(node)) {
           <li>
-            <div class="tree-row">
+            <div class="tree-row" [class.plain]="plain(node)">
               @if (hasArrow(node)) {
                 <button
                   type="button"
@@ -151,7 +151,7 @@ export class TreeDetailDirective<T> {
       border-radius: 4px;
     }
 
-    .tree-row:hover {
+    .tree-row:not(.plain):hover {
       background: color-mix(in srgb, var(--foreground-color) 6%, transparent);
     }
 
@@ -207,6 +207,8 @@ export class TreeComponent<T> {
 
   /** The nodes with nothing under them yet that can be asked for it. */
   @Input() unfetched: (node: T) => boolean = () => false;
+  /** A line that only says something: with nothing to click, the pointer does not light it up. */
+  @Input() plain: (node: T) => boolean = () => false;
   /** The arrow of an unfetched node was clicked. */
   @Output() readonly fetch = new EventEmitter<T>();
 

@@ -107,6 +107,7 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
           [keyOf]="keyOf"
           [closedAtFirst]="closedAtFirst"
           [unfetched]="unconnected"
+          [plain]="saysOnly"
           (fetch)="connect($event)"
         >
           <ng-template appTreeRow [appTreeRowOf]="nodes()" let-node let-toggle="toggle" let-open="open">
@@ -333,6 +334,10 @@ export class RemoteSideComponent {
   readonly keyOf = (node: RemoteTreeNode): string => node.key;
   /** A tab is one line until its shells are asked for. */
   readonly closedAtFirst = (node: RemoteTreeNode): boolean => node.kind === "shells";
+
+  /** A workspace, a heading and a status say something; there is nothing to click on them. */
+  readonly saysOnly = (node: RemoteTreeNode): boolean =>
+    node.kind === "workspace" || node.kind === "heading" || node.kind === "status";
 
   /** A machine that is not connected has an arrow that connects it. */
   readonly unconnected = (node: RemoteTreeNode): boolean =>

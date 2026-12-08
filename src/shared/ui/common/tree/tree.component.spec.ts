@@ -12,7 +12,7 @@ type Node = { name: string; children?: Node[] };
   standalone: true,
   imports: [TreeComponent, TreeRowDirective, TreeDetailDirective],
   template: `
-    <app-tree [nodes]="nodes()" [childrenOf]="childrenOf" [keyOf]="keyOf" [expandAll]="expandAll()" [closedAtFirst]="closedAtFirst()" [unfetched]="unfetched" (fetch)="fetched.push($event.name)">
+    <app-tree [nodes]="nodes()" [childrenOf]="childrenOf" [keyOf]="keyOf" [expandAll]="expandAll()" [closedAtFirst]="closedAtFirst()" [unfetched]="unfetched" [plain]="plain" (fetch)="fetched.push($event.name)">
       <ng-template appTreeRow [appTreeRowOf]="nodes()" let-node let-open="open" let-toggle="toggle">
         <button class="name" [attr.data-open]="open" (click)="toggle()">
           {{ node.name }}
@@ -35,6 +35,7 @@ class HostComponent {
   readonly closedAtFirst = signal<(node: Node) => boolean>(() => false);
   readonly childrenOf = (node: Node) => node.children ?? [];
   readonly unfetched = (node: Node) => node.name === "remote";
+  readonly plain = (node: Node) => node.name === "README.md";
   readonly fetched: string[] = [];
   readonly keyOf = (node: Node) => node.name;
 }
@@ -76,6 +77,13 @@ describe("TreeComponent", () => {
     arrowOf("app")?.click();
     await fixture.whenStable();
     expect(names()).toEqual(["src", "app", "main.ts", "README.md"]);
+  });
+
+  it("marks a line that only says something, so the pointer does not light it up", () => {
+    const plain = [...element.querySelectorAll(".tree-row.plain")].map((row) =>
+      row.textContent?.trim(),
+    );
+    expect(plain).toEqual(["README.md"]);
   });
 
   it("gives an arrow only to a node that has something under it, and says if it is open", () => {
