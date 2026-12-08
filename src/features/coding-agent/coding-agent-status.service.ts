@@ -326,19 +326,14 @@ export class CodingAgentStatusService {
   ): boolean {
     // A user's prompt also starts over: a subagent whose stop never came (the
     // turn was interrupted, a hook failed) must not keep the card working. A
-    // subagent that still runs then ends uncounted.
-    if (hook.sessionBoundary || hook.details.task !== undefined) {
-      state.subagentIds.clear();
-      state.readyDeferred = false;
-    }
+    // subagent that still runs is uncounted from then on.
+    if (hook.sessionBoundary || hook.details.task !== undefined) state.subagentIds.clear();
     // The agent knows best: a start or a stop that never arrived, or subagents
-    // a prompt made forget, are set right by what it says still runs.
-    if (hook.runningSubagents) {
-      state.subagentIds = new Set(hook.runningSubagents);
-      if (state.subagentIds.size === 0) state.readyDeferred = false;
-    }
+    // a prompt made forget, are set right by what it says still runs at a stop.
+    if (hook.runningSubagents) state.subagentIds = new Set(hook.runningSubagents);
     const subagentsRunning = state.subagentIds.size > 0;
-    if (hook.status === "ready" && subagentsRunning) state.readyDeferred = true;
+    // A ready is deferred only as long as a subagent runs.
+    state.readyDeferred = subagentsRunning && (state.readyDeferred || hook.status === "ready");
     return subagentsRunning;
   }
 

@@ -26,8 +26,9 @@ export function claudeStyleSession(payload: unknown): HookSession {
  * fields its payload carries: `prompt` on a submitted prompt, `last_assistant_message`
  * when the agent stopped, `message` on a notification to the user, `error` on a
  * failure, `tool_name`/`tool_input` on a tool call (permission requests included),
- * `trigger` on compaction, `background_tasks` when the agent stopped (Claude Code) and `model` where the provider reports it (Claude Code on
- * SessionStart and as `to_model` on PostModelSwitch, Codex on nearly every hook).
+ * `trigger` on compaction, `background_tasks` when the agent stopped (Claude Code)
+ * and `model` where the provider reports it (Claude Code on SessionStart and as
+ * `to_model` on PostModelSwitch, Codex on nearly every hook).
  */
 export function interpretClaudeStyleHook(
   hookEvent: string,
@@ -57,7 +58,7 @@ export function interpretClaudeStyleHook(
       ...readDetails(hookEvent, fields),
       ...readModel(fields),
     },
-    ...(hookEvent === CLAUDE_STYLE_HOOK_EVENT.stop ? readRunningSubagents(fields) : {}),
+    ...readRunningSubagents(hookEvent, fields),
   };
 }
 
@@ -65,15 +66,17 @@ export function interpretClaudeStyleHook(
  * Claude Code lists what still runs in the background when the agent stops
  * (`background_tasks`): its subagents count, a shell left running does not.
  */
-function readRunningSubagents(fields: PayloadFields | undefined): {
-  readonly runningSubagents?: ReadonlyArray<string>;
-} {
+function readRunningSubagents(
+  hookEvent: string,
+  fields: PayloadFields | undefined,
+): Pick<Extract<AgentHookEvent, { kind: "status" }>, "runningSubagents"> {
   const tasks = fields?.["background_tasks"];
-  if (!Array.isArray(tasks)) return {};
+  if (hookEvent !== CLAUDE_STYLE_HOOK_EVENT.stop || !Array.isArray(tasks)) return {};
   return {
     runningSubagents: tasks.flatMap((task) => {
-      const { type, status, id } = (task ?? {}) as PayloadFields;
-      return type === "subagent" && status === "running" && typeof id === "string" ? [id] : [];
+      const entry = payloadFields(task);
+      const id = stringField(entry, "id");
+      return id && entry?.["type"] === "subagent" && entry["status"] === "running" ? [id] : [];
     }),
   };
 }
