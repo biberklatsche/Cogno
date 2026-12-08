@@ -169,10 +169,6 @@ export class TreeDetailDirective<T> {
       opacity: 0.7;
     }
 
-    button.tree-toggle {
-      cursor: pointer;
-    }
-
     .tree-toggle app-icon {
       width: 16px;
       height: 16px;

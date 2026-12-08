@@ -261,7 +261,6 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
       font-weight: 600;
       text-align: left;
       padding: 2px 0;
-      cursor: pointer;
     }
 
     .name {

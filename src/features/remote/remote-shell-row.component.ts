@@ -81,7 +81,6 @@ type RowAction = "copy" | "edit" | "delete";
       color: inherit;
       font: inherit;
       padding: 2px 4px;
-      cursor: pointer;
     }
 
     .shell-icon {
