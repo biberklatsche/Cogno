@@ -291,21 +291,7 @@ export class CodingAgentStatusService {
     if (event.sentAt > 0 && event.sentAt < state.lastSentAt) return;
     if (event.sentAt > 0) state.lastSentAt = event.sentAt;
 
-    // A user's prompt also starts over: a subagent whose stop never came (the
-    // turn was interrupted, a hook failed) must not keep the card working. A
-    // subagent that still runs then ends uncounted.
-    if (hook.sessionBoundary || hook.details.task !== undefined) {
-      state.subagentIds.clear();
-      state.readyDeferred = false;
-    }
-    // The agent knows best: a start or a stop that never arrived, or subagents
-    // a prompt made forget, are set right by what it says still runs.
-    if (hook.runningSubagents) {
-      state.subagentIds = new Set(hook.runningSubagents);
-      if (state.subagentIds.size === 0) state.readyDeferred = false;
-    }
-    const subagentsRunning = state.subagentIds.size > 0;
-    if (hook.status === "ready" && subagentsRunning) state.readyDeferred = true;
+    const subagentsRunning = this.countSubagents(state, hook);
 
     const shown = resolveShownStatus(hook.status, subagentsRunning, shownBefore);
     this.clearReadyTimer(state);
@@ -331,6 +317,29 @@ export class CodingAgentStatusService {
     if (state.shown && shownBefore !== undefined && shownBefore !== shown.status) {
       this.notifyStatusChanged(provider.name, shown.status);
     }
+  }
+
+  /** Brings the subagent count up to what a status hook says; whether any still runs. */
+  private countSubagents(
+    state: SessionState,
+    hook: Extract<AgentHookEvent, { kind: "status" }>,
+  ): boolean {
+    // A user's prompt also starts over: a subagent whose stop never came (the
+    // turn was interrupted, a hook failed) must not keep the card working. A
+    // subagent that still runs then ends uncounted.
+    if (hook.sessionBoundary || hook.details.task !== undefined) {
+      state.subagentIds.clear();
+      state.readyDeferred = false;
+    }
+    // The agent knows best: a start or a stop that never arrived, or subagents
+    // a prompt made forget, are set right by what it says still runs.
+    if (hook.runningSubagents) {
+      state.subagentIds = new Set(hook.runningSubagents);
+      if (state.subagentIds.size === 0) state.readyDeferred = false;
+    }
+    const subagentsRunning = state.subagentIds.size > 0;
+    if (hook.status === "ready" && subagentsRunning) state.readyDeferred = true;
+    return subagentsRunning;
   }
 
   /** The grace period passed without new work: the task is done. */
