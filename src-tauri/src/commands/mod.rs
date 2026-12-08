@@ -4,6 +4,7 @@ pub mod command_runner;
 pub mod config;
 pub mod environment;
 pub mod environment_builder;
+pub mod executables;
 mod flow_control;
 pub mod keyboard;
 mod line_editor;

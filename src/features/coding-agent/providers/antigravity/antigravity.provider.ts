@@ -33,6 +33,7 @@ function interpretAntigravityHook(
 export class AntigravityProvider implements ICodingAgentProvider {
   readonly id = ANTIGRAVITY_CONFIG.id;
   readonly name = ANTIGRAVITY_CONFIG.name;
+  readonly cli = ANTIGRAVITY_CONFIG.cli;
   readonly processNames = ANTIGRAVITY_CONFIG.processNames;
   readonly events$: Observable<AgentSessionEvent>;
 
@@ -49,7 +50,7 @@ export class AntigravityProvider implements ICodingAgentProvider {
     });
   }
 
-  async isAgentInstalled(): Promise<boolean> {
+  async hasConfig(): Promise<boolean> {
     return this.configFile.exists(await this.configDir());
   }
 

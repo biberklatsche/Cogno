@@ -1,4 +1,6 @@
-use std::sync::{Condvar, Mutex, Once};
+use std::sync::Once;
+#[cfg(unix)]
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 /// Environment values captured from the user's real login shell.
@@ -13,7 +15,9 @@ pub struct LoginEnvironment {
     pub path: Option<String>,
 }
 
+#[cfg(unix)]
 static LOGIN_ENVIRONMENT: Mutex<Option<LoginEnvironment>> = Mutex::new(None);
+#[cfg(unix)]
 static LOGIN_ENVIRONMENT_READY: Condvar = Condvar::new();
 static DETECTION_STARTED: Once = Once::new();
 
@@ -24,25 +28,47 @@ pub fn prefetch_login_environment() {
         std::thread::spawn(|| {
             // Cheap; warmed first so it never waits on the login shell.
             fallback_lang();
-            let environment = detect_login_environment();
-            log::info!(
-                target: "login_environment",
-                "login environment detected path_present={}",
-                environment.path.is_some()
-            );
-            let mut slot = LOGIN_ENVIRONMENT
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            *slot = Some(environment);
-            LOGIN_ENVIRONMENT_READY.notify_all();
+            #[cfg(unix)]
+            {
+                let environment = LoginEnvironment {
+                    path: detect_login_path(),
+                };
+                log::info!(
+                    target: "login_environment",
+                    "login environment detected path_present={}",
+                    environment.path.is_some()
+                );
+                remember(environment);
+            }
         });
     });
+}
+
+#[cfg(unix)]
+fn remember(environment: LoginEnvironment) {
+    let mut slot = LOGIN_ENVIRONMENT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *slot = Some(environment);
+    LOGIN_ENVIRONMENT_READY.notify_all();
+}
+
+/// The login environment captured last, if any, without waiting.
+#[cfg(unix)]
+fn remembered_path() -> Option<String> {
+    LOGIN_ENVIRONMENT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .and_then(|environment| environment.path.clone())
 }
 
 /// Returns the captured login environment, waiting at most `max_wait` for the
 /// background detection to finish. Falls back to an empty environment so a
 /// slow or hanging login shell can never block a terminal spawn for long;
-/// later spawns pick up the detected values once available.
+/// later spawns pick up the detected values once available. `current_path`
+/// detects it again, so a terminal opened after it sees what it found.
+#[cfg(unix)]
 pub fn get_login_environment(max_wait: Duration) -> LoginEnvironment {
     prefetch_login_environment();
 
@@ -55,18 +81,114 @@ pub fn get_login_environment(max_wait: Duration) -> LoginEnvironment {
     slot.clone().unwrap_or_default()
 }
 
+/// The PATH a terminal or run started now gets. Windows has no login shell to
+/// wait for, and a process keeps the PATH it started with: the registry is
+/// read afresh for each (two registry values), so a program installed after
+/// Cogno started runs in the next terminal.
 #[cfg(windows)]
-fn detect_login_environment() -> LoginEnvironment {
-    // Windows GUI processes inherit the user's registry PATH; no login shell
-    // replay is needed there.
-    LoginEnvironment::default()
+pub fn get_login_environment(_max_wait: Duration) -> LoginEnvironment {
+    LoginEnvironment {
+        path: current_path(),
+    }
 }
 
+/// The PATH a shell started now would get, read afresh, so a program
+/// installed after Cogno started is found. Unix asks the login shell again;
+/// on Windows the process keeps the PATH it started with, so the machine's
+/// and the user's PATH are read from the registry, where installers put them.
 #[cfg(unix)]
-fn detect_login_environment() -> LoginEnvironment {
-    LoginEnvironment {
-        path: detect_login_path(),
+pub fn current_path() -> Option<String> {
+    match detect_login_path() {
+        Some(path) => {
+            // What a new terminal gets from now on, too.
+            remember(LoginEnvironment {
+                path: Some(path.clone()),
+            });
+            Some(path)
+        }
+        // A login shell that timed out this once: the PATH it gave before
+        // beats the bare one a GUI app is started with.
+        None => remembered_path().or_else(|| std::env::var("PATH").ok()),
     }
+}
+
+#[cfg(windows)]
+pub fn current_path() -> Option<String> {
+    use winapi::um::winreg::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+    // The order Windows builds a new process's PATH in: the machine's, then the
+    // user's; then what only this process has. Each folder once: the process's
+    // PATH mostly repeats the other two.
+    let mut seen = std::collections::HashSet::new();
+    let folders: Vec<String> = [
+        registry_string(
+            HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+            "Path",
+        ),
+        registry_string(HKEY_CURRENT_USER, "Environment", "Path"),
+        std::env::var("PATH").ok(),
+    ]
+    .into_iter()
+    .flatten()
+    .flat_map(|path| path.split(';').map(str::to_owned).collect::<Vec<_>>())
+    .filter(|folder| !folder.trim().is_empty() && seen.insert(folder.to_lowercase()))
+    .collect();
+    (!folders.is_empty()).then(|| folders.join(";"))
+}
+
+/// A string value of the registry, with `%VARIABLES%` expanded.
+#[cfg(windows)]
+fn registry_string(root: winapi::shared::minwindef::HKEY, key: &str, name: &str) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use winapi::shared::minwindef::DWORD;
+    use winapi::shared::winerror::ERROR_SUCCESS;
+    use winapi::um::winreg::{RegGetValueW, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ};
+
+    let wide = |text: &str| -> Vec<u16> {
+        std::ffi::OsStr::new(text)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    };
+    let (key, name) = (wide(key), wide(name));
+    // Asking for REG_SZ lets RegGetValueW expand a REG_EXPAND_SZ.
+    let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
+    let mut size: DWORD = 0;
+    let status = unsafe {
+        RegGetValueW(
+            root,
+            key.as_ptr(),
+            name.as_ptr(),
+            flags,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut size,
+        )
+    };
+    if status != ERROR_SUCCESS as i32 || size == 0 {
+        return None;
+    }
+    let mut buffer = vec![0u16; (size as usize).div_ceil(2)];
+    let status = unsafe {
+        RegGetValueW(
+            root,
+            key.as_ptr(),
+            name.as_ptr(),
+            flags,
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if status != ERROR_SUCCESS as i32 {
+        return None;
+    }
+    let length = buffer
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(buffer.len());
+    Some(String::from_utf16_lossy(&buffer[..length]))
 }
 
 #[cfg(unix)]

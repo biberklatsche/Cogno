@@ -1,13 +1,20 @@
 import { Injectable, Signal, signal } from "@angular/core";
 import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
 import { ICodingAgentProvider } from "@cogno/features/coding-agent/ports";
+import { Executables } from "@cogno/platform/executables";
+import { Logger } from "@cogno/platform/logger";
 import { ConfirmDialogComponent, ConfirmDialogData, DialogService } from "@cogno/shared/ui";
 import { CodingAgentProviderRegistry } from "./coding-agent-provider-registry.service";
 
 type InstalledProviderEntry = {
   readonly provider: ICodingAgentProvider;
   readonly hasHook: boolean;
+  /** The agent's CLI is in the PATH; without it only its config folder was found. */
+  readonly hasCli: boolean;
 };
+
+/** An entry as a scan finds it: whether to offer the agent's hook is decided on the way. */
+type ScannedProviderEntry = InstalledProviderEntry & { readonly offerHook: boolean };
 
 /**
  * Where the user said no to a hook, or took one out again. Cogno offers the
@@ -20,13 +27,15 @@ type HookDecision = "declined" | "removed";
 export class CodingAgentStartupService {
   private readonly _installedProviders = signal<ReadonlyArray<InstalledProviderEntry>>([]);
   private readonly _isScanning = signal(false);
-  /** A scan was asked for while one ran; it runs once that one is done. */
-  private rescanRequested = false;
+  /** A scan asked for while one ran; it runs once that one is done, looking for CLIs if any request did. */
+  private requestedRescan: { lookForClis: boolean } | undefined;
   /**
    * Providers whose problem was already reported. Said once, not on every scan,
    * until the provider scans cleanly again.
    */
   private readonly reportedProblems = new Set<string>();
+  /** The last lookup's CLIs; a scan after a hook change reuses them, as no CLI came or went. */
+  private clis: Readonly<Record<string, string>> | undefined;
 
   readonly installedProviders: Signal<ReadonlyArray<InstalledProviderEntry>> =
     this._installedProviders.asReadonly();
@@ -36,50 +45,94 @@ export class CodingAgentStartupService {
     private readonly registry: CodingAgentProviderRegistry,
     private readonly dialogs: DialogService,
     private readonly notificationCenterPort: NotificationCenterPort,
+    private readonly executables: Executables,
   ) {}
 
-  async rescan(): Promise<void> {
+  /** Scans the agents; `lookForClis` false reuses the last lookup (it starts a login shell on macOS and Linux). */
+  async rescan(lookForClis = true): Promise<void> {
     if (this._isScanning()) {
-      this.rescanRequested = true;
+      this.requestedRescan = {
+        lookForClis: lookForClis || (this.requestedRescan?.lookForClis ?? false),
+      };
       return;
     }
     this._isScanning.set(true);
 
-    const needsHooks: ICodingAgentProvider[] = [];
-    const installed: InstalledProviderEntry[] = [];
-
-    for (const provider of this.registry.providers) {
-      try {
-        if (!(await provider.isAgentInstalled())) continue;
-        let state = await provider.hookState();
-        // A hook the user took out stays out, even if an older one is left over.
-        const removed = this.decisionFor(provider) === "removed";
-        let updateFailed = false;
-        if (state === "outdated" && !removed) {
-          updateFailed = !(await this.updateHook(provider));
-          if (!updateFailed) state = "current";
-        }
-        installed.push({ provider, hasHook: state === "current" });
-        if (state === "missing" && !this.decisionFor(provider)) needsHooks.push(provider);
-        if (!updateFailed) this.reportedProblems.delete(provider.id);
-      } catch (error) {
-        // An agent whose config cannot be read drops out of the list; say why.
-        this.reportProblem(provider, `Could not read the ${provider.name} configuration`, error);
-      }
-    }
+    if (lookForClis || !this.clis) this.clis = await this.findClis();
+    const installed = await this.scanAll(this.clis);
+    const needsHooks = installed.filter((entry) => entry.offerHook).map((entry) => entry.provider);
 
     this._installedProviders.set(installed);
     this._isScanning.set(false);
 
-    if (this.rescanRequested) {
+    const requested = this.requestedRescan;
+    if (requested) {
       // Something changed during the scan (a hook installed from the panel):
       // this result may be stale, the next scan decides what to offer.
-      this.rescanRequested = false;
-      await this.rescan();
+      this.requestedRescan = undefined;
+      await this.rescan(requested.lookForClis);
       return;
     }
     if (needsHooks.length > 0) {
       await this.offerHookInstallation(needsHooks);
+    }
+  }
+
+  /** Every agent that is there, in the registry's order. */
+  private async scanAll(
+    clis: Readonly<Record<string, string>> | undefined,
+  ): Promise<ScannedProviderEntry[]> {
+    const installed: ScannedProviderEntry[] = [];
+    for (const provider of this.registry.providers) {
+      // Unknown when the lookup itself failed: then nobody is told their CLI is missing.
+      const hasCli = clis ? provider.cli.name in clis : true;
+      const entry = await this.scan(provider, hasCli);
+      if (entry) installed.push(entry);
+    }
+    return installed;
+  }
+
+  /**
+   * One agent's entry, its outdated hook brought up to date on the way;
+   * undefined when neither its CLI nor its config folder is there, or when
+   * its config cannot be read (said once).
+   */
+  private async scan(
+    provider: ICodingAgentProvider,
+    hasCli: boolean,
+  ): Promise<ScannedProviderEntry | undefined> {
+    try {
+      if (!hasCli && !(await provider.hasConfig())) return undefined;
+      let state = await provider.hookState();
+      const decision = this.decisionFor(provider);
+      let updateFailed = false;
+      // A hook the user took out stays out, even if an older one is left over.
+      if (state === "outdated" && decision !== "removed") {
+        updateFailed = !(await this.updateHook(provider));
+        if (!updateFailed) state = "current";
+      }
+      if (!updateFailed) this.reportedProblems.delete(provider.id);
+      return {
+        provider,
+        hasHook: state === "current",
+        hasCli,
+        // A hook for an agent that cannot run here would never report anything.
+        offerHook: hasCli && state === "missing" && !decision,
+      };
+    } catch (error) {
+      // An agent whose config cannot be read drops out of the list; say why.
+      this.reportProblem(provider, `Could not read the ${provider.name} configuration`, error);
+      return undefined;
+    }
+  }
+
+  /** The CLIs found, by executable name, all agents in one lookup; undefined when it failed. */
+  private async findClis(): Promise<Readonly<Record<string, string>> | undefined> {
+    try {
+      return await this.executables.find(this.registry.providers.map((p) => p.cli.name));
+    } catch (error) {
+      Logger.warn(`Could not look for the coding agents' CLIs: ${String(error)}`);
+      return undefined;
     }
   }
 
@@ -140,7 +193,7 @@ export class CodingAgentStartupService {
       this.notifyFailure(`Could not ${verb} the ${provider.name} hook`, error);
       return;
     }
-    await this.rescan();
+    await this.rescan(false);
   }
 
   private async offerHookInstallation(needsHooks: ICodingAgentProvider[]): Promise<void> {
@@ -168,7 +221,7 @@ export class CodingAgentStartupService {
       }
     }
 
-    await this.rescan();
+    await this.rescan(false);
   }
 
   private decisionFor(provider: ICodingAgentProvider): HookDecision | undefined {

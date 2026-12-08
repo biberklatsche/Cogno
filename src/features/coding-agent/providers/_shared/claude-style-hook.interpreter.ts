@@ -22,7 +22,7 @@ export function claudeStyleSession(payload: unknown): HookSession {
 }
 
 /**
- * Reads a hook of the Claude Code protocol (shared by Codex and Kimi CLI) by the
+ * Reads a hook of the Claude Code protocol (shared by Codex and Kimi Code) by the
  * fields its payload carries: `prompt` on a submitted prompt, `last_assistant_message`
  * when the agent stopped, `message` on a notification to the user, `error` on a
  * failure, `tool_name`/`tool_input` on a tool call (permission requests included),

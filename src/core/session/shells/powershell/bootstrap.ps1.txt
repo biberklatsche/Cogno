@@ -40,9 +40,9 @@ if ($env:COGNO_ALLOW_USER_RC -eq "1") {
     }
 }
 
-# Note: COGNO_LOGIN_PATH is deliberately not used here. On Windows, GUI
-# processes inherit the user's registry PATH, and the profiles replayed above
-# restore any session-specific additions.
+# Note: Cogno sets no COGNO_LOGIN_PATH on Windows. PATH arrives read afresh
+# from the registry, and the profiles replayed above restore any
+# session-specific additions.
 
 # Apply PATH prefix after user startup files, so Cogno CLI stays available.
 if ($env:COGNO_PATH_PREFIX) {

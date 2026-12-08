@@ -46,6 +46,7 @@ export const ANTIGRAVITY_CONFIG = {
   configSubDir: ".gemini/config",
   configFileName: "hooks.json",
   hookName: "cogno-status",
+  cli: { name: "agy", installUrl: "https://antigravity.google/docs/cli" },
   /** Antigravity is an IDE; its hooks carry the terminal, so no process is matched. */
   processNames: [],
   // PreToolUse is intentionally not hooked: its "decision" output would override Antigravity's

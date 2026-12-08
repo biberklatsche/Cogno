@@ -1,8 +1,8 @@
 import type { TerminalIpcPort } from "@cogno/core/api/terminal-ipc-port";
-import { EMPTY } from "rxjs";
+import { EMPTY, firstValueFrom, Subject, toArray } from "rxjs";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ConfigFileService } from "../_shared/config-file.service";
-import { isCognoHookCommand } from "../_shared/hook-command";
+import { CODING_AGENT_HOOK_COMMAND, isCognoHookCommand } from "../_shared/hook-command";
 import type { HookScriptPathsService } from "../_shared/hook-script-paths.service";
 import { CLAUDE_CODE_CONFIG, type ClaudeSettings } from "./claude-code.config";
 import { ClaudeCodeProvider } from "./claude-code.provider";
@@ -128,5 +128,25 @@ describe("ClaudeCodeProvider", () => {
     await provider.removeHook();
 
     expect(files.get(SETTINGS)).toEqual({ theme: "dark" });
+  });
+
+  it("leaves the hooks Grok Build runs from Claude Code's settings to Grok", async () => {
+    const messages = new Subject<unknown>();
+    const claude = new ClaudeCodeProvider(inMemoryConfigFiles().service, scripts, {
+      messages$: messages,
+    } as unknown as TerminalIpcPort);
+    const events = firstValueFrom(claude.events$.pipe(toArray()));
+    const prompt = (payload: Record<string, unknown>) =>
+      messages.next({
+        command: CODING_AGENT_HOOK_COMMAND,
+        args: ["claude-code", "1", "UserPromptSubmit"],
+        payload: { session_id: "s1", prompt: "Fix the build", ...payload },
+      });
+
+    prompt({ hookEventName: "user_prompt_submit" });
+    prompt({});
+    messages.complete();
+
+    expect((await events).map((e) => e.sessionId)).toEqual(["s1"]);
   });
 });

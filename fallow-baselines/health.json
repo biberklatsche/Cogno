@@ -411,9 +411,6 @@
       }
     },
     "src/features/coding-agent/coding-agent-startup.service.ts": {
-      "complexity_moderate": {
-        "count": 1
-      },
       "crap_moderate": {
         "count": 1
       }

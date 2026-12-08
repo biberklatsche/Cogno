@@ -1,5 +1,12 @@
 import type { HookState } from "../../ports";
-import { cognoHookState } from "./hook-command";
+import {
+  cognoHookState,
+  HookScriptPaths,
+  HookShell,
+  hasCognoCommand,
+  hookCommand,
+  isCurrentHookCommand,
+} from "./hook-command";
 
 /**
  * The hook groups of one event without Cogno's own entries. Claude Code, Gemini
@@ -81,4 +88,32 @@ export function withCurrentCognoHooks<
     hooks[entry.eventName] = [...(hooks[entry.eventName] ?? []), format.groupFor(entry)];
   }
   return hooks;
+}
+
+/** A hook group of one command, optionally under a matcher (Gemini, Grok Build). */
+export type CommandHookGroup = {
+  matcher?: string;
+  hooks: { type: "command"; command: string }[];
+};
+
+/**
+ * The format of an agent that keeps one plain command per Cogno group, under
+ * the entry's matcher when it has one.
+ */
+export function commandHookFormat<TEntry extends { eventName: string; matcher?: string }>(
+  scripts: HookScriptPaths,
+  shell: HookShell,
+  providerId: string,
+): HookMapFormat<TEntry, CommandHookGroup> {
+  return {
+    groupFor: (entry) => ({
+      ...(entry.matcher ? { matcher: entry.matcher } : {}),
+      hooks: [
+        { type: "command", command: hookCommand(scripts, shell, providerId, entry.eventName) },
+      ],
+    }),
+    isCurrent: (hook, entry) =>
+      isCurrentHookCommand(hook.command, scripts, providerId, entry.eventName),
+    isCogno: hasCognoCommand,
+  };
 }

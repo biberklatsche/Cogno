@@ -1,5 +1,5 @@
 /**
- * Hook event names of the Claude Code hook protocol. Codex and Kimi CLI speak the
+ * Hook event names of the Claude Code hook protocol. Codex and Kimi Code speak the
  * same protocol, so their configs and interpreters use these names too.
  */
 export const CLAUDE_STYLE_HOOK_EVENT = {

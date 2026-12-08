@@ -29,6 +29,7 @@ type CursorHookMap = NonNullable<CursorHooksFile["hooks"]>;
 export class CursorProvider implements ICodingAgentProvider {
   readonly id = CURSOR_CONFIG.id;
   readonly name = CURSOR_CONFIG.name;
+  readonly cli = CURSOR_CONFIG.cli;
   readonly processNames = CURSOR_CONFIG.processNames;
   readonly events$: Observable<AgentSessionEvent>;
 
@@ -44,7 +45,7 @@ export class CursorProvider implements ICodingAgentProvider {
     });
   }
 
-  async isAgentInstalled(): Promise<boolean> {
+  async hasConfig(): Promise<boolean> {
     return this.configFile.exists(await this.configDir());
   }
 

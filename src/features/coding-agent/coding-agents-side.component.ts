@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, signal } from
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { SessionApi } from "@cogno/core/api/session-api";
 import { TerminalNavigator } from "@cogno/core/api/terminal-navigator-port";
+import { Opener } from "@cogno/platform/opener";
 import { groupByWorkspace } from "@cogno/shared/domain";
 import {
   CopyEditDeleteComponent,
@@ -193,7 +194,15 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
                 [name]="entry.hasHook ? 'mdiRobot' : 'mdiRobotOff'"
                 [appTooltip]="entry.hasHook ? 'Hook installed' : 'Hook not installed'"
               ></app-icon>
-              <span class="detected-name">{{ entry.provider.name }}</span>
+              <span class="detected-name">
+                <span>{{ entry.provider.name }}</span>
+                @if (!entry.hasCli) {
+                  <span class="cli-missing">
+                    CLI not found.
+                    <button type="button" class="link" (click)="openInstallPage(entry.provider)">How to install</button>
+                  </span>
+                }
+              </span>
               @if (entry.hasHook) {
                 <app-copy-edit-delete
                   class="hook-action"
@@ -312,6 +321,28 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
 
     .detected-name {
       flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .cli-missing {
+      font-size: 0.8rem;
+      color: color-mix(in srgb, var(--foreground-color) var(--opacity-subtle), transparent);
+    }
+
+    .link {
+      background: none;
+      border: none;
+      color: var(--highlight-color);
+      font: inherit;
+      padding: 0;
+      text-underline-offset: 2px;
+      cursor: pointer;
+    }
+
+    .link:hover {
+      text-decoration: underline;
     }
 
     .hook-missing {
@@ -550,6 +581,7 @@ export class CodingAgentsSideComponent {
     private readonly startupService: CodingAgentStartupService,
     private readonly statusService: CodingAgentStatusService,
     private readonly navigator: TerminalNavigator,
+    private readonly opener: Opener,
     sessionApi: SessionApi,
     destroyRef: DestroyRef,
   ) {
@@ -585,6 +617,12 @@ export class CodingAgentsSideComponent {
 
   rescan(): void {
     void this.startupService.rescan();
+  }
+
+  openInstallPage(provider: ICodingAgentProvider): void {
+    this.opener.openUrl(provider.cli.installUrl).catch((error: unknown) => {
+      console.error("[coding-agents-side] Failed to open the install page:", error);
+    });
   }
 
   /** Goes to the agent's terminal; a session whose terminal is not settled has nowhere to go. */

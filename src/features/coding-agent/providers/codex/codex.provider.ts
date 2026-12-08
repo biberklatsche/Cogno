@@ -46,6 +46,7 @@ function isCognoCodexHook(hook: CodexHook): boolean {
 export class CodexProvider implements ICodingAgentProvider {
   readonly id = CODEX_CONFIG.id;
   readonly name = CODEX_CONFIG.name;
+  readonly cli = CODEX_CONFIG.cli;
   readonly processNames = CODEX_CONFIG.processNames;
   readonly events$: Observable<AgentSessionEvent>;
 
@@ -62,7 +63,7 @@ export class CodexProvider implements ICodingAgentProvider {
     });
   }
 
-  async isAgentInstalled(): Promise<boolean> {
+  async hasConfig(): Promise<boolean> {
     return this.configFile.exists(await this.configDir());
   }
 

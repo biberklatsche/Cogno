@@ -70,6 +70,13 @@ export interface ICodingAgentProvider {
   readonly id: string;
   readonly name: string;
   /**
+   * The agent's command-line program: the executable name it is installed
+   * under (`codex`; the Windows endings are added when looking), and the page
+   * that tells how to install it. Without it the agent cannot run in a
+   * terminal, even when its config folder is there.
+   */
+  readonly cli: { readonly name: string; readonly installUrl: string };
+  /**
    * The executable names the agent runs under in a terminal (`codex`,
    * `codex.exe`), for matching a session without a terminal to one. Empty
    * when the agent's hooks always name their terminal: an event without one
@@ -78,7 +85,8 @@ export interface ICodingAgentProvider {
   readonly processNames: ReadonlyArray<string>;
   /** The agent's session events, from whatever transport the adapter uses. */
   readonly events$: Observable<AgentSessionEvent>;
-  isAgentInstalled(): Promise<boolean>;
+  /** Whether the agent's config folder exists. An IDE or an old install can leave one without the CLI. */
+  hasConfig(): Promise<boolean>;
   hookState(): Promise<HookState>;
   /** Installs or updates Cogno's hook; how it reaches Cogno is the adapter's business. */
   installHook(): Promise<void>;

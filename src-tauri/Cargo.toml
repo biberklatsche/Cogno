@@ -60,7 +60,7 @@ keyring = { version = "3.6", features = ["async-secret-service", "async-io", "cr
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", features = ["windows-native"] }
-winapi = { version = "0.3", features = ["winuser", "jobapi2", "handleapi", "processthreadsapi", "winnt", "minwindef"] }
+winapi = { version = "0.3", features = ["winuser", "jobapi2", "handleapi", "processthreadsapi", "winnt", "minwindef", "winreg", "winerror"] }
 tauri-winrt-notification = "0.7"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]

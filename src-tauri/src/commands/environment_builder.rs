@@ -65,7 +65,9 @@ impl EnvironmentBuilder {
     /// The login PATH is exported as COGNO_LOGIN_PATH so bootstrap scripts can
     /// merge it as a baseline. When shell integration is disabled there is no
     /// bootstrap script, so the login PATH directly replaces the (minimal)
-    /// GUI-process PATH the child would otherwise inherit.
+    /// GUI-process PATH the child would otherwise inherit. On Windows it always
+    /// replaces it: the bootstrap scripts there take the inherited PATH, and
+    /// Git Bash's would split a Windows PATH at its drive colons.
     ///
     /// `lang` is the UTF-8 fallback for an app process without a locale; it is
     /// `None` when the process already has one to inherit.
@@ -75,11 +77,10 @@ impl EnvironmentBuilder {
         lang: Option<String>,
     ) -> Self {
         if let Some(path) = login_path {
-            self.env
-                .insert("COGNO_LOGIN_PATH".to_string(), path.clone());
-
             let has_integration = self.env.contains_key("COGNO_INTEGRATION_ROOT");
-            if !has_integration {
+            if has_integration && cfg!(unix) {
+                self.env.insert("COGNO_LOGIN_PATH".to_string(), path);
+            } else {
                 self.env.insert("PATH".to_string(), path);
             }
         }
@@ -214,6 +215,43 @@ mod tests {
             .build()
             .env;
         assert!(!env.contains_key("LANG"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn with_integration_the_login_path_goes_to_the_bootstrap_script() {
+        let env = builder()
+            .with_login_environment(Some("/opt/bin:/usr/bin".to_string()), None)
+            .build()
+            .env;
+        assert_eq!(
+            env.get("COGNO_LOGIN_PATH").map(String::as_str),
+            Some("/opt/bin:/usr/bin")
+        );
+        assert!(!env.contains_key("PATH"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_login_path_replaces_the_inherited_one() {
+        let env = builder()
+            .with_login_environment(Some(r"C:Tools;C:Windows".to_string()), None)
+            .build()
+            .env;
+        assert_eq!(
+            env.get("PATH").map(String::as_str),
+            Some(r"C:Tools;C:Windows")
+        );
+        assert!(!env.contains_key("COGNO_LOGIN_PATH"));
+    }
+
+    #[test]
+    fn without_integration_the_login_path_replaces_the_inherited_one() {
+        let env = EnvironmentBuilder::new(PathBuf::from("/root"), None, true, false)
+            .with_login_environment(Some("/usr/bin".to_string()), None)
+            .build()
+            .env;
+        assert_eq!(env.get("PATH").map(String::as_str), Some("/usr/bin"));
     }
 
     #[test]

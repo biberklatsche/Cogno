@@ -9,7 +9,7 @@ type GeminiHookCommand = {
   timeout?: number;
 };
 
-export type GeminiHookGroup = {
+type GeminiHookGroup = {
   matcher?: string;
   hooks: GeminiHookCommand[];
 };
@@ -36,6 +36,7 @@ export const GEMINI_CONFIG = {
   name: "Gemini CLI",
   configSubDir: ".gemini",
   configFileName: "settings.json",
+  cli: { name: "gemini", installUrl: "https://github.com/google-gemini/gemini-cli" },
   /** Its hooks run inside the agent in its terminal and always name it: nothing to look for. */
   processNames: [],
   hookEvents: [
