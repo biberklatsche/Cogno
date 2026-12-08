@@ -84,10 +84,10 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
             <button
               type="button"
               class="button icon-button"
-              appTooltip="Detected agents"
+              appTooltip="Agent settings"
               (click)="showDetected()"
             >
-              <app-icon name="mdiPlus"></app-icon>
+              <app-icon name="mdiCog"></app-icon>
             </button>
           </div>
         </header>
@@ -160,14 +160,25 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
       } @else {
         <header class="panel-header">
           <span class="panel-title">Settings</span>
-          <button
-            type="button"
-            class="button icon-button"
-            appTooltip="Back to active agents"
-            (click)="showActive()"
-          >
-            <app-icon name="mdiArrowLeft"></app-icon>
-          </button>
+          <div class="header-actions">
+            <button
+              type="button"
+              class="button icon-button"
+              appTooltip="Detect agents"
+              [disabled]="isScanning()"
+              (click)="rescan()"
+            >
+              <app-icon name="mdiRefresh" [class.spinning]="isScanning()"></app-icon>
+            </button>
+            <button
+              type="button"
+              class="button icon-button"
+              appTooltip="Back to active agents"
+              (click)="showActive()"
+            >
+              <app-icon name="mdiArrowLeft"></app-icon>
+            </button>
+          </div>
         </header>
 
         <div class="detected-list">
@@ -203,18 +214,6 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
             </div>
           }
         </div>
-        <button
-            type="button"
-            class="button detect-button"
-            [disabled]="isScanning()"
-            (click)="rescan()"
-        >
-          <app-icon
-              name="mdiRefresh"
-              [class.spinning]="isScanning()"
-          ></app-icon>
-          <span>Detect Agents</span>
-        </button>
       }
     </div>
   `,
@@ -330,17 +329,6 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
       &:hover {
         color: var(--foreground-color);
       }
-    }
-
-    .detect-button {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.4rem;
-      width: 100%;
-      padding: 0.4rem 0.75rem;
-      margin: 0.25rem 0 0.5rem;
-      font-size: 1rem;
     }
 
     .active-list {

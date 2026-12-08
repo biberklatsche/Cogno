@@ -28,6 +28,11 @@ import { defaultWorkspaceIdContract } from "./workspace-entry";
   imports: [CopyEditDeleteComponent, IconComponent, LetterBadgeComponent, TooltipDirective],
   template: `
     <section class="workspace-side">
+      <header class="panel-header">
+        <button class="button icon-button" type="button" [appTooltip]="'New workspace'" (click)="openCreateWorkspaceDialog()">
+          <app-icon name="mdiPlus"></app-icon>
+        </button>
+      </header>
       <ul class="workspace-grid">
         @for (workspaceEntry of workspaceEntries(); track workspaceEntry.id) {
           <li
@@ -91,11 +96,6 @@ import { defaultWorkspaceIdContract } from "./workspace-entry";
             </div>
           </li>
         }
-        <li class="center">
-          <button class="button icon-button workspace-add-button" type="button" [appTooltip]="'New workspace'" (click)="openCreateWorkspaceDialog()">
-            <app-icon name="mdiPlus"></app-icon>
-          </button>
-        </li>
       </ul>
     </section>
   `,
@@ -219,10 +219,11 @@ import { defaultWorkspaceIdContract } from "./workspace-entry";
         flex: 1;
       }
 
-      .workspace-add-button {
-        display: inline-flex;
+      .panel-header {
+        display: flex;
         align-items: center;
-        justify-content: center;
+        justify-content: flex-end;
+        padding: 0.25rem 0;
       }
 
       .workspace-actions {
