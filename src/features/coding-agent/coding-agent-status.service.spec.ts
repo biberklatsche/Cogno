@@ -386,6 +386,23 @@ describe("CodingAgentStatusService", () => {
       expect(agent()?.subagentCount).toBe(0);
     });
 
+    it("drops the closing message at new work once the agent said no subagent runs any more", () => {
+      ping("working", "UserPromptSubmit", { prompt: "Write a poem" });
+      ping("working", "SubagentStart", { agent_id: "lost" });
+      ping("ready", "Stop", {
+        last_assistant_message: "Waiting for the poet.",
+        background_tasks: [{ id: "lost", type: "subagent", status: "running" }],
+      });
+      ping("ready", "Stop", { last_assistant_message: "Poem done.", background_tasks: [] });
+      vi.advanceTimersByTime(GRACE_MS);
+      // Woken by a background shell, not by the user.
+      ping("working", "UserPromptSubmit", { prompt: "<task-notification>\n<task-id>a</task-id>" });
+      ping("working", "PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" } });
+
+      expect(agent()?.status).toBe("working");
+      expect(agent()?.result).toBeUndefined();
+    });
+
     it("does not stay working when a subagent's stop never arrives", () => {
       ping("working", "UserPromptSubmit", { prompt: "Write a poem" });
       ping("working", "SubagentStart", { agent_id: "lost" });

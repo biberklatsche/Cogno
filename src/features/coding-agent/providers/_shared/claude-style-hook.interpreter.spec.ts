@@ -160,5 +160,10 @@ describe("interpretClaudeStyleHook", () => {
       runningSubagents: [],
     });
     expect(interpret("Stop", "ready", {})).not.toHaveProperty("runningSubagents");
+    expect(
+      interpret("PreToolUse", "working", {
+        background_tasks: [{ id: "a", type: "subagent", status: "running" }],
+      }),
+    ).not.toHaveProperty("runningSubagents");
   });
 });

@@ -26,7 +26,7 @@ export function claudeStyleSession(payload: unknown): HookSession {
  * fields its payload carries: `prompt` on a submitted prompt, `last_assistant_message`
  * when the agent stopped, `message` on a notification to the user, `error` on a
  * failure, `tool_name`/`tool_input` on a tool call (permission requests included),
- * `trigger` on compaction and `model` where the provider reports it (Claude Code on
+ * `trigger` on compaction, `background_tasks` when the agent stopped (Claude Code) and `model` where the provider reports it (Claude Code on
  * SessionStart and as `to_model` on PostModelSwitch, Codex on nearly every hook).
  */
 export function interpretClaudeStyleHook(
@@ -57,7 +57,7 @@ export function interpretClaudeStyleHook(
       ...readDetails(hookEvent, fields),
       ...readModel(fields),
     },
-    ...readRunningSubagents(fields),
+    ...(hookEvent === CLAUDE_STYLE_HOOK_EVENT.stop ? readRunningSubagents(fields) : {}),
   };
 }
 
