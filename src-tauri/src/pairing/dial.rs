@@ -9,6 +9,7 @@ use std::time::Duration;
 use cogno_host::sync::lock;
 use iroh::endpoint::{ApplicationClose, Connection, ConnectionError, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr};
+use n0_future::StreamExt;
 use tokio::task::JoinHandle;
 use tokio_util::io::SyncIoBridge;
 
@@ -27,6 +28,45 @@ pub mod refusal {
 }
 
 type Streams = (SendStream, RecvStream);
+
+/// The way what is said to a connected machine takes now. A connection
+/// usually begins through the relay and goes on directly once the two
+/// machines found a way to each other; in some networks it never does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Way {
+    /// From machine to machine.
+    Direct,
+    /// Through the relay, which passes it on without reading it.
+    Relay,
+}
+
+/// Tells `on_way` the way `connection` takes, now and whenever it takes
+/// another one, until the connection ends.
+fn watch_way(
+    runtime: &tokio::runtime::Handle,
+    connection: Connection,
+    on_way: impl Fn(Way) + Send + 'static,
+) {
+    runtime.spawn(async move {
+        let mut said = None;
+        let mut ways = connection.paths_stream();
+        while let Some(open) = ways.next().await {
+            let way = open
+                .iter()
+                .find(|path| path.is_selected())
+                .and_then(|path| match (path.is_ip(), path.is_relay()) {
+                    (true, _) => Some(Way::Direct),
+                    (_, true) => Some(Way::Relay),
+                    _ => None,
+                });
+            if way.is_some() && way != said {
+                said = way;
+                on_way(way.unwrap_or(Way::Relay));
+            }
+        }
+    });
+}
 
 /// A dial on its way: the connection, once there, and the task that makes it.
 pub struct Dialing {
@@ -68,16 +108,21 @@ impl Dialing {
     }
 
     /// Waits for the host there to introduce itself. On a blocking thread.
+    /// `on_way` hears the way the connection takes, whenever it changes.
     pub fn introduce(
         self,
         events: Arc<dyn HostEvents>,
         on_lost: OnLost,
+        on_way: impl Fn(Way) + Send + 'static,
     ) -> CommandResult<HostConnection> {
         let runtime = tokio::runtime::Handle::current();
         let ender = self.ender();
         let (send, recv) = runtime
             .block_on(self.task)
             .map_err(|_| CommandError::connection_lost())??;
+        if let Some(connection) = lock(&self.connection).clone() {
+            watch_way(&runtime, connection, on_way);
+        }
         let reader = SyncIoBridge::new_with_handle(recv, runtime.clone());
         let writer = SyncIoBridge::new_with_handle(send, runtime);
         HostConnection::over(reader, writer, Some(&self.name), events, on_lost, ender)

@@ -33,12 +33,17 @@ describe("RemoteHostsService", () => {
   });
 
   it("knows at its start what the app is connected to, from whichever window", async () => {
-    app = { mac: { status: "connected", hooksShared: null, profiles: [] } };
+    app = { mac: { status: "connected", hooksShared: null, profiles: [], way: null } };
     service = create();
     service.connections$.subscribe((connections) => (seen = connections));
     await settled();
 
-    expect(seen.get("mac")).toEqual({ status: "connected", hooksShared: null, profiles: [] });
+    expect(seen.get("mac")).toEqual({
+      status: "connected",
+      hooksShared: null,
+      profiles: [],
+      way: null,
+    });
   });
 
   it("follows what the app says: connecting, connected, lost, hung up", async () => {
@@ -50,7 +55,7 @@ describe("RemoteHostsService", () => {
     const failure = { code: "connectionLost", message: "The connection to the host is lost" };
     const said: Record<string, HostConnectionContract>[] = [
       { mac: { status: "connecting" } },
-      { mac: { status: "connected", hooksShared: null, profiles: [] } },
+      { mac: { status: "connected", hooksShared: null, profiles: [], way: null } },
       { mac: { status: "failed", failure } as HostConnectionContract },
       {},
     ];

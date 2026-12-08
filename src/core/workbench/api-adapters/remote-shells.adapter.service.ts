@@ -91,19 +91,23 @@ function toRemoteHost(
   machine: PairedMachineContract,
   connection: HostConnectionContract | undefined,
 ): RemoteHost {
-  return {
-    id: machine.endpointId,
-    name: machine.name,
-    connection: connection?.status ?? "disconnected",
-    failure:
-      connection?.status === "failed"
-        ? {
-            message: connection.failure.message,
-            worthRetrying: isWorthRetrying(connection.failure),
-          }
-        : undefined,
-    profiles: connection?.status === "connected" ? connection.profiles : [],
-  };
+  const host = { id: machine.endpointId, name: machine.name };
+  switch (connection?.status) {
+    case "connected":
+      return {
+        ...host,
+        connection: "connected",
+        way: connection.way ?? undefined,
+        profiles: connection.profiles,
+      };
+    case "failed": {
+      const { message } = connection.failure;
+      const failure = { message, worthRetrying: isWorthRetrying(connection.failure) };
+      return { ...host, connection: "failed", failure, profiles: [] };
+    }
+    default:
+      return { ...host, connection: connection?.status ?? "disconnected", profiles: [] };
+  }
 }
 
 @Injectable({ providedIn: "root" })

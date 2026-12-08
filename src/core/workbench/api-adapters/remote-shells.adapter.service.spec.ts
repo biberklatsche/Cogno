@@ -63,15 +63,19 @@ describe("RemoteShellsAdapterService", () => {
         id: "office-id",
         name: "office",
         connection: "disconnected",
-        failure: undefined,
         profiles: [],
       },
     ]);
 
-    connections$.next(
-      new Map([["office-id", { status: "connected", hooksShared: null, profiles: ["zsh"] }]]),
-    );
-    expect(hosts[0]).toMatchObject({ connection: "connected", profiles: ["zsh"] });
+    const connected = { status: "connected" as const, hooksShared: null, profiles: ["zsh"] };
+    connections$.next(new Map([["office-id", { ...connected, way: null }]]));
+    expect(hosts[0]).toMatchObject({ connection: "connected", profiles: ["zsh"], way: undefined });
+
+    // The way the connection takes, once it said so and whenever it changes.
+    connections$.next(new Map([["office-id", { ...connected, way: "relay" }]]));
+    expect(hosts[0]?.way).toBe("relay");
+    connections$.next(new Map([["office-id", { ...connected, way: "direct" }]]));
+    expect(hosts[0]?.way).toBe("direct");
 
     connections$.next(
       new Map([

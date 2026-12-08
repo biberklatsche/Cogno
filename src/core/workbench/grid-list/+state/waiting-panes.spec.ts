@@ -147,7 +147,7 @@ describe("WaitingPanes", () => {
     // The user connects from the Remote panel, in whichever window.
     connect.mockResolvedValue({ os: "macos" });
     connections.next(
-      new Map([["office-id", { status: "connected", hooksShared: null, profiles: [] }]]),
+      new Map([["office-id", { status: "connected", hooksShared: null, profiles: [], way: null }]]),
     );
     await settle();
 

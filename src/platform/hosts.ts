@@ -20,8 +20,16 @@ export type HostConnectionContract =
    * `hooksShared`: whether it shares its hooks; null before it said so.
    * `profiles`: what the profiles are called a shell may be started by
    * there, its default one first; none when it lets nobody.
+   * `way`: whether what is said goes there directly or through the relay;
+   * null before the connection said so. It changes while the connection
+   * stands.
    */
-  | { status: "connected"; hooksShared: boolean | null; profiles: string[] }
+  | {
+      status: "connected";
+      hooksShared: boolean | null;
+      profiles: string[];
+      way: "direct" | "relay" | null;
+    }
   | { status: "failed"; failure: ConnectFailure };
 
 /** Why a connection failed: a host's or the app's code, and words for the user. */

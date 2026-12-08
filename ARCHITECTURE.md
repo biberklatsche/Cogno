@@ -1498,7 +1498,11 @@ Stand zurückstellt (`routes.rs`), und die Zustellung an die Webview
   Verbindung zur Zeit; einer, der nicht antwortet, hält weder die Terminals
   hier noch das Verbinden zu einem anderen auf. Bis der Host sich
   vorgestellt hat, kann der Nutzer aufgeben (`host_disconnect` während des
-  Verbindens).
+  Verbindens). Zum Stand einer Verbindung gehört ihr **Weg** (`Way`): direkt
+  von Rechner zu Rechner oder über das Relay. iroh meldet ihn laufend - eine
+  Verbindung beginnt meist über das Relay und wechselt, sobald die Rechner
+  einander direkt erreichen -, die App führt ihn im Stand mit, und das Panel
+  zeigt ihn. Nur für die Verbindung, die dieser Rechner aufgebaut hat.
 - **Routen.** Jedes Terminal der App steht in der Tabelle mit der Verbindung,
   über die es kam; jede Anfrage mit Terminal-ID geht über genau diese, ohne
   dass das Frontend den Host nennt, und jede Nachricht an das richtige

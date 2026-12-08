@@ -8,6 +8,7 @@ use cogno_host::sync::lock;
 
 use crate::command_error::{AppErrorCode, CommandError, CommandResult};
 use crate::host_connection::{Ending, HangUp, HostConnection};
+use crate::pairing::Way;
 
 /// How far the connection to a machine is, for every window to show; a
 /// machine without one is not connected.
@@ -23,6 +24,9 @@ pub enum RemoteState {
         /// What the profiles are called a shell may be started by there,
         /// the default one first; none when that machine lets nobody.
         profiles: Vec<String>,
+        /// Whether what is said goes there directly or through the relay;
+        /// not known before the connection said so.
+        way: Option<Way>,
     },
     Failed {
         failure: CommandError,
@@ -55,6 +59,8 @@ struct Remote {
     hooks_shared: Option<bool>,
     /// What the machine said it offers, over that connection.
     profiles: Vec<String>,
+    /// The way that connection takes.
+    way: Option<Way>,
     /// Held while a connection to the host is set up: two panes of one host
     /// restored together share a connection instead of each starting one.
     /// A turn per machine: one that is not reached holds up no other.
@@ -207,6 +213,7 @@ impl Connections {
         self.with(id, |remote| {
             remote.hooks_shared = None;
             remote.profiles.clear();
+            remote.way = None;
         });
         let (starting, ender) = start()?;
         // Hung up on before the ender was there to be called.
@@ -238,6 +245,7 @@ impl Connections {
             remote.state = Some(RemoteState::Connected {
                 hooks_shared: remote.hooks_shared,
                 profiles: remote.profiles.clone(),
+                way: remote.way,
             });
             true
         });
@@ -268,6 +276,16 @@ impl Connections {
                 profiles.clone_from(&offered);
             }
             remote.profiles = offered;
+        });
+    }
+
+    /// The connection to the machine `id` takes `taken` now.
+    pub fn way(&self, id: &str, taken: Way) {
+        self.with(id, |remote| {
+            remote.way = Some(taken);
+            if let Some(RemoteState::Connected { way, .. }) = &mut remote.state {
+                *way = Some(taken);
+            }
         });
     }
 
@@ -374,11 +392,17 @@ mod tests {
         let state = RemoteState::Connected {
             hooks_shared: Some(false),
             profiles: vec!["zsh".to_string()],
+            way: Some(Way::Relay),
         };
 
         assert_eq!(
             serde_json::to_value(state).unwrap(),
-            serde_json::json!({ "status": "connected", "hooksShared": false, "profiles": ["zsh"] })
+            serde_json::json!({
+                "status": "connected",
+                "hooksShared": false,
+                "profiles": ["zsh"],
+                "way": "relay"
+            })
         );
     }
 
@@ -414,6 +438,38 @@ mod tests {
             .unwrap();
         assert!(offered("office").is_empty());
     }
+    #[test]
+    fn a_connection_says_the_way_it_takes_and_the_next_one_starts_without() {
+        let connections = Connections::telling(|| {});
+        let way = |id: &str| match connections.states().get(id) {
+            Some(RemoteState::Connected { way, .. }) => *way,
+            _ => None,
+        };
+
+        // Said before the connection is in place: it is known once it is.
+        connections.way("office", Way::Relay);
+        let connected = connections
+            .connect_remote(
+                "office",
+                || Ok(setting()),
+                |_| {
+                    connections.way("office", Way::Relay);
+                    Ok(a_standing_connection())
+                },
+            )
+            .unwrap();
+        assert_eq!(way("office"), Some(Way::Relay));
+
+        connections.way("office", Way::Direct);
+        assert_eq!(way("office"), Some(Way::Direct));
+
+        assert!(connections.ended(Some("office"), connected.id(), Ending::Lost));
+        connections
+            .connect_remote("office", || Ok(setting()), |_| Ok(a_standing_connection()))
+            .unwrap();
+        assert_eq!(way("office"), None);
+    }
+
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -506,7 +562,8 @@ mod tests {
             state("office"),
             Some(RemoteState::Connected {
                 hooks_shared: None,
-                profiles: vec![]
+                profiles: vec![],
+                way: None,
             })
         );
         // Connecting, failed, connecting, connected.
@@ -524,7 +581,8 @@ mod tests {
             state("office"),
             Some(RemoteState::Connected {
                 hooks_shared: None,
-                profiles: vec![]
+                profiles: vec![],
+                way: None,
             })
         );
         assert!(connections.ended(Some("office"), connected.id(), Ending::Lost));

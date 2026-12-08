@@ -300,8 +300,15 @@ impl HostState {
             },
             |dialing| {
                 let host = Some(id.to_string());
-                let connection =
-                    dialing.introduce(hosts.events.of(host.clone()), hosts.on_lost(host))?;
+                let on_way = {
+                    let (hosts, id) = (hosts.clone(), id.to_string());
+                    move |way| hosts.connections.way(&id, way)
+                };
+                let connection = dialing.introduce(
+                    hosts.events.of(host.clone()),
+                    hosts.on_lost(host),
+                    on_way,
+                )?;
                 connection.post(Request::FollowHooks)?;
                 Ok(connection)
             },

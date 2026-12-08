@@ -25,6 +25,12 @@ class TestableRemoteSide extends RemoteSideComponent {
   override pair(): Promise<void> {
     return super.pair();
   }
+  override connectionWord(host: RemoteHost): string {
+    return super.connectionWord(host);
+  }
+  override connectionHint(host: RemoteHost): string {
+    return super.connectionHint(host);
+  }
 }
 
 function office(overrides: Partial<RemoteHost> = {}): RemoteHost {
@@ -111,6 +117,16 @@ describe("RemoteSideComponent", () => {
 
     component.connect(off);
     expect(panel.connect).toHaveBeenCalledExactlyOnceWith("office-id");
+  });
+
+  it("says of a connection that stands which way it takes, once that is known", () => {
+    expect(component.connectionWord(office())).toBe("connected");
+    expect(component.connectionHint(office())).toBe("");
+    expect(component.connectionWord(office({ connection: "disconnected" }))).toBe("offline");
+
+    expect(component.connectionWord(office({ way: "direct" }))).toBe("direct");
+    expect(component.connectionWord(office({ way: "relay" }))).toBe("via relay");
+    expect(component.connectionHint(office({ way: "relay" }))).toContain("through the relay");
   });
 
   it("offers in the menu what can be done with the machine now", () => {

@@ -11,6 +11,12 @@ export type RemoteHost = {
   /** What the user calls it; free to change. */
   readonly name: string;
   readonly connection: "disconnected" | "connecting" | "connected" | "failed";
+  /**
+   * The way the connection takes right now: from machine to machine, or
+   * through the relay. Only while `connected`, once the connection said so; a
+   * connection usually begins through the relay and goes on directly.
+   */
+  readonly way?: "direct" | "relay";
   /** Why the connection failed; only while `failed`. */
   readonly failure?: RemoteHostFailure;
   /**

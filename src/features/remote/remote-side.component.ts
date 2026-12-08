@@ -27,6 +27,15 @@ const CONNECTION_WORDS: Record<RemoteHost["connection"], string> = {
   failed: "failed",
 };
 
+/** The way a connection takes, in a word and in a sentence. */
+const WAYS: Record<NonNullable<RemoteHost["way"]>, { word: string; hint: string }> = {
+  direct: { word: "direct", hint: "Connected directly, from machine to machine." },
+  relay: {
+    word: "via relay",
+    hint: "Connected through the relay, which passes on what it cannot read. Cogno switches to a direct connection as soon as it finds one.",
+  },
+};
+
 /** The form that is open: one to pair with a machine, or one to rename `host`. */
 type OpenForm = { readonly kind: "pair" } | { readonly kind: "host"; readonly host: RemoteHost };
 
@@ -113,9 +122,12 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
                     <span class="name" [class.failed]="node.host.connection === 'failed'">{{
                       node.host.name
                     }}</span>
-                    <span class="connection" [class.failed]="node.host.connection === 'failed'">{{
-                      connectionWords[node.host.connection]
-                    }}</span>
+                    <span
+                      class="connection"
+                      [class.failed]="node.host.connection === 'failed'"
+                      [appTooltip]="connectionHint(node.host)"
+                      >{{ connectionWord(node.host) }}</span
+                    >
                   </button>
                   <!-- The tooltip is the span's: a button that is off hears no pointer. -->
                   <span class="new-shell" [appTooltip]="newShellHint(node.host)">
@@ -297,7 +309,6 @@ export class RemoteSideComponent {
     return failure.message;
   });
   readonly form = signal<OpenForm | null>(null);
-  protected readonly connectionWords = CONNECTION_WORDS;
   /** What the open form is called, above it. */
   protected readonly formTitle = computed(() => {
     const open = this.form();
@@ -309,6 +320,15 @@ export class RemoteSideComponent {
     ...hostNodes(this.panel.hosts(), this.panel.shells(), this.panel.failure()),
     ...openedHereNodes(this.panel.openedHere()),
   ]);
+  /** How far the connection is; of one that stands, the way it takes once that is known. */
+  protected connectionWord(host: RemoteHost): string {
+    return host.way ? WAYS[host.way].word : CONNECTION_WORDS[host.connection];
+  }
+
+  protected connectionHint(host: RemoteHost): string {
+    return host.way ? WAYS[host.way].hint : "";
+  }
+
   readonly childrenOf = (node: RemoteTreeNode): readonly RemoteTreeNode[] => node.children;
   readonly keyOf = (node: RemoteTreeNode): string => node.key;
   /** A tab is one line until its shells are asked for. */

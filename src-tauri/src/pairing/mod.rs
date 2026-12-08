@@ -33,8 +33,8 @@ use n0_future::StreamExt;
 use tokio::sync::oneshot;
 
 use crate::command_error::{AppErrorCode, CommandError};
-pub use dial::Dialing;
 use dial::{refusal, HOST_ALPN};
+pub use dial::{Dialing, Way};
 use handshake::{Incoming, Message, Pending, PAIR_ALPN};
 pub use store::PairedMachine;
 use store::Store;
@@ -1348,6 +1348,36 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_connection_says_which_way_it_takes() {
+        use crate::host_connection::test_support::NoEvents;
+        let (office, laptop, office_id) = paired_pair().await;
+        let (said, ways) = std::sync::mpsc::channel();
+
+        let dialing = laptop.dial(&office_id).unwrap();
+        let connection = tokio::task::spawn_blocking(move || {
+            dialing.introduce(Arc::new(NoEvents), Box::new(|_, _| {}), move |way| {
+                let _ = said.send(way);
+            })
+        })
+        .await
+        .unwrap()
+        .unwrap();
+
+        // No relay between the two: they talk directly.
+        let way = tokio::task::spawn_blocking(move || {
+            let way = ways.recv_timeout(Duration::from_secs(10));
+            connection.hang_up();
+            way
+        })
+        .await
+        .unwrap();
+        assert_eq!(way, Ok(Way::Direct));
+        // As the app does on quitting: nothing stays connected.
+        laptop.disable().await;
+        office.disable().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_paired_machine_reaches_the_host_of_the_other() {
         let (office, laptop, office_id) = paired_pair().await;
 
@@ -1377,7 +1407,7 @@ mod tests {
         use crate::host_connection::test_support::NoEvents;
         let dialing = from.dial(id)?;
         tokio::task::spawn_blocking(move || {
-            dialing.introduce(Arc::new(NoEvents), Box::new(|_, _| {}))
+            dialing.introduce(Arc::new(NoEvents), Box::new(|_, _| {}), |_| {})
         })
         .await
         .unwrap()

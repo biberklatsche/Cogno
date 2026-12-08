@@ -22,7 +22,10 @@ describe("RemoteTerminals", () => {
   const connect = (...hosts: string[]) =>
     connections$.next(
       new Map(
-        hosts.map((host) => [host, { status: "connected", hooksShared: null, profiles: [] }]),
+        hosts.map((host) => [
+          host,
+          { status: "connected", hooksShared: null, profiles: [], way: null },
+        ]),
       ),
     );
   const passed = (ms: number) => vi.advanceTimersByTimeAsync(ms);
