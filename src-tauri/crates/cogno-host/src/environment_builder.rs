@@ -207,8 +207,7 @@ mod tests {
     fn with_integration_the_login_path_goes_to_the_bootstrap_script() {
         let env = builder()
             .with_login_environment(Some("/opt/bin:/usr/bin".to_string()), None)
-            .build()
-            .env;
+            .build();
         assert_eq!(
             env.get("COGNO_LOGIN_PATH").map(String::as_str),
             Some("/opt/bin:/usr/bin")
@@ -220,12 +219,11 @@ mod tests {
     #[test]
     fn on_windows_the_login_path_replaces_the_inherited_one() {
         let env = builder()
-            .with_login_environment(Some(r"C:Tools;C:Windows".to_string()), None)
-            .build()
-            .env;
+            .with_login_environment(Some(r"C:\Tools;C:\Windows".to_string()), None)
+            .build();
         assert_eq!(
             env.get("PATH").map(String::as_str),
-            Some(r"C:Tools;C:Windows")
+            Some(r"C:\Tools;C:\Windows")
         );
         assert!(!env.contains_key("COGNO_LOGIN_PATH"));
     }
@@ -234,8 +232,7 @@ mod tests {
     fn without_integration_the_login_path_replaces_the_inherited_one() {
         let env = EnvironmentBuilder::new(PathBuf::from("/root"), None, true, false)
             .with_login_environment(Some("/usr/bin".to_string()), None)
-            .build()
-            .env;
+            .build();
         assert_eq!(env.get("PATH").map(String::as_str), Some("/usr/bin"));
     }
 

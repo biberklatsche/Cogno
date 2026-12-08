@@ -7,6 +7,7 @@ mod attachment;
 pub mod console;
 pub mod env_vars;
 mod environment_builder;
+pub mod executables;
 mod flow_control;
 mod followers;
 mod host;
