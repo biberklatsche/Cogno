@@ -341,7 +341,7 @@ pasting is not affected; images (off by default, the storage limit). Settings: `
 
 ### Page 14 — Remote Machines
 
-**Write to:** `../meetcogno/src/content/docs/remote-machines.md`
+**Write to:** `../meetcogno/src/content/docs/remote.md`
 
 **Sources:**
 - `ARCHITECTURE.md` section 2.7 — pairing, connecting, borrowing, who ends a shell
