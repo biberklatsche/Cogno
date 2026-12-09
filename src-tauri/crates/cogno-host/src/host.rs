@@ -2333,9 +2333,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_program_that_asks_whether_it_is_understood_is_answered() {
-        // The program reads the ten bytes of the answer as they are and
-        // prints them in hex.
-        let script = r"stty -icanon -echo; printf '\033]7501;?\033\\'; dd bs=1 count=10 2>/dev/null | od -An -tx1; echo end; read line";
+        // A program in front of the shell asks, as an agent does: only such
+        // a one is answered. It reads the ten bytes of the answer as they
+        // are and prints them in hex.
+        let script = r"set -m; (stty -icanon -echo; printf '\033]7501;?\033\\'; dd bs=1 count=10 2>/dev/null | od -An -tx1); echo end; read line";
         let (office, at_the_office) = client(1);
         let host = host();
         host.client_came(&office);
