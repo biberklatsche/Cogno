@@ -35,12 +35,22 @@ jobs:
       - run: pnpm verify:web
 
   backend:
-    name: Rust tests (${{ matrix.os }})
+    name: Rust tests (${{ matrix.os }}, ${{ matrix.attempt }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-22.04, windows-latest, macos-latest]
+        attempt: [1]
+        # TEMPORARY, for #179: the macOS job several times over.
+        include:
+          - { os: macos-latest, attempt: 2 }
+          - { os: macos-latest, attempt: 3 }
+          - { os: macos-latest, attempt: 4 }
+          - { os: macos-latest, attempt: 5 }
+          - { os: macos-latest, attempt: 6 }
+          - { os: macos-latest, attempt: 7 }
+          - { os: macos-latest, attempt: 8 }
     steps:
       - uses: actions/checkout@v4
 
@@ -78,20 +88,3 @@ jobs:
 
       - run: cargo test
         working-directory: src-tauri
-
-      # TEMPORARY, for #179: how often the tests fail on macOS.
-      - name: Repeat the tests
-        if: always() && runner.os == 'macOS'
-        working-directory: src-tauri
-        shell: bash
-        run: |
-          failed=0
-          for run in $(seq 1 30); do
-            if ! cargo test > "run-$run.log" 2>&1; then
-              failed=$((failed + 1))
-              echo "== run $run failed"
-              grep -E "FAILED|panicked|still running" "run-$run.log" | head -5
-            fi
-          done
-          echo "failed $failed of 30"
-          test "$failed" -eq 0

@@ -1056,13 +1056,40 @@ mod unix_tests {
         release_session(session);
         drop(writer);
 
-        assert!(
-            wait_until(Duration::from_secs(5), || child
+        // TEMPORARY, for #179: what the shell is doing when it does not end.
+        let ended = wait_until(Duration::from_secs(5), || {
+            child
                 .try_wait()
                 .map(|status| status.is_some())
-                .unwrap_or(true)),
-            "shell is still running after the session was released"
-        );
+                .unwrap_or(true)
+        });
+        if !ended {
+            let pid = child.process_id().unwrap_or(0).to_string();
+            let ps = std::process::Command::new("ps")
+                .args([
+                    "-o",
+                    "pid,ppid,pgid,stat,tty,sig,sigmask,caught,ignored,command",
+                    "-p",
+                    &pid,
+                ])
+                .output()
+                .map(|out| {
+                    format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&out.stdout),
+                        String::from_utf8_lossy(&out.stderr)
+                    )
+                })
+                .unwrap_or_else(|error| error.to_string());
+            panic!(
+                "shell is still running after the session was released
+printed: {:?}
+ps:
+{}",
+                String::from_utf8_lossy(&output.lock().unwrap()),
+                ps
+            );
+        }
         drain.join().unwrap();
         assert!(
             !marker.exists(),
