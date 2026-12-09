@@ -262,6 +262,7 @@ function minutesAndSeconds(ms: number): string {
     .searching {
       display: flex;
       align-items: center;
+      min-height: 22px;
       gap: 8px;
       font-size: 0.85rem;
       color: color-mix(in srgb, var(--foreground-color) 55%, transparent);
@@ -274,7 +275,7 @@ function minutesAndSeconds(ms: number): string {
       height: 6px;
       border-radius: 50%;
       background: currentColor;
-      margin: 0 4px;
+      margin: 0 8px;
       animation: pulse 1.4s ease-out infinite;
     }
 
