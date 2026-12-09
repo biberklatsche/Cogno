@@ -29,13 +29,18 @@ pub struct TerminalRoutes(
     /// The terminals of this machine a window lost to another Cogno: its
     /// pane stays, and says so. Until the terminal is routed again or ends.
     Mutex<HashMap<TerminalId, WindowLabel>>,
+    /// What each route whose request is still on its way took the place of,
+    /// by that route's stream. Locked only while the routes are.
+    Mutex<HashMap<StreamId, Option<Route>>>,
 );
 
 impl TerminalRoutes {
     /// Routes `terminal_id` before its request goes out: the shell's first
     /// output and its end can overtake the reply. Unless committed, the
     /// route is taken back when the returned guard goes, and what routed the
-    /// id before (a shell that already runs under it) does again.
+    /// id before (a shell that already runs under it) does again. A route
+    /// registered after it for the same id is not touched by that: two
+    /// windows can ask for one terminal at the same time.
     ///
     /// Not an id that routes to another host: every host makes up its own
     /// ids, and one that names a terminal of another under its id takes
@@ -56,11 +61,13 @@ impl TerminalRoutes {
             ));
         }
         lock(&self.1).remove(terminal_id);
+        let stream = route.stream;
         let previous = routes.insert(terminal_id.clone(), route);
+        lock(&self.2).insert(stream, previous);
         Ok(PendingRoute {
             routes: self,
             terminal_id: terminal_id.clone(),
-            previous: Some(previous),
+            stream,
         })
     }
 
@@ -177,27 +184,41 @@ impl TerminalRoutes {
 pub struct PendingRoute<'a> {
     routes: &'a TerminalRoutes,
     terminal_id: TerminalId,
-    /// What routed the id before; `None` once committed.
-    previous: Option<Option<Route>>,
+    stream: StreamId,
 }
 
 impl PendingRoute<'_> {
     /// The request went through: the route stays.
-    pub fn commit(mut self) {
-        self.previous = None;
+    pub fn commit(self) {
+        let _routes = lock(&self.routes.0);
+        lock(&self.routes.2).remove(&self.stream);
     }
 }
 
 impl Drop for PendingRoute<'_> {
     fn drop(&mut self) {
-        let Some(previous) = self.previous.take() else {
+        let mut routes = lock(&self.routes.0);
+        let mut pending = lock(&self.routes.2);
+        // Committed: nothing to take back.
+        let Some(previous) = pending.remove(&self.stream) else {
             return;
         };
-        let mut routes = lock(&self.routes.0);
-        match previous {
-            Some(previous) => routes.insert(self.terminal_id.clone(), previous),
-            None => routes.remove(&self.terminal_id),
-        };
+        let routed = routes.get(&self.terminal_id).map(|route| route.stream);
+        if routed == Some(self.stream) {
+            match previous {
+                Some(previous) => routes.insert(self.terminal_id.clone(), previous),
+                None => routes.remove(&self.terminal_id),
+            };
+            return;
+        }
+        // A later request took this route's place and would bring it back
+        // should it fail too: it gets what this one took the place of.
+        for replaced in pending.values_mut() {
+            if replaced.as_ref().map(|route| route.stream) == Some(self.stream) {
+                *replaced = previous;
+                return;
+            }
+        }
     }
 }
 
@@ -313,6 +334,54 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(routes.window_of("t2"), None);
+    }
+
+    #[test]
+    fn a_failed_request_takes_nothing_from_one_made_after_it() {
+        let routes = routed_to("main");
+        let id = "t1".to_string();
+
+        // Two windows ask for the terminal at once; the first is turned down.
+        let first = routes.register(&id, route("first", 2)).unwrap();
+        let second = routes.register(&id, route("second", 3)).unwrap();
+        drop(first);
+        assert_eq!(routes.window_of("t1").as_deref(), Some("second"));
+        second.commit();
+        assert_eq!(
+            routes.of_window("t1", "second").unwrap().stream,
+            StreamId(3)
+        );
+    }
+
+    #[test]
+    fn two_failed_requests_leave_the_route_from_before_them() {
+        let routes = routed_to("main");
+        let id = "t1".to_string();
+
+        let first = routes.register(&id, route("first", 2)).unwrap();
+        let second = routes.register(&id, route("second", 3)).unwrap();
+        drop(first);
+        drop(second);
+        assert_eq!(routes.of_window("t1", "main").unwrap().stream, StreamId(1));
+
+        // Also the other way round.
+        let first = routes.register(&id, route("first", 4)).unwrap();
+        let second = routes.register(&id, route("second", 5)).unwrap();
+        drop(second);
+        drop(first);
+        assert_eq!(routes.of_window("t1", "main").unwrap().stream, StreamId(1));
+    }
+
+    #[test]
+    fn a_request_that_fails_after_an_earlier_one_went_through_gives_way_to_that_one() {
+        let routes = routed_to("main");
+        let id = "t1".to_string();
+
+        let first = routes.register(&id, route("first", 2)).unwrap();
+        let second = routes.register(&id, route("second", 3)).unwrap();
+        first.commit();
+        drop(second);
+        assert_eq!(routes.of_window("t1", "first").unwrap().stream, StreamId(2));
     }
 
     #[test]
