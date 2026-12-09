@@ -58,56 +58,77 @@ function nextLayers(
   template: `
     @for (layer of layers(); track layer.id) {
       @if (layer.indicator.motif === "face") {
-        <svg
-          viewBox="66 34 290 310"
-          aria-hidden="true"
+        <div
           class="layer face"
           [class]="layer.indicator.mood"
           [class.leaving]="layer.leaving"
+          aria-hidden="true"
         >
-          <defs>
-            <mask
-              [attr.id]="'status-face-' + layer.id"
-              maskUnits="userSpaceOnUse"
-              x="60"
-              y="28"
-              width="300"
-              height="322"
-            >
-              <g class="tilt">
-                <g class="antenna">
-                  <path d="M232 104 L245 82" stroke="#fff" stroke-width="28" stroke-linecap="round" />
-                  <circle class="ball" cx="252" cy="69" r="24" fill="#fff" />
-                </g>
+          <div class="tilt">
+            <div class="antenna">
+              <svg viewBox="66 34 290 310">
                 <path
-                  d="M84 226 C 76 150, 146 90, 226 94 C 308 98, 336 166, 322 238 C 308 306, 236 330, 170 322 C 112 314, 90 284, 84 226 Z"
-                  fill="#fff"
-                />
-                <g class="eyes">
-                  <circle class="eye" cx="155" cy="222" r="33" fill="#000" />
-                  <circle class="eye" cx="265" cy="222" r="33" fill="#000" />
-                </g>
-                <path
-                  class="crossed"
-                  d="M131 198 L179 246 M179 198 L131 246 M241 198 L289 246 M289 198 L241 246"
+                  d="M232 104 L245 82"
                   fill="none"
-                  stroke="#000"
-                  stroke-width="30"
+                  stroke="currentColor"
+                  stroke-width="28"
                   stroke-linecap="round"
-                  stroke-linejoin="round"
                 />
-              </g>
-            </mask>
-          </defs>
-          <rect
-            x="60"
-            y="28"
-            width="300"
-            height="322"
-            fill="currentColor"
-            [attr.mask]="'url(#status-face-' + layer.id + ')'"
-          />
-        </svg>
+              </svg>
+              <svg class="ball" viewBox="66 34 290 310">
+                <circle cx="252" cy="69" r="24" fill="currentColor" />
+              </svg>
+            </div>
+            <div class="head">
+              <div class="eyes">
+                <svg class="eye left" viewBox="66 34 290 310">
+                  <path
+                    fill="currentColor"
+                    fill-rule="evenodd"
+                    d="M-100 -400 H213 V850 H-100 Z M122 222 a33 33 0 1 0 66 0 a33 33 0 1 0 -66 0 Z"
+                  />
+                </svg>
+                <svg class="eye right" viewBox="66 34 290 310">
+                  <path
+                    fill="currentColor"
+                    fill-rule="evenodd"
+                    d="M207 -400 H520 V850 H207 Z M232 222 a33 33 0 1 0 66 0 a33 33 0 1 0 -66 0 Z"
+                  />
+                </svg>
+              </div>
+              <svg class="crossed" viewBox="66 34 290 310">
+                <defs>
+                  <mask
+                    [attr.id]="'status-face-' + layer.id"
+                    maskUnits="userSpaceOnUse"
+                    x="66"
+                    y="34"
+                    width="290"
+                    height="310"
+                  >
+                    <rect x="66" y="34" width="290" height="310" fill="#fff" />
+                    <path
+                      d="M131 198 L179 246 M179 198 L131 246 M241 198 L289 246 M289 198 L241 246"
+                      fill="none"
+                      stroke="#000"
+                      stroke-width="30"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </mask>
+                </defs>
+                <rect
+                  x="66"
+                  y="34"
+                  width="290"
+                  height="310"
+                  fill="currentColor"
+                  [attr.mask]="'url(#status-face-' + layer.id + ')'"
+                />
+              </svg>
+            </div>
+          </div>
+        </div>
       } @else {
         <div
           class="layer equalizer"
@@ -156,9 +177,34 @@ function nextLayers(
       }
     }
 
-    .layer * {
-      transform-box: fill-box;
-      transform-origin: center;
+    /* The face is a stack of parts that each move by transform or opacity alone, so the
+       compositor animates them and the main thread stays idle: the antenna, and the head as a
+       still outline that clips what moves inside it. In there each eye is the hole of a cover
+       in the head's colour, and the crosses are the holes of another. Lengths are percentages
+       of the 290 x 310 drawing. */
+    .face {
+      display: flex;
+      justify-content: center;
+    }
+    .tilt {
+      position: relative;
+      height: 100%;
+      aspect-ratio: 290 / 310;
+      transform-origin: 47.72% 48.46%;
+    }
+    .tilt svg,
+    .antenna,
+    .head,
+    .eyes {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+    .head {
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='66 34 290 310' preserveAspectRatio='none'%3E%3Cpath d='M84 226C76 150 146 90 226 94C308 98 336 166 322 238C308 306 236 330 170 322C112 314 90 284 84 226Z'/%3E%3C/svg%3E")
+        center / 100% 100% no-repeat;
     }
     .crossed {
       opacity: 0;
@@ -166,8 +212,16 @@ function nextLayers(
 
     /* Antenna: slanted as in the logo, turning about its foot on the head. */
     .antenna {
-      transform-box: view-box;
-      transform-origin: 232px 104px;
+      transform-origin: 57.241% 22.581%;
+    }
+    .ball {
+      transform-origin: 64.138% 11.29%;
+    }
+    .eye.left {
+      transform-origin: 30.69% 60.645%;
+    }
+    .eye.right {
+      transform-origin: 68.621% 60.645%;
     }
 
     /* Face, calm: still, a quick blink every five seconds; the antenna twitches along. */
@@ -215,32 +269,32 @@ function nextLayers(
     }
     @keyframes busy-eyes {
       0% {
-        transform: translate(-17px, 0);
+        transform: translate(-5.862%, 0);
         animation-timing-function: linear;
       }
       17.14% {
-        transform: translate(17px, 0);
+        transform: translate(5.862%, 0);
       }
       21.43% {
-        transform: translate(-17px, 0);
+        transform: translate(-5.862%, 0);
         animation-timing-function: linear;
       }
       38.57% {
-        transform: translate(17px, 0);
+        transform: translate(5.862%, 0);
       }
       42.86% {
-        transform: translate(-17px, 0);
+        transform: translate(-5.862%, 0);
         animation-timing-function: linear;
       }
       60% {
-        transform: translate(17px, 0);
+        transform: translate(5.862%, 0);
       }
       67.14%,
       85.71% {
-        transform: translate(15px, -18px);
+        transform: translate(5.172%, -5.806%);
       }
       100% {
-        transform: translate(-17px, 0);
+        transform: translate(-5.862%, 0);
       }
     }
     @keyframes busy-blink {
@@ -258,10 +312,10 @@ function nextLayers(
     @keyframes busy-nod {
       0%,
       100% {
-        transform: translateY(-5px);
+        transform: translateY(-1.613%);
       }
       50% {
-        transform: translateY(7px);
+        transform: translateY(2.258%);
       }
     }
 
@@ -343,16 +397,16 @@ function nextLayers(
         transform: translateX(0);
       }
       27% {
-        transform: translateX(-9px);
+        transform: translateX(-3.103%);
       }
       31% {
-        transform: translateX(9px);
+        transform: translateX(3.103%);
       }
       35% {
-        transform: translateX(-9px);
+        transform: translateX(-3.103%);
       }
       38% {
-        transform: translateX(5px);
+        transform: translateX(1.724%);
       }
     }
 
