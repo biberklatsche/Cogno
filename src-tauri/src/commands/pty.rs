@@ -44,7 +44,8 @@ struct Session {
     flow: Arc<FlowControl>,
     /// Ends the shell when the session is released: SIGHUP on Unix (what a
     /// closing terminal sends; the shell saves its history and hangs up its
-    /// jobs), `TerminateProcess` on Windows (ConPTY does not end its clients
+    /// jobs) and SIGKILL should that not end it (`HangUpThenKill`),
+    /// `TerminateProcess` on Windows (ConPTY does not end its clients
     /// when the console closes). Closing the master alone would not do it:
     /// the reader thread holds its own descriptor while blocked in `read`.
     child_killer: Box<dyn ChildKiller + Send + Sync>,
@@ -98,6 +99,80 @@ impl SessionTable {
 }
 
 type Sessions = Arc<Mutex<SessionTable>>;
+
+/// How long a shell gets to end on SIGHUP - save its history, hang up its
+/// jobs - before it is killed.
+#[cfg(unix)]
+const HANG_UP_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Ends a shell on Unix: SIGHUP, and SIGKILL should it still be there after
+/// `HANG_UP_GRACE`. One SIGHUP is not enough to rely on: a shell can put it
+/// off and go back to waiting for input (bash does at some moments), and
+/// then nothing else ends it - the reader thread keeps the PTY open while
+/// the shell lives. `gone` says the shell's process was waited for; after
+/// that its id may belong to another process and is left alone.
+#[cfg(unix)]
+#[derive(Debug)]
+struct HangUpThenKill {
+    hang_up: Box<dyn ChildKiller + Send + Sync>,
+    process_id: Option<u32>,
+    gone: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[cfg(unix)]
+impl ChildKiller for HangUpThenKill {
+    fn kill(&mut self) -> std::io::Result<()> {
+        use std::sync::atomic::Ordering;
+        if self.gone.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        self.hang_up.kill()?;
+        let Some(process_id) = self.process_id else {
+            return Ok(());
+        };
+        let gone = self.gone.clone();
+        std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            while started.elapsed() < HANG_UP_GRACE {
+                if gone.load(Ordering::SeqCst) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            if !gone.load(Ordering::SeqCst) {
+                log::warn!(target: "pty", "shell_pid={} did not end on SIGHUP; killing it", process_id);
+                unsafe { libc::kill(process_id as i32, libc::SIGKILL) };
+            }
+        });
+        Ok(())
+    }
+
+    fn clone_killer(&self) -> Box<dyn ChildKiller + Send + Sync> {
+        Box::new(Self {
+            hang_up: self.hang_up.clone_killer(),
+            process_id: self.process_id,
+            gone: self.gone.clone(),
+        })
+    }
+}
+
+/// The killer of a shell on Unix, and the flag the thread that waits for the
+/// shell sets once it is gone.
+#[cfg(unix)]
+fn hang_up_then_kill(
+    child: &dyn portable_pty::Child,
+) -> (
+    Box<dyn ChildKiller + Send + Sync>,
+    Arc<std::sync::atomic::AtomicBool>,
+) {
+    let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let killer = HangUpThenKill {
+        hang_up: child.clone_killer(),
+        process_id: child.process_id(),
+        gone: gone.clone(),
+    };
+    (Box::new(killer), gone)
+}
 
 /// Releases everything a session owns: stops the reader, removes the
 /// line-editor channel, ends the shell, drops the master (closes the PTY) and
@@ -375,12 +450,17 @@ pub async fn pty_spawn(
     let flow = Arc::new(FlowControl::new());
     let (input_tx, input_rx) = std::sync::mpsc::channel::<Vec<u8>>();
 
+    #[cfg(unix)]
+    let (child_killer, shell_gone) = hang_up_then_kill(&*child);
+    #[cfg(windows)]
+    let child_killer = child.clone_killer();
+
     let session = Session {
         window_label: window.label().to_string(),
         master: pair.master,
         input_tx,
         flow: flow.clone(),
-        child_killer: child.clone_killer(),
+        child_killer,
         #[cfg(windows)]
         _job: job,
         shell_process_id,
@@ -427,6 +507,8 @@ pub async fn pty_spawn(
                 Ok(status) => status.exit_code() as i32,
                 Err(_) => 1,
             };
+            #[cfg(unix)]
+            shell_gone.store(true, std::sync::atomic::Ordering::SeqCst);
             log::info!(
                 target: "pty",
                 "child process exited terminal_id={} shell_pid={:?} exit_code={}",
@@ -783,7 +865,7 @@ mod test_support {
             master: pair.master,
             input_tx,
             flow,
-            child_killer: child.clone_killer(),
+            child_killer: hang_up_then_kill(&*child).0,
             shell_process_id: child.process_id(),
             shell_type: "Bash".to_string(),
             line_editor_pipe_name: None,
@@ -1042,12 +1124,13 @@ mod unix_tests {
         );
 
         let (input_tx, _input_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        let (child_killer, shell_gone) = hang_up_then_kill(&*child);
         let session = Session {
             window_label: "test".to_string(),
             master: pair.master,
             input_tx,
             flow: Arc::new(FlowControl::new()),
-            child_killer: child.clone_killer(),
+            child_killer,
             shell_process_id: child.process_id(),
             shell_type: "Bash".to_string(),
             line_editor_pipe_name: None,
@@ -1056,44 +1139,70 @@ mod unix_tests {
         release_session(session);
         drop(writer);
 
-        // TEMPORARY, for #179: what the shell is doing when it does not end.
-        let ended = wait_until(Duration::from_secs(5), || {
-            child
+        assert!(
+            wait_until(Duration::from_secs(5), || child
                 .try_wait()
                 .map(|status| status.is_some())
-                .unwrap_or(true)
-        });
-        if !ended {
-            let pid = child.process_id().unwrap_or(0).to_string();
-            let ps = std::process::Command::new("ps")
-                .args([
-                    "-o",
-                    "pid,ppid,pgid,stat,tty,sig,sigmask,caught,ignored,command",
-                    "-p",
-                    &pid,
-                ])
-                .output()
-                .map(|out| {
-                    format!(
-                        "{}{}",
-                        String::from_utf8_lossy(&out.stdout),
-                        String::from_utf8_lossy(&out.stderr)
-                    )
-                })
-                .unwrap_or_else(|error| error.to_string());
-            panic!(
-                "shell is still running after the session was released
-printed: {:?}
-ps:
-{}",
-                String::from_utf8_lossy(&output.lock().unwrap()),
-                ps
-            );
-        }
+                .unwrap_or(true)),
+            "shell is still running after the session was released"
+        );
+        // Waited for: its id is not the shell's any more.
+        shell_gone.store(true, std::sync::atomic::Ordering::SeqCst);
         drain.join().unwrap();
         assert!(
             !marker.exists(),
             "the pending line was entered when the session was released"
+        );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod hang_up_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// A shell that puts SIGHUP off and waits for input stands for the moment
+    /// bash does so on its own.
+    #[test]
+    fn a_shell_that_ignores_the_hang_up_is_killed() {
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let mut cmd = CommandBuilder::new("sh");
+        cmd.arg("-c");
+        cmd.arg("trap '' HUP; echo ready; read line");
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+
+        // Only once the shell says so the trap is set.
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let mut seen = Vec::new();
+        let mut buf = [0u8; 64];
+        while !String::from_utf8_lossy(&seen).contains("ready") {
+            let n = std::io::Read::read(&mut reader, &mut buf).unwrap();
+            assert!(n > 0, "the shell ended before it was ready");
+            seen.extend_from_slice(&buf[..n]);
+        }
+
+        let (mut killer, _gone) = hang_up_then_kill(&*child);
+        let started = Instant::now();
+        killer.kill().unwrap();
+
+        while child.try_wait().unwrap().is_none() {
+            assert!(
+                started.elapsed() < HANG_UP_GRACE + Duration::from_secs(5),
+                "the shell is still running after the hang-up and the grace period"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            started.elapsed() >= HANG_UP_GRACE,
+            "the shell ended before the grace period was over: the hang-up was not ignored"
         );
     }
 }
