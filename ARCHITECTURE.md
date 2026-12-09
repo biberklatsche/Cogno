@@ -114,7 +114,9 @@ Features. Drei Grenzen halten das sauber:
    ohne zu wissen, wer es benutzt. Ports, die der Core implementiert und
    Features benutzen, und Contributions, die Features erfüllen und der Core
    liest, sind das Protokoll und liegen in `core/api/`. Was nur eine Schicht
-   oder ein Feature braucht, liegt dort, nicht in `shared/`.
+   oder ein Feature braucht, liegt dort, nicht in `shared/`. Ausnahme:
+   Bausteine, die appweit gleich aussehen sollen (Spinner, Ladebalken), liegen
+   in `shared/ui`, auch mit nur einem Nutzer.
 
 **Infrastructure** ist alles, was jede Schicht braucht und was selbst weder
 eine Sitzung noch das Layout kennt. Test: braucht der Code eine `sessionId`

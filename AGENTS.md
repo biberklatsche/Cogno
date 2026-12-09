@@ -18,7 +18,8 @@
   that combine session and workbench live in `core/workbench/api-adapters/`.
 - Only `platform` imports Tauri. Features import `shared`, `platform` and
   `core/api` — nothing else. What only one layer or feature needs lives there, not
-  in `shared/`.
+  in `shared/`. The exception: building blocks that must look the same across the
+  app (spinner, progress bar) live in `shared/ui`, even with a single consumer.
   The full import matrix is in `ARCHITECTURE.md` section 2.1 and enforced by
   `pnpm lint:architecture`.
 - Aliases: `@cogno/shared`, `@cogno/platform`, `@cogno/core`, `@cogno/features`,
