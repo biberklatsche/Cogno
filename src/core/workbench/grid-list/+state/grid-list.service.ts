@@ -526,6 +526,8 @@ export class GridListService implements PaneLayoutLookup {
     const gridList = this.getActiveWorkspaceGridList();
     const focused = this.locateInActiveWorkspace(terminalId);
     if (!focused?.node.data || focused.tabId !== this.activeTabId) return;
+    // Named twice for one focus, by the command and by the terminal's report.
+    if (focused.node.data.isFocused) return;
     const currentFocusedTab = focused.grid.tree.first(
       (s) => (s.isLeaf && s.data?.isFocused) ?? false,
     );

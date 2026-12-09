@@ -159,7 +159,7 @@ type TreeRow =
       </clipPath>
     </svg>
 
-    @if (reading()) {
+    @if (repository.reading()) {
       <div class="empty"><app-spinner class="small-icon"></app-spinner> Reading repository…</div>
     }
     <cdk-virtual-scroll-viewport class="viewport" [itemSize]="rowHeight" [minBufferPx]="400" [maxBufferPx]="800"
@@ -480,10 +480,6 @@ export class GitGraphComponent {
   readonly avatarRadius = AVATAR_RADIUS;
   private readonly viewport = viewChild(CdkVirtualScrollViewport);
 
-  /** Nothing of the repository is there to show yet: it is being read. */
-  readonly reading = computed(
-    () => this.repository.loading() && this.repository.commits().length === 0,
-  );
   /** The linked worktree this tab stands in; none in the repository's main worktree. */
   private readonly linkedWorktree = computed(() => {
     const current = this.repository.worktrees().find((worktree) => worktree.isCurrent);

@@ -165,12 +165,32 @@ describe("GitRepositoriesOverviewService", () => {
     service.start();
     await flush();
 
-    expect(service.terminalIn("/c/app-feature", "t2")).toBe("t3");
-    expect(service.terminalIn("/c/app-feature", "t4")).toBe("t1");
-    expect(service.terminalIn("/c/app", "t4")).toBe("t2");
-    expect(service.terminalIn("/c/nowhere", "t4")).toBeUndefined();
+    expect(await service.terminalIn("/c/app-feature", "t2")).toBe("t3");
+    expect(await service.terminalIn("/c/app-feature", "t4")).toBe("t1");
+    expect(await service.terminalIn("/c/app", "t4")).toBe("t2");
+    expect(await service.terminalIn("/c/nowhere", "t4")).toBeUndefined();
     // Git prints the same folder in more than one form.
-    expect(service.terminalIn("/c/app/", "t4")).toBe("t2");
+    expect(await service.terminalIn("/c/app/", "t4")).toBe("t2");
+  });
+
+  it("asks a terminal again before naming it, and passes one that left the repository", async () => {
+    let t1Root = "/c/app-feature";
+    const moving: Run = (request) => repo(t1Root, "feature", "")(request);
+    getPlacement.mockImplementation((terminalId: string) => ({
+      workspaceId: "w1",
+      workspaceName: "Work",
+      workspacePosition: 0,
+      tabTitle: `tab ${terminalId}`,
+      tabIndex: terminalId === "t1" ? 0 : 1,
+    }));
+    sessions$.next([session("t1", moving), session("t2", repo("/c/app-feature", "feature", ""))]);
+    service.start();
+    await flush();
+
+    // t1 moved on without the panel hearing of it.
+    t1Root = "/c/other";
+
+    expect(await service.terminalIn("/c/app-feature", "t2")).toBe("t2");
   });
 
   it("lists a tab once when several of its split terminals stand in the repository", async () => {

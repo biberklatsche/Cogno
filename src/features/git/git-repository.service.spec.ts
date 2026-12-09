@@ -165,6 +165,27 @@ describe("GitRepositoryService", () => {
     expect(service.commits()).toEqual([]);
   });
 
+  it("says it is reading only until a repository was read once, also one without commits", async () => {
+    const { service } = makeService(
+      sessionHandle(
+        repo("/c/new", {
+          "rev-parse -q": ran("", 1),
+          [`for-each-ref --format=${REF_FORMAT}`]: ran(""),
+        }),
+      ),
+    );
+
+    service.start();
+    expect(service.reading()).toBe(true);
+    await flush();
+    expect(service.reading()).toBe(false);
+
+    const refreshed = service.refresh();
+    expect(service.loading()).toBe(true);
+    expect(service.reading()).toBe(false);
+    await refreshed;
+  });
+
   it("follows a focus switch that happens while the previous repository is still being read", async () => {
     let answerFirst!: () => void;
     const first = repo("/c/first");

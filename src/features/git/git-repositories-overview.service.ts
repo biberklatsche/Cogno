@@ -124,11 +124,24 @@ export class GitRepositoriesOverviewService {
   }
 
   /**
-   * An open terminal that stands in the repository or worktree at `root`: one
-   * in the workspace of `nearTerminalId` before one elsewhere, the first in
-   * tab order.
+   * An open terminal that stands in the repository or worktree at `root` right
+   * now: one in the workspace of `nearTerminalId` before one elsewhere, the
+   * first in tab order.
    */
-  terminalIn(root: string, nearTerminalId: TerminalId): TerminalId | undefined {
+  async terminalIn(root: string, nearTerminalId: TerminalId): Promise<TerminalId | undefined> {
+    // What is known may be from before the panel was last closed: the terminal
+    // is asked again, and one that moved away gives way to the next.
+    let found = this.knownIn(root, nearTerminalId);
+    while (found) {
+      await this.refreshTerminal(found);
+      const still = this.knownIn(root, nearTerminalId);
+      if (still === found) return found;
+      found = still;
+    }
+    return undefined;
+  }
+
+  private knownIn(root: string, nearTerminalId: TerminalId): TerminalId | undefined {
     const tiles = this.tiles().filter((tile) => samePath(tile.root, root));
     const workspaceId = this.tilesByTerminal().get(nearTerminalId)?.placement?.workspaceId;
     const tile = tiles.find((each) => each.placement?.workspaceId === workspaceId) ?? tiles[0];

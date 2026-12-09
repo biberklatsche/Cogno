@@ -467,13 +467,14 @@ export class GitUiActions {
   goToWorktree(path: string): void {
     const terminalId = this.repository.currentSession()?.identity.terminalId;
     if (!terminalId) return;
-    const open = this.overview.terminalIn(path, terminalId);
-    const going = open
-      ? this.navigator.showTerminal(open)
-      : this.navigator.openTabAt(path, terminalId);
-    going.catch((error: unknown) => {
-      console.error("[git] Failed to go to the worktree:", error);
-    });
+    this.overview
+      .terminalIn(path, terminalId)
+      .then((open) =>
+        open ? this.navigator.showTerminal(open) : this.navigator.openTabAt(path, terminalId),
+      )
+      .catch((error: unknown) => {
+        console.error("[git] Failed to go to the worktree:", error);
+      });
   }
 
   /**
