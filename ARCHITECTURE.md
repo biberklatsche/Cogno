@@ -1368,6 +1368,26 @@ Abbild, sodass älterer Verlauf nach einem Breitenwechsel weniger gut passt.
 - **Der Starter.** `~/.cogno/bin/cogno` ist eine kleine Datei, die die App
   beim Start in ihr Cogno-Home legt und die auf ihr Binary zeigt. Hook-Skripte
   und Plugins rufen Cogno darüber auf, unabhängig vom Installationsort (3.2).
+- **Das ConPTY unter Windows.** Cogno liefert Microsofts ConPTY mit
+  (`conpty.dll` und den Konsolen-Host `OpenConsole.exe`, Paket
+  `Microsoft.Windows.Console.ConPTY`, MIT) und startet seine Shells darin,
+  nicht in dem des Systems. Das des Systems beantwortet die Frage eines
+  Programms nach den Geräteattributen selbst und verschluckt, was das Terminal
+  auf andere Fragen antwortet: Ein Programm, das fragt, was das Terminal kann,
+  erfährt es nie. Version und Prüfsummen stehen in
+  `src-tauri/conpty-pin.json`; `scripts/conpty.mjs fetch` holt die zwei
+  Dateien vor jedem Build von nuget.org und nimmt sie nur mit diesen
+  Prüfsummen und Microsofts gültiger Signatur. Sie liegen als Ressource im
+  Ordner `conpty` neben der Exe. Der Host lädt die Bibliothek vor dem ersten
+  PTY mit vollem Pfad (`shipped_conpty.rs`); `portable-pty` findet sie dann
+  beim Namen. Fehlt eine der beiden Dateien, laufen die Shells im ConPTY des
+  Systems, und das Log sagt es – die Bibliothek allein fiele still dorthin
+  zurück. Wer das ConPTY mitliefert, liefert auch dessen Fehlerbehebungen:
+  Ein Release mit einer als verwundbar, abgekündigt oder zurückgezogen
+  gemeldeten Version bricht ab (`scripts/conpty.mjs audit`), und ein
+  wöchentlicher Lauf (`.github/workflows/conpty.yml`) legt ein Issue an,
+  sobald es eine neuere stabile Version gibt. Eine neue Version wird nie von
+  selbst genommen: Sie ändert, was jedes Terminal unter Windows sieht.
 
 **Kein Client füllt den Speicher des Hosts.** Ausgabe wartet auf die
 Bestätigungen des Clients, Antworten und Ereignisse auf nichts: Was auf einen

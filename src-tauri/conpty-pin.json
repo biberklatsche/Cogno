@@ -1,0 +1,18 @@
+{
+  "package": "Microsoft.Windows.Console.ConPTY",
+  "version": "1.25.261109001",
+  "license": "MIT",
+  "nupkgSha256": "3d77f535df848e44225c2a8912ac844fecb23f3057732b639f3034b587496f09",
+  "files": {
+    "x64": {
+      "conpty.dll": {
+        "from": "runtimes/win-x64/native/conpty.dll",
+        "sha256": "e971856f89748dc3b458125e9afdd79b5e9574a7c937676116d3cbbd3b71f492"
+      },
+      "OpenConsole.exe": {
+        "from": "build/native/runtimes/x64/OpenConsole.exe",
+        "sha256": "b17e48b07ef153b420f0a6e178bacd31fb4c3390e21ae746586213fc0719a775"
+      }
+    }
+  }
+}

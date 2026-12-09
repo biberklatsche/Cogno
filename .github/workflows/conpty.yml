@@ -1,0 +1,59 @@
+name: ConPTY watch
+
+# Cogno ships Microsoft's ConPTY on Windows, pinned in src-tauri/conpty-pin.json.
+# Fixes of the console come as new versions of that package, mostly without a
+# report against the old one. Once a week this asks nuget.org and opens an
+# issue when there is a newer stable version, or when the pinned one is
+# reported vulnerable, deprecated or withdrawn.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    name: Ask nuget.org about the pinned ConPTY
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Audit the pinned version
+        id: audit
+        continue-on-error: true
+        run: node scripts/conpty.mjs audit
+
+      - name: Open an issue, unless there is one for this version
+        if: steps.audit.outputs.newer != '' || steps.audit.outputs.unsafe != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEWER: ${{ steps.audit.outputs.newer }}
+          UNSAFE: ${{ steps.audit.outputs.unsafe }}
+        run: |
+          pinned=$(node -p "require('./src-tauri/conpty-pin.json').version")
+          if [ -n "$UNSAFE" ]; then
+            title="Windows: the shipped ConPTY $pinned must not be shipped any more"
+            body="nuget.org says of Microsoft.Windows.Console.ConPTY $pinned: $UNSAFE. The release build refuses this version."
+          else
+            title="Windows: ConPTY $NEWER is out, Cogno ships $pinned"
+            body="Fixes of the console come as new versions of Microsoft.Windows.Console.ConPTY."
+          fi
+          body="$body
+
+          Raise version and hashes in \`src-tauri/conpty-pin.json\`, run \`pnpm conpty\`, compare \`src-tauri/conpty/LICENSE\` with the one of microsoft/terminal, and test the terminals on Windows before the next release (PowerShell, cmd, Git Bash, WSL, a full-screen program, resize)."
+          # A closed one counts too: the title names the version, and "not now" is an answer.
+          if [ -z "$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "\"$title\" in:title" --json number --jq '.[].number')" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
+
+      - name: Fail when the audit could not be made
+        if: steps.audit.outcome == 'failure' && steps.audit.outputs.unsafe == ''
+        run: exit 1

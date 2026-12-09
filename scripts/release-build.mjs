@@ -103,6 +103,11 @@ async function main() {
   recreateDirectory(releaseOutputDirectoryPath);
 
   if (!parsedArguments.skipBuild) {
+    if (currentPlatformName === "windows") {
+      // The ConPTY that goes into the installer: no release ships a version
+      // reported vulnerable, and a newer one is said (scripts/conpty.mjs).
+      runCommand("node", [join("scripts", "conpty.mjs"), "audit"]);
+    }
     runBuild({
       currentPlatformName,
       releaseChannel,

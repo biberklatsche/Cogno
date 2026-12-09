@@ -335,7 +335,7 @@ describe("SessionHost snapshot/restore", () => {
     expect(terminalMock.registerDecoration).toHaveBeenCalled();
   });
 
-  it("fills the viewport with blank lines on Windows so ConPTY paints below", () => {
+  it("gives ConPTY a blank viewport with the cursor at its top on Windows", () => {
     const windowsConfig = new ConfigServiceMock();
     windowsConfig.setConfig({ font: { enable_ligatures: false } } as never);
     const windowsHost = new SessionHost(
@@ -357,8 +357,8 @@ describe("SessionHost snapshot/restore", () => {
     });
     (windowsHost as unknown as { completeRestore(): void }).completeRestore();
 
-    // terminalMock.rows === 24 → a full screen of blank lines carries the callback.
-    expect(writeMock).toHaveBeenCalledWith("\r\n".repeat(24), expect.any(Function));
+    // terminalMock.rows === 24 → a full screen of blank lines, then the cursor home.
+    expect(writeMock).toHaveBeenCalledWith(`${"\r\n".repeat(24)}\x1b[H`, expect.any(Function));
   });
 
   it("replays and spawns the shell even when the window never draws a frame", () => {

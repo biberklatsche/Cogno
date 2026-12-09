@@ -325,8 +325,10 @@ pub(crate) fn handle_inheritance_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 /// Opens a PTY, one at a time across the process (`handle_inheritance_lock`).
-fn open_pty(size: TerminalSize) -> Result<portable_pty::PtyPair, HostError> {
+pub(crate) fn open_pty(size: TerminalSize) -> Result<portable_pty::PtyPair, HostError> {
     let _one_at_a_time = handle_inheritance_lock();
+    #[cfg(windows)]
+    crate::shipped_conpty::use_it();
     native_pty_system()
         .openpty(pty_size(size))
         .map_err(|error| HostError::new(HostErrorCode::SpawnFailed, format!("No PTY: {error}")))

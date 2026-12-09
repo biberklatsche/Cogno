@@ -69,6 +69,11 @@ jobs:
           mkdir -p dist/cogno/browser
           echo '<!doctype html><title>Cogno</title>' > dist/cogno/browser/index.html
 
+      # The host's tests start a shell in the ConPTY Cogno ships on Windows.
+      - name: Fetch the ConPTY
+        if: runner.os == 'Windows'
+        run: node scripts/conpty.mjs fetch
+
       - run: cargo fmt --all --check
         working-directory: src-tauri
 
