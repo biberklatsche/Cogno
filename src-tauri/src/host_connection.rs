@@ -506,7 +506,7 @@ mod tests {
     fn a_host_that_does_not_answer_in_time_is_waited_for_no_longer() {
         let (host, _host_side) = silent_host(ignored());
 
-        let answer = host.request_within(Request::TerminalProcesses, Duration::from_millis(100));
+        let answer = host.request_within(Request::Statuses, Duration::from_millis(100));
 
         assert!(answer.is_none());
     }

@@ -867,15 +867,9 @@ Notify when Cogno ran into an unexpected error.
 
 **Type:** boolean · **Default:** `false`
 
-### `notification.source.coding_agents.working.enabled`
-
-Notify when an agent starts working.
-
-**Type:** boolean · **Default:** `false`
-
 ### `notification.source.coding_agents.question.enabled`
 
-Notify when an agent has a question and needs input.
+Notify when an agent waits for a permission, an answer or a login.
 
 **Type:** boolean · **Default:** `false`
 

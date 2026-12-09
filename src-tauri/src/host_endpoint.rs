@@ -1,5 +1,5 @@
 //! Which host a process of this binary talks to when it has one thing to
-//! say: a coding agent's hook, `cogno action run` in a terminal, an askpass
+//! say: `cogno action run` in a terminal, an askpass
 //! prompt (ARCHITECTURE.md 2.7.1, "Weitergabe").
 
 use std::path::PathBuf;

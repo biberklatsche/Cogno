@@ -1,10 +1,10 @@
-//! For a process that has one thing to tell this machine's host, or one
-//! question to ask through it, and nothing else to do with it: an agent's
-//! hook, `cogno action run` typed in a terminal, the askpass helper git and
-//! ssh start. Without a Cogno that runs there is nobody to tell.
+//! For a process that has one question to ask through this machine's host
+//! and nothing else to do with it: `cogno action run` typed in a terminal,
+//! the askpass helper git and ssh start. Without a Cogno that runs there is
+//! nobody to ask.
 
-use std::io::{self, Read};
-use std::net::{Shutdown, TcpStream};
+use std::io;
+use std::net::TcpStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -12,36 +12,11 @@ use crate::local_host;
 use crate::protocol::{Addressee, HostError, HostErrorCode, Request, Response};
 use crate::wire::{self, ClientHello, ClientMessage, HostMessage};
 
-/// How long a post waits for the host to take it in before hanging up.
-const POST_PATIENCE: Duration = Duration::from_secs(2);
-/// How long the hellos, and writing what is posted or asked, may take: a
-/// host that stalls must not hold up an agent's hook or a prompt.
+/// How long the hellos, and writing what is asked, may take: a host that
+/// stalls must not hold up a prompt.
 const EXCHANGE_PATIENCE: Duration = Duration::from_secs(2);
 /// The id of the one request `ask` makes.
 const QUESTION_ID: u64 = 1;
-
-/// Tells the host `request`, which gets no answer (`Request::AgentHook`).
-/// Fails only when the post did not go out: a host that is slow to close
-/// its end has it all the same.
-pub fn post(endpoint: &Path, request: Request) -> io::Result<()> {
-    let mut stream = introduced(endpoint)?;
-    wire::write_client_message(&mut stream, ClientMessage::Post { request })?;
-    // Hung up only once the host has read the post and closed its end: a
-    // socket closed with something unread may take the post down with it.
-    stream.shutdown(Shutdown::Write)?;
-    stream.set_read_timeout(Some(POST_PATIENCE))?;
-    let mut rest = [0u8; 1024];
-    loop {
-        match stream.read(&mut rest) {
-            Ok(0) => return Ok(()),
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            // Sent, and waited for long enough.
-            Err(error) if is_timeout(&error) => return Ok(()),
-            Err(error) => return Err(error),
-        }
-    }
-}
 
 /// Why `ask` brought back no answer.
 #[derive(Debug)]
@@ -135,15 +110,6 @@ fn answer_within(
     }
 }
 
-/// Whether a read gave up because its timeout ran out: `WouldBlock` on
-/// Unix, `TimedOut` on Windows.
-fn is_timeout(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-    )
-}
-
 /// A connection to the host `endpoint` names that has exchanged hellos.
 pub(crate) fn introduced(endpoint: &Path) -> io::Result<TcpStream> {
     let stream = local_host::connect(endpoint)?;
@@ -160,8 +126,7 @@ pub(crate) fn introduced(endpoint: &Path) -> io::Result<TcpStream> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::test_support::{spawn_request, WAITING};
-    use crate::protocol::{AgentHook, Event, RelayId};
+    use crate::protocol::{Event, RelayId};
     use std::path::PathBuf;
 
     /// A host of this test's own, behind its endpoint file, for as long as
@@ -193,35 +158,6 @@ mod tests {
     /// taken in order, so what it posted before is in once this returns.
     fn request(stream: &mut TcpStream, id: u64, request: Request) {
         local_host::test_support::ask(stream, id, request).unwrap();
-    }
-
-    #[test]
-    fn a_hook_reaches_the_cogno_that_shows_its_terminal() {
-        let endpoint = host();
-        let mut app = cogno(&endpoint);
-        request(&mut app, 1, spawn_request("t1", 1, WAITING));
-        let hook = AgentHook::of(Some("t1"), "Stop");
-
-        post(&endpoint, Request::AgentHook { hook: hook.clone() }).unwrap();
-
-        match next_event(&mut app) {
-            Event::AgentHook {
-                hook: got,
-                replayed,
-                ..
-            } => {
-                assert_eq!(got, hook);
-                assert!(!replayed);
-            }
-            other => panic!("not the hook: {other:?}"),
-        }
-        request(
-            &mut app,
-            2,
-            Request::PtyKill {
-                terminal_id: "t1".into(),
-            },
-        );
     }
 
     #[test]
@@ -335,40 +271,15 @@ mod tests {
     }
 
     #[test]
-    fn a_host_that_stalls_holds_up_no_hook() {
+    fn a_host_that_stalls_holds_up_no_question() {
         let endpoint = local_host::test_support::endpoint_of_a_stalled_host();
-        let hook = AgentHook::of(None, "Stop");
+        let to = Addressee::PromptSession {
+            session: "git-2".into(),
+        };
 
         let started = Instant::now();
-        assert!(post(&endpoint, Request::AgentHook { hook }).is_err());
+        assert!(ask(&endpoint, to, "{}".into(), None).is_err());
         assert!(started.elapsed() < EXCHANGE_PATIENCE * 3);
         let _ = std::fs::remove_file(&endpoint);
-    }
-
-    #[test]
-    fn without_a_host_there_is_nobody_to_tell() {
-        let endpoint = std::env::temp_dir().join("cogno-once-test-nobody.json");
-        let hook = AgentHook::of(None, "Stop");
-        assert!(post(&endpoint, Request::AgentHook { hook }).is_err());
-    }
-
-    #[test]
-    fn a_post_returns_as_soon_as_the_host_has_read_it() {
-        let endpoint = host();
-        // Holds a session, so the host outlives the post's connection, and
-        // runs a shell that could have inherited the post's socket.
-        let mut app = cogno(&endpoint);
-        request(&mut app, 1, spawn_request("t1", 1, WAITING));
-
-        let started = std::time::Instant::now();
-        assert!(post(&endpoint, Request::ListSessions).is_ok());
-        assert!(started.elapsed() < POST_PATIENCE);
-        request(
-            &mut app,
-            2,
-            Request::PtyKill {
-                terminal_id: "t1".into(),
-            },
-        );
     }
 }

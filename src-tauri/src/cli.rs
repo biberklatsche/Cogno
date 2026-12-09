@@ -30,14 +30,13 @@ pub enum CliCommand {
         #[command(subcommand)]
         command: ConfigCommand,
     },
-    /// Hand a coding agent's hook, read from stdin, to Cogno (what the hooks
-    /// Cogno installs run)
+    /// Does nothing: the hooks an earlier Cogno wrote into coding agents'
+    /// configs still run it, and an agent takes a failing hook for an error
+    /// (ARCHITECTURE.md 3.2)
     #[command(hide = true)]
     Hook {
-        /// The agent, as Cogno names it
-        provider: String,
-        /// The agent's hook event
-        event: String,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        rest: Vec<String>,
     },
 }
 

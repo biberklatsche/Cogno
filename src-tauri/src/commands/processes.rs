@@ -2,15 +2,7 @@ use cogno_host::protocol::{ProcessTreeSnapshot, Request, Response};
 use tauri::State;
 
 use crate::command_error::{CommandError, CommandResult};
-use crate::hosts::{HostProcess, HostState};
-
-/// The processes under every terminal's shell.
-#[tauri::command]
-pub async fn pty_list_terminal_processes(
-    hosts: State<'_, HostState>,
-) -> CommandResult<Vec<HostProcess>> {
-    hosts.terminal_processes().await
-}
+use crate::hosts::HostState;
 
 #[tauri::command]
 pub async fn pty_get_process_tree_by_terminal_id(

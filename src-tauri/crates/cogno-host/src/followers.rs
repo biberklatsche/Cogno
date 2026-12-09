@@ -1,4 +1,4 @@
-//! Who follows what agents' hooks say in every session of this machine:
+//! Who follows what programs report in every session of this machine:
 //! this machine's app, and paired machines while the app shares them.
 
 use std::collections::HashMap;
@@ -10,7 +10,7 @@ use crate::sync::lock;
 #[derive(Default)]
 struct State {
     clients: HashMap<ClientId, Client>,
-    /// The client that shares this machine's hooks; none while nobody does.
+    /// The client that shares what this machine's programs report; none while nobody does.
     shared_by: Option<ClientId>,
 }
 
@@ -40,7 +40,7 @@ impl Followers {
         lock(&self.0).may_follow(client)
     }
 
-    /// `by` shares this machine's hooks, or no more. The followers for whom
+    /// `by` shares what this machine's programs report, or no more. The followers for whom
     /// that is a change.
     pub fn share(&self, by: ClientId, on: bool) -> Vec<Client> {
         let mut state = lock(&self.0);

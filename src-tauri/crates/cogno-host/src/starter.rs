@@ -1,6 +1,7 @@
 //! The starter: a small file at a fixed place in the Cogno home that runs
-//! this Cogno's binary, whatever the install directory. Hooks and plugins
-//! reach Cogno by it (ARCHITECTURE.md 3.2).
+//! this Cogno's binary, whatever the install directory. Nothing of this
+//! Cogno runs it; the hooks an earlier one wrote into coding agents'
+//! configs do, and find `cogno hook` there, which does nothing.
 
 use std::path::{Path, PathBuf};
 
@@ -42,7 +43,7 @@ pub fn put_down(home: &Path) {
 
 /// Where the starter lies in the Cogno home `home`: what hooks and plugins
 /// run to reach the host, whichever version of Cogno is installed.
-pub fn starter_path(home: &Path) -> PathBuf {
+fn starter_path(home: &Path) -> PathBuf {
     let name = if cfg!(windows) {
         format!("{STARTER_NAME}.cmd")
     } else {

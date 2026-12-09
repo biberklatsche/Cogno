@@ -29,8 +29,8 @@ fn main() {
 
     let cli = Cli::parse();
 
-    if let Some(CliCommand::Hook { provider, event }) = &cli.command {
-        std::process::exit(cogno_lib::agent_hook::send(provider.clone(), event.clone()));
+    if let Some(CliCommand::Hook { .. }) = &cli.command {
+        std::process::exit(0);
     }
 
     if let Err(error_message) = apply_cli_environment(&cli) {

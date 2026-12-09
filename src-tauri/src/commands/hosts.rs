@@ -4,9 +4,9 @@ use cogno_host::protocol::{
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-use crate::cogno_message::CognoMessage;
 use crate::command_error::{CommandError, CommandResult};
 use crate::hosts::HostState;
+use crate::program_status::ProgramStatusMessage;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -139,23 +139,23 @@ pub async fn host_offer_profiles(
         .map(|_| ())
 }
 
-/// Whether paired machines follow the hooks of the processes on this one.
+/// Whether paired machines follow what the programs on this one report.
 #[tauri::command]
-pub async fn host_share_hooks(hosts: State<'_, HostState>, on: bool) -> CommandResult<()> {
+pub async fn host_share_status(hosts: State<'_, HostState>, on: bool) -> CommandResult<()> {
     hosts
-        .request_on(None, Request::ShareHooks { on })
+        .request_on(None, Request::ShareStatus { on })
         .await
         .map(|_| ())
 }
 
-/// What was kept of agents' hooks, as Cogno messages: for the calling
-/// window, which has just begun.
+/// What the programs in the terminals report now: for the calling window,
+/// which has just begun.
 #[tauri::command]
-pub async fn host_kept_hooks(
+pub async fn host_program_statuses(
     window: tauri::WebviewWindow,
     hosts: State<'_, HostState>,
-) -> CommandResult<Vec<CognoMessage>> {
-    hosts.kept_hooks(window.label().to_string()).await
+) -> CommandResult<Vec<ProgramStatusMessage>> {
+    hosts.program_statuses(window.label().to_string()).await
 }
 
 /// Starts a shell on a paired machine, by a profile of that one; returns the

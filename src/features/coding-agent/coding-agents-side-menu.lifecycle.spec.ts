@@ -4,7 +4,6 @@ import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-
 import type { SideMenuFeatureHandleContract } from "@cogno/core/api/contributions";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentSharing } from "./agent-sharing.service";
-import type { CodingAgentStartupService } from "./coding-agent-startup.service";
 import type { AgentAttention, CodingAgentStatusService } from "./coding-agent-status.service";
 import { CodingAgentsSideMenuLifecycle } from "./coding-agents-side-menu.lifecycle";
 
@@ -12,7 +11,6 @@ TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 
 describe("CodingAgentsSideMenuLifecycle", () => {
   let attention: ReturnType<typeof signal<AgentAttention>>;
-  let rescan: ReturnType<typeof vi.fn>;
   let statusService: {
     attention: typeof attention;
     start: ReturnType<typeof vi.fn>;
@@ -25,7 +23,6 @@ describe("CodingAgentsSideMenuLifecycle", () => {
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
     attention = signal<AgentAttention>(undefined);
-    rescan = vi.fn().mockResolvedValue(undefined);
     statusService = { attention, start: vi.fn(), stop: vi.fn() };
     sharing = { start: vi.fn(), stop: vi.fn() };
     handle = {
@@ -34,17 +31,15 @@ describe("CodingAgentsSideMenuLifecycle", () => {
       updateBadgeColor: vi.fn(),
     };
     lifecycle = new CodingAgentsSideMenuLifecycle(
-      { rescan } as unknown as CodingAgentStartupService,
       statusService as unknown as CodingAgentStatusService,
       sharing as unknown as AgentSharing,
     ).create(TestBed.inject(Injector), handle);
   });
 
-  it("follows the agents and scans for them while the feature is on, and stops when it is off", () => {
+  it("follows the agents while the feature is on, and stops when it is off", () => {
     lifecycle.onModeChange?.("on");
     expect(statusService.start).toHaveBeenCalledOnce();
     expect(sharing.start).toHaveBeenCalledOnce();
-    expect(rescan).toHaveBeenCalledOnce();
 
     lifecycle.onModeChange?.("off");
     expect(statusService.stop).toHaveBeenCalledOnce();
@@ -56,7 +51,7 @@ describe("CodingAgentsSideMenuLifecycle", () => {
     TestBed.tick();
     expect(handle.updateBadgeColor).toHaveBeenLastCalledWith(undefined);
 
-    attention.set("question");
+    attention.set("blocked");
     TestBed.tick();
     expect(handle.updateBadgeColor).toHaveBeenLastCalledWith("var(--color-yellow)");
 
@@ -74,10 +69,5 @@ describe("CodingAgentsSideMenuLifecycle", () => {
     attention.set("error");
     TestBed.tick();
     expect(vi.mocked(handle.updateBadgeColor).mock.calls.length).toBe(calls);
-  });
-
-  it("rescans on open", () => {
-    lifecycle.onOpen?.();
-    expect(rescan).toHaveBeenCalled();
   });
 });

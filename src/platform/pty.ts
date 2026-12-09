@@ -417,26 +417,12 @@ export class PtyTransport {
   }
 }
 
-type TerminalProcessContract = {
-  /** The paired machine it runs on, by its id; null for this one. */
-  host: string | null;
-  terminalId: string;
-  name: string;
-  currentWorkingDirectory: string | null;
-  /** Unix seconds. */
-  startedAt: number;
-};
-
 /** Process inspection of PTY sessions (not part of the transport port). */
 export const TauriPty = {
   getProcessTreeByTerminalId(terminalId: string) {
     return invokeHost<ProcessTreeSnapshot>("pty_get_process_tree_by_terminal_id", {
       terminalId,
     });
-  },
-  /** The processes under every terminal's shell, one pass over the machine. */
-  listTerminalProcesses() {
-    return invokeHost<TerminalProcessContract[]>("pty_list_terminal_processes");
   },
   /**
    * Ends a process under the terminal's shell and everything it started;

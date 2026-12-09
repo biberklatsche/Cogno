@@ -9,16 +9,19 @@ use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use portable_pty::CommandBuilder;
 
 use crate::attachment::{Attachment, Owner, SessionOwner};
 use crate::env_vars;
+use crate::followers::Followers;
 use crate::host::{Client, ClientId, EventSink, MachineId};
+use crate::kept_output::Noticed;
 use crate::line_editor::LineEditorTarget;
+use crate::program_status::{self, ProgramRecords, Said};
 use crate::protocol::{
-    AgentHook, Event, ExitReason, HostError, HostErrorCode, SessionInfo, SessionPlacement,
+    Event, ExitReason, HostError, HostErrorCode, ProgramStatus, SessionInfo, SessionPlacement,
     SpawnOptions, StreamId, TerminalId, TerminalSize, WindowLabel,
 };
 use crate::shared_session::{Departure, Ended, Left, SharedSession};
@@ -190,9 +193,87 @@ struct SessionHandle {
     table: Table,
     shared: Arc<SharedSession>,
     readers: Readers,
+    followers: Arc<Followers>,
+    /// When the host last answered a program that asked whether it is
+    /// understood.
+    answered: Arc<Mutex<Option<Instant>>>,
 }
 
+/// How long after its answer the host answers no question in the same
+/// session: a terminal that echoes its input sends the answer back, and it
+/// reads like the question.
+const ANSWER_ECHO: Duration = Duration::from_millis(500);
+
 impl SessionHandle {
+    /// What the output said to the session: a program that asks whether it
+    /// is understood gets its answer, and what the programs report is kept
+    /// and told. All of one piece at once, so that output which reports
+    /// over and over tells no more often than it is read.
+    fn take_noticed(&self, noticed: Vec<Noticed>) {
+        let mut asked = false;
+        // What changes the records, in its order; `None` is a reset.
+        let mut changes: Vec<Option<Said>> = Vec::new();
+        for noticed in noticed {
+            match noticed {
+                Noticed::Reset => changes.push(None),
+                Noticed::ProgramStatus(payload) => match program_status::read(&payload) {
+                    Some(Said::Asked) => asked = true,
+                    Some(said) => changes.push(Some(said)),
+                    None => {}
+                },
+            }
+        }
+        let other_in_front = {
+            let table = lock(&self.table);
+            let Some(session) = table
+                .live
+                .get(&self.terminal_id)
+                .filter(|session| Arc::ptr_eq(&session.shared, &self.shared))
+            else {
+                return;
+            };
+            let other_in_front = !session.shell.is_in_front();
+            // The host answers, not a client: once, whoever shows the
+            // session, and if nobody does. Only a program asks: the answer
+            // is input, and a shell at its prompt would take it for typed -
+            // a file that holds the question is printed by a program that is
+            // gone when the question is read, or reads no input.
+            if asked && other_in_front && self.may_answer() {
+                let _ = session
+                    .shell
+                    .input()
+                    .queue(program_status::UNDERSTOOD.to_vec());
+            }
+            other_in_front
+        };
+        if changes.is_empty() {
+            return;
+        }
+        let change = |records: &mut ProgramRecords| {
+            let mut changed = false;
+            for change in changes {
+                changed |= match change {
+                    Some(said) => records.take(said, other_in_front),
+                    None => records.reset(),
+                };
+            }
+            changed
+        };
+        if let Some((status, shown_by)) = self.shared.change_status(&self.terminal_id, change) {
+            tell_followers(&self.followers, &status, shown_by);
+        }
+    }
+
+    /// Whether a question is answered now; if so, it counts as answered.
+    fn may_answer(&self) -> bool {
+        let mut answered = lock(&self.answered);
+        if answered.is_some_and(|at| at.elapsed() < ANSWER_ECHO) {
+            return false;
+        }
+        *answered = Some(Instant::now());
+        true
+    }
+
     /// Ends the session from whichever thread notices first: takes it out of
     /// the table (only if the id still belongs to this session), shuts it
     /// down and tells whoever shows it or waits for it. A session that is no
@@ -214,6 +295,16 @@ impl SessionHandle {
         tell_ended(&self.terminal_id, ended, reason, |_| false);
         self.readers.tell();
     }
+}
+
+/// Tells those that follow what the programs in a terminal report now -
+/// except the client that shows its session, which heard it there.
+fn tell_followers(followers: &Followers, status: &ProgramStatus, shown_by: Option<ClientId>) {
+    followers.tell(|follower| {
+        if Some(follower.id) != shown_by {
+            follower.sink.program_status(status.clone(), false);
+        }
+    });
 }
 
 /// Tells whoever showed an ended session, and whom it was taken from, that
@@ -239,12 +330,22 @@ fn tell_ended(
 pub(crate) struct Sessions {
     table: Table,
     readers: Readers,
+    /// Who hears what the programs in the sessions report.
+    followers: Arc<Followers>,
     /// Shut-downs of departed owners' sessions, on threads of their own;
     /// `shut_down_all` joins them before the process ends.
     shut_downs: Mutex<Vec<std::thread::JoinHandle<()>>>,
 }
 
 impl Sessions {
+    /// Sessions whose programs' reports go to `followers`.
+    pub fn followed_by(followers: Arc<Followers>) -> Self {
+        Self {
+            followers,
+            ..Self::default()
+        }
+    }
+
     fn table(&self) -> MutexGuard<'_, SessionTable> {
         lock(&self.table)
     }
@@ -311,6 +412,8 @@ impl Sessions {
             table: self.table.clone(),
             shared,
             readers: self.readers.clone(),
+            followers: self.followers.clone(),
+            answered: Arc::default(),
         };
         {
             let handle = handle.clone();
@@ -341,7 +444,9 @@ impl Sessions {
             });
         }
         std::thread::spawn(move || {
-            pump_output(output, &handle.shared);
+            pump_output(output, &handle.shared, |noticed| {
+                handle.take_noticed(noticed)
+            });
             // EOF or a read error (EIO on Linux): usually the shell ending,
             // whose exit is reported with its code. Only when none follows is
             // the PTY itself at fault. If the session was ended otherwise, it
@@ -730,56 +835,51 @@ impl Sessions {
         }
     }
 
-    /// Keeps what an agent's hook said in the session of its terminal and
-    /// passes it on to the client that shows that session, if one does: that
-    /// client. `None` for a terminal of no session here.
-    pub fn take_hook(&self, terminal_id: &str, hook: &AgentHook) -> Option<Option<ClientId>> {
-        let (shared, other_in_front) = {
-            let table = self.table();
-            match table.live.get(terminal_id) {
-                Some(session) => (session.shared.clone(), !session.shell.is_in_front()),
-                None => {
-                    log::debug!(target: "host", "terminal_id={terminal_id}: a hook of no session here");
-                    return None;
-                }
-            }
-        };
-        Some(shared.take_hook(hook, other_in_front))
+    /// What the programs report in the sessions `client` shows, and, if it
+    /// `follows`, in all the others.
+    pub fn statuses(&self, client: ClientId, follows: bool) -> Vec<ProgramStatus> {
+        self.statuses_where(|shown_by| follows || shown_by == Some(client))
     }
 
-    /// What was kept of the hooks in the sessions `client` does not show.
-    pub fn kept_hooks(&self, client: ClientId) -> Vec<AgentHook> {
-        let sessions: Vec<Arc<SharedSession>> = self
+    /// What the programs report in the sessions `client` does not show.
+    pub fn statuses_not_shown_by(&self, client: ClientId) -> Vec<ProgramStatus> {
+        self.statuses_where(|shown_by| shown_by != Some(client))
+    }
+
+    fn statuses_where(&self, counts: impl Fn(Option<ClientId>) -> bool) -> Vec<ProgramStatus> {
+        let sessions: Vec<(TerminalId, Arc<SharedSession>)> = self
             .table()
             .live
-            .values()
-            .map(|session| session.shared.clone())
-            .filter(|shared| shared.attached_client() != Some(client))
+            .iter()
+            .map(|(terminal_id, session)| (terminal_id.clone(), session.shared.clone()))
+            .filter(|(_, shared)| counts(shared.attached_client()))
             .collect();
         sessions
             .iter()
-            .flat_map(|shared| shared.kept_hooks())
+            .filter_map(|(terminal_id, shared)| shared.status(terminal_id))
             .collect()
     }
 
-    /// The sessions whose agents are gone - their shells are back at the
-    /// prompt -, with who shows them; what the hooks said is kept no longer.
-    pub fn take_gone_agents(&self) -> Vec<(TerminalId, Option<ClientId>)> {
-        let idle = self.idle_shells_with_hooks();
-        idle.into_iter()
-            .filter(|(_, shared)| shared.forget_hooks())
-            .map(|(terminal_id, shared)| (terminal_id, shared.attached_client()))
-            .collect()
+    /// Tells of the programs that reported and are gone: their shells are
+    /// back at the prompt. Walks processes on Windows: not on a thread that
+    /// must not block.
+    pub fn look_for_gone_programs(&self) {
+        for (terminal_id, shared) in self.shells_back_in_front() {
+            let gone = |records: &mut ProgramRecords| records.program_gone();
+            if let Some((status, shown_by)) = shared.change_status(&terminal_id, gone) {
+                tell_followers(&self.followers, &status, shown_by);
+            }
+        }
     }
 
     /// The shell is in front again, after another program was.
     #[cfg(unix)]
-    fn idle_shells_with_hooks(&self) -> Vec<(TerminalId, Arc<SharedSession>)> {
+    fn shells_back_in_front(&self) -> Vec<(TerminalId, Arc<SharedSession>)> {
         self.table()
             .live
             .iter()
             .filter(|(_, session)| {
-                session.shared.had_an_agent_in_front() && session.shell.is_in_front()
+                session.shared.may_have_lost_its_program() && session.shell.is_in_front()
             })
             .map(|(terminal_id, session)| (terminal_id.clone(), session.shared.clone()))
             .collect()
@@ -787,29 +887,26 @@ impl Sessions {
 
     /// Windows knows no foreground: nothing runs under the shell.
     #[cfg(windows)]
-    fn idle_shells_with_hooks(&self) -> Vec<(TerminalId, Arc<SharedSession>)> {
-        let with_hooks: Vec<(TerminalId, u32, Arc<SharedSession>)> = self
+    fn shells_back_in_front(&self) -> Vec<(TerminalId, Arc<SharedSession>)> {
+        let with_programs: Vec<(TerminalId, u32, Arc<SharedSession>)> = self
             .table()
             .live
             .iter()
-            .filter(|(_, session)| session.shared.had_an_agent_in_front())
+            .filter(|(_, session)| session.shared.may_have_lost_its_program())
             .filter_map(|(terminal_id, session)| {
                 let pid = session.shell.pid()?;
                 Some((terminal_id.clone(), pid, session.shared.clone()))
             })
             .collect();
-        if with_hooks.is_empty() {
+        if with_programs.is_empty() {
             return Vec::new();
         }
-        let shells: Vec<(TerminalId, u32)> = with_hooks
+        let shells: Vec<(TerminalId, u32)> = with_programs
             .iter()
             .map(|(terminal_id, pid, _)| (terminal_id.clone(), *pid))
             .collect();
-        let busy: HashSet<TerminalId> = crate::processes::list_terminal_processes(&shells)
-            .into_iter()
-            .map(|process| process.terminal_id)
-            .collect();
-        with_hooks
+        let busy = crate::processes::terminals_with_processes(&shells);
+        with_programs
             .into_iter()
             .filter(|(terminal_id, _, _)| !busy.contains(terminal_id))
             .map(|(terminal_id, _, shared)| (terminal_id, shared))
@@ -846,17 +943,6 @@ impl Sessions {
                     format!("No foreground job known for {terminal_id}"),
                 )
             })
-    }
-
-    /// Every session's shell process, for one pass over the machine's processes.
-    pub fn shell_process_ids(&self) -> Vec<(TerminalId, u32)> {
-        self.table()
-            .live
-            .iter()
-            .filter_map(|(terminal_id, session)| {
-                session.shell.pid().map(|pid| (terminal_id.clone(), pid))
-            })
-            .collect()
     }
 
     /// The client the session of `terminal_id` belongs to, `Some(None)` for
@@ -954,7 +1040,11 @@ fn expand_home(directory: &str) -> String {
 /// goes on until the PTY ends: a reader that stops while the pipe is full
 /// leaves the shell blocked on its write, and before Windows 11 24H2
 /// `ClosePseudoConsole` then waits for that pipe forever.
-fn pump_output(mut reader: Box<dyn Read + Send>, shared: &SharedSession) {
+fn pump_output(
+    mut reader: Box<dyn Read + Send>,
+    shared: &SharedSession,
+    take_noticed: impl Fn(Vec<Noticed>),
+) {
     // Raw bytes go straight to the client's terminal, whose UTF-8 decoder is
     // stateful across writes; splitting a multi-byte sequence is fine.
     let mut buffer = vec![0u8; READ_BUF_SIZE];
@@ -966,7 +1056,13 @@ fn pump_output(mut reader: Box<dyn Read + Send>, shared: &SharedSession) {
         if shared.is_closed() {
             continue;
         }
-        let Some(attachment) = shared.take_in(&buffer[..read]) else {
+        let taken = shared.take_in(&buffer[..read]);
+        if !taken.noticed.is_empty() {
+            // Before the piece goes out: a client that is behind must not
+            // hold up the answer a program waits for.
+            take_noticed(taken.noticed);
+        }
+        let Some(attachment) = taken.attachment else {
             continue;
         };
         // Not sent once detached, taken over, or its client is gone - which
@@ -1149,7 +1245,7 @@ pub(crate) mod test_support {
         );
         let reader = {
             let shared = shared.clone();
-            std::thread::spawn(move || pump_output(output, &shared))
+            std::thread::spawn(move || pump_output(output, &shared, |_| {}))
         };
         let session = Session {
             shared: shared.clone(),
@@ -1350,7 +1446,7 @@ mod output_tests {
         let mut written = vec![b'x'; 5 * 1024 * 1024];
         written.extend_from_slice(b"\nthe end\n");
 
-        pump_output(Box::new(std::io::Cursor::new(written)), &shared);
+        pump_output(Box::new(std::io::Cursor::new(written)), &shared, |_| {});
 
         let late = Attachment::new(&client(2), "late".to_string(), StreamId(1));
         shared.attach(&"t1".to_string(), late.clone());
@@ -1364,6 +1460,7 @@ mod output_tests {
         pump_output(
             Box::new(std::io::Cursor::new(b"before\n".to_vec())),
             &shared,
+            |_| {},
         );
 
         let second = Attachment::new(&client(2), "other".to_string(), StreamId(1));
@@ -1373,7 +1470,11 @@ mod output_tests {
         // The replay took the new client's first sequence number; what the
         // shell writes now follows it.
         assert_eq!(second.sent_pieces(), 1);
-        pump_output(Box::new(std::io::Cursor::new(b"after\n".to_vec())), &shared);
+        pump_output(
+            Box::new(std::io::Cursor::new(b"after\n".to_vec())),
+            &shared,
+            |_| {},
+        );
         assert_eq!(second.sent_pieces(), 2);
     }
 

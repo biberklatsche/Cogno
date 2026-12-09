@@ -26,9 +26,9 @@ use crate::protocol::{Event, HostError, HostErrorCode, Reply, Request, StreamId,
 /// A later version adds to the protocol and uses what it adds only where the
 /// other end speaks it too; it raises `OLDEST_PROTOCOL_VERSION` only where it
 /// gives up what older ones need.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 /// The oldest version this build still speaks.
-pub const OLDEST_PROTOCOL_VERSION: u32 = 1;
+pub const OLDEST_PROTOCOL_VERSION: u32 = 2;
 
 /// Control characters around the name: no banner prints this by accident.
 /// It comes before any version is spoken and never changes: a Cogno of any

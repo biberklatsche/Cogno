@@ -56,13 +56,13 @@ fn read_endpoint(path: &Path) -> io::Result<Endpoint> {
     serde_json::from_slice(&std::fs::read(path)?).map_err(|error| invalid(&error.to_string()))
 }
 
-/// How often it is looked for agents that are gone.
-const AGENTS_LOOKED_AT_EVERY: Duration = Duration::from_secs(3);
+/// How often it is looked for programs that reported and are gone.
+const PROGRAMS_LOOKED_AT_EVERY: Duration = Duration::from_secs(3);
 
-/// Tells of agents that are gone, for as long as the host lives.
-fn watch_agents(host: Weak<Host>) {
+/// Tells of programs that are gone, for as long as the host lives.
+fn watch_programs(host: Weak<Host>) {
     std::thread::spawn(move || loop {
-        std::thread::sleep(AGENTS_LOOKED_AT_EVERY);
+        std::thread::sleep(PROGRAMS_LOOKED_AT_EVERY);
         let Some(host) = host.upgrade() else { return };
         host.look_for_gone_programs();
     });
@@ -212,7 +212,7 @@ impl LocalHost {
                 }
             });
         }
-        watch_agents(Arc::downgrade(&host));
+        watch_programs(Arc::downgrade(&host));
         Ok(Self {
             host,
             clients,

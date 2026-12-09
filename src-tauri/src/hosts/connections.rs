@@ -17,10 +17,11 @@ use crate::pairing::Way;
 pub enum RemoteState {
     Connecting,
     Connected {
-        /// Whether that machine shares its hooks with this one; not known
+        /// Whether that machine shares what its programs report with this
+        /// one; not known
         /// before it said so.
-        #[serde(rename = "hooksShared")]
-        hooks_shared: Option<bool>,
+        #[serde(rename = "statusShared")]
+        status_shared: Option<bool>,
         /// What the profiles are called a shell may be started by there,
         /// the default one first; none when that machine lets nobody.
         profiles: Vec<String>,
@@ -54,9 +55,9 @@ struct Remote {
     connection: Option<Arc<HostConnection>>,
     /// How far the connection is, as the windows show it.
     state: Option<RemoteState>,
-    /// What the machine said of its hooks, over the connection that stands
+    /// What the machine said of sharing its programs' status, over the connection that stands
     /// or is being set up.
-    hooks_shared: Option<bool>,
+    status_shared: Option<bool>,
     /// What the machine said it offers, over that connection.
     profiles: Vec<String>,
     /// The way that connection takes.
@@ -211,7 +212,7 @@ impl Connections {
             return Err(hung_up());
         }
         self.with(id, |remote| {
-            remote.hooks_shared = None;
+            remote.status_shared = None;
             remote.profiles.clear();
             remote.way = None;
         });
@@ -243,7 +244,7 @@ impl Connections {
             }
             remote.connection = Some(connection.clone());
             remote.state = Some(RemoteState::Connected {
-                hooks_shared: remote.hooks_shared,
+                status_shared: remote.status_shared,
                 profiles: remote.profiles.clone(),
                 way: remote.way,
             });
@@ -259,12 +260,12 @@ impl Connections {
         Err(hung_up())
     }
 
-    /// The machine `id` says whether it shares its hooks.
-    pub fn hooks_shared(&self, id: &str, shared: bool) {
+    /// The machine `id` says whether it shares what its programs report.
+    pub fn status_shared(&self, id: &str, shared: bool) {
         self.with(id, |remote| {
-            remote.hooks_shared = Some(shared);
-            if let Some(RemoteState::Connected { hooks_shared, .. }) = &mut remote.state {
-                *hooks_shared = Some(shared);
+            remote.status_shared = Some(shared);
+            if let Some(RemoteState::Connected { status_shared, .. }) = &mut remote.state {
+                *status_shared = Some(shared);
             }
         });
     }
@@ -390,7 +391,7 @@ mod tests {
     #[test]
     fn a_connected_machine_says_what_it_shares_and_offers_as_the_webview_reads_it() {
         let state = RemoteState::Connected {
-            hooks_shared: Some(false),
+            status_shared: Some(false),
             profiles: vec!["zsh".to_string()],
             way: Some(Way::Relay),
         };
@@ -399,7 +400,7 @@ mod tests {
             serde_json::to_value(state).unwrap(),
             serde_json::json!({
                 "status": "connected",
-                "hooksShared": false,
+                "statusShared": false,
                 "profiles": ["zsh"],
                 "way": "relay"
             })
@@ -561,7 +562,7 @@ mod tests {
         assert_eq!(
             state("office"),
             Some(RemoteState::Connected {
-                hooks_shared: None,
+                status_shared: None,
                 profiles: vec![],
                 way: None,
             })
@@ -580,7 +581,7 @@ mod tests {
         assert_eq!(
             state("office"),
             Some(RemoteState::Connected {
-                hooks_shared: None,
+                status_shared: None,
                 profiles: vec![],
                 way: None,
             })

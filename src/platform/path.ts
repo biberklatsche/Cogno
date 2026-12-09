@@ -24,15 +24,6 @@ export class Paths {
     return invoke<string>("get_cogno_home_dir", { devMode });
   }
 
-  /**
-   * The starter in the Cogno home: the stable path of the `cogno` command,
-   * whichever version is installed. Hooks and plugins run it to reach the
-   * host of this machine.
-   */
-  cognoStarterPath(devMode: boolean): Promise<string> {
-    return invoke<string>("get_cogno_starter_path", { devMode });
-  }
-
   cognoConfigFilePath(devMode: boolean): Promise<string> {
     return invoke<string>("get_cogno_config_file_path", { devMode });
   }

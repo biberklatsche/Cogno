@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { SeenSessionContract } from "@cogno/platform";
 import { Hosts } from "@cogno/platform/hosts";
 import { TerminalId } from "@cogno/shared/domain";
-import { BehaviorSubject, Observable } from "rxjs";
+import { BehaviorSubject, Observable, Subject } from "rxjs";
 import { RemoteHostsService } from "./remote-hosts.service";
 import { KnownSessions, SessionsReading } from "./sessions-reading";
 
@@ -17,9 +17,18 @@ import { KnownSessions, SessionsReading } from "./sessions-reading";
 export class RemoteTerminals {
   private readonly sessions = new BehaviorSubject<ReadonlyMap<string, KnownSessions>>(new Map());
   private readonly readings = new Map<string, SessionsReading>();
+  /** The shells of each machine, as it last said. */
+  private readonly lastSaid = new Map<string, ReadonlySet<TerminalId>>();
+  private readonly ended = new Subject<{ host: string; terminalId: TerminalId }>();
 
   /** By the machine's id; the current state first. */
   readonly sessions$: Observable<ReadonlyMap<string, KnownSessions>> = this.sessions.asObservable();
+  /**
+   * A shell that was known ended on its machine, or its machine is connected
+   * no more. A machine that could not say ends none: nothing is known to
+   * have ended. Told after `sessions$`.
+   */
+  readonly ended$: Observable<{ host: string; terminalId: TerminalId }> = this.ended.asObservable();
 
   constructor(
     private readonly hosts: Hosts,
@@ -75,13 +84,38 @@ export class RemoteTerminals {
       changed = true;
     }
     // Told once: who follows sees every machine that came at the same time.
-    if (changed) this.sessions.next(next);
+    if (changed) this.say(next);
     // Also those that were known: one may have been connected anew meanwhile,
     // and its host knows nothing of what was read before.
     for (const reading of this.readings.values()) reading.changed();
   }
 
   private set(host: string, sessions: KnownSessions): void {
-    this.sessions.next(new Map(this.sessions.value).set(host, sessions));
+    this.say(new Map(this.sessions.value).set(host, sessions));
+  }
+
+  private say(known: ReadonlyMap<string, KnownSessions>): void {
+    const ended = this.endedSince(known);
+    this.sessions.next(known);
+    for (const end of ended) this.ended.next(end);
+  }
+
+  /** The shells that were known and are not any more. */
+  private endedSince(
+    known: ReadonlyMap<string, KnownSessions>,
+  ): { host: string; terminalId: TerminalId }[] {
+    const ended: { host: string; terminalId: TerminalId }[] = [];
+    for (const host of new Set([...this.lastSaid.keys(), ...known.keys()])) {
+      const now = known.get(host);
+      // It could not say, or has not yet: nothing is known to have ended.
+      if (now && now.status !== "loaded") continue;
+      const ids = new Set(now?.sessions.map(({ terminalId }) => terminalId));
+      for (const terminalId of this.lastSaid.get(host) ?? []) {
+        if (!ids.has(terminalId)) ended.push({ host, terminalId });
+      }
+      if (now) this.lastSaid.set(host, ids);
+      else this.lastSaid.delete(host);
+    }
+    return ended;
   }
 }

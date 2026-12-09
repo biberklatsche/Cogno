@@ -8,11 +8,9 @@ use std::sync::{Arc, Mutex};
 use crate::attachment::{Attachment, Owner, SessionOwner};
 use crate::env_vars;
 use crate::followers::Followers;
-use crate::processes::{
-    get_process_tree_snapshot, list_terminal_processes, terminate_process_tree,
-};
+use crate::processes::{get_process_tree_snapshot, terminate_process_tree};
 use crate::protocol::{
-    Addressee, AgentHook, Event, HostError, HostErrorCode, OfferedProfile, Reply, Request,
+    Addressee, Event, HostError, HostErrorCode, OfferedProfile, ProgramStatus, Reply, Request,
     Response, SpawnOptions, TerminalSize,
 };
 use crate::relay::{no_addressee, Relay};
@@ -27,14 +25,12 @@ use crate::wire::Output;
 /// Where what a host tells one client goes.
 pub trait EventSink: Send + Sync + 'static {
     fn event(&self, event: Event);
-    /// What an agent's hook said, now. Unlike output it is not paced by the
-    /// client's acknowledgements, and anyone on the machine can post hooks:
-    /// a sink may drop it while the client is far behind.
-    fn agent_hook(&self, hook: &AgentHook) {
-        self.event(Event::AgentHook {
-            hook: hook.clone(),
-            replayed: false,
-        });
+    /// What the programs in a terminal report. Unlike output it is not
+    /// paced by the client's acknowledgements, and whatever writes to a
+    /// terminal can report: a sink may leave out one that a later one of the
+    /// same terminal replaces before it went out.
+    fn program_status(&self, status: ProgramStatus, replayed: bool) {
+        self.event(Event::ProgramStatus { status, replayed });
     }
     /// The answer to the client's request `id`, when it comes later than the
     /// request: a question another client answered.
@@ -120,7 +116,9 @@ pub struct Host {
     relay: Relay,
     /// What the app of this machine lets paired ones start.
     offer: Mutex<Option<Offer>>,
-    followers: Followers,
+    /// Who hears what the programs in the sessions report; the sessions
+    /// tell them.
+    followers: Arc<Followers>,
     /// The Cogno home the host belongs to.
     home: PathBuf,
     /// The host's endpoint file: its shells learn it (`COGNO_HOST`), so a
@@ -133,11 +131,12 @@ pub struct Host {
 
 impl Host {
     pub fn new(home: PathBuf, endpoint: PathBuf, bootstrap_log_dir: Option<PathBuf>) -> Self {
+        let followers = Arc::new(Followers::default());
         Self {
-            sessions: Sessions::default(),
+            sessions: Sessions::followed_by(followers.clone()),
             relay: Relay::default(),
             offer: Mutex::new(None),
-            followers: Followers::default(),
+            followers,
             home,
             endpoint,
             bootstrap_log_dir,
@@ -296,9 +295,6 @@ impl Host {
             .map(|snapshot| Response::ProcessTree {
                 snapshot: Box::new(snapshot),
             }),
-            Request::TerminalProcesses => Ok(Response::TerminalProcesses {
-                processes: list_terminal_processes(&self.sessions.shell_process_ids()),
-            }),
             Request::TerminateProcess {
                 terminal_id,
                 process_id,
@@ -313,34 +309,17 @@ impl Host {
             Request::InstallShellIntegration { version, files } => {
                 shell_integration::install(&self.home, &version, &files).map(done)
             }
-            Request::AgentHook { hook } => {
-                // No terminal names whose it is: everyone that follows looks.
-                let shown_by = match hook.terminal_id.clone() {
-                    Some(terminal_id) => match self.sessions.take_hook(&terminal_id, &hook) {
-                        Some(shown_by) => shown_by,
-                        // A terminal of no session here.
-                        None => return Ok(Response::Done),
-                    },
-                    None => None,
-                };
-                self.followers.tell(|follower| {
-                    if Some(follower.id) != shown_by {
-                        follower.sink.agent_hook(&hook);
-                    }
-                });
-                Ok(Response::Done)
-            }
-            Request::FollowHooks => {
+            Request::FollowStatus => {
                 self.followers.add(client);
-                self.replay_hooks_to(client);
+                self.replay_status_to(client);
                 Ok(Response::Done)
             }
-            Request::KeptHooks => Ok(Response::KeptHooks {
-                hooks: self.kept_hooks_for(client),
+            Request::Statuses => Ok(Response::Statuses {
+                statuses: self.statuses_for(client),
             }),
-            Request::ShareHooks { on } => {
+            Request::ShareStatus { on } => {
                 for follower in self.followers.share(client.id, on) {
-                    self.replay_hooks_to(&follower);
+                    self.replay_status_to(&follower);
                 }
                 Ok(Response::Done)
             }
@@ -457,56 +436,37 @@ impl Host {
             self.tell_offer();
         }
         for follower in self.followers.gone(client) {
-            follower.sink.event(Event::HooksShared { shared: false });
+            follower.sink.event(Event::StatusShared { shared: false });
         }
         self.sessions.depart(Departure::Client(client));
     }
 
-    /// What was kept of the hooks in sessions `follower` does not show, and -
+    /// What the programs report in sessions `follower` does not show, and -
     /// to another machine - whether it may have it.
-    fn replay_hooks_to(&self, follower: &Client) {
+    fn replay_status_to(&self, follower: &Client) {
         let shared = self.followers.may_follow(follower);
         if follower.machine().is_some() {
-            follower.sink.event(Event::HooksShared { shared });
+            follower.sink.event(Event::StatusShared { shared });
         }
-        if !shared {
-            return;
-        }
-        for hook in self.sessions.kept_hooks(follower.id) {
-            follower.sink.event(Event::AgentHook {
-                hook,
-                replayed: true,
-            });
-        }
-    }
-
-    /// What was kept of the hooks in sessions `client` does not show, as far
-    /// as it may follow them.
-    fn kept_hooks_for(&self, client: &Client) -> Vec<AgentHook> {
-        if self.followers.may_follow(client) {
-            self.sessions.kept_hooks(client.id)
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// Tells of the programs with kept hooks that are gone: their shells are back at the prompt.
-    /// What their hooks said is kept no longer. Walks processes on Windows:
-    /// not on a thread that must not block.
-    pub fn look_for_gone_programs(&self) {
-        for (terminal_id, shown_by) in self.sessions.take_gone_agents() {
-            let gone = || Event::ProgramGone {
-                terminal_id: terminal_id.clone(),
-            };
-            if let Some(shown_by) = shown_by {
-                self.relay.tell(shown_by, gone());
+        // What it shows itself it heard there.
+        if shared {
+            for status in self.sessions.statuses_not_shown_by(follower.id) {
+                follower.sink.program_status(status, true);
             }
-            self.followers.tell(|follower| {
-                if Some(follower.id) != shown_by {
-                    follower.sink.event(gone());
-                }
-            });
         }
+    }
+
+    /// What the programs report in the sessions `client` shows, and in the
+    /// others as far as it may follow them.
+    fn statuses_for(&self, client: &Client) -> Vec<ProgramStatus> {
+        self.sessions
+            .statuses(client.id, self.followers.may_follow(client))
+    }
+
+    /// Tells of the programs that reported and are gone. Walks processes on
+    /// Windows: not on a thread that must not block.
+    pub fn look_for_gone_programs(&self) {
+        self.sessions.look_for_gone_programs();
     }
 
     /// `machine` is not paired any more: the shells it started here end.
@@ -691,10 +651,10 @@ mod tests {
         sessions_changed: usize,
         /// Takes no more output: its connection broke.
         deaf: bool,
-        /// Event and `replayed` of every agent hook passed on.
-        hooks: Vec<(String, bool)>,
-        programs_gone: Vec<String>,
-        hooks_shared: Vec<bool>,
+        /// What the programs were said to report, each time, in short
+        /// (`brief`), and whether it was no news.
+        statuses: Vec<(String, bool)>,
+        status_shared: Vec<bool>,
         /// Names and default of every offer this client heard of.
         profiles_offered: Vec<(Vec<String>, Option<String>)>,
         /// Every question passed on to this client, with whom it named.
@@ -729,9 +689,10 @@ mod tests {
                     terminal_id,
                     window,
                 } => recorded.handed_back.push((terminal_id, window)),
-                Event::AgentHook { hook, replayed } => recorded.hooks.push((hook.event, replayed)),
-                Event::ProgramGone { terminal_id } => recorded.programs_gone.push(terminal_id),
-                Event::HooksShared { shared } => recorded.hooks_shared.push(shared),
+                Event::ProgramStatus { status, replayed } => {
+                    recorded.statuses.push((brief(&status), replayed));
+                }
+                Event::StatusShared { shared } => recorded.status_shared.push(shared),
                 Event::ProfilesOffered { names, default } => {
                     recorded.profiles_offered.push((names, default));
                 }
@@ -1754,7 +1715,6 @@ mod tests {
                 files: Vec::new(),
             },
             Request::ListShells,
-            hook(None, "Stop"),
             Request::OwnPrompts {
                 session: "s".to_string(),
             },
@@ -1969,16 +1929,6 @@ mod tests {
         host.shut_down_all();
     }
 
-    fn hook(terminal_id: Option<&str>, event: &str) -> Request {
-        Request::AgentHook {
-            hook: AgentHook::of(terminal_id, event),
-        }
-    }
-
-    fn hooks_of(sink: &RecordingSink) -> Vec<(String, bool)> {
-        sink.0.lock().unwrap().hooks.clone()
-    }
-
     fn terminal(terminal_id: &str) -> Addressee {
         Addressee::Terminal {
             terminal_id: terminal_id.to_string(),
@@ -2003,54 +1953,31 @@ mod tests {
     }
 
     #[test]
-    fn a_hook_goes_to_whoever_shows_its_terminal_and_is_kept_for_whoever_comes_next() {
+    fn what_a_program_reports_goes_to_whoever_shows_its_terminal_and_to_whoever_shows_it_next() {
         let (office, at_the_office) = client(1);
         let (laptop, on_the_laptop) = client(2);
-        let (agent, _) = client(3);
         let host = host();
-        for client in [&office, &laptop, &agent] {
+        for client in [&office, &laptop] {
             host.client_came(client);
         }
-        host.handle(&office, spawn_request("t1", 1, WAITING))
-            .unwrap();
-
-        host.handle(&agent, hook(Some("t1"), "UserPromptSubmit"))
-            .unwrap();
-        host.handle(&agent, hook(Some("nowhere"), "Stop")).unwrap();
-
-        assert_eq!(
-            hooks_of(&at_the_office),
-            [("UserPromptSubmit".to_string(), false)]
-        );
-        assert!(hooks_of(&on_the_laptop).is_empty());
+        spawn_reporting(&host, &office, &at_the_office, "t1");
+        assert!(told(&on_the_laptop).is_empty());
 
         // There is output to play back first.
         wait_until("the shell printed", || {
             at_the_office.output_of(1).contains("ready")
         });
         host.handle(&laptop, attach_request("t1", 5)).unwrap();
-        // Held until the laptop has taken in the replayed output: parsing it,
-        // it goes through every command that ended back then.
-        assert!(hooks_of(&on_the_laptop).is_empty());
-        // An ack of the stream the laptop had before is late: it releases
-        // nothing.
-        host.handle(&laptop, replayed_request(4)).unwrap();
-        assert!(hooks_of(&on_the_laptop).is_empty());
+        // Not news: it comes because the laptop attached.
+        assert_eq!(told(&on_the_laptop), [no_news("t1:working")]);
+        // Taking in the replayed output brings it no second time.
         host.handle(&laptop, replayed_request(5)).unwrap();
-        // Not news: it was kept, and comes because the laptop attached.
-        assert_eq!(
-            hooks_of(&on_the_laptop),
-            [("UserPromptSubmit".to_string(), true)]
-        );
-        host.handle(&agent, hook(Some("t1"), "Stop")).unwrap();
-        assert_eq!(
-            hooks_of(&on_the_laptop),
-            [
-                ("UserPromptSubmit".to_string(), true),
-                ("Stop".to_string(), false)
-            ]
-        );
-        assert_eq!(hooks_of(&at_the_office).len(), 1);
+        assert_eq!(told(&on_the_laptop).len(), 1);
+
+        press_a_key(&host, &laptop, "t1");
+        wait_until("the program is done", || told(&on_the_laptop).len() == 2);
+        assert_eq!(told(&on_the_laptop)[1], news("t1:done"));
+        assert_eq!(told(&at_the_office).len(), 1);
         host.shut_down_all();
     }
 
@@ -2102,162 +2029,6 @@ mod tests {
         host.shut_down_all();
     }
 
-    fn shared_with(sink: &RecordingSink) -> Vec<bool> {
-        sink.0.lock().unwrap().hooks_shared.clone()
-    }
-
-    #[test]
-    fn who_follows_gets_the_hooks_of_every_session_once_also_what_was_kept() {
-        let (office, at_the_office) = client(1);
-        let (second, at_the_second) = client(2);
-        let (agent, _) = client(3);
-        let host = host();
-        for client in [&office, &second, &agent] {
-            host.client_came(client);
-        }
-        host.handle(&office, spawn_request("t1", 1, WAITING))
-            .unwrap();
-        host.handle(&agent, hook(Some("t1"), "UserPromptSubmit"))
-            .unwrap();
-        assert!(hooks_of(&at_the_second).is_empty());
-
-        for client in [&office, &second] {
-            host.handle(client, Request::FollowHooks).unwrap();
-        }
-        host.handle(&agent, hook(Some("t1"), "Stop")).unwrap();
-        host.handle(&agent, hook(Some("nowhere"), "Stop")).unwrap();
-        host.handle(&agent, hook(None, "SessionStart")).unwrap();
-
-        assert_eq!(
-            hooks_of(&at_the_second),
-            [
-                ("UserPromptSubmit".to_string(), true),
-                ("Stop".to_string(), false),
-                ("SessionStart".to_string(), false)
-            ]
-        );
-        // It shows the session and follows: every hook comes once.
-        assert_eq!(
-            hooks_of(&at_the_office),
-            [
-                ("UserPromptSubmit".to_string(), false),
-                ("Stop".to_string(), false),
-                ("SessionStart".to_string(), false)
-            ]
-        );
-        host.client_gone(second.id);
-        host.handle(&agent, hook(Some("t1"), "Stop")).unwrap();
-        assert_eq!(hooks_of(&at_the_second).len(), 3);
-        host.shut_down_all();
-    }
-
-    #[test]
-    fn another_machine_follows_only_while_this_one_shares_its_agents() {
-        let (office, _) = client(1);
-        let (laptop, on_the_laptop) = other_machine(2, Some("laptop"));
-        let (agent, _) = client(3);
-        let host = host();
-        for client in [&office, &laptop, &agent] {
-            host.client_came(client);
-        }
-        host.handle(&office, spawn_request("t1", 1, WAITING))
-            .unwrap();
-        let say = |event: &str| host.handle(&agent, hook(Some("t1"), event)).unwrap();
-        let share = |on| host.handle(&office, Request::ShareHooks { on }).unwrap();
-        say("UserPromptSubmit");
-
-        host.handle(&laptop, Request::FollowHooks).unwrap();
-        say("Notification");
-        host.handle(&agent, hook(None, "SessionStart")).unwrap();
-        assert_eq!(shared_with(&on_the_laptop), [false]);
-        assert!(hooks_of(&on_the_laptop).is_empty());
-        // It does not share them itself.
-        assert!(host
-            .handle(&laptop, Request::ShareHooks { on: true })
-            .is_err());
-
-        share(true);
-        share(true);
-        assert_eq!(shared_with(&on_the_laptop), [false, true]);
-        assert_eq!(
-            hooks_of(&on_the_laptop),
-            [
-                ("UserPromptSubmit".to_string(), true),
-                ("Notification".to_string(), true)
-            ]
-        );
-        share(false);
-        say("Stop");
-        assert_eq!(shared_with(&on_the_laptop), [false, true, false]);
-        assert_eq!(hooks_of(&on_the_laptop).len(), 2);
-
-        // Nor once the app that shared them is gone.
-        share(true);
-        host.client_gone(office.id);
-        assert_eq!(shared_with(&on_the_laptop).last(), Some(&false));
-        host.handle(&agent, hook(None, "SessionStart")).unwrap();
-        assert_eq!(hooks_of(&on_the_laptop).len(), 5);
-        host.shut_down_all();
-    }
-
-    #[test]
-    fn kept_hooks_are_told_when_asked_but_not_of_what_the_asker_shows_nor_to_a_machine_not_shared_with(
-    ) {
-        let (office, _) = client(1);
-        let (laptop, _) = other_machine(2, Some("laptop"));
-        let (agent, _) = client(3);
-        let host = host();
-        for client in [&office, &laptop, &agent] {
-            host.client_came(client);
-        }
-        for (id, stream) in [("t1", 1), ("t2", 2)] {
-            host.handle(&office, spawn_request(id, stream, WAITING))
-                .unwrap();
-        }
-        // The office shows t2, and t1 no more.
-        let_go(&host, &office);
-        for id in ["t1", "t2"] {
-            host.handle(&agent, hook(Some(id), "Stop")).unwrap();
-        }
-        let kept = |client: &Client| match host.handle(client, Request::KeptHooks) {
-            Ok(Response::KeptHooks { hooks }) => hooks
-                .into_iter()
-                .filter_map(|hook| hook.terminal_id)
-                .collect::<Vec<_>>(),
-            other => panic!("{other:?}"),
-        };
-
-        assert_eq!(kept(&office), ["t1"]);
-        assert!(kept(&laptop).is_empty());
-        host.shut_down_all();
-    }
-
-    #[test]
-    fn a_borrowed_session_brings_its_own_hooks_and_no_others() {
-        let (office, _) = client(1);
-        let (laptop, on_the_laptop) = other_machine(2, Some("laptop"));
-        let (agent, _) = client(3);
-        let host = host();
-        for client in [&office, &laptop, &agent] {
-            host.client_came(client);
-        }
-        for (id, stream) in [("t1", 1), ("t2", 2)] {
-            host.handle(&office, spawn_request(id, stream, WAITING))
-                .unwrap();
-        }
-        host.handle(&laptop, attach_request("t1", 5)).unwrap();
-        host.handle(&laptop, replayed_request(5)).unwrap();
-        host.handle(&laptop, Request::FollowHooks).unwrap();
-
-        host.handle(&agent, hook(Some("t1"), "Stop")).unwrap();
-        host.handle(&agent, hook(Some("t2"), "Stop")).unwrap();
-        // Names no session: it may be any.
-        host.handle(&agent, hook(None, "Stop")).unwrap();
-
-        assert_eq!(hooks_of(&on_the_laptop), [("Stop".to_string(), false)]);
-        host.shut_down_all();
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_session_goes_back_also_when_the_borrowers_connection_broke_in_its_output() {
@@ -2295,132 +2066,408 @@ mod tests {
         assert!(!runs(&host, &id));
     }
 
+    /// A program reports that it works and the shell prints `ready`; after a
+    /// key it reports that it is done, and the shell prints `again`. The
+    /// key is read as a line: `pause` drops what was typed before it began.
+    #[cfg(windows)]
+    const REPORTING: &str = "echo \x1b]7501;state=working:app=codex\x1b\\ & echo ready & set /p line= & echo \x1b]7501;state=done:app=codex\x1b\\ & echo again & pause >nul";
     #[cfg(unix)]
-    #[test]
-    fn an_agent_in_the_place_of_the_shell_is_not_taken_for_gone() {
-        let (office, at_the_office) = client(1);
-        let (agent, _) = client(2);
-        let host = host();
-        for client in [&office, &agent] {
-            host.client_came(client);
-        }
-        // As `exec claude`: what runs is the shell's own process.
-        host.handle(&office, spawn_request("t1", 1, "echo ready; exec sleep 30"))
-            .unwrap();
-        wait_until("the agent runs", || {
-            at_the_office.output_of(1).contains("ready")
-        });
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        host.handle(&agent, hook(Some("t1"), "UserPromptSubmit"))
-            .unwrap();
+    const REPORTING: &str = r"printf '\033]7501;state=working:app=codex\033\\'; echo ready; read line; printf '\033]7501;state=done:app=codex\033\\'; echo again; read line";
 
-        host.look_for_gone_programs();
-
-        assert!(at_the_office.0.lock().unwrap().programs_gone.is_empty());
-        assert_eq!(host.sessions.kept_hooks(agent.id).len(), 1);
-        host.shut_down_all();
+    /// A status in short: its terminal, the states of its records, and
+    /// whether the program is gone.
+    fn brief(status: &ProgramStatus) -> String {
+        let states: Vec<String> = status
+            .records
+            .iter()
+            .map(|record| format!("{:?}", record.state).to_lowercase())
+            .collect();
+        let gone = if status.running { "" } else { " gone" };
+        format!("{}:{}{gone}", status.terminal_id, states.join(","))
     }
 
-    #[cfg(unix)]
+    /// What `sink` was told the programs report, each with whether it was no
+    /// news.
+    fn told(sink: &RecordingSink) -> Vec<(String, bool)> {
+        sink.0.lock().unwrap().statuses.clone()
+    }
+
+    fn news(status: &str) -> (String, bool) {
+        (status.to_string(), false)
+    }
+
+    fn no_news(status: &str) -> (String, bool) {
+        (status.to_string(), true)
+    }
+
+    fn shared_with(sink: &RecordingSink) -> Vec<bool> {
+        sink.0.lock().unwrap().status_shared.clone()
+    }
+
+    fn press_a_key(host: &Host, client: &Client, terminal_id: &str) {
+        let key = Request::PtyWrite {
+            terminal_id: terminal_id.to_string(),
+            data: "\r".to_string(),
+        };
+        host.handle(client, key).unwrap();
+    }
+
+    /// Spawns `terminal_id` for `client` with a program that reports, and
+    /// waits until that client heard that it works.
+    fn spawn_reporting(host: &Host, client: &Client, sink: &RecordingSink, terminal_id: &str) {
+        let stream = told(sink).len() as u64 + 1;
+        host.handle(client, spawn_request(terminal_id, stream, REPORTING))
+            .unwrap();
+        let works = news(&format!("{terminal_id}:working"));
+        wait_until("the program reports", || told(sink).contains(&works));
+    }
+
     #[test]
-    fn an_agent_is_gone_once_its_shell_is_in_the_foreground_again() {
+    fn who_follows_hears_what_the_programs_report_once_and_first_what_they_report_now() {
         let (office, at_the_office) = client(1);
         let (second, at_the_second) = client(2);
-        let (agent, _) = client(3);
         let host = host();
-        for client in [&office, &second, &agent] {
+        for client in [&office, &second] {
             host.client_came(client);
         }
-        host.handle(&second, Request::FollowHooks).unwrap();
-        // The shell has job control: the "agent" is in the foreground for a
-        // while, then the shell is.
-        let script = "set -m; echo ready; sleep 1; echo back; read line";
-        host.handle(&office, spawn_request("t1", 1, script))
-            .unwrap();
-        wait_until("the agent runs", || {
-            at_the_office.output_of(1).contains("ready")
-        });
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        host.handle(&agent, hook(Some("t1"), "UserPromptSubmit"))
-            .unwrap();
-        host.look_for_gone_programs();
-        assert!(at_the_second.0.lock().unwrap().programs_gone.is_empty());
+        spawn_reporting(&host, &office, &at_the_office, "t1");
+        assert!(told(&at_the_second).is_empty());
 
-        // Shown anew meanwhile; what the hooks said waits for the replay.
-        host.handle(&office, attach_request("t1", 9)).unwrap();
-        wait_until("the shell is back", || {
-            at_the_office.output_of(9).contains("back")
-        });
-        host.look_for_gone_programs();
-        host.look_for_gone_programs();
-
-        // Once, to who shows it and who follows; nothing is kept of it.
-        for sink in [&at_the_office, &at_the_second] {
-            assert_eq!(sink.0.lock().unwrap().programs_gone, ["t1".to_string()]);
+        for client in [&office, &second] {
+            host.handle(client, Request::FollowStatus).unwrap();
         }
-        assert!(host.sessions.kept_hooks(second.id).is_empty());
-        let before = hooks_of(&at_the_office).len();
-        host.handle(&office, replayed_request(9)).unwrap();
-        assert_eq!(hooks_of(&at_the_office).len(), before);
+        press_a_key(&host, &office, "t1");
+        wait_until("the program is done", || told(&at_the_second).len() == 2);
+
+        assert_eq!(
+            told(&at_the_second),
+            [no_news("t1:working"), news("t1:done")]
+        );
+        // It shows the session and follows: it hears everything once.
+        assert_eq!(told(&at_the_office), [news("t1:working"), news("t1:done")]);
         host.shut_down_all();
     }
 
     #[test]
-    fn hooks_wait_for_no_replay_that_never_reached_the_client() {
+    fn who_is_gone_hears_no_more() {
         let (office, at_the_office) = client(1);
-        let (laptop, on_the_laptop) = client(2);
-        let (agent, _) = client(3);
+        let (second, at_the_second) = client(2);
         let host = host();
-        for client in [&office, &laptop, &agent] {
+        for client in [&office, &second] {
             host.client_came(client);
         }
-        host.handle(&office, spawn_request("t1", 1, WAITING))
-            .unwrap();
+        host.handle(&second, Request::FollowStatus).unwrap();
+        spawn_reporting(&host, &office, &at_the_office, "t1");
+        wait_until("who follows heard", || told(&at_the_second).len() == 1);
+
+        host.client_gone(second.id);
+        press_a_key(&host, &office, "t1");
+        wait_until("the program is done", || told(&at_the_office).len() == 2);
+
+        assert_eq!(told(&at_the_second), [news("t1:working")]);
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn another_machine_follows_only_while_this_one_shares_what_its_programs_report() {
+        let (office, at_the_office) = client(1);
+        let (laptop, on_the_laptop) = other_machine(2, Some("laptop"));
+        let host = host();
+        for client in [&office, &laptop] {
+            host.client_came(client);
+        }
+        spawn_reporting(&host, &office, &at_the_office, "t1");
+        let share = |on| host.handle(&office, Request::ShareStatus { on }).unwrap();
+
+        host.handle(&laptop, Request::FollowStatus).unwrap();
+        assert_eq!(shared_with(&on_the_laptop), [false]);
+        assert!(told(&on_the_laptop).is_empty());
+        // It does not share it itself.
+        assert!(host
+            .handle(&laptop, Request::ShareStatus { on: true })
+            .is_err());
+
+        share(true);
+        share(true);
+        assert_eq!(shared_with(&on_the_laptop), [false, true]);
+        assert_eq!(told(&on_the_laptop), [no_news("t1:working")]);
+
+        share(false);
+        press_a_key(&host, &office, "t1");
+        wait_until("the program is done", || told(&at_the_office).len() == 2);
+        assert_eq!(shared_with(&on_the_laptop), [false, true, false]);
+        assert_eq!(told(&on_the_laptop).len(), 1);
+
+        // Shared again, it hears what is reported by now - and nothing once
+        // the app that shared it is gone.
+        share(true);
+        assert_eq!(told(&on_the_laptop).last(), Some(&no_news("t1:done")));
+        host.client_gone(office.id);
+        assert_eq!(shared_with(&on_the_laptop).last(), Some(&false));
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn what_programs_report_is_told_when_asked_also_of_what_the_asker_shows_but_not_to_a_machine_not_shared_with(
+    ) {
+        let (office, at_the_office) = client(1);
+        let (laptop, _) = other_machine(2, Some("laptop"));
+        let host = host();
+        for client in [&office, &laptop] {
+            host.client_came(client);
+        }
+        for id in ["t1", "t2"] {
+            spawn_reporting(&host, &office, &at_the_office, id);
+        }
+        // The office shows t2, and t1 no more.
+        let_go(&host, &office);
+        let reported = |client: &Client| match host.handle(client, Request::Statuses) {
+            Ok(Response::Statuses { statuses }) => {
+                statuses.iter().map(brief).collect::<Vec<String>>()
+            }
+            other => panic!("{other:?}"),
+        };
+
+        // Also of t2: who asks may have begun to listen after it was told.
+        let mut all = reported(&office);
+        all.sort();
+        assert_eq!(all, ["t1:working", "t2:working"]);
+        assert!(reported(&laptop).is_empty());
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn a_borrowed_session_brings_what_its_own_programs_report_and_no_others() {
+        let (office, at_the_office) = client(1);
+        let (laptop, on_the_laptop) = other_machine(2, Some("laptop"));
+        let host = host();
+        for client in [&office, &laptop] {
+            host.client_came(client);
+        }
+        for id in ["t1", "t2"] {
+            spawn_reporting(&host, &office, &at_the_office, id);
+        }
+
+        host.handle(&laptop, attach_request("t1", 5)).unwrap();
+        host.handle(&laptop, replayed_request(5)).unwrap();
+        host.handle(&laptop, Request::FollowStatus).unwrap();
+        assert_eq!(told(&on_the_laptop), [no_news("t1:working")]);
+
+        press_a_key(&host, &laptop, "t1");
+        wait_until("the program is done", || told(&on_the_laptop).len() == 2);
+        assert_eq!(told(&on_the_laptop)[1], news("t1:done"));
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn what_programs_report_waits_for_no_replay_that_never_reached_the_client() {
+        let (office, at_the_office) = client(1);
+        let (laptop, on_the_laptop) = client(2);
+        let host = host();
+        for client in [&office, &laptop] {
+            host.client_came(client);
+        }
+        spawn_reporting(&host, &office, &at_the_office, "t1");
         wait_until("the shell printed", || {
             at_the_office.output_of(1).contains("ready")
         });
+
         on_the_laptop.0.lock().unwrap().deaf = true;
         host.handle(&laptop, attach_request("t1", 5)).unwrap();
 
-        host.handle(&agent, hook(Some("t1"), "Stop")).unwrap();
-
-        assert_eq!(hooks_of(&on_the_laptop), [("Stop".to_string(), false)]);
+        assert_eq!(told(&on_the_laptop), [no_news("t1:working")]);
         host.shut_down_all();
     }
 
     #[test]
-    fn hooks_said_during_a_replay_come_after_it_in_order() {
+    fn what_is_reported_during_a_replay_is_news_at_once() {
         let (office, at_the_office) = client(1);
         let (laptop, on_the_laptop) = client(2);
-        let (agent, _) = client(3);
         let host = host();
-        for client in [&office, &laptop, &agent] {
+        for client in [&office, &laptop] {
             host.client_came(client);
         }
-        host.handle(&office, spawn_request("t1", 1, WAITING))
-            .unwrap();
-        host.handle(&agent, hook(Some("t1"), "UserPromptSubmit"))
-            .unwrap();
+        spawn_reporting(&host, &office, &at_the_office, "t1");
         wait_until("the shell printed", || {
             at_the_office.output_of(1).contains("ready")
         });
         host.handle(&laptop, attach_request("t1", 5)).unwrap();
 
-        // The replay is not taken in yet, and the agent says something new.
-        host.handle(&agent, hook(Some("t1"), "Stop")).unwrap();
-        assert!(hooks_of(&on_the_laptop).is_empty());
+        // The replay is not taken in yet, and the program reports anew.
+        press_a_key(&host, &laptop, "t1");
+        wait_until("the program is done", || {
+            on_the_laptop.output_of(5).contains("again")
+        });
+        wait_until("the laptop heard of it", || told(&on_the_laptop).len() == 2);
+        assert_eq!(
+            told(&on_the_laptop),
+            [no_news("t1:working"), news("t1:done")]
+        );
 
         host.handle(&laptop, replayed_request(5)).unwrap();
-        assert_eq!(
-            hooks_of(&on_the_laptop),
-            [
-                ("UserPromptSubmit".to_string(), true),
-                ("Stop".to_string(), true)
-            ]
-        );
-        // Taken in once: a second word of it changes nothing.
-        host.handle(&laptop, replayed_request(5)).unwrap();
-        assert_eq!(hooks_of(&on_the_laptop).len(), 2);
+        assert_eq!(told(&on_the_laptop).len(), 2);
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn a_reset_of_the_terminal_takes_what_was_reported() {
+        #[cfg(windows)]
+        let script = "echo \x1b]7501;state=working\x1b\\ & echo ready & set /p line= & echo \x1bc & echo again & pause >nul";
+        #[cfg(unix)]
+        let script = r"printf '\033]7501;state=working\033\\'; echo ready; read line; printf '\033c'; echo again; read line";
+        let (office, at_the_office) = client(1);
+        let host = host();
+        host.client_came(&office);
+        host.handle(&office, spawn_request("t1", 1, script))
+            .unwrap();
+        wait_until("the program reports", || told(&at_the_office).len() == 1);
+
+        press_a_key(&host, &office, "t1");
+        wait_until("the terminal is reset", || told(&at_the_office).len() == 2);
+
+        assert_eq!(told(&at_the_office), [news("t1:working"), news("t1:")]);
+        host.shut_down_all();
+    }
+
+    /// The host answers, also when nobody shows the session.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_asks_whether_it_is_understood_is_answered() {
+        // The program reads the ten bytes of the answer as they are and
+        // prints them in hex.
+        let script = r"stty -icanon -echo; printf '\033]7501;?\033\\'; dd bs=1 count=10 2>/dev/null | od -An -tx1; echo end; read line";
+        let (office, at_the_office) = client(1);
+        let host = host();
+        host.client_came(&office);
+        host.handle(&office, spawn_request("t1", 1, script))
+            .unwrap();
+        wait_until("the program has its answer", || {
+            at_the_office.output_of(1).contains("end")
+        });
+
+        let hex: String = at_the_office
+            .output_of(1)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .concat();
+        // ESC ] 7501 ; ? ESC \
+        assert!(hex.contains("1b5d373530313b3f1b5c"), "{hex}");
+        host.shut_down_all();
+    }
+
+    /// The host answers, also when nobody shows the session.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_asks_whether_it_is_understood_is_answered() {
+        // The shell reads a line, which is empty unless something was typed
+        // before the key: the answer. The console's line editor does not
+        // keep it as it came, so only that it came is told.
+        let script =
+            "echo \x1b]7501;?\x1b\\ & echo ready & set /p answer= & set answer & pause >nul";
+        let (office, at_the_office) = client(1);
+        let host = host();
+        host.client_came(&office);
+        host.handle(&office, spawn_request("t1", 1, script))
+            .unwrap();
+        wait_until("the program asked", || {
+            at_the_office.output_of(1).contains("ready")
+        });
+
+        press_a_key(&host, &office, "t1");
+
+        wait_until("the program has its answer", || {
+            at_the_office.output_of(1).contains("answer=")
+        });
+        host.shut_down_all();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_in_the_place_of_the_shell_is_not_taken_for_gone() {
+        // As `exec claude`: what runs and reports is the shell's own process.
+        let script = r"printf '\033]7501;state=working\033\\'; echo ready; exec sleep 30";
+        let (office, at_the_office) = client(1);
+        let host = host();
+        host.client_came(&office);
+        host.handle(&office, spawn_request("t1", 1, script))
+            .unwrap();
+        wait_until("the program reports", || told(&at_the_office).len() == 1);
+
+        host.look_for_gone_programs();
+
+        assert_eq!(told(&at_the_office), [news("t1:working")]);
+        host.shut_down_all();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_is_gone_once_its_shell_is_in_the_foreground_again() {
+        // The shell has job control: the program is in the foreground for a
+        // while, then the shell is.
+        let script = r"set -m; echo ready; (printf '\033]7501;state=working\033\\\033]7501;state=done:id=x\033\\'; sleep 1); echo back; read line";
+        let (office, at_the_office) = client(1);
+        let (second, at_the_second) = client(2);
+        let host = host();
+        for client in [&office, &second] {
+            host.client_came(client);
+        }
+        host.handle(&second, Request::FollowStatus).unwrap();
+        host.handle(&office, spawn_request("t1", 1, script))
+            .unwrap();
+        let reported = news("t1:working,done");
+        wait_until("the program reports", || {
+            told(&at_the_second).last() == Some(&reported)
+        });
+        host.look_for_gone_programs();
+        assert_eq!(told(&at_the_second).last(), Some(&reported));
+
+        wait_until("the shell is back", || {
+            at_the_office.output_of(1).contains("back")
+        });
+        host.look_for_gone_programs();
+        let heard = told(&at_the_second).len();
+        host.look_for_gone_programs();
+
+        // Once, to who shows it and who follows: what it was doing it does no
+        // more, what it finished stays.
+        for sink in [&at_the_office, &at_the_second] {
+            assert_eq!(told(sink).last(), Some(&news("t1:done gone")));
+        }
+        assert_eq!(told(&at_the_second).len(), heard);
+        host.shut_down_all();
+    }
+
+    /// Windows knows no foreground: the program is gone when nothing runs
+    /// under the shell any more.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_is_gone_once_nothing_runs_under_its_shell() {
+        let script = "echo \x1b]7501;state=working\x1b\\ & echo ready & ping -n 4 127.0.0.1 >nul & echo back & pause >nul";
+        let (office, at_the_office) = client(1);
+        let (second, at_the_second) = client(2);
+        let host = host();
+        for client in [&office, &second] {
+            host.client_came(client);
+        }
+        host.handle(&second, Request::FollowStatus).unwrap();
+        host.handle(&office, spawn_request("t1", 1, script))
+            .unwrap();
+        wait_until("the program reports", || told(&at_the_second).len() == 1);
+        // Until the shell has started what runs under it.
+        std::thread::sleep(Duration::from_millis(500));
+        host.look_for_gone_programs();
+        assert_eq!(told(&at_the_second), [news("t1:working")]);
+
+        wait_until("the shell is back", || {
+            at_the_office.output_of(1).contains("back")
+        });
+        host.look_for_gone_programs();
+        host.look_for_gone_programs();
+
+        // Once, to who shows it and who follows.
+        for sink in [&at_the_office, &at_the_second] {
+            assert_eq!(told(sink), [news("t1:working"), news("t1: gone")]);
+        }
         host.shut_down_all();
     }
 

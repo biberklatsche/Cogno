@@ -32,7 +32,6 @@ export const notificationSourcesFixture: ReadonlyArray<NotificationSourceContrac
     id: "coding_agents",
     label: "Coding agents",
     events: [
-      { id: "working", label: "Working" },
       { id: "question", label: "Question" },
       { id: "ready", label: "Ready" },
       { id: "error", label: "Error" },

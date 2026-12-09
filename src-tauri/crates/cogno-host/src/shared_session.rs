@@ -15,21 +15,18 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::attachment::{Attachment, Owner, SessionOwner, TakenFrom};
 use crate::host::{Client, ClientId, MachineId};
-use crate::kept_hooks::KeptHooks;
-use crate::kept_output::KeptOutput;
+use crate::kept_output::{KeptOutput, Noticed};
+use crate::program_status::ProgramRecords;
 use crate::protocol::{
-    AgentHook, Attached, OpenedBy, SessionInfo, SessionPlacement, ShellProfile, StreamId,
+    Attached, OpenedBy, ProgramStatus, SessionInfo, SessionPlacement, ShellProfile, StreamId,
     TerminalId, TerminalSize,
 };
 use crate::sync::lock;
 
 struct SessionState {
     kept: KeptOutput,
-    /// What the agent in the terminal last said through its hooks.
-    hooks: KeptHooks,
-    /// Whether another program than the shell was in front when a hook came:
-    /// an agent that is the shell's own process never leaves it.
-    agent_in_front: bool,
+    /// What the programs in the terminal report.
+    programs: ProgramRecords,
     /// Who shows it now: its owner, or a Cogno on another machine.
     attached: Option<Attachment>,
     owner: SessionOwner,
@@ -97,6 +94,14 @@ pub(crate) struct AttachedNow {
     pub passed_on: bool,
 }
 
+/// What became of a piece of output.
+pub(crate) struct TakenIn {
+    /// Who is to get it now.
+    pub attachment: Option<Attachment>,
+    /// What it said to the session.
+    pub noticed: Vec<Noticed>,
+}
+
 /// What ending took off the session.
 pub(crate) struct Ended {
     pub attachment: Option<Attachment>,
@@ -126,8 +131,7 @@ impl SharedSession {
             profile,
             state: Mutex::new(SessionState {
                 kept: KeptOutput::new(size),
-                hooks: KeptHooks::default(),
-                agent_in_front: false,
+                programs: ProgramRecords::default(),
                 attached: None,
                 owner,
                 taken_from: None,
@@ -219,54 +223,51 @@ impl SharedSession {
             .map_or(0, Attachment::in_flight)
     }
 
-    /// Keeps the next piece of output and says who is to get it now.
-    pub fn take_in(&self, bytes: &[u8]) -> Option<Attachment> {
+    /// Keeps the next piece of output and says who is to get it now, and
+    /// what it said to the session.
+    pub fn take_in(&self, bytes: &[u8]) -> TakenIn {
         let mut state = self.state();
-        state.kept.push(bytes);
-        state.attached.clone()
+        let noticed = state.kept.push(bytes);
+        TakenIn {
+            attachment: state.attached.clone(),
+            noticed,
+        }
     }
 
-    /// Keeps what an agent's hook said and passes it on to the client that
-    /// shows the session, if one does: that client. Nobody for a session that
-    /// has ended. `other_in_front`: another program than the
-    /// shell is.
-    pub fn take_hook(&self, hook: &AgentHook, other_in_front: bool) -> Option<ClientId> {
+    /// Lets `change` at what the programs in the terminal report. If that
+    /// is another status now, the client that shows the session is told, if
+    /// one does: the status and that client. Nothing for a session that has
+    /// ended.
+    pub fn change_status(
+        &self,
+        terminal_id: &TerminalId,
+        change: impl FnOnce(&mut ProgramRecords) -> bool,
+    ) -> Option<(ProgramStatus, Option<ClientId>)> {
         let mut state = self.state();
-        if self.is_closed() {
+        if self.is_closed() || !change(&mut state.programs) {
             return None;
         }
-        state.hooks.keep(hook);
-        state.agent_in_front |= other_in_front;
-        // Under the lock: the end of a replay sends the kept ones, this among them.
-        let attached = state.attached.as_ref()?;
-        attached.send_hook(hook);
-        Some(attached.client)
+        let status = status_of(&state, terminal_id);
+        // Under the lock: the end of a replay sends the status as it is then.
+        let shown_by = state.attached.as_ref().map(|attached| {
+            attached.send_status(&status);
+            attached.client
+        });
+        Some((status, shown_by))
     }
 
-    /// What the agent's hooks said, oldest first.
-    pub fn kept_hooks(&self) -> Vec<AgentHook> {
-        self.state().hooks.iter().cloned().collect()
+    /// What the programs in the terminal report, if anything.
+    pub fn status(&self, terminal_id: &TerminalId) -> Option<ProgramStatus> {
+        said_status(&self.state(), terminal_id)
     }
 
-    /// Whether an agent said something that is kept, and was seen at work:
-    /// with another program than the shell in front.
-    pub fn had_an_agent_in_front(&self) -> bool {
-        let state = self.state();
-        state.agent_in_front && !state.hooks.is_empty()
-    }
-
-    /// The agent is gone: what its hooks said is kept no longer. Whether
-    /// there was anything.
-    pub fn forget_hooks(&self) -> bool {
-        let mut state = self.state();
-        let any = !state.hooks.is_empty();
-        state.hooks = KeptHooks::default();
-        state.agent_in_front = false;
-        any
+    /// Whether a program reported that may have left since.
+    pub fn may_have_lost_its_program(&self) -> bool {
+        self.state().programs.may_be_gone()
     }
 
     /// Attaches `attachment` and plays it what was kept: the output, then
-    /// what the agent's hooks said. The replay happens under the lock, so the
+    /// what the programs report. The replay happens under the lock, so the
     /// reader's next piece comes after it; sending only queues (`server`), so
     /// that is quick.
     ///
@@ -309,9 +310,9 @@ impl SharedSession {
         if attachment.machine.is_none() && matches!(state.owner, SessionOwner::Window(_)) {
             state.owner = SessionOwner::Window(shower);
         }
-        // Without anything to take in first, what the hooks said comes at once.
-        if !attachment.replay(state.kept.replay()) {
-            attachment.send_kept_hooks(state.hooks.iter().cloned());
+        attachment.replay(state.kept.replay());
+        if let Some(status) = said_status(&state, terminal_id) {
+            attachment.replay_status(status);
         }
         let client = attachment.client;
         let machine = attachment.machine.clone();
@@ -392,17 +393,13 @@ impl SharedSession {
         }
     }
 
-    /// `client` has taken in what was played back to it under `stream`: what
-    /// the hooks said comes now. The session's size, unless it was over
-    /// already, or is no longer that client's.
+    /// `client` has taken in what was played back to it under `stream`. The
+    /// session's size, unless it was over already, or is no longer that
+    /// client's.
     pub fn replayed(&self, client: ClientId, stream: StreamId) -> Option<TerminalSize> {
         let state = self.state();
         let attached = self.shown_under(&state, client, stream)?;
-        if !attached.end_replay() {
-            return None;
-        }
-        attached.send_kept_hooks(state.hooks.iter().cloned());
-        Some(state.size)
+        attached.end_replay().then_some(state.size)
     }
 
     fn shown_under<'a>(
@@ -468,4 +465,18 @@ impl SharedSession {
             },
         }
     }
+}
+
+fn status_of(state: &SessionState, terminal_id: &TerminalId) -> ProgramStatus {
+    ProgramStatus {
+        terminal_id: terminal_id.clone(),
+        records: state.programs.records(),
+        running: state.programs.is_running(),
+    }
+}
+
+/// The status, unless no program reports anything: then there is nothing to
+/// tell a client that comes.
+fn said_status(state: &SessionState, terminal_id: &TerminalId) -> Option<ProgramStatus> {
+    Some(status_of(state, terminal_id)).filter(|status| !status.records.is_empty())
 }

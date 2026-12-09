@@ -2,8 +2,9 @@
 //! tail of the byte stream as the shell wrote it, and the terminal modes that
 //! are on. Played back into a fresh terminal, the two bring it to where the
 //! session is. There is no terminal emulator here: the stream is only read
-//! for the handful of sequences that switch a mode, and for the handshake of
-//! the shell integration.
+//! for the handful of sequences that switch a mode, for the handshake of
+//! the shell integration, and for what is noticed on the way for the session
+//! (`Noticed`).
 //!
 //! The stream was written for the sizes the terminal had on the way, so it is
 //! kept which size held from where on: a program that draws in place moves the
@@ -110,6 +111,16 @@ struct SizeFrom {
     size: TerminalSize,
 }
 
+/// What the stream said to the session, besides what is kept of it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Noticed {
+    /// A program says what it does, or asks whether it is understood
+    /// (OSC 7501): the payload.
+    ProgramStatus(Vec<u8>),
+    /// The terminal was reset (RIS).
+    Reset,
+}
+
 /// A piece of what is played back, and the size it was written for.
 pub(crate) struct ReplayPiece {
     pub size: TerminalSize,
@@ -133,6 +144,8 @@ pub(crate) struct KeptOutput {
     /// Bytes that ever went into the tail, and how many of them left it.
     kept: u64,
     dropped: u64,
+    /// What the piece being taken said to the session.
+    noticed: Vec<Noticed>,
 }
 
 impl KeptOutput {
@@ -157,6 +170,7 @@ impl KeptOutput {
             }]),
             kept: 0,
             dropped: 0,
+            noticed: Vec::new(),
         }
     }
 
@@ -181,8 +195,14 @@ impl KeptOutput {
         });
     }
 
-    /// Takes the next piece of the session's output.
-    pub(crate) fn push(&mut self, mut output: &[u8]) {
+    /// Takes the next piece of the session's output; what it said to the
+    /// session, in its order.
+    pub(crate) fn push(&mut self, output: &[u8]) -> Vec<Noticed> {
+        self.read(output);
+        std::mem::take(&mut self.noticed)
+    }
+
+    fn read(&mut self, mut output: &[u8]) {
         while !output.is_empty() {
             match self.parser {
                 Parser::Ground => {
@@ -215,6 +235,7 @@ impl KeptOutput {
                         b'c' => {
                             self.reset_modes();
                             self.alternate_screen = false;
+                            self.noticed.push(Noticed::Reset);
                             self.pass_pending();
                         }
                         // Another ESC starts over; anything else is a
@@ -281,8 +302,14 @@ impl KeptOutput {
     }
 
     /// A complete `ESC ] ... terminator`: remembered if it is the handshake,
-    /// and ordinary output either way.
+    /// noticed if a program says what it does, and ordinary output either
+    /// way.
     fn end_osc(&mut self) {
+        let terminator = if self.pending.ends_with(&[BEL]) { 1 } else { 2 };
+        let content = &self.pending[2..self.pending.len() - terminator];
+        if let Some(payload) = crate::program_status::payload(content) {
+            self.noticed.push(Noticed::ProgramStatus(payload.to_vec()));
+        }
         if self.pending.starts_with(HANDSHAKE_PREFIX) {
             self.handshake = Some(Handshake {
                 sequence: self.pending.clone(),
@@ -734,5 +761,55 @@ mod tests {
         let mut kept = KeptOutput::with_capacity(SIZE, 10);
         kept.push(&[b'x'; 50]);
         assert!(bytes_of(&kept).len() <= 10);
+    }
+
+    #[test]
+    fn what_a_program_says_it_does_is_noticed_and_stays_in_the_stream() {
+        let mut kept = KeptOutput::new(SIZE);
+
+        let noticed = kept.push(b"a\x1b]7501;state=working\x1b\\b\x1b]7501;?\x07c\x1b]0;title\x07");
+
+        assert_eq!(
+            noticed,
+            [
+                Noticed::ProgramStatus(b"state=working".to_vec()),
+                Noticed::ProgramStatus(b"?".to_vec()),
+            ]
+        );
+        assert_eq!(
+            bytes_of(&kept),
+            b"a\x1b]7501;state=working\x1b\\b\x1b]7501;?\x07c\x1b]0;title\x07"
+        );
+    }
+
+    #[test]
+    fn what_a_program_says_is_noticed_across_pieces_and_on_the_alternate_screen() {
+        let mut kept = KeptOutput::new(SIZE);
+        assert!(kept.push(b"\x1b[?1049h\x1b]7501;state=").is_empty());
+
+        let noticed = kept.push(b"idle:app=codex\x1b\\");
+
+        assert_eq!(
+            noticed,
+            [Noticed::ProgramStatus(b"state=idle:app=codex".to_vec())]
+        );
+        assert!(kept.push(b"more").is_empty());
+    }
+
+    #[test]
+    fn a_reset_of_the_terminal_is_noticed() {
+        let mut kept = KeptOutput::new(SIZE);
+
+        assert_eq!(kept.push(b"\x1bc"), [Noticed::Reset]);
+    }
+
+    #[test]
+    fn a_sequence_longer_than_a_program_may_say_is_not_noticed() {
+        let mut kept = KeptOutput::new(SIZE);
+        let mut long = b"\x1b]7501;state=working:msg=".to_vec();
+        long.extend(std::iter::repeat_n(b'a', MAX_OSC_LEN));
+        long.extend(b"\x1b\\");
+
+        assert!(kept.push(&long).is_empty());
     }
 }

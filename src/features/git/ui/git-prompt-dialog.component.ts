@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, Inject, signal } from "@angular/core";
-import { DIALOG_DATA, DialogRef, IconComponent, SpinnerComponent } from "@cogno/shared/ui";
+import { DIALOG_DATA, DialogRef, SpinnerComponent } from "@cogno/shared/ui";
 import { GIT_SHARED_STYLES } from "./git-styles";
 
 type GitPromptField = {
@@ -37,7 +37,7 @@ export type GitPromptResult = {
 @Component({
   selector: "app-git-prompt-dialog",
   standalone: true,
-  imports: [IconComponent, SpinnerComponent],
+  imports: [SpinnerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form class="prompt" (submit)="$event.preventDefault(); confirm()">
