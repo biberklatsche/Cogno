@@ -43,12 +43,12 @@ describe("TerminalInputDispatcher", () => {
     new TerminalInputDispatcher(
       bus,
       registry,
-      { holdsKeyboard: () => panelHoldsKeyboard } as unknown as SideMenuService,
+      { keepsKeyboardInPanel: () => panelHoldsKeyboard } as unknown as SideMenuService,
       getDestroyRef(),
     );
   });
 
-  it("leaves the keyboard with a side panel that holds it for the terminal it shows", () => {
+  it("leaves the keyboard with a side panel that keeps it for the terminal it shows", () => {
     panelHoldsKeyboard = true;
 
     bus.publish({ type: "FocusTerminal", payload: "t1" });

@@ -169,6 +169,8 @@ describe("GitRepositoriesOverviewService", () => {
     expect(service.terminalIn("/c/app-feature", "t4")).toBe("t1");
     expect(service.terminalIn("/c/app", "t4")).toBe("t2");
     expect(service.terminalIn("/c/nowhere", "t4")).toBeUndefined();
+    // Git prints the same folder in more than one form.
+    expect(service.terminalIn("/c/app/", "t4")).toBe("t2");
   });
 
   it("lists a tab once when several of its split terminals stand in the repository", async () => {

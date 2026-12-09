@@ -101,7 +101,7 @@ describe("terminal actions, from ActionFired to their effect", () => {
     new TerminalInputDispatcher(
       bus,
       registry,
-      { holdsKeyboard: () => false } as unknown as SideMenuService,
+      { keepsKeyboardInPanel: () => false } as unknown as SideMenuService,
       getDestroyRef(),
     );
 

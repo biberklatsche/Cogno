@@ -153,7 +153,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
         <div class="body">
         @for (worktree of worktrees(); track worktree.path) {
           <div class="row ref" [class.selected]="worktree.isCurrent"
-               (click)="revealWorktree(worktree)" (dblclick)="openWorktree(worktree)"
+               (click)="revealWorktree(worktree)" (dblclick)="goToWorktree(worktree)"
                (contextmenu)="actions.openWorktreeMenu($event, worktree)">
             @if (worktree.isCurrent) {
               <app-icon class="small-icon head-icon" name="mdiEyeOutline" appTooltip="Shown here"></app-icon>
@@ -439,7 +439,7 @@ export class GitRefsPanelComponent implements OnDestroy {
     if (worktree.head) this.view.revealCommit(worktree.head);
   }
 
-  openWorktree(worktree: GitWorktree): void {
+  goToWorktree(worktree: GitWorktree): void {
     if (!worktree.isCurrent && !worktree.prunable) this.actions.goToWorktree(worktree.path);
   }
 

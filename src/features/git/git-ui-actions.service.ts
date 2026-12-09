@@ -284,7 +284,7 @@ export class GitUiActions {
     this.openMenu(event, [
       ...localBranches.map((branch) =>
         branch.worktree
-          ? this.openTabItem(branch.worktree)
+          ? this.goToWorktreeItem(branch.worktree)
           : item(`Checkout ${branch.name}`, () => this.operations.checkoutBranch(branch.name)),
       ),
       item("Checkout this commit", () => this.operations.checkoutCommit(commit.sha)),
@@ -328,7 +328,7 @@ export class GitUiActions {
             ),
             separator(),
             ...(branch.worktree
-              ? [this.openTabItem(branch.worktree)]
+              ? [this.goToWorktreeItem(branch.worktree)]
               : [
                   item(`Checkout ${branch.name}`, () =>
                     this.operations.checkoutBranch(branch.name),
@@ -364,7 +364,7 @@ export class GitUiActions {
     const worktree = this.worktreeOfLocal(remoteBranch);
     this.openMenu(event, [
       worktree
-        ? this.openTabItem(worktree)
+        ? this.goToWorktreeItem(worktree)
         : item(`Checkout ${remoteBranch.name}`, () =>
             this.operations.checkoutRemoteBranch(remoteBranch),
           ),
@@ -532,7 +532,7 @@ export class GitUiActions {
     if (confirmed) await this.operations.removeWorktree(worktree.path, changed);
   }
 
-  private openTabItem(path: string): ContextMenuItem {
+  private goToWorktreeItem(path: string): ContextMenuItem {
     return item(`Go to worktree ${folderName(path)}`, () => this.goToWorktree(path));
   }
 

@@ -11,7 +11,6 @@ import { IconComponent } from "../../icons/icon/icon.component";
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent],
-  host: { role: "status", "aria-label": "Loading" },
   template: `<app-icon name="mdiLoading"></app-icon>`,
   styles: [
     `

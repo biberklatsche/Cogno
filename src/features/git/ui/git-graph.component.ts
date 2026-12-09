@@ -480,7 +480,6 @@ export class GitGraphComponent {
   readonly avatarRadius = AVATAR_RADIUS;
   private readonly viewport = viewChild(CdkVirtualScrollViewport);
 
-  /** The work in progress row says so when git stopped on conflicts. */
   /** Nothing of the repository is there to show yet: it is being read. */
   readonly reading = computed(
     () => this.repository.loading() && this.repository.commits().length === 0,
@@ -490,6 +489,7 @@ export class GitGraphComponent {
     const current = this.repository.worktrees().find((worktree) => worktree.isCurrent);
     return current && !current.isMain ? current.path : undefined;
   });
+  /** The work in progress row says so when git stopped on conflicts. */
   readonly conflictText = computed(() => {
     const count = this.repository.status().conflicted.length;
     const operation = this.repository.operation();

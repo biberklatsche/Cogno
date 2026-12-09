@@ -24,7 +24,7 @@ export class TerminalInputDispatcher {
 
     until(this.bus.on$("FocusTerminal")).subscribe((event) => {
       // Shown for a side panel that goes on working with it: the panel keeps the keyboard.
-      if (this.sideMenuService.holdsKeyboard()) return;
+      if (this.sideMenuService.keepsKeyboardInPanel()) return;
       for (const entry of this.registry.entries) {
         if (entry.terminalId === event.payload) entry.host.focus();
         else entry.host.blur();

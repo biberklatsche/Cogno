@@ -346,7 +346,7 @@ export function folderName(path: string): string {
  * Whether two paths git printed name the same folder: either separator, no
  * trailing one, and a Windows drive path in any case.
  */
-function samePath(a: string, b: string): boolean {
+export function samePath(a: string, b: string): boolean {
   const normalized = (path: string) => {
     const unified = path.replace(/\\/g, "/").replace(/\/+$/, "");
     return /^[A-Za-z]:/.test(unified) ? unified.toLowerCase() : unified;

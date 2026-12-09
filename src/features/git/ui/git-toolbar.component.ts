@@ -33,7 +33,11 @@ import { GIT_SHARED_STYLES } from "./git-styles";
         <button type="button" class="tool" [disabled]="!onBranch() || !!operations.busy()"
                 [appTooltip]="pullTooltip()" (click)="actions.pull()">
           <span class="label">{{ view.pullMode() === "fetch" ? "Fetch" : "Pull" }}</span>
-          @if (pulling()) {<app-spinner class="tool-icon"></app-spinner>} @else {<app-icon class="tool-icon" name="mdiCloudDownloadOutline"></app-icon>}
+          @if (pulling()) {
+            <app-spinner class="tool-icon"></app-spinner>
+          } @else {
+            <app-icon class="tool-icon" name="mdiCloudDownloadOutline"></app-icon>
+          }
         </button>
         <button type="button" class="tool caret" appTooltip="Pull options" [disabled]="!!operations.busy()"
                 (click)="actions.openPullMenu($event)">
@@ -43,7 +47,11 @@ import { GIT_SHARED_STYLES } from "./git-styles";
       <button type="button" class="tool" [disabled]="!onBranch() || !!operations.busy()"
               [appTooltip]="pushTooltip()" (click)="actions.pushCurrentBranch()">
         <span class="label">Push</span>
-        @if (pushing()) {<app-spinner class="tool-icon"></app-spinner>} @else {<app-icon class="tool-icon" name="mdiCloudUploadOutline"></app-icon>}
+        @if (pushing()) {
+          <app-spinner class="tool-icon"></app-spinner>
+        } @else {
+          <app-icon class="tool-icon" name="mdiCloudUploadOutline"></app-icon>
+        }
       </button>
       <button type="button" class="tool" appTooltip="Create a branch at HEAD" [disabled]="!repository.head().sha"
               (click)="actions.beginBranch(repository.head().sha)">
@@ -65,11 +73,19 @@ import { GIT_SHARED_STYLES } from "./git-styles";
     <div class="end">
       <button type="button" class="button icon-button" appTooltip="Clone a repository"
               [disabled]="cloning()" (click)="actions.clone()">
-        @if (cloning()) {<app-spinner></app-spinner>} @else {<app-icon name="mdiDownload"></app-icon>}
+        @if (cloning()) {
+          <app-spinner></app-spinner>
+        } @else {
+          <app-icon name="mdiDownload"></app-icon>
+        }
       </button>
       <button type="button" class="button icon-button" appTooltip="Refresh" [disabled]="repository.loading()"
               (click)="refresh()">
-        @if (repository.loading()) {<app-spinner></app-spinner>} @else {<app-icon name="mdiRefresh"></app-icon>}
+        @if (repository.loading()) {
+          <app-spinner></app-spinner>
+        } @else {
+          <app-icon name="mdiRefresh"></app-icon>
+        }
       </button>
     </div>
   `,

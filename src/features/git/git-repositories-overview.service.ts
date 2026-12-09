@@ -10,7 +10,7 @@ import { GitAvailability } from "./git-availability";
 import { GitRepositoryService } from "./git-repository.service";
 import { classifyRootFailure, READ_TIMEOUT_MS, runGit } from "./git-run";
 import { countChanges, GitChangeCounts } from "./model/git-change-counts";
-import { parseGitStatus } from "./model/git-parsers";
+import { parseGitStatus, samePath } from "./model/git-parsers";
 
 /** One open terminal that stands in a repository. */
 type TerminalRepository = {
@@ -129,7 +129,7 @@ export class GitRepositoriesOverviewService {
    * tab order.
    */
   terminalIn(root: string, nearTerminalId: TerminalId): TerminalId | undefined {
-    const tiles = this.tiles().filter((tile) => tile.root === root);
+    const tiles = this.tiles().filter((tile) => samePath(tile.root, root));
     const workspaceId = this.tilesByTerminal().get(nearTerminalId)?.placement?.workspaceId;
     const tile = tiles.find((each) => each.placement?.workspaceId === workspaceId) ?? tiles[0];
     return tile?.terminalIds[0];

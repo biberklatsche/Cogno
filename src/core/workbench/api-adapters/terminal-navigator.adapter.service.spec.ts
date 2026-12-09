@@ -13,6 +13,7 @@ describe("TerminalNavigatorAdapterService", () => {
       findTabIdByTerminalId: vi.fn(() => "tab-2"),
       findShellNameByTerminalId: vi.fn(() => "Git Bash"),
       deferFocusTo: vi.fn(),
+      afterDeferredFocus: vi.fn(),
     };
     const tabListService = { selectTab: vi.fn() };
     const workspace = { id: "workspace-2" };
@@ -23,7 +24,7 @@ describe("TerminalNavigatorAdapterService", () => {
     };
     const bus = { publish: vi.fn() };
     const release = vi.fn();
-    const sideMenuService = { holdKeyboard: vi.fn(() => release) };
+    const sideMenuService = { keepKeyboardInPanel: vi.fn(() => release) };
     const navigator = new TerminalNavigatorAdapterService(
       gridListService as unknown as GridListService,
       tabListService as unknown as TabListService,
@@ -78,38 +79,30 @@ describe("TerminalNavigatorAdapterService", () => {
     });
   });
 
-  /** Lets the frames pass after which a shown terminal has taken the keyboard. */
-  async function frames(): Promise<void> {
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  }
-
-  it("goes to a terminal without a hold: the terminal gets the keyboard", async () => {
+  it("goes to a terminal and gives it the keyboard: nothing keeps it in a panel", async () => {
     const { navigator, sideMenuService } = navigatorWith("workspace-2");
 
     await navigator.navigateToTerminal("terminal-7");
 
-    expect(sideMenuService.holdKeyboard).not.toHaveBeenCalled();
+    expect(sideMenuService.keepKeyboardInPanel).not.toHaveBeenCalled();
   });
 
-  it("shows a terminal while the side panel holds the keyboard, and ends the hold once it is shown", async () => {
+  it("shows a terminal while the panel keeps the keyboard, until the terminal would have taken it", async () => {
     const { navigator, gridListService, sideMenuService, release } = navigatorWith("workspace-2");
 
     await navigator.showTerminal("terminal-7");
 
-    expect(sideMenuService.holdKeyboard).toHaveBeenCalledTimes(1);
+    expect(sideMenuService.keepKeyboardInPanel).toHaveBeenCalledTimes(1);
     expect(gridListService.deferFocusTo).toHaveBeenCalledWith("terminal-7");
-    expect(release).not.toHaveBeenCalled();
-    await frames();
-    expect(release).toHaveBeenCalledTimes(1);
+    expect(gridListService.afterDeferredFocus).toHaveBeenCalledWith(release);
   });
 
-  it("opens a tab while the side panel holds the keyboard, and ends the hold once it is shown", async () => {
-    const { navigator, sideMenuService, release } = navigatorWith("workspace-2");
+  it("opens a tab while the panel keeps the keyboard, until the terminal would have taken it", async () => {
+    const { navigator, gridListService, sideMenuService, release } = navigatorWith("workspace-2");
 
     await navigator.openTabAt("C:/repo-feature", "terminal-7");
 
-    expect(sideMenuService.holdKeyboard).toHaveBeenCalledTimes(1);
-    await frames();
-    expect(release).toHaveBeenCalledTimes(1);
+    expect(sideMenuService.keepKeyboardInPanel).toHaveBeenCalledTimes(1);
+    expect(gridListService.afterDeferredFocus).toHaveBeenCalledWith(release);
   });
 });

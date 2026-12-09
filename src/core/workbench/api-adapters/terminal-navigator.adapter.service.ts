@@ -30,36 +30,37 @@ export class TerminalNavigatorAdapterService extends TerminalNavigator {
     this.gridListService.deferFocusTo(terminalId);
   }
 
-  async showTerminal(terminalId: string): Promise<void> {
-    const release = this.sideMenuService.holdKeyboard();
-    try {
-      await this.navigateToTerminal(terminalId);
-    } finally {
-      releaseOnceShown(release);
-    }
+  showTerminal(terminalId: string): Promise<void> {
+    return this.keepingPanelKeyboard(() => this.navigateToTerminal(terminalId));
   }
 
-  async openTabAt(cwd: string, besideTerminalId: string): Promise<void> {
-    const release = this.sideMenuService.holdKeyboard();
-    try {
-      await this.createTabAt(cwd, besideTerminalId);
-    } finally {
-      releaseOnceShown(release);
-    }
-  }
-
-  private async createTabAt(cwd: string, besideTerminalId: string): Promise<void> {
-    // A new tab lands in the shown workspace, so that is the terminal's.
-    await this.showWorkspaceOf(besideTerminalId);
-    this.bus.publish({
-      type: "CreateTab",
-      payload: {
-        tabId: IdCreator.newTabId(),
-        shellName: this.gridListService.findShellNameByTerminalId(besideTerminalId),
-        workingDir: cwd,
-        isActive: true,
-      },
+  openTabAt(cwd: string, besideTerminalId: string): Promise<void> {
+    return this.keepingPanelKeyboard(async () => {
+      // A new tab lands in the shown workspace, so that is the terminal's.
+      await this.showWorkspaceOf(besideTerminalId);
+      this.bus.publish({
+        type: "CreateTab",
+        payload: {
+          tabId: IdCreator.newTabId(),
+          shellName: this.gridListService.findShellNameByTerminalId(besideTerminalId),
+          workingDir: cwd,
+          isActive: true,
+        },
+      });
     });
+  }
+
+  /**
+   * Shows a terminal for a side panel that goes on working with it: the panel
+   * that has the keyboard keeps it until the terminal shown would have taken it.
+   */
+  private async keepingPanelKeyboard(show: () => Promise<void>): Promise<void> {
+    const release = this.sideMenuService.keepKeyboardInPanel();
+    try {
+      await show();
+    } finally {
+      this.gridListService.afterDeferredFocus(release);
+    }
   }
 
   private async showWorkspaceOf(terminalId: string): Promise<void> {
@@ -76,15 +77,4 @@ export class TerminalNavigatorAdapterService extends TerminalNavigator {
       await this.workspaceHostApplicationService.restoreWorkspace(workspace);
     }
   }
-}
-
-/**
- * A terminal that is shown takes the keyboard a frame later, once its view is
- * up; the hold ends after that frame.
- */
-function releaseOnceShown(release: () => void): void {
-  const nextFrame =
-    globalThis.requestAnimationFrame ??
-    ((callback: FrameRequestCallback) => queueMicrotask(() => callback(0)));
-  nextFrame(() => nextFrame(release));
 }
