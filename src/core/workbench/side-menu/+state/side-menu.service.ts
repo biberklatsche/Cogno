@@ -97,10 +97,34 @@ export class SideMenuService {
 
   readonly floatingLabel: Signal<string | undefined> = this._floatingLabel.asReadonly();
 
+  /** How many are showing a terminal for the panel that has the keyboard; see `holdKeyboard`. */
+  private keyboardHolds = 0;
+
   constructor(
     private readonly bus: AppBus,
     private readonly keybinds: KeybindService,
   ) {}
+
+  /**
+   * A panel shows a terminal and goes on working with it - the git panel going
+   * to a worktree. Until the returned function is called, a terminal that is
+   * shown leaves the keyboard with the panel that has it, so an expanded panel
+   * does not collapse.
+   */
+  holdKeyboard(): () => void {
+    this.keyboardHolds++;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.keyboardHolds--;
+    };
+  }
+
+  /** A terminal about to take the keyboard leaves it with the panel that has it. */
+  holdsKeyboard(): boolean {
+    return this.keyboardHolds > 0 && this._focusedLabel() !== undefined;
+  }
 
   addMenuItem(item: SideMenuItem): void {
     this._menuItems.update((s) => {

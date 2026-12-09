@@ -1,6 +1,7 @@
 import type { ShellProfile } from "@cogno/core/infrastructure/config/models/shell-config";
 import type { SessionHost } from "@cogno/core/session/host/session-host";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
+import type { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
 import { EMPTY } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDestroyRef } from "../../../../__test__/destroy-ref";
@@ -29,6 +30,7 @@ describe("TerminalInputDispatcher", () => {
   let registry: TerminalSessionRegistry;
   let host1: ReturnType<typeof hostStub>;
   let host2: ReturnType<typeof hostStub>;
+  let panelHoldsKeyboard: boolean;
 
   beforeEach(() => {
     bus = new AppBus();
@@ -37,7 +39,22 @@ describe("TerminalInputDispatcher", () => {
     host2 = hostStub();
     registry.register("t1", {} as ShellProfile, host1 as unknown as SessionHost);
     registry.register("t2", {} as ShellProfile, host2 as unknown as SessionHost);
-    new TerminalInputDispatcher(bus, registry, getDestroyRef());
+    panelHoldsKeyboard = false;
+    new TerminalInputDispatcher(
+      bus,
+      registry,
+      { holdsKeyboard: () => panelHoldsKeyboard } as unknown as SideMenuService,
+      getDestroyRef(),
+    );
+  });
+
+  it("leaves the keyboard with a side panel that holds it for the terminal it shows", () => {
+    panelHoldsKeyboard = true;
+
+    bus.publish({ type: "FocusTerminal", payload: "t1" });
+
+    expect(host1.focus).not.toHaveBeenCalled();
+    expect(host2.blur).not.toHaveBeenCalled();
   });
 
   it("focuses the addressed session and blurs the rest", () => {

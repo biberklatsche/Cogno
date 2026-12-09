@@ -123,6 +123,18 @@ export class GitRepositoriesOverviewService {
     return this.refreshAll();
   }
 
+  /**
+   * An open terminal that stands in the repository or worktree at `root`: one
+   * in the workspace of `nearTerminalId` before one elsewhere, the first in
+   * tab order.
+   */
+  terminalIn(root: string, nearTerminalId: TerminalId): TerminalId | undefined {
+    const tiles = this.tiles().filter((tile) => tile.root === root);
+    const workspaceId = this.tilesByTerminal().get(nearTerminalId)?.placement?.workspaceId;
+    const tile = tiles.find((each) => each.placement?.workspaceId === workspaceId) ?? tiles[0];
+    return tile?.terminalIds[0];
+  }
+
   private onSessions(sessions: ReadonlyArray<SessionHandle>): void {
     const before = this.sessions;
     this.sessions = new Map(sessions.map((session) => [session.terminalId, session]));

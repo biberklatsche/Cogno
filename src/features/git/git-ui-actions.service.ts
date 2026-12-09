@@ -17,6 +17,7 @@ import {
   GitResetMode,
 } from "./git-operations.service";
 import { GitRemoteAccessService } from "./git-remote-access.service";
+import { GitRepositoriesOverviewService } from "./git-repositories-overview.service";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitGraphColumn, GitViewState, GitWipFileGroup } from "./git-view-state.service";
 import {
@@ -78,6 +79,7 @@ export class GitUiActions {
     private readonly folders: FolderPicker,
     private readonly diffs: GitDiffService,
     private readonly navigator: TerminalNavigator,
+    private readonly overview: GitRepositoriesOverviewService,
   ) {}
 
   // Several branches
@@ -254,19 +256,19 @@ export class GitUiActions {
 
   /**
    * Go to a local branch: check it out here, or - git has a branch in one
-   * worktree only - open a tab in the worktree that has it checked out. The
+   * worktree only - go to the worktree that has it checked out. The
    * branch checked out here is left alone.
    */
   goToBranch(branch: { readonly name: string; readonly worktree?: string }): void {
     if (branch.name === this.repository.head().branch) return;
-    if (branch.worktree) this.openWorktreeTab(branch.worktree);
+    if (branch.worktree) this.goToWorktree(branch.worktree);
     else void this.operations.checkoutBranch(branch.name);
   }
 
   /** Go to a remote branch through the local one tracking it. */
   goToRemoteBranch(remoteBranch: GitRemoteBranch): void {
     const worktree = this.worktreeOfLocal(remoteBranch);
-    if (worktree) this.openWorktreeTab(worktree);
+    if (worktree) this.goToWorktree(worktree);
     else void this.operations.checkoutRemoteBranch(remoteBranch);
   }
 
@@ -436,8 +438,8 @@ export class GitUiActions {
     const name = folderName(worktree.path);
     this.openMenu(event, [
       item(
-        "Open tab in worktree",
-        () => this.openWorktreeTab(worktree.path),
+        "Go to worktree",
+        () => this.goToWorktree(worktree.path),
         worktree.isCurrent || worktree.prunable,
       ),
       item("Copy worktree path", () => this.clipboard.writeText(worktree.path)),
@@ -458,12 +460,19 @@ export class GitUiActions {
     ]);
   }
 
-  /** A new tab in the worktree, with the shell of the terminal the panel shows. */
-  openWorktreeTab(path: string): void {
+  /**
+   * Goes to the worktree: to a terminal that already stands in it, or else to
+   * a new tab there, with the shell of the terminal the panel shows.
+   */
+  goToWorktree(path: string): void {
     const terminalId = this.repository.currentSession()?.identity.terminalId;
     if (!terminalId) return;
-    this.navigator.openTabAt(path, terminalId).catch((error: unknown) => {
-      console.error("[git] Failed to open a tab in the worktree:", error);
+    const open = this.overview.terminalIn(path, terminalId);
+    const going = open
+      ? this.navigator.showTerminal(open)
+      : this.navigator.openTabAt(path, terminalId);
+    going.catch((error: unknown) => {
+      console.error("[git] Failed to go to the worktree:", error);
     });
   }
 
@@ -500,7 +509,7 @@ export class GitUiActions {
     const worktrees = await this.repository.readWorktrees();
     const created = worktrees.find((worktree) => !before.has(worktree.path));
     if (created && (await this.confirm(`Open a tab in ${created.path}?`, "Open tab"))) {
-      this.openWorktreeTab(created.path);
+      this.goToWorktree(created.path);
     }
   }
 
@@ -524,7 +533,7 @@ export class GitUiActions {
   }
 
   private openTabItem(path: string): ContextMenuItem {
-    return item(`Open tab in worktree ${folderName(path)}`, () => this.openWorktreeTab(path));
+    return item(`Go to worktree ${folderName(path)}`, () => this.goToWorktree(path));
   }
 
   /** The other worktree the local branch of `remoteBranch` is checked out in. */

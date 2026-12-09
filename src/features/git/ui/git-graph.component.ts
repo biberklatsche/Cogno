@@ -193,9 +193,9 @@ type TreeRow =
         }
       </div>
       } @else if (item.kind === "worktree-wip") {
-      <!-- Another worktree's changes can only be worked on there: a double click opens a tab in it. -->
+      <!-- Another worktree's changes can only be worked on there: a double click goes to it, to its tab or a new one. -->
       <div class="columns row wip" [appTooltip]="item.worktree.path"
-           (dblclick)="actions.openWorktreeTab(item.worktree.path)"
+           (dblclick)="actions.goToWorktree(item.worktree.path)"
            (contextmenu)="actions.openWorktreeMenu($event, item.worktree)">
         @if (visible("refs")) {
           <span class="col-refs"></span>

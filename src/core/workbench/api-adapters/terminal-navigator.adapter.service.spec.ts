@@ -1,5 +1,6 @@
 import type { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import type { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
+import type { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
 import type { TabListService } from "@cogno/core/workbench/tab-list/+state/tab-list.service";
 import type { WorkspaceHostApplicationService } from "@cogno/core/workbench/workspace/workspace-host-application.service";
 import { describe, expect, it, vi } from "vitest";
@@ -21,13 +22,25 @@ describe("TerminalNavigatorAdapterService", () => {
       restoreWorkspace: vi.fn().mockResolvedValue(undefined),
     };
     const bus = { publish: vi.fn() };
+    const release = vi.fn();
+    const sideMenuService = { holdKeyboard: vi.fn(() => release) };
     const navigator = new TerminalNavigatorAdapterService(
       gridListService as unknown as GridListService,
       tabListService as unknown as TabListService,
       workspaces as unknown as WorkspaceHostApplicationService,
       bus as unknown as AppBus,
+      sideMenuService as unknown as SideMenuService,
     );
-    return { navigator, gridListService, tabListService, workspaces, workspace, bus };
+    return {
+      navigator,
+      gridListService,
+      tabListService,
+      workspaces,
+      workspace,
+      bus,
+      sideMenuService,
+      release,
+    };
   }
 
   it("switches workspaces the way the user does, then shows and focuses the terminal", async () => {
@@ -63,5 +76,40 @@ describe("TerminalNavigatorAdapterService", () => {
         isActive: true,
       }),
     });
+  });
+
+  /** Lets the frames pass after which a shown terminal has taken the keyboard. */
+  async function frames(): Promise<void> {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }
+
+  it("goes to a terminal without a hold: the terminal gets the keyboard", async () => {
+    const { navigator, sideMenuService } = navigatorWith("workspace-2");
+
+    await navigator.navigateToTerminal("terminal-7");
+
+    expect(sideMenuService.holdKeyboard).not.toHaveBeenCalled();
+  });
+
+  it("shows a terminal while the side panel holds the keyboard, and ends the hold once it is shown", async () => {
+    const { navigator, gridListService, sideMenuService, release } = navigatorWith("workspace-2");
+
+    await navigator.showTerminal("terminal-7");
+
+    expect(sideMenuService.holdKeyboard).toHaveBeenCalledTimes(1);
+    expect(gridListService.deferFocusTo).toHaveBeenCalledWith("terminal-7");
+    expect(release).not.toHaveBeenCalled();
+    await frames();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a tab while the side panel holds the keyboard, and ends the hold once it is shown", async () => {
+    const { navigator, sideMenuService, release } = navigatorWith("workspace-2");
+
+    await navigator.openTabAt("C:/repo-feature", "terminal-7");
+
+    expect(sideMenuService.holdKeyboard).toHaveBeenCalledTimes(1);
+    await frames();
+    expect(release).toHaveBeenCalledTimes(1);
   });
 });

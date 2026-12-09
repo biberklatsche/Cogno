@@ -30,7 +30,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
  * The left panel: local branches, remotes with their branches, the worktrees
  * (once there is more than one), stashes and tags, the checked-out branch
  * highlighted. A click shows the commit in the graph without marking the row,
- * a double click checks a branch out or opens a tab in a worktree, and
+ * a double click checks a branch out or goes to a worktree, and
  * every row has its context menu. The branch sections sort by date or name
  * with the default branches on top; Cmd/Ctrl- and Shift-click mark branches
  * for one context menu on all of them.
@@ -440,7 +440,7 @@ export class GitRefsPanelComponent implements OnDestroy {
   }
 
   openWorktree(worktree: GitWorktree): void {
-    if (!worktree.isCurrent && !worktree.prunable) this.actions.openWorktreeTab(worktree.path);
+    if (!worktree.isCurrent && !worktree.prunable) this.actions.goToWorktree(worktree.path);
   }
 
   folder(path: string): string {

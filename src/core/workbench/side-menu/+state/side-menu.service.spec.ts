@@ -67,6 +67,21 @@ describe("SideMenuService", () => {
     service.togglePin(label);
   }
 
+  it("holds the keyboard for the panel that has it, until the hold is released", () => {
+    const releaseWithoutPanel = service.holdKeyboard();
+    expect(service.holdsKeyboard()).toBe(false);
+    releaseWithoutPanel();
+
+    service.open("Git");
+    expect(service.holdsKeyboard()).toBe(false);
+
+    const release = service.holdKeyboard();
+    expect(service.holdsKeyboard()).toBe(true);
+    release();
+    release();
+    expect(service.holdsKeyboard()).toBe(false);
+  });
+
   it("opens a panel floating and gives it the keyboard", () => {
     service.open("Workspace");
 

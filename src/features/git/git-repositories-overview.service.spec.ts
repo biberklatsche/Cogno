@@ -142,6 +142,35 @@ describe("GitRepositoriesOverviewService", () => {
     expect(service.tiles()[0]?.tabs.map((tab) => tab.tabTitle)).toEqual(["tab t2", "tab t1"]);
   });
 
+  it("finds an open terminal of a repository, one of the asking terminal's workspace first", async () => {
+    const tabs: Record<string, { workspaceId: string; tabIndex: number }> = {
+      t1: { workspaceId: "w1", tabIndex: 0 },
+      t2: { workspaceId: "w2", tabIndex: 0 },
+      t3: { workspaceId: "w2", tabIndex: 1 },
+      t4: { workspaceId: "w1", tabIndex: 1 },
+    };
+    getPlacement.mockImplementation((terminalId: string) => ({
+      workspaceName: "Work",
+      workspacePosition: 0,
+      tabTitle: `tab ${terminalId}`,
+      ...tabs[terminalId],
+    }));
+    sessions$.next([
+      session("t1", repo("/c/app-feature", "feature", "")),
+      session("t2", repo("/c/app", "main", "")),
+      session("t3", repo("/c/app-feature", "feature", "")),
+      session("t4", repo("/c/other", "main", "")),
+    ]);
+
+    service.start();
+    await flush();
+
+    expect(service.terminalIn("/c/app-feature", "t2")).toBe("t3");
+    expect(service.terminalIn("/c/app-feature", "t4")).toBe("t1");
+    expect(service.terminalIn("/c/app", "t4")).toBe("t2");
+    expect(service.terminalIn("/c/nowhere", "t4")).toBeUndefined();
+  });
+
   it("lists a tab once when several of its split terminals stand in the repository", async () => {
     getPlacement.mockImplementation((terminalId: string) => ({
       workspaceId: "w1",

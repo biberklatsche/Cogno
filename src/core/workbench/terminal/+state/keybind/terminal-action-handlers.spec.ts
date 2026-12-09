@@ -8,6 +8,7 @@ import type { TabAddedEvent } from "@cogno/core/workbench/bus/tab-list/events";
 import type { Grid } from "@cogno/core/workbench/grid-list/+model/model";
 import type { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { IdCreator } from "@cogno/core/workbench/id-creator";
+import type { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
 import { TerminalInputDispatcher } from "@cogno/core/workbench/terminal/+state/terminal-input.dispatcher";
 import type { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
 import { Subject } from "rxjs";
@@ -97,7 +98,12 @@ describe("terminal actions, from ActionFired to their effect", () => {
     registry = getTerminalSessionRegistry();
     grid = getGridListService();
     new TerminalActionHandlers(new ActionHandlers(bus, getDestroyRef()), grid, registry);
-    new TerminalInputDispatcher(bus, registry, getDestroyRef());
+    new TerminalInputDispatcher(
+      bus,
+      registry,
+      { holdsKeyboard: () => false } as unknown as SideMenuService,
+      getDestroyRef(),
+    );
 
     vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-1");
     addSession("term-1");
