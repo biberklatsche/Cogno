@@ -35,22 +35,12 @@ jobs:
       - run: pnpm verify:web
 
   backend:
-    name: Rust tests (${{ matrix.os }}, ${{ matrix.attempt }})
+    name: Rust tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-22.04, windows-latest, macos-latest]
-        attempt: [1]
-        # TEMPORARY, for #179: the macOS job several times over.
-        include:
-          - { os: macos-latest, attempt: 2 }
-          - { os: macos-latest, attempt: 3 }
-          - { os: macos-latest, attempt: 4 }
-          - { os: macos-latest, attempt: 5 }
-          - { os: macos-latest, attempt: 6 }
-          - { os: macos-latest, attempt: 7 }
-          - { os: macos-latest, attempt: 8 }
     steps:
       - uses: actions/checkout@v4
 
