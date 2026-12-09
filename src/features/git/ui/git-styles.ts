@@ -112,7 +112,7 @@ export const GIT_SHARED_STYLES = `
     background: color-mix(in srgb, var(--color-green) 85%, var(--foreground-color));
   }
 
-  .icon-button app-icon { width: 1rem; height: 1rem; }
+  .icon-button app-icon, .icon-button app-spinner { width: 1rem; height: 1rem; }
   .small-icon { width: 14px; height: 14px; flex: 0 0 auto; }
   .icon-button:disabled { opacity: 0.3; }
 
@@ -151,6 +151,4 @@ export const GIT_SHARED_STYLES = `
     text-align: center;
   }
 
-  .spin { animation: git-spin 1s linear infinite; }
-  @keyframes git-spin { to { transform: rotate(360deg); } }
 `;

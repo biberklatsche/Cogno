@@ -7,6 +7,7 @@ import { groupByWorkspace } from "@cogno/shared/domain";
 import {
   CopyEditDeleteComponent,
   IconComponent,
+  SpinnerComponent,
   StatusIndicator,
   StatusIndicatorComponent,
   TabChipComponent,
@@ -52,6 +53,7 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
   standalone: true,
   imports: [
     IconComponent,
+    SpinnerComponent,
     TooltipDirective,
     StatusIndicatorComponent,
     CopyEditDeleteComponent,
@@ -169,7 +171,11 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
               [disabled]="isScanning()"
               (click)="rescan()"
             >
-              <app-icon name="mdiRefresh" [class.spinning]="isScanning()"></app-icon>
+              @if (isScanning()) {
+                <app-spinner></app-spinner>
+              } @else {
+                <app-icon name="mdiRefresh"></app-icon>
+              }
             </button>
             <button
               type="button"
@@ -538,14 +544,6 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
       opacity: 0.9;
     }
 
-    .spinning {
-      animation: spin 0.9s linear infinite;
-    }
-
-    @keyframes spin {
-      from { transform: rotate(0deg); }
-      to { transform: rotate(360deg); }
-    }
   `,
 })
 export class CodingAgentsSideComponent {

@@ -14,7 +14,7 @@ import {
   untracked,
   viewChild,
 } from "@angular/core";
-import { Icon, IconComponent, TooltipDirective } from "@cogno/shared/ui";
+import { Icon, IconComponent, SpinnerComponent, TooltipDirective } from "@cogno/shared/ui";
 import { GitAvatarService } from "../git-avatar.service";
 import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
@@ -91,6 +91,7 @@ type TreeRow =
     CdkFixedSizeVirtualScroll,
     CdkVirtualForOf,
     IconComponent,
+    SpinnerComponent,
     NgTemplateOutlet,
     TooltipDirective,
   ],
@@ -158,6 +159,9 @@ type TreeRow =
       </clipPath>
     </svg>
 
+    @if (reading()) {
+      <div class="empty"><app-spinner class="small-icon"></app-spinner> Reading repository…</div>
+    }
     <cdk-virtual-scroll-viewport class="viewport" [itemSize]="rowHeight" [minBufferPx]="400" [maxBufferPx]="800"
                                  (scrolledIndexChange)="loadMoreNearEnd()">
       <ng-container *cdkVirtualFor="let item of items(); trackBy: trackByRow; templateCacheSize: 0">
@@ -477,6 +481,15 @@ export class GitGraphComponent {
   private readonly viewport = viewChild(CdkVirtualScrollViewport);
 
   /** The work in progress row says so when git stopped on conflicts. */
+  /** Nothing of the repository is there to show yet: it is being read. */
+  readonly reading = computed(
+    () => this.repository.loading() && this.repository.commits().length === 0,
+  );
+  /** The linked worktree this tab stands in; none in the repository's main worktree. */
+  private readonly linkedWorktree = computed(() => {
+    const current = this.repository.worktrees().find((worktree) => worktree.isCurrent);
+    return current && !current.isMain ? current.path : undefined;
+  });
   readonly conflictText = computed(() => {
     const count = this.repository.status().conflicted.length;
     const operation = this.repository.operation();
@@ -730,15 +743,26 @@ export class GitGraphComponent {
     return authorInitials(author);
   }
 
-  /** A branch another worktree has checked out shows that instead of the local mark. */
+  /**
+   * A branch a linked worktree has checked out shows that instead of the local
+   * mark: another worktree's, and this tab's own branch when the tab stands in one.
+   */
   labelIcon(label: GitRefLabel): Icon {
     if (label.kind === "tag") return "mdiTagOutline";
     if (label.kind === "remote") return "mdiCloudOutline";
-    return label.worktree ? "mdiFolderMultipleOutline" : "mdiLaptop";
+    return this.worktreeOf(label) ? "mdiFolderMultipleOutline" : "mdiLaptop";
   }
 
   labelIconTooltip(label: GitRefLabel): string {
-    return label.worktree ? `Checked out in worktree ${label.worktree}` : "";
+    const worktree = this.worktreeOf(label);
+    if (!worktree) return "";
+    return label.isHead
+      ? `This tab is in the worktree ${worktree}`
+      : `Checked out in worktree ${worktree}`;
+  }
+
+  private worktreeOf(label: GitRefLabel): string | undefined {
+    return label.isHead ? this.linkedWorktree() : label.worktree;
   }
 
   showRefs(item: GraphItem, event: MouseEvent): void {

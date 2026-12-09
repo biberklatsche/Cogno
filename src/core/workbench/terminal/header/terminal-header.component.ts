@@ -3,7 +3,12 @@ import { toSignal } from "@angular/core/rxjs-interop";
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
 import { SessionHost } from "@cogno/core/session/host/session-host";
 import { timespan } from "@cogno/shared/support";
-import { ContextMenuItem, ContextMenuOverlayService, IconComponent } from "@cogno/shared/ui";
+import {
+  ContextMenuItem,
+  ContextMenuOverlayService,
+  IconComponent,
+  ProgressBarComponent,
+} from "@cogno/shared/ui";
 import { map } from "rxjs";
 import { SessionMenus } from "../+state/session-menus";
 
@@ -16,16 +21,15 @@ type HeaderCommandViewModel = {
 @Component({
   selector: "app-terminal-header",
   standalone: true,
-  imports: [IconComponent],
+  imports: [IconComponent, ProgressBarComponent],
   template: `
     <div class="terminal-header">
       @if (visibleProgress(); as currentProgress) {
-        <span class="progress-track" [class.is-indeterminate]="currentProgress.state === 'indeterminate'">
-          <span
-            class="progress-bar"
-            [style.width.%]="currentProgress.value"
-          ></span>
-        </span>
+        <app-progress-bar
+          class="progress"
+          [value]="currentProgress.value"
+          [indeterminate]="currentProgress.state === 'indeterminate'"
+        ></app-progress-bar>
       }
       <span class="command-row">
         @if (commandOutOfView(); as command) {
@@ -77,24 +81,10 @@ type HeaderCommandViewModel = {
       overflow: hidden;
     }
 
-    .progress-track {
+    .progress {
       position: absolute;
       inset: 0 0 auto 0;
-      height: 2px;
-      background: color-mix(in srgb, var(--highlight-color) 18%, transparent);
       pointer-events: none;
-    }
-
-    .progress-bar {
-      display: block;
-      height: 100%;
-      background: var(--highlight-color);
-      transition: width 120ms ease-out;
-    }
-
-    .progress-track.is-indeterminate .progress-bar {
-      width: 35% !important;
-      animation: terminal-header-progress-indeterminate 1s linear infinite;
     }
 
     .command-row {
@@ -145,15 +135,6 @@ type HeaderCommandViewModel = {
       span:not(:last-child)::after {
         content: " • ";
         margin: 0 0.25rem;
-      }
-    }
-
-    @keyframes terminal-header-progress-indeterminate {
-      from {
-        transform: translateX(-120%);
-      }
-      to {
-        transform: translateX(320%);
       }
     }
   `,

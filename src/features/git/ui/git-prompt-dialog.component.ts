@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, Inject, signal } from "@angular/core";
-import { DIALOG_DATA, DialogRef, IconComponent } from "@cogno/shared/ui";
+import { DIALOG_DATA, DialogRef, IconComponent, SpinnerComponent } from "@cogno/shared/ui";
 import { GIT_SHARED_STYLES } from "./git-styles";
 
 type GitPromptField = {
@@ -37,7 +37,7 @@ export type GitPromptResult = {
 @Component({
   selector: "app-git-prompt-dialog",
   standalone: true,
-  imports: [IconComponent],
+  imports: [IconComponent, SpinnerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form class="prompt" (submit)="$event.preventDefault(); confirm()">
@@ -66,7 +66,7 @@ export type GitPromptResult = {
       }
       @if (running()) {
         <div class="progress">
-          <app-icon class="small-icon spin" name="mdiLoading"></app-icon>
+          <app-spinner class="small-icon"></app-spinner>
           <span class="ellipsis">{{ data.submit?.label() }}…</span>
         </div>
       } @else {
