@@ -2,7 +2,7 @@
 //! ending it. What the shell writes is read by whoever started it.
 
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 
 use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
@@ -48,7 +48,8 @@ pub(crate) struct ShellProcess {
     master: Box<dyn MasterPty + Send>,
     input: ShellInput,
     /// Ends the shell: SIGHUP on Unix (what a closing terminal sends; the
-    /// shell saves its history and hangs up its jobs), `TerminateProcess` on
+    /// shell saves its history and hangs up its jobs) and SIGKILL should that
+    /// not end it (`shut_down`), `TerminateProcess` on
     /// Windows (ConPTY does not end its clients when the console closes).
     /// Closing the master alone would not do it: the reader thread holds its
     /// own descriptor while blocked in `read`.
@@ -58,13 +59,46 @@ pub(crate) struct ShellProcess {
     #[cfg(windows)]
     _job: Option<ProcessJob>,
     pid: Option<u32>,
+    /// The shell's process was waited for: its id may be another process's
+    /// from then on.
+    gone: Arc<AtomicBool>,
+}
+
+/// How long a shell gets to end on SIGHUP - save its history, hang up its
+/// jobs - before it is killed.
+#[cfg(unix)]
+const HANG_UP_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The shell's process, for the one who waits for it.
+pub(crate) struct ShellChild {
+    child: Box<dyn Child + Send + Sync>,
+    gone: Arc<AtomicBool>,
+}
+
+impl ShellChild {
+    /// Waits for the shell to end.
+    pub fn wait(&mut self) -> std::io::Result<portable_pty::ExitStatus> {
+        let status = self.child.wait();
+        self.gone.store(true, Ordering::SeqCst);
+        status
+    }
+
+    /// The shell's exit status if it has ended, without waiting.
+    #[cfg(all(test, unix))]
+    pub fn try_wait(&mut self) -> std::io::Result<Option<portable_pty::ExitStatus>> {
+        let status = self.child.try_wait();
+        if !matches!(status, Ok(None)) {
+            self.gone.store(true, Ordering::SeqCst);
+        }
+        status
+    }
 }
 
 /// What starting a shell hands its starter: the shell, its process to wait
 /// for, its output to read, and its input for the writer thread.
 pub(crate) struct StartedShell {
     pub process: ShellProcess,
-    pub child: Box<dyn Child + Send + Sync>,
+    pub child: ShellChild,
     pub output: Box<dyn Read + Send>,
     pub input: InputWriter,
 }
@@ -117,6 +151,7 @@ impl ShellProcess {
         let writer = master_writer(&*pair.master)?;
         let (sender, queued) = mpsc::channel();
         let queued_bytes = Arc::new(AtomicUsize::new(0));
+        let gone = Arc::new(AtomicBool::new(false));
         Ok(StartedShell {
             process: ShellProcess {
                 killer: child.clone_killer(),
@@ -128,8 +163,9 @@ impl ShellProcess {
                 #[cfg(windows)]
                 _job: pid.and_then(join_job),
                 pid,
+                gone: gone.clone(),
             },
-            child,
+            child: ShellChild { child, gone },
             output,
             input: InputWriter {
                 writer,
@@ -212,11 +248,44 @@ impl ShellProcess {
     /// Ends the shell and closes its PTY. Can block until the PTY's output
     /// is drained (closing a ConPTY): never call this while holding a lock.
     pub fn shut_down(mut self) {
-        if let Err(error) = self.killer.kill() {
+        if self.gone.load(Ordering::SeqCst) {
+            return;
+        }
+        let killed = self.killer.kill();
+        if let Err(error) = &killed {
             // Already gone, or not ours to kill any more; nothing to do about
             // either.
             log::debug!(target: "pty", "kill of shell failed: {error}");
         }
+        #[cfg(unix)]
+        if killed.is_ok() {
+            self.kill_unless_gone();
+        }
+    }
+
+    /// One SIGHUP is not enough to rely on: a shell can catch it and go on
+    /// (bash does while it starts), and then nothing else ends it - the
+    /// reader thread keeps the PTY open while the shell lives. So a shell
+    /// still there after `HANG_UP_GRACE` is killed.
+    #[cfg(unix)]
+    fn kill_unless_gone(&self) {
+        let Some(pid) = self.pid else {
+            return;
+        };
+        let gone = self.gone.clone();
+        std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            while started.elapsed() < HANG_UP_GRACE {
+                if gone.load(Ordering::SeqCst) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            if !gone.load(Ordering::SeqCst) {
+                log::warn!(target: "pty", "shell_pid={pid} did not end on SIGHUP; killing it");
+                unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+            }
+        });
     }
 }
 
@@ -376,6 +445,45 @@ mod tests {
         assert!(
             !marker.exists(),
             "the pending line was entered when the shell was shut down"
+        );
+    }
+
+    /// A shell that ignores SIGHUP and waits for input stands for the moment
+    /// bash catches it and goes on.
+    #[test]
+    fn a_shell_that_ignores_the_hang_up_is_killed() {
+        let mut command = CommandBuilder::new("sh");
+        command.arg("-c");
+        command.arg("trap '' HUP; echo ready; read line");
+        let StartedShell {
+            process,
+            mut child,
+            output: mut reader,
+            input: _input,
+        } = ShellProcess::start(command, TerminalSize { cols: 80, rows: 24 }).unwrap();
+
+        // Only once the shell says so the trap is set.
+        let mut seen = Vec::new();
+        let mut buf = [0u8; 64];
+        while !String::from_utf8_lossy(&seen).contains("ready") {
+            let n = reader.read(&mut buf).unwrap();
+            assert!(n > 0, "the shell ended before it was ready");
+            seen.extend_from_slice(&buf[..n]);
+        }
+
+        let started = Instant::now();
+        process.shut_down();
+
+        while child.try_wait().unwrap().is_none() {
+            assert!(
+                started.elapsed() < HANG_UP_GRACE + Duration::from_secs(5),
+                "the shell is still running after the hang-up and the grace period"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            started.elapsed() >= HANG_UP_GRACE,
+            "the shell ended before the grace period was over: the hang-up was not ignored"
         );
     }
 }
