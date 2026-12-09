@@ -1,5 +1,6 @@
 import type { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import type { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
+import type { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
 import type { TabListService } from "@cogno/core/workbench/tab-list/+state/tab-list.service";
 import type { WorkspaceHostApplicationService } from "@cogno/core/workbench/workspace/workspace-host-application.service";
 import { describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ describe("TerminalNavigatorAdapterService", () => {
       findTabIdByTerminalId: vi.fn(() => "tab-2"),
       findShellNameByTerminalId: vi.fn(() => "Git Bash"),
       deferFocusTo: vi.fn(),
+      afterDeferredFocus: vi.fn(),
     };
     const tabListService = { selectTab: vi.fn() };
     const workspace = { id: "workspace-2" };
@@ -21,13 +23,25 @@ describe("TerminalNavigatorAdapterService", () => {
       restoreWorkspace: vi.fn().mockResolvedValue(undefined),
     };
     const bus = { publish: vi.fn() };
+    const release = vi.fn();
+    const sideMenuService = { keepKeyboardInPanel: vi.fn(() => release) };
     const navigator = new TerminalNavigatorAdapterService(
       gridListService as unknown as GridListService,
       tabListService as unknown as TabListService,
       workspaces as unknown as WorkspaceHostApplicationService,
       bus as unknown as AppBus,
+      sideMenuService as unknown as SideMenuService,
     );
-    return { navigator, gridListService, tabListService, workspaces, workspace, bus };
+    return {
+      navigator,
+      gridListService,
+      tabListService,
+      workspaces,
+      workspace,
+      bus,
+      sideMenuService,
+      release,
+    };
   }
 
   it("switches workspaces the way the user does, then shows and focuses the terminal", async () => {
@@ -63,5 +77,32 @@ describe("TerminalNavigatorAdapterService", () => {
         isActive: true,
       }),
     });
+  });
+
+  it("goes to a terminal and gives it the keyboard: nothing keeps it in a panel", async () => {
+    const { navigator, sideMenuService } = navigatorWith("workspace-2");
+
+    await navigator.navigateToTerminal("terminal-7");
+
+    expect(sideMenuService.keepKeyboardInPanel).not.toHaveBeenCalled();
+  });
+
+  it("shows a terminal while the panel keeps the keyboard, until the terminal would have taken it", async () => {
+    const { navigator, gridListService, sideMenuService, release } = navigatorWith("workspace-2");
+
+    await navigator.showTerminal("terminal-7");
+
+    expect(sideMenuService.keepKeyboardInPanel).toHaveBeenCalledTimes(1);
+    expect(gridListService.deferFocusTo).toHaveBeenCalledWith("terminal-7");
+    expect(gridListService.afterDeferredFocus).toHaveBeenCalledWith(release);
+  });
+
+  it("opens a tab while the panel keeps the keyboard, until the terminal would have taken it", async () => {
+    const { navigator, gridListService, sideMenuService, release } = navigatorWith("workspace-2");
+
+    await navigator.openTabAt("C:/repo-feature", "terminal-7");
+
+    expect(sideMenuService.keepKeyboardInPanel).toHaveBeenCalledTimes(1);
+    expect(gridListService.afterDeferredFocus).toHaveBeenCalledWith(release);
   });
 });

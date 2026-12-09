@@ -90,6 +90,8 @@ export class GitRepositoryService {
   private readonly errorDetailSignal = signal<string | null>(null);
   private readonly logErrorSignal = signal<string | null>(null);
   private readonly loadingSignal = signal(false);
+  /** The repository at the root was read once; a refresh after that is not a first read. */
+  private readonly readOnceSignal = signal(false);
   private readonly logLimitSignal = signal(GIT_LOG_PAGE_SIZE);
   private readonly hasMoreCommitsSignal = signal(false);
 
@@ -112,6 +114,8 @@ export class GitRepositoryService {
   /** Why the commit graph could not be read, while the rest of the repository could. */
   readonly logError = this.logErrorSignal.asReadonly();
   readonly loading = this.loadingSignal.asReadonly();
+  /** The repository is read for the first time: nothing of it is there to show yet. */
+  readonly reading = computed(() => this.loadingSignal() && !this.readOnceSignal());
   readonly hasMoreCommits = this.hasMoreCommitsSignal.asReadonly();
 
   readonly refLabels = computed(() => buildRefLabels(this.refsSignal(), this.headSignal()));
@@ -334,6 +338,7 @@ export class GitRepositoryService {
     if (root !== this.rootSignal()) {
       this.logLimitSignal.set(GIT_LOG_PAGE_SIZE);
       this.commitsSignal.set([]);
+      this.readOnceSignal.set(false);
     }
     this.rootSignal.set(root);
     this.gitDir = gitDir;
@@ -422,6 +427,7 @@ export class GitRepositoryService {
       this.commitsSignal.set(commits);
       this.hasMoreCommitsSignal.set(commits.length >= this.logLimitSignal());
     }
+    this.readOnceSignal.set(true);
   }
 
   /**
@@ -572,6 +578,7 @@ export class GitRepositoryService {
     this.worktreeChangesNext = null;
     this.worktreeChangesSignal.set(new Map());
     this.commitsSignal.set([]);
+    this.readOnceSignal.set(false);
     this.operationSignal.set(null);
     this.incomingSignal.set(null);
     this.hasMoreCommitsSignal.set(false);

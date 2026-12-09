@@ -12,7 +12,7 @@
 import { MachineState } from "@cogno/core/terminal/machine-state";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import { Terminal } from "@xterm/xterm";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PromptMarkerRegistry } from "./decoration/prompt-marker.registry";
 import { TerminalNotificationHandler } from "./handlers/terminal-notification.handler";
 import { TerminalTitleHandler } from "./handlers/terminal-title.handler";
@@ -71,6 +71,16 @@ const STREAMS: ReadonlyArray<{
   { name: "pwsh", shellType: "PowerShell", backendOs: "windows", stream: pwsh("C:\\Users\\dev") },
 ];
 
+// A terminal left alive outlives its test file: an opened one goes on working
+// on timers, after the test environment and its window are gone.
+const created: Array<{ observer: CommandLineObserver; terminal: Terminal }> = [];
+afterEach(() => {
+  for (const { observer, terminal } of created.splice(0)) {
+    observer.dispose();
+    terminal.dispose();
+  }
+});
+
 function createHeadlessSession(
   shellType: "Bash" | "ZSH" | "PowerShell",
   backendOs: "linux" | "windows",
@@ -101,6 +111,7 @@ function createHeadlessSession(
     buffer,
   );
   observer.registerTerminal(terminal);
+  created.push({ observer, terminal });
 
   const write = (data: string) => new Promise<void>((resolve) => terminal.write(data, resolve));
   return { model, terminal, registry, buffer, observer, write, recorder };

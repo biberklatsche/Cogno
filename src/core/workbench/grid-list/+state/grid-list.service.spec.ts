@@ -437,6 +437,16 @@ describe("GridListService", () => {
       );
     });
 
+    it("takes the pane a FocusTerminal command names for the active one, though it never reports the keyboard", () => {
+      vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-2");
+      service.split(initialTerminalId, "vertical", "r");
+      emitSessionFact(initialTerminalId, { type: "focusChanged", focused: true });
+
+      bus.publish({ type: "FocusTerminal", payload: "term-2" });
+
+      expect(service.getFocusedTerminalId()).toBe("term-2");
+    });
+
     it("should publish focused pane title on pane focus change", () => {
       vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-2");
       service.split(initialTerminalId, "vertical", "r");

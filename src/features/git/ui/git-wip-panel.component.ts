@@ -7,7 +7,7 @@ import {
   untracked,
   viewChildren,
 } from "@angular/core";
-import { IconComponent, TooltipDirective } from "@cogno/shared/ui";
+import { IconComponent, SpinnerComponent, TooltipDirective } from "@cogno/shared/ui";
 import { GitOperationsService } from "../git-operations.service";
 import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
@@ -29,7 +29,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
 @Component({
   selector: "app-git-wip-panel",
   standalone: true,
-  imports: [IconComponent, TooltipDirective, GitFileListComponent],
+  imports: [IconComponent, SpinnerComponent, TooltipDirective, GitFileListComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="panel-header" [class.stopped]="operation()">
@@ -140,7 +140,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
       <div class="commit-actions">
         <button type="submit" class="button commit commit-button" [disabled]="!canCommit() || committing()">
           @if (committing()) {
-            <app-icon name="mdiLoading" class="spin"></app-icon>
+            <app-spinner></app-spinner>
             Committing…
           } @else {
             {{ commitLabel() }}
@@ -222,7 +222,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         justify-content: center;
         gap: 0.4rem;
       }
-      .commit-button app-icon { width: 1rem; height: 1rem; }
+      .commit-button app-spinner { width: 1rem; height: 1rem; }
     `,
   ],
 })

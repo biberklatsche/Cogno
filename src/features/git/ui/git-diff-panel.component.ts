@@ -6,7 +6,7 @@ import {
   signal,
   untracked,
 } from "@angular/core";
-import { IconComponent, TooltipDirective } from "@cogno/shared/ui";
+import { IconComponent, SpinnerComponent, TooltipDirective } from "@cogno/shared/ui";
 import { GitDiffContent, GitDiffService, GitDiffSource, GitTextSource } from "../git-diff.service";
 import { GitOperationsService } from "../git-operations.service";
 import { GitRepositoryService } from "../git-repository.service";
@@ -32,6 +32,7 @@ import { PacedLoad } from "./paced-load";
   standalone: true,
   imports: [
     IconComponent,
+    SpinnerComponent,
     TooltipDirective,
     GitConflictViewComponent,
     GitDiffViewComponent,
@@ -90,7 +91,7 @@ import { PacedLoad } from "./paced-load";
                                (unstage)="actions.unstageHunk(patch, $event.hunk, $event.lines)"
                                (discard)="actions.discardHunk(patch, $event.hunk, $event.lines)"></app-git-hunk-view>
           } @else {
-            <div class="empty"><app-icon class="small-icon spin" name="mdiLoading"></app-icon> Loading diff…</div>
+            <div class="empty"><app-spinner class="small-icon"></app-spinner> Loading diff…</div>
           }
         } @else if (content(); as diff) {
           @if (diff.original === diff.modified) {
@@ -99,7 +100,7 @@ import { PacedLoad } from "./paced-load";
             <app-git-diff-view [diff]="diff" [mode]="view.diffMode()"></app-git-diff-view>
           }
         } @else {
-          <div class="empty"><app-icon class="small-icon spin" name="mdiLoading"></app-icon> Loading diff…</div>
+          <div class="empty"><app-spinner class="small-icon"></app-spinner> Loading diff…</div>
         }
       </div>
     }

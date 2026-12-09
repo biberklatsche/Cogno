@@ -192,6 +192,14 @@ export class GridListService implements PaneLayoutLookup {
       .on$("FocusActiveTerminal")
       .pipe(takeUntilDestroyed(destroyRef))
       .subscribe(() => this.focusActiveTerminal());
+    // The command names the active pane as the fact does: a terminal shown for
+    // a side panel that keeps the keyboard never reports having taken it.
+    this.bus
+      .on$("FocusTerminal")
+      .pipe(takeUntilDestroyed(destroyRef))
+      .subscribe((event) => {
+        if (event.payload && this.activeTabId) this.applyPaneFocus(event.payload);
+      });
   }
 
   /** Removes the pane of `terminalId` - in whichever workspace it sits, shown or not. */
@@ -518,6 +526,8 @@ export class GridListService implements PaneLayoutLookup {
     const gridList = this.getActiveWorkspaceGridList();
     const focused = this.locateInActiveWorkspace(terminalId);
     if (!focused?.node.data || focused.tabId !== this.activeTabId) return;
+    // Named twice for one focus, by the command and by the terminal's report.
+    if (focused.node.data.isFocused) return;
     const currentFocusedTab = focused.grid.tree.first(
       (s) => (s.isLeaf && s.data?.isFocused) ?? false,
     );
@@ -753,13 +763,21 @@ export class GridListService implements PaneLayoutLookup {
       return;
     }
 
-    const scheduleFocus =
-      globalThis.requestAnimationFrame ??
-      ((callback: FrameRequestCallback) => queueMicrotask(() => callback(0)));
-
     // Focus after the current UI update has committed instead of relying on a fixed delay.
-    scheduleFocus(() => {
+    nextFrame(() => {
       this.bus.publish({ type: "FocusTerminal", payload: terminalId });
     });
   }
+
+  /** Runs `callback` once every focus deferred up to now has been given: the frame after. */
+  afterDeferredFocus(callback: () => void): void {
+    nextFrame(() => nextFrame(callback));
+  }
+}
+
+function nextFrame(callback: () => void): void {
+  const schedule =
+    globalThis.requestAnimationFrame ??
+    ((run: FrameRequestCallback) => queueMicrotask(() => run(0)));
+  schedule(() => callback());
 }

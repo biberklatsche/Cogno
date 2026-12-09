@@ -30,7 +30,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
  * The left panel: local branches, remotes with their branches, the worktrees
  * (once there is more than one), stashes and tags, the checked-out branch
  * highlighted. A click shows the commit in the graph without marking the row,
- * a double click checks a branch out or opens a tab in a worktree, and
+ * a double click checks a branch out or goes to a worktree, and
  * every row has its context menu. The branch sections sort by date or name
  * with the default branches on top; Cmd/Ctrl- and Shift-click mark branches
  * for one context menu on all of them.
@@ -153,7 +153,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
         <div class="body">
         @for (worktree of worktrees(); track worktree.path) {
           <div class="row ref" [class.selected]="worktree.isCurrent"
-               (click)="revealWorktree(worktree)" (dblclick)="openWorktree(worktree)"
+               (click)="revealWorktree(worktree)" (dblclick)="goToWorktree(worktree)"
                (contextmenu)="actions.openWorktreeMenu($event, worktree)">
             @if (worktree.isCurrent) {
               <app-icon class="small-icon head-icon" name="mdiEyeOutline" appTooltip="Shown here"></app-icon>
@@ -439,8 +439,8 @@ export class GitRefsPanelComponent implements OnDestroy {
     if (worktree.head) this.view.revealCommit(worktree.head);
   }
 
-  openWorktree(worktree: GitWorktree): void {
-    if (!worktree.isCurrent && !worktree.prunable) this.actions.openWorktreeTab(worktree.path);
+  goToWorktree(worktree: GitWorktree): void {
+    if (!worktree.isCurrent && !worktree.prunable) this.actions.goToWorktree(worktree.path);
   }
 
   folder(path: string): string {

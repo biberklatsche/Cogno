@@ -10,7 +10,7 @@ import { GitAvailability } from "./git-availability";
 import { GitRepositoryService } from "./git-repository.service";
 import { classifyRootFailure, READ_TIMEOUT_MS, runGit } from "./git-run";
 import { countChanges, GitChangeCounts } from "./model/git-change-counts";
-import { parseGitStatus } from "./model/git-parsers";
+import { parseGitStatus, samePath } from "./model/git-parsers";
 
 /** One open terminal that stands in a repository. */
 type TerminalRepository = {
@@ -121,6 +121,31 @@ export class GitRepositoriesOverviewService {
   refresh(): Promise<void> {
     this.availability.reset();
     return this.refreshAll();
+  }
+
+  /**
+   * An open terminal that stands in the repository or worktree at `root` right
+   * now: one in the workspace of `nearTerminalId` before one elsewhere, the
+   * first in tab order.
+   */
+  async terminalIn(root: string, nearTerminalId: TerminalId): Promise<TerminalId | undefined> {
+    // What is known may be from before the panel was last closed: the terminal
+    // is asked again, and one that moved away gives way to the next.
+    let found = this.knownIn(root, nearTerminalId);
+    while (found) {
+      await this.refreshTerminal(found);
+      const still = this.knownIn(root, nearTerminalId);
+      if (still === found) return found;
+      found = still;
+    }
+    return undefined;
+  }
+
+  private knownIn(root: string, nearTerminalId: TerminalId): TerminalId | undefined {
+    const tiles = this.tiles().filter((tile) => samePath(tile.root, root));
+    const workspaceId = this.tilesByTerminal().get(nearTerminalId)?.placement?.workspaceId;
+    const tile = tiles.find((each) => each.placement?.workspaceId === workspaceId) ?? tiles[0];
+    return tile?.terminalIds[0];
   }
 
   private onSessions(sessions: ReadonlyArray<SessionHandle>): void {

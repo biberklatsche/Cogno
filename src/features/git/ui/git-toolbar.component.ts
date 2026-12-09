@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed } from "@angular/core";
-import { IconComponent, TooltipDirective } from "@cogno/shared/ui";
+import { IconComponent, SpinnerComponent, TooltipDirective } from "@cogno/shared/ui";
 import { GitOperationsService } from "../git-operations.service";
 import { GitRepositoriesOverviewService } from "../git-repositories-overview.service";
 import { GitRepositoryService } from "../git-repository.service";
@@ -12,7 +12,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
 @Component({
   selector: "app-git-toolbar",
   standalone: true,
-  imports: [IconComponent, TooltipDirective],
+  imports: [IconComponent, SpinnerComponent, TooltipDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="start">
@@ -33,7 +33,11 @@ import { GIT_SHARED_STYLES } from "./git-styles";
         <button type="button" class="tool" [disabled]="!onBranch() || !!operations.busy()"
                 [appTooltip]="pullTooltip()" (click)="actions.pull()">
           <span class="label">{{ view.pullMode() === "fetch" ? "Fetch" : "Pull" }}</span>
-          <app-icon class="tool-icon" [name]="pulling() ? 'mdiLoading' : 'mdiCloudDownloadOutline'" [class.spin]="pulling()"></app-icon>
+          @if (pulling()) {
+            <app-spinner class="tool-icon"></app-spinner>
+          } @else {
+            <app-icon class="tool-icon" name="mdiCloudDownloadOutline"></app-icon>
+          }
         </button>
         <button type="button" class="tool caret" appTooltip="Pull options" [disabled]="!!operations.busy()"
                 (click)="actions.openPullMenu($event)">
@@ -43,7 +47,11 @@ import { GIT_SHARED_STYLES } from "./git-styles";
       <button type="button" class="tool" [disabled]="!onBranch() || !!operations.busy()"
               [appTooltip]="pushTooltip()" (click)="actions.pushCurrentBranch()">
         <span class="label">Push</span>
-        <app-icon class="tool-icon" [name]="pushing() ? 'mdiLoading' : 'mdiCloudUploadOutline'" [class.spin]="pushing()"></app-icon>
+        @if (pushing()) {
+          <app-spinner class="tool-icon"></app-spinner>
+        } @else {
+          <app-icon class="tool-icon" name="mdiCloudUploadOutline"></app-icon>
+        }
       </button>
       <button type="button" class="tool" appTooltip="Create a branch at HEAD" [disabled]="!repository.head().sha"
               (click)="actions.beginBranch(repository.head().sha)">
@@ -65,11 +73,19 @@ import { GIT_SHARED_STYLES } from "./git-styles";
     <div class="end">
       <button type="button" class="button icon-button" appTooltip="Clone a repository"
               [disabled]="cloning()" (click)="actions.clone()">
-        <app-icon [name]="cloning() ? 'mdiLoading' : 'mdiDownload'" [class.spin]="cloning()"></app-icon>
+        @if (cloning()) {
+          <app-spinner></app-spinner>
+        } @else {
+          <app-icon name="mdiDownload"></app-icon>
+        }
       </button>
       <button type="button" class="button icon-button" appTooltip="Refresh" [disabled]="repository.loading()"
               (click)="refresh()">
-        <app-icon name="mdiRefresh" [class.spin]="repository.loading()"></app-icon>
+        @if (repository.loading()) {
+          <app-spinner></app-spinner>
+        } @else {
+          <app-icon name="mdiRefresh"></app-icon>
+        }
       </button>
     </div>
   `,

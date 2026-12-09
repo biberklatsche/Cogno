@@ -14,7 +14,7 @@ import {
   untracked,
   viewChild,
 } from "@angular/core";
-import { Icon, IconComponent, TooltipDirective } from "@cogno/shared/ui";
+import { Icon, IconComponent, SpinnerComponent, TooltipDirective } from "@cogno/shared/ui";
 import { GitAvatarService } from "../git-avatar.service";
 import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
@@ -91,6 +91,7 @@ type TreeRow =
     CdkFixedSizeVirtualScroll,
     CdkVirtualForOf,
     IconComponent,
+    SpinnerComponent,
     NgTemplateOutlet,
     TooltipDirective,
   ],
@@ -158,6 +159,9 @@ type TreeRow =
       </clipPath>
     </svg>
 
+    @if (repository.reading()) {
+      <div class="empty"><app-spinner class="small-icon"></app-spinner> Reading repository…</div>
+    }
     <cdk-virtual-scroll-viewport class="viewport" [itemSize]="rowHeight" [minBufferPx]="400" [maxBufferPx]="800"
                                  (scrolledIndexChange)="loadMoreNearEnd()">
       <ng-container *cdkVirtualFor="let item of items(); trackBy: trackByRow; templateCacheSize: 0">
@@ -189,9 +193,9 @@ type TreeRow =
         }
       </div>
       } @else if (item.kind === "worktree-wip") {
-      <!-- Another worktree's changes can only be worked on there: a double click opens a tab in it. -->
+      <!-- Another worktree's changes can only be worked on there: a double click goes to it, to its tab or a new one. -->
       <div class="columns row wip" [appTooltip]="item.worktree.path"
-           (dblclick)="actions.openWorktreeTab(item.worktree.path)"
+           (dblclick)="actions.goToWorktree(item.worktree.path)"
            (contextmenu)="actions.openWorktreeMenu($event, item.worktree)">
         @if (visible("refs")) {
           <span class="col-refs"></span>
@@ -476,6 +480,11 @@ export class GitGraphComponent {
   readonly avatarRadius = AVATAR_RADIUS;
   private readonly viewport = viewChild(CdkVirtualScrollViewport);
 
+  /** The linked worktree this tab stands in; none in the repository's main worktree. */
+  private readonly linkedWorktree = computed(() => {
+    const current = this.repository.worktrees().find((worktree) => worktree.isCurrent);
+    return current && !current.isMain ? current.path : undefined;
+  });
   /** The work in progress row says so when git stopped on conflicts. */
   readonly conflictText = computed(() => {
     const count = this.repository.status().conflicted.length;
@@ -730,15 +739,26 @@ export class GitGraphComponent {
     return authorInitials(author);
   }
 
-  /** A branch another worktree has checked out shows that instead of the local mark. */
+  /**
+   * A branch a linked worktree has checked out shows that instead of the local
+   * mark: another worktree's, and this tab's own branch when the tab stands in one.
+   */
   labelIcon(label: GitRefLabel): Icon {
     if (label.kind === "tag") return "mdiTagOutline";
     if (label.kind === "remote") return "mdiCloudOutline";
-    return label.worktree ? "mdiFolderMultipleOutline" : "mdiLaptop";
+    return this.worktreeOf(label) ? "mdiFolderMultipleOutline" : "mdiLaptop";
   }
 
   labelIconTooltip(label: GitRefLabel): string {
-    return label.worktree ? `Checked out in worktree ${label.worktree}` : "";
+    const worktree = this.worktreeOf(label);
+    if (!worktree) return "";
+    return label.isHead
+      ? `This tab is in the worktree ${worktree}`
+      : `Checked out in worktree ${worktree}`;
+  }
+
+  private worktreeOf(label: GitRefLabel): string | undefined {
+    return label.isHead ? this.linkedWorktree() : label.worktree;
   }
 
   showRefs(item: GraphItem, event: MouseEvent): void {

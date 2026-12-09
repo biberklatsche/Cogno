@@ -1,6 +1,7 @@
 import { DestroyRef, Injectable } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
+import { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
 import { Observable } from "rxjs";
 import { TerminalSessionRegistry } from "./terminal-session.registry";
 
@@ -16,11 +17,14 @@ export class TerminalInputDispatcher {
   constructor(
     private readonly bus: AppBus,
     private readonly registry: TerminalSessionRegistry,
+    private readonly sideMenuService: SideMenuService,
     destroyRef: DestroyRef,
   ) {
     const until = <T>(source: Observable<T>) => source.pipe(takeUntilDestroyed(destroyRef));
 
     until(this.bus.on$("FocusTerminal")).subscribe((event) => {
+      // Shown for a side panel that goes on working with it: the panel keeps the keyboard.
+      if (this.sideMenuService.keepsKeyboardInPanel()) return;
       for (const entry of this.registry.entries) {
         if (entry.terminalId === event.payload) entry.host.focus();
         else entry.host.blur();

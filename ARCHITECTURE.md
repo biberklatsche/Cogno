@@ -114,7 +114,9 @@ Features. Drei Grenzen halten das sauber:
    ohne zu wissen, wer es benutzt. Ports, die der Core implementiert und
    Features benutzen, und Contributions, die Features erfüllen und der Core
    liest, sind das Protokoll und liegen in `core/api/`. Was nur eine Schicht
-   oder ein Feature braucht, liegt dort, nicht in `shared/`.
+   oder ein Feature braucht, liegt dort, nicht in `shared/`. Ausnahme:
+   Bausteine, die appweit gleich aussehen sollen (Spinner, Ladebalken), liegen
+   in `shared/ui`, auch mit nur einem Nutzer.
 
 **Infrastructure** ist alles, was jede Schicht braucht und was selbst weder
 eine Sitzung noch das Layout kennt. Test: braucht der Code eine `sessionId`
@@ -459,7 +461,10 @@ nicht: die Tastatur geht ans Terminal zurück, angepinnt wie schwebend; das
 angepinnte bleibt dabei stehen, das schwebende schließt. Ein Panel, das auf
 Expandieren gestellt ist, spannt nur über die ganze Fläche, solange es die
 Tastatur hat — so ist nie ein Terminal verdeckt, das sie hat, und höchstens
-ein Panel expandiert. Ein Pane ohne Tastatur sieht überall gleich aus,
+ein Panel expandiert. Zeigt ein Panel selbst ein Terminal und arbeitet mit ihm
+weiter (`showTerminal`, `openTabAt`), behält es die Tastatur
+(`keepKeyboardInPanel`): das gezeigte Terminal nimmt sie nicht, wird aber das
+aktive Pane, an das sie später zurückgeht. Ein Pane ohne Tastatur sieht überall gleich aus,
 Terminal wie Panel. Tasten bindet ein Panel nur über diesen Weg
 (`registerKeybindListener`, solange es die Tastatur hat), nie mit einem
 eigenen Listener auf der Seite: so entscheidet eine Stelle, wem eine Taste
@@ -1178,9 +1183,12 @@ nach einem Fokuswechsel nicht in das falsche Terminal schreiben.
 
 **Übergreifende Features** bekommen `TerminalMonitorPort` (Aktivität, Ende und
 cwd je Terminal), `TerminalNavigator.navigateToTerminal(id)` (Workspace,
-Tab und Fokus auf ein Terminal bringen), `TerminalNavigator.openTabAt(cwd, id)`
+Tab und Fokus auf ein Terminal bringen), `TerminalNavigator.showTerminal(id)`
+(dasselbe für ein Panel, das mit dem Terminal weiterarbeitet: ein Side-Panel,
+das die Tastatur hat, behält sie), `TerminalNavigator.openTabAt(cwd, id)`
 (neuer Tab in einem Ordner, mit der Shell und im Workspace dieses Terminals;
-Konsument: das Git-Panel, das einen Tab in einem Worktree öffnet) und als
+auch hier behält ein Side-Panel die Tastatur; Konsument beider: das Git-Panel,
+das zu einem Worktree geht — zu dessen offenem Tab oder einem neuen) und als
 dessen lesendes Gegenstück
 `TerminalPlacementPort.getPlacement(id)` (Workspace und Tab eines Terminals
 samt Anzeigereihenfolge, plus `changes$`; Konsument: Coding-Agents-Panel,

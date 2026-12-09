@@ -3,6 +3,8 @@ export * from "./common/color-field/color-field.component";
 export * from "./common/color-field/hex-color";
 export * from "./common/copy-edit-delete/copy-edit-delete.component";
 export * from "./common/letter-badge/letter-badge.component";
+export * from "./common/progress-bar/progress-bar.component";
+export * from "./common/spinner/spinner.component";
 export * from "./common/tab-chip/tab-chip.component";
 export * from "./common/text/start-ellipsis.directive";
 export * from "./common/tile/tile.component";
