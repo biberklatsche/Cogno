@@ -71,7 +71,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # `beforeBuildCommand` runs `pnpm build` (lint + Angular production build)
+      # `beforeBuildCommand` fetches the ConPTY of Windows and runs `pnpm build`
+      # (lint + Angular production build)
       # before the Rust build and bundling.
       - run: pnpm exec tauri build --config src-tauri/tauri.conf.json --ci ${{ matrix.args }}
 

@@ -130,6 +130,24 @@ function licenseTexts(directory: string): string[] {
     .filter((text) => text.length > 0);
 }
 
+/**
+ * The ConPTY the Windows build ships as files of its own (scripts/conpty.mjs);
+ * its license lies in the folder they are fetched to.
+ */
+function conptyPackage(): Package {
+  const pin = JSON.parse(readFileSync(join("src-tauri", "conpty-pin.json"), "utf-8")) as {
+    readonly package: string;
+    readonly version: string;
+    readonly license: string;
+  };
+  return {
+    name: pin.package,
+    version: pin.version,
+    license: pin.license,
+    directory: join("src-tauri", "conpty"),
+  };
+}
+
 const byName = (left: Package, right: Package) =>
   left.name.localeCompare(right.name) || left.version.localeCompare(right.version);
 const titleOf = ({ name, version }: Package) => `${name} ${version}`;
@@ -146,12 +164,13 @@ function listOf(heading: string, packages: readonly Package[]): string[] {
 
 const rust = rustPackages().sort(byName);
 const npm = npmPackages().sort(byName);
+const windows = [conptyPackage()];
 
 // Many packages come with the very same text: it is printed once, under all
 // of them.
 const usersOfText = new Map<string, string[]>();
 const withoutText: string[] = [];
-for (const entry of [...rust, ...npm]) {
+for (const entry of [...rust, ...npm, ...windows]) {
   const texts = licenseTexts(entry.directory);
   if (texts.length === 0) withoutText.push(`${titleOf(entry)}  (${entry.license})`);
   for (const text of texts) {
@@ -172,6 +191,7 @@ const lines = [
   "",
   ...listOf(`Rust crates (${rust.length})`, rust),
   ...listOf(`npm packages (${npm.length})`, npm),
+  ...listOf("Shipped with Cogno for Windows", windows),
   ...(withoutText.length > 0
     ? [
         "Packages that came without a license text of their own; their license is",

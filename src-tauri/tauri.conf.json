@@ -4,9 +4,9 @@
   "version": "0.5.0",
   "identifier": "rocks.cogno",
   "build": {
-    "beforeDevCommand": "pnpm dev:web",
+    "beforeDevCommand": "pnpm conpty && pnpm dev:web",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "pnpm conpty && pnpm build",
     "frontendDist": "../dist/cogno/browser"
   },
   "app": {
@@ -47,7 +47,8 @@
       "../src/assets/**/*",
       "src/default_windows.config",
       "src/default_linux.config",
-      "src/default_macos.config"
+      "src/default_macos.config",
+      "conpty/*"
     ],
     "macOS": {
       "entitlements": "entitlements.plist",

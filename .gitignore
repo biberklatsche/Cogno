@@ -33,6 +33,10 @@ yarn-error.log
 !.vscode/extensions.json
 .history/*
 
+# The ConPTY of Windows, fetched by scripts/conpty.mjs
+/src-tauri/conpty/*.dll
+/src-tauri/conpty/*.exe
+
 # Miscellaneous
 /.angular/cache
 .sass-cache/

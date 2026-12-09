@@ -907,10 +907,12 @@ export class SessionHost {
   /**
    * Replay the stashed snapshot into the now-open, final-sized terminal, then
    * spawn the shell. On Windows the restored scrollback is pushed above the
-   * viewport with a screenful of blank lines first, so ConPTY - which repaints
-   * its whole screen on start - paints into the fresh area below it, not over
-   * it. The observer must not read the replay as input: `beginRestore` gates it
-   * until the writes are parsed.
+   * viewport with a screenful of blank lines first and the cursor set to the
+   * top of that fresh area: a ConPTY takes its screen to begin there. The one
+   * of Windows clears the screen on start and would paint over the scrollback;
+   * the one Cogno ships clears nothing and would write where the cursor was
+   * left. The observer must not read the replay as input: `beginRestore` gates
+   * it until the writes are parsed.
    */
   private completeRestore(): void {
     const snapshot = this._pendingRestore;
@@ -934,7 +936,8 @@ export class SessionHost {
     terminal.write(`\r\n\x1b[8m${RESTORE_BOUNDARY_SENTINEL}\x1b[0m`, () =>
       this.renderRestoreBoundary(terminal),
     );
-    const trailer = this.backend.os === "windows" ? "\r\n".repeat(terminal.rows) : "\r\n";
+    const trailer =
+      this.backend.os === "windows" ? `${"\r\n".repeat(terminal.rows)}\x1b[H` : "\r\n";
     terminal.write(trailer, () => {
       // xterm may call back after the session closed.
       if (this.isEnding) return;
