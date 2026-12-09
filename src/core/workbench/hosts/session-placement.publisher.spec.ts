@@ -211,6 +211,22 @@ describe("SessionPlacementPublisher", () => {
     expect(place).toHaveBeenCalledTimes(2);
   });
 
+  it("places a shell anew that was started again under the same id", () => {
+    const session = add(fakeSession("t1"));
+    start(session);
+    vi.advanceTimersByTime(1000);
+    expect(place).toHaveBeenCalledOnce();
+
+    // The shell ended and the user started a new one in the same session:
+    // the host knows nothing of where that one sits.
+    session.host.runtime$.next({ status: "exited" });
+    session.host.runtime$.next({ status: "starting" });
+    start(session);
+    vi.advanceTimersByTime(1000);
+
+    expect(place).toHaveBeenCalledTimes(2);
+  });
+
   it("lets go of a session that is gone", () => {
     const session = add(fakeSession("t1"));
     start(session);

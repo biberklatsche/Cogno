@@ -1,5 +1,6 @@
 import { DestroyRef, Injectable } from "@angular/core";
 import { TerminalPlacement, TerminalPlacementPort } from "@cogno/core/api/terminal-placement-port";
+import type { SessionRuntime } from "@cogno/core/session/host/session-host";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { PtyTransport, SessionPlacementContract } from "@cogno/platform";
 import { TerminalId } from "@cogno/shared/domain";
@@ -40,8 +41,14 @@ export class SessionPlacementPublisher {
       .pipe(debounceTime(SETTLE_MS))
       .subscribe(() => this.publish());
     subscription.add(this.sessions.changes$.subscribe(() => this.forgetGoneSessions()));
-    // A shell is placed once it runs.
-    subscription.add(this.sessions.runtimes$.subscribe(() => this.changed.next()));
+    // A shell is placed once it runs. One that runs no more is unknown to
+    // the host: a new shell under the same id is placed anew.
+    subscription.add(
+      this.sessions.runtimes$.subscribe(({ terminalId, runtime }) => {
+        if (!isKnownToHost(runtime.status)) this.published.delete(terminalId);
+        this.changed.next();
+      }),
+    );
     subscription.add(
       this.sessions.facts$.subscribe(({ terminalId, fact }) => {
         if (fact.type === "titleChanged") this.titles.set(terminalId, fact.title);
@@ -99,9 +106,7 @@ export class SessionPlacementPublisher {
 
   private publish(): void {
     for (const { terminalId, host: session } of this.sessions.entries) {
-      // The host knows a shell only while it runs.
-      const { status } = session.runtime;
-      if (status !== "running" && status !== "takenOver") continue;
+      if (!isKnownToHost(session.runtime.status)) continue;
       const { host } = session.state.shellContext;
       if (host !== undefined && !this.wasOpenedFromHere(host, terminalId)) continue;
       const placement = this.placementOf(terminalId, session.state.cwd, host);
@@ -115,4 +120,9 @@ export class SessionPlacementPublisher {
       });
     }
   }
+}
+
+/** The host knows a shell only while it runs. */
+function isKnownToHost(status: SessionRuntime["status"]): boolean {
+  return status === "running" || status === "takenOver";
 }

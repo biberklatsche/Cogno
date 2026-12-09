@@ -1097,6 +1097,15 @@ export class SessionHost {
       this.hostFacts.next({ type: "shellGone" });
       return;
     }
+    if (mode === "attach" && isHostError(error, "notConnected", "connectionLost")) {
+      // The connection broke before the shell was shown: as when it breaks
+      // after, the shell may run on there. Trying again here could not
+      // connect; whoever owns the pane waits for the machine.
+      const exit = { kind: "connectionLost" } as const;
+      this.setRuntime({ status: "exited", exit });
+      this.hostFacts.next({ type: "exited", exit });
+      return;
+    }
     this.fail(error);
   }
 

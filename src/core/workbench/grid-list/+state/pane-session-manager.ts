@@ -51,6 +51,11 @@ export class PaneSessionManager {
   private readonly mountPoints = new Map<TerminalId, HTMLElement>();
   /** Panes the user opened to show a shell here, whoever shows it now. */
   private readonly takingOver = new Set<TerminalId>();
+  /**
+   * Terminals whose session gave way to waiting (the machine, or word that
+   * the shell is gone): the app still knows them, though no session is there.
+   */
+  private readonly withoutSession = new Set<TerminalId>();
 
   constructor(
     private readonly appRef: ApplicationRef,
@@ -150,6 +155,10 @@ export class PaneSessionManager {
     this.mountPoints.delete(terminalId);
     this.takingOver.delete(terminalId);
     this.closeSession(terminalId, true);
+    // No session was there to say so; the app still has to hear it.
+    if (this.withoutSession.delete(terminalId)) {
+      this.bus.publish({ type: "TerminalRemoved", payload: terminalId });
+    }
   }
 
   /**
@@ -289,6 +298,7 @@ export class PaneSessionManager {
   ): SessionEntry {
     const entry = this.scopes.open(terminalId, pane, backend, start);
     this.sessions.set(terminalId, entry);
+    this.withoutSession.delete(terminalId);
     const mountPoint = this.mountPoints.get(terminalId);
     if (mountPoint) this.mountView(entry, mountPoint);
     return entry;
@@ -301,6 +311,7 @@ export class PaneSessionManager {
       this.scopes.close(terminalId, entry, removed);
     } finally {
       this.sessions.delete(terminalId);
+      if (!removed) this.withoutSession.add(terminalId);
     }
   }
 

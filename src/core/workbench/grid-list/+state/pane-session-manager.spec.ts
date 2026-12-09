@@ -40,6 +40,7 @@ describe("PaneSessionManager", () => {
   let claimed: SeenSessionContract | undefined;
   let facts: Subject<Fact>;
   let reattachments: Subject<{ type: string; payload?: string }>;
+  let published: { type: string; payload?: string }[];
   let paneSessionManager: PaneSessionManager;
 
   const settle = () => new Promise((resolve) => setTimeout(resolve));
@@ -52,6 +53,7 @@ describe("PaneSessionManager", () => {
     onFound = new Map();
     facts = new Subject();
     reattachments = new Subject();
+    published = [];
     claimed = undefined;
     session = vi.fn(async (_host: string | undefined, terminalId: string) =>
       TauriMockFactory.createSessionInfo(terminalId),
@@ -103,6 +105,7 @@ describe("PaneSessionManager", () => {
       } as unknown as ConfigService,
       {
         on$: (type: string) => reattachments.pipe(filter((action) => action.type === type)),
+        publish: (action: { type: string; payload?: string }) => published.push(action),
       } as never,
       { facts$: facts } as never,
       { platform: () => "linux" } as unknown as OsPlatform,
@@ -418,5 +421,43 @@ describe("PaneSessionManager", () => {
     expect(waitingPanes.stop).toHaveBeenCalledWith("t1");
     expect(closed).toEqual([{ terminalId: "t1", removed: true }]);
     expect(paneSessionManager.getSessionKeybindings("t1")).toBeUndefined();
+    // The session says that the terminal went (`SessionScopeBuilder.close`).
+    expect(published).toEqual([]);
+  });
+
+  it.each([
+    ["waits for its machine again", { type: "exited", exit: { kind: "connectionLost" } }],
+    ["says its shell is gone", { type: "shellGone" }],
+  ])("tells the app the terminal went when a pane closes that %s", (_, fact) => {
+    paneSessionManager.ensureSession(remotePane);
+    onFound.get("t2")?.({ session: TauriMockFactory.createSessionInfo("t2"), os: "linux" });
+    facts.next({ terminalId: "t2", fact });
+    // Its session gave way without the terminal going.
+    expect(closed).toEqual([{ terminalId: "t2", removed: false }]);
+
+    paneSessionManager.destroy("t2");
+
+    expect(published).toEqual([{ type: "TerminalRemoved", payload: "t2" }]);
+  });
+
+  it("tells nothing of a pane that closes before it ever had a session", () => {
+    paneSessionManager.ensureSession(remotePane);
+
+    paneSessionManager.destroy("t2");
+
+    expect(published).toEqual([]);
+  });
+
+  it("tells it once when a pane closes whose session came back after waiting", () => {
+    paneSessionManager.ensureSession(remotePane);
+    onFound.get("t2")?.({ session: TauriMockFactory.createSessionInfo("t2"), os: "linux" });
+    facts.next({ terminalId: "t2", fact: { type: "exited", exit: { kind: "connectionLost" } } });
+    onFound.get("t2")?.({ session: TauriMockFactory.createSessionInfo("t2"), os: "linux" });
+
+    paneSessionManager.destroy("t2");
+
+    // The session that is there says it; nothing is said twice.
+    expect(closed.at(-1)).toEqual({ terminalId: "t2", removed: true });
+    expect(published).toEqual([]);
   });
 });

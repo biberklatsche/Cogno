@@ -441,6 +441,27 @@ describe("SessionHost lifecycle (ARCHITECTURE.md 2.3)", () => {
     expect(facts).toContain("shellGone");
   });
 
+  it.each([
+    "notConnected",
+    "connectionLost",
+  ] as const)("says the connection is lost when the shell it was to show cannot be reached (%s)", async (code) => {
+    const host = createHost();
+    host.initialize("terminal-1", bashProfile);
+    host.showRunning("the-running-shells-token");
+    const exits: unknown[] = [];
+    host.facts$.subscribe((fact) => fact.type === "exited" && exits.push(fact.exit));
+    vi.mocked(ptyOf(host).attach).mockRejectedValueOnce(new HostError(code, "no connection"));
+    const reported = vi.spyOn(ErrorReporter, "reportException").mockImplementation(() => undefined);
+
+    host.start();
+    await settle();
+
+    // Not a failed start: trying again here could not connect the machine.
+    expect(host.runtime).toEqual({ status: "exited", exit: { kind: "connectionLost" } });
+    expect(exits).toEqual([{ kind: "connectionLost" }]);
+    expect(reported).not.toHaveBeenCalled();
+  });
+
   it("makes up a secret nothing can echo back for a running shell whose host kept none", async () => {
     const host = createHost();
     host.initialize("terminal-1", bashProfile);

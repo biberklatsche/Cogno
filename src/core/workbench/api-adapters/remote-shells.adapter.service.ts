@@ -62,11 +62,17 @@ function compare(a: number | undefined, b: number | undefined, none: "first" | "
   return (a ?? without) - (b ?? without);
 }
 
-/** Through the splits of a tab: what lies in the first half comes first. */
+/**
+ * Through the splits of a tab: what lies in the first half comes first. A
+ * shell with fewer splits counts as in the first half of those it lacks.
+ */
 function compareInTab(a: SeenSessionContract, b: SeenSessionContract): number {
   const [left, right] = [a.placement.splits, b.placement.splits];
-  const apart = left.findIndex((split, index) => split.second !== right[index]?.second);
-  return apart < 0 ? 0 : left[apart].second ? 1 : -1;
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const [inSecond, otherInSecond] = [left[index]?.second ?? false, right[index]?.second ?? false];
+    if (inSecond !== otherInSecond) return inSecond ? 1 : -1;
+  }
+  return 0;
 }
 
 /** As the Cogno they belong to orders them. */

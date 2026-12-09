@@ -1,3 +1,4 @@
+import { HostError } from "@cogno/platform";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalOpener } from "./terminal-opener.service";
 
@@ -11,6 +12,7 @@ describe("TerminalOpener", () => {
   let hostOf: ReturnType<typeof vi.fn>;
   let sessionOf: ReturnType<typeof vi.fn>;
   let publish: ReturnType<typeof vi.fn>;
+  let session: ReturnType<typeof vi.fn>;
   let opener: TerminalOpener;
 
   beforeEach(() => {
@@ -23,6 +25,7 @@ describe("TerminalOpener", () => {
     hostOf = vi.fn();
     sessionOf = vi.fn();
     publish = vi.fn();
+    session = vi.fn().mockResolvedValue({});
     opener = new TerminalOpener(
       {
         findTabIdByTerminalId: (id: string) => (open.has(id) ? `tab-of-${id}` : undefined),
@@ -38,6 +41,7 @@ describe("TerminalOpener", () => {
       { takeBack } as never,
       { hostOf, sessionOf } as never,
       { publish } as never,
+      { session } as never,
     );
   });
 
@@ -115,6 +119,16 @@ describe("TerminalOpener", () => {
     await opener.showHere("t1");
     expect(selectTab).toHaveBeenCalledWith("tab-of-t1");
     expect(publish).toHaveBeenCalledOnce();
+  });
+
+  it("opens no tab for a shell of this machine that ended meanwhile: a new one would start", async () => {
+    const gone = new HostError("sessionNotFound", "No shell runs under t1");
+    session.mockRejectedValueOnce(gone);
+
+    await expect(opener.showHere("t1")).rejects.toBe(gone);
+
+    expect(session).toHaveBeenCalledWith(undefined, "t1");
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it("goes to the first when all are open", async () => {

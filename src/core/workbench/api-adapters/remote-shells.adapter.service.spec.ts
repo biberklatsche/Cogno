@@ -212,6 +212,21 @@ describe("RemoteShellsAdapterService", () => {
       ]);
     });
 
+    it("come in the same order whichever way they were listed", () => {
+      const splits = (...seconds: boolean[]) => ({
+        splits: seconds.map((second) => ({ direction: "vertical" as const, ratio: 0.5, second })),
+      });
+      // The ids alone would order them the other way round.
+      const whole = session("z-whole", splits());
+      const second = session("a-second", splits(true));
+
+      const order = (...sessions: SeenSessionContract[]) =>
+        shellsOf(...sessions).map(({ terminalId }) => terminalId);
+
+      expect(order(whole, second)).toEqual(["z-whole", "a-second"]);
+      expect(order(second, whole)).toEqual(["z-whole", "a-second"]);
+    });
+
     it("tell the Cogno they belong to from yet another one", () => {
       const by = (owner: boolean) => ({
         attached: { to: "otherClient" as const, by: "pc", owner },

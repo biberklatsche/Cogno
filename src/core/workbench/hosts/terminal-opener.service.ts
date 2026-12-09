@@ -5,6 +5,7 @@ import { PaneSessionManager } from "@cogno/core/workbench/grid-list/+state/pane-
 import { IdCreator } from "@cogno/core/workbench/id-creator";
 import { TabListService } from "@cogno/core/workbench/tab-list/+state/tab-list.service";
 import { WorkspaceHostApplicationService } from "@cogno/core/workbench/workspace/workspace-host-application.service";
+import { Hosts } from "@cogno/platform/hosts";
 import { TerminalId } from "@cogno/shared/domain";
 import { PlacedShell, panesOf } from "./remote-tab-layout";
 import { RemoteTerminals } from "./remote-terminals.service";
@@ -23,6 +24,7 @@ export class TerminalOpener {
     private readonly paneSessions: PaneSessionManager,
     private readonly remoteTerminals: RemoteTerminals,
     private readonly bus: AppBus,
+    private readonly hosts: Hosts,
   ) {}
 
   /** Shows `terminalId`, whose machine may be any that is connected. */
@@ -60,12 +62,17 @@ export class TerminalOpener {
     });
   }
 
-  /** Shows a shell that runs on this machine and that no pane may have. */
+  /**
+   * Shows a shell that runs on this machine and that no pane may have.
+   * Rejects with `sessionNotFound` when it ended meanwhile: a new pane would
+   * start a shell of its own under that id.
+   */
   async showHere(terminalId: TerminalId): Promise<void> {
     if (this.isOpen(terminalId)) {
       await this.goTo(terminalId);
       return;
     }
+    await this.hosts.session(undefined, terminalId);
     this.bus.publish({
       type: "CreateTab",
       payload: {
