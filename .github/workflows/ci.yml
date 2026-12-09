@@ -79,19 +79,19 @@ jobs:
       - run: cargo test
         working-directory: src-tauri
 
-      # TEMPORARY, for #179: how often the pty tests fail on macOS.
-      - name: Repeat the pty tests
+      # TEMPORARY, for #179: how often the tests fail on macOS.
+      - name: Repeat the tests
         if: always() && runner.os == 'macOS'
         working-directory: src-tauri
         shell: bash
         run: |
           failed=0
-          for run in $(seq 1 40); do
-            if ! cargo test commands::pty > "run-$run.log" 2>&1; then
+          for run in $(seq 1 30); do
+            if ! cargo test > "run-$run.log" 2>&1; then
               failed=$((failed + 1))
               echo "== run $run failed"
               grep -E "FAILED|panicked|still running" "run-$run.log" | head -5
             fi
           done
-          echo "failed $failed of 40"
+          echo "failed $failed of 30"
           test "$failed" -eq 0
