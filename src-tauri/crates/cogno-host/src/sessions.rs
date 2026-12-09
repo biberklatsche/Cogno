@@ -297,6 +297,11 @@ impl Sessions {
                 // before it is shut down: closing a ConPTY waits for its pipe.
                 std::thread::spawn(move || drain(output));
                 session.shut_down();
+                // Waited for like any shell: on Unix one that ended stays
+                // in the process table until then.
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
                 return Ok(Spawned::ShellAlreadyRuns);
             }
         };
