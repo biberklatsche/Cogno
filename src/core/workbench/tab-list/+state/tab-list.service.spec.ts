@@ -101,6 +101,28 @@ describe("TabListService", () => {
       expect(currentTabs[0].isActive).toBe(true);
     });
 
+    it("passes on what a created tab's pane shows, and that it takes the shell over", () => {
+      const added: unknown[] = [];
+      bus.on$("TabAdded").subscribe((event) => added.push(event.payload));
+
+      bus.publish({
+        type: "CreateTab",
+        payload: {
+          tabId: "remote-tab",
+          pane: { terminalId: "t1", host: "office" },
+          takeOver: true,
+        },
+      });
+
+      expect(added).toEqual([
+        expect.objectContaining({
+          tabId: "remote-tab",
+          pane: { terminalId: "t1", host: "office" },
+          takeOver: true,
+        }),
+      ]);
+    });
+
     it("should handle SelectTab event", () => {
       const tab: Tab = { id: "t1", systemTitle: "T1", isActive: false, activeShellType: "unknown" };
       service.addTab(tab);
@@ -158,7 +180,7 @@ describe("TabListService", () => {
           systemTitle: "Shell",
           activeShellType: "PowerShell",
         }),
-        { shellName: "test" },
+        { pane: { shellName: "test" } },
       );
       expect(event.performed).toBe(true);
       expect(event.defaultPrevented).toBe(true);
@@ -176,7 +198,7 @@ describe("TabListService", () => {
           type: "TabAdded",
           payload: expect.objectContaining({
             tabId: "new-shell-tab",
-            shellName: "test",
+            pane: { shellName: "test" },
           }),
         }),
       );
@@ -194,7 +216,7 @@ describe("TabListService", () => {
           type: "TabAdded",
           payload: expect.objectContaining({
             tabId: "slot-1-tab",
-            shellName: "test",
+            pane: { shellName: "test" },
           }),
         }),
       );

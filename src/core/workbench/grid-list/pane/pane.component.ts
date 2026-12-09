@@ -9,7 +9,7 @@ import {
   ViewChild,
 } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { SessionHostFactory } from "@cogno/core/workbench/grid-list/+state/session-host-factory";
+import { PaneSessionManager } from "@cogno/core/workbench/grid-list/+state/pane-session-manager";
 import { TerminalId } from "@cogno/shared/domain";
 import { Pane } from "../+model/model";
 import { GridListService } from "../+state/grid-list.service";
@@ -82,7 +82,7 @@ export class PaneComponent implements AfterViewInit {
   });
 
   constructor(
-    private _terminalComponents: SessionHostFactory,
+    private paneSessionManager: PaneSessionManager,
     private gridListService: GridListService,
   ) {
     // Create the effect within an injection context (constructor)
@@ -90,11 +90,11 @@ export class PaneComponent implements AfterViewInit {
       if (!this._viewReady()) return;
       const pane = this.pane();
       const id = pane.terminalId;
-      const host = this.hostRef?.nativeElement;
-      if (!id || !host) return;
+      const mountPoint = this.hostRef?.nativeElement;
+      if (!id || !mountPoint) return;
       if (this._attachedTerminalId !== id) {
-        while (host.firstChild) host.removeChild(host.firstChild);
-        this._terminalComponents.attach(pane, host);
+        while (mountPoint.firstChild) mountPoint.removeChild(mountPoint.firstChild);
+        this.paneSessionManager.mount(pane, mountPoint);
         this._attachedTerminalId = id;
       }
     });

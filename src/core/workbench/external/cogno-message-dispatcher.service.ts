@@ -1,6 +1,6 @@
 import { Injectable } from "@angular/core";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
-import { CognoMessage } from "./cogno-message.models";
+import { TerminalIpcMessage } from "@cogno/shared/domain";
 
 @Injectable({
   providedIn: "root",
@@ -8,7 +8,7 @@ import { CognoMessage } from "./cogno-message.models";
 export class CognoMessageDispatcher {
   constructor(private bus: AppBus) {}
 
-  dispatch(message: CognoMessage): void {
+  dispatch(message: TerminalIpcMessage): void {
     this.bus.publish({
       type: "TerminalIpcMessage",
       payload: {
@@ -16,6 +16,8 @@ export class CognoMessageDispatcher {
         args: message.args,
         terminalId: message.terminalId,
         payload: message.payload,
+        host: message.host,
+        notify: message.notify,
       },
     });
   }

@@ -228,4 +228,18 @@ describe("CommandRunnerHostService", () => {
     expect(aborted).toBe(true);
     expect(answer).not.toHaveBeenCalled();
   });
+
+  it("starts nothing on this machine for a shell on another one", async () => {
+    const result = await service.run({
+      cwd: "/home/lars/project",
+      shellContext: { shellType: "Bash", backendOs: "linux", host: "box" },
+      program: "git",
+      args: ["status"],
+      answers: { prompt: vi.fn() },
+    });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("another machine");
+    expect(execute).not.toHaveBeenCalled();
+  });
 });

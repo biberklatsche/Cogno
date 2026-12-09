@@ -15,9 +15,13 @@ describe("TerminalPlacementAdapterService", () => {
   let grids$: Subject<unknown>;
   let tabs$: Subject<unknown>;
   let workspaceList: ReturnType<typeof signal<WorkspaceState[]>>;
+  let remote$: Subject<unknown>;
+  let remoteTerminals: unknown;
+  let hostOfOpen: string | undefined;
   let service: TerminalPlacementAdapterService;
 
   beforeEach(() => {
+    hostOfOpen = undefined;
     grids$ = new Subject();
     tabs$ = new Subject();
     workspaceList = signal<WorkspaceState[]>([
@@ -25,11 +29,23 @@ describe("TerminalPlacementAdapterService", () => {
       { id: "ws-b", name: "Beta", color: "blue", grids: [], tabs: [], stacks: [] },
     ]);
 
+    remote$ = new Subject();
+    remoteTerminals = {
+      sessions$: remote$,
+      hostOf: (id: string) => (id === "r-1" ? "office-id" : undefined),
+      sessionOf: () => ({
+        placement: {
+          workspace: { id: "w", name: "Cogno", position: 2, color: "magenta" },
+          tab: { id: "t", title: "claude", position: 4 },
+        },
+      }),
+    };
     const gridListService = {
       grids$,
       findWorkspaceIdentifierByTerminalId: vi.fn((terminalId: string) =>
         terminalId === "t-1" ? "ws-b" : undefined,
       ),
+      findHostByTerminalId: vi.fn(() => hostOfOpen),
       findTabIdByTerminalId: vi.fn((terminalId: string) =>
         terminalId === "t-1" ? "tab-2" : undefined,
       ),
@@ -49,6 +65,8 @@ describe("TerminalPlacementAdapterService", () => {
           gridListService as unknown as GridListService,
           tabListService as unknown as TabListService,
           { workspaceList } as unknown as WorkspaceHostApplicationService,
+          remoteTerminals as never,
+          { labelOf: () => "office", machines$: remote$ } as never,
         ),
     );
   });
@@ -63,6 +81,23 @@ describe("TerminalPlacementAdapterService", () => {
       tabColor: "red",
       tabIndex: 1,
     });
+  });
+
+  it("names the machine of a terminal of another one that is open here", () => {
+    hostOfOpen = "office-id";
+    expect(service.getPlacement("t-1")).toMatchObject({ workspaceName: "Beta", machine: "office" });
+  });
+
+  it("places a terminal of another machine that is not open here where it is there, last", () => {
+    expect(service.getPlacement("r-1")).toMatchObject({
+      workspaceId: "office-id:w",
+      workspaceName: "office: Cogno",
+      workspaceColor: "magenta",
+      tabTitle: "claude",
+      tabIndex: 4,
+      machine: "office",
+    });
+    expect(service.getPlacement("r-1")?.workspacePosition).toBeGreaterThan(1000);
   });
 
   it("returns undefined for a terminal that is not laid out", () => {

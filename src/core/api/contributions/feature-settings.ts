@@ -61,7 +61,18 @@ export const FeatureProcessInfoSchema = z.strictObject({
   order: featureOrderSchema,
 });
 
+export const FeatureRemoteSchema = z.strictObject({
+  mode: featureModeSchema.optional().describe(featureModeDescription),
+  order: featureOrderSchema,
+});
+
 export const FeatureCodingAgentsSchema = z.strictObject({
   mode: featureModeSchema.optional().describe(featureModeDescription),
   order: featureOrderSchema,
+  share: z
+    .enum(["on", "off"])
+    .optional()
+    .describe(
+      "Whether paired machines see the coding agents that run on this one, with their prompts and answers, while they are connected.",
+    ),
 });

@@ -1,9 +1,9 @@
 //! What a process the command runner started asks the window that started
 //! it. Such a process has no terminal; whatever it would ask there comes
-//! through a helper - this binary under another name - that reaches the
-//! running Cogno over the local server (`http_server.rs`). This is the
-//! channel from there to the window and back: a question of some kind with a
-//! payload, and its answer.
+//! through a helper - this binary under another name - that asks the
+//! running Cogno through the host of this machine (`relayed.rs`). This is
+//! the channel from there to the window and back: a question of some kind
+//! with a payload, and its answer.
 //!
 //! The channel knows no kind. Askpass brings what ssh would print
 //! (`askpass.rs`), git's credential helper brings credential requests
@@ -11,11 +11,10 @@
 //!
 //! One runner session is one running command. The caller names its id and
 //! says which kinds it answers, so a question nobody would answer never
-//! reaches a window. Each session has a token of its own that opens the
-//! helpers' endpoints for that session and nothing else. Everything the
-//! command starts inherits its environment (hooks in a repository, remote
-//! helpers); with the launch token in there, a hook could drive the agent
-//! endpoints. With the session token it can at most ask its own run's window.
+//! reaches a window. Each session has a token of its own, and the app answers
+//! a helper only with it. Everything the command starts inherits its
+//! environment (hooks in a repository, remote helpers): with the token such
+//! a process can at most ask its own run's window.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -26,6 +25,8 @@ use tokio::sync::oneshot;
 
 /// Names the runner session to the helpers a command starts.
 pub const SESSION_ENV: &str = "COGNO_RUN_SESSION";
+/// The session's token, which a helper presents with what it asks.
+pub const TOKEN_ENV: &str = "COGNO_RUN_TOKEN";
 /// Event to the window: a question to answer.
 const QUESTION_EVENT: &str = "run-question";
 /// Event to the window: the command ended, the question is moot.
@@ -35,9 +36,6 @@ const CLOSED_EVENT: &str = "run-question-closed";
 const WAIT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 /// How long a window gets to say it heard a notice (`tell`).
 const NOTICE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
-/// How long a helper waits for the server: longer than any question stays
-/// open, so the server ends the wait and not the helper.
-const HELPER_WAIT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,7 +81,7 @@ impl RunQuestions {
 
     /// A command with the caller's session id starts in `window` and answers
     /// questions of the kinds in `answers`. Returns the token its processes
-    /// get for the helpers' endpoints.
+    /// present to this app.
     pub fn open_session(&self, session_id: &str, window: &str, answers: Vec<String>) -> String {
         let token = uuid::Uuid::new_v4().simple().to_string();
         self.sessions.lock().unwrap().insert(
@@ -278,28 +276,6 @@ pub fn run_question_answer(
     answer: Option<Value>,
 ) -> bool {
     state.answer(&request_id, window.label(), answer)
-}
-
-/// How a helper process reaches the Cogno that started its run: one request
-/// to the local server, with the token from its environment. `None` when
-/// there is no server to ask or it gave no answer.
-pub fn ask_running_cogno(route: &str, body: &Value) -> Option<Value> {
-    let port = std::env::var("COGNO_PORT").ok()?;
-    let token = std::env::var("COGNO_TOKEN").unwrap_or_default();
-    let client = reqwest::blocking::Client::builder()
-        .timeout(HELPER_WAIT)
-        // The server is on this machine; no proxy has a say.
-        .no_proxy()
-        .build()
-        .ok()?;
-    client
-        .post(format!("http://127.0.0.1:{port}{route}"))
-        .header(crate::http_server::TOKEN_HEADER, token)
-        .json(body)
-        .send()
-        .ok()?
-        .json()
-        .ok()
 }
 
 #[cfg(test)]

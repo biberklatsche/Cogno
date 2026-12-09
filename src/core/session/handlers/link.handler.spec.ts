@@ -12,6 +12,7 @@ function createModel(
   terminalId: string,
   backendOs: OsType = "linux",
   shellType: ShellType = "Bash",
+  host?: string,
 ): SessionModel {
   const recorder = {
     initialize: vi.fn(),
@@ -19,7 +20,7 @@ function createModel(
     onCommandExecuted: vi.fn(),
   } as unknown as CommandRecorder;
   const model = new SessionModel(backendOs, new TerminalCommandHistoryStore(), recorder);
-  model.initialize(terminalId, shellType, undefined, backendOs);
+  model.initialize(terminalId, shellType, undefined, backendOs, host);
   return model;
 }
 
@@ -50,9 +51,14 @@ describe("LinkHandler", () => {
     vi.mocked(clipboardStub.writeText).mockResolvedValue(undefined);
   });
 
-  function createScenario(shellType: ShellType, backendOs: OsType, cwd: string): void {
+  function createScenario(
+    shellType: ShellType,
+    backendOs: OsType,
+    cwd: string,
+    host?: string,
+  ): void {
     const os = osFor(backendOs);
-    stateManager = createModel("term-1", backendOs, shellType);
+    stateManager = createModel("term-1", backendOs, shellType, host);
     stateManager.updateCwd(cwd);
     terminal = TerminalMockFactory.createTerminal();
     handler = new LinkHandler(clipboardStub, stateManager, opener, os);
@@ -408,6 +414,54 @@ describe("LinkHandler", () => {
       );
 
       expect(provideLinks(1)?.map((link) => link.text)).toEqual(["/home/lars/proj"]);
+    });
+  });
+
+  describe("in a shell of another machine", () => {
+    const ctrlClick = () => new MouseEvent("click", { ctrlKey: true });
+
+    function linksOf(text: string): any[] {
+      vi.mocked(terminal.buffer.active.getLine).mockReturnValue(
+        TerminalMockFactory.createLine(text),
+      );
+      let links: any[] = [];
+      provider.provideLinks(1, (result: any[] | undefined) => {
+        links = result ?? [];
+      });
+      return links;
+    }
+
+    it.each([
+      ["linux", "Bash", "/home/lars", "see /etc/hosts"],
+      ["windows", "PowerShell", "C:\\work", "see \\\\server\\share\\tool.exe"],
+    ] as const)("copies a path of it and never opens it here (%s)", (os, shell, cwd, text) => {
+      createScenario(shell, os, cwd, "office");
+      const [link] = linksOf(text);
+
+      link.activate(ctrlClick(), link.text);
+      expect(openPathSpy).not.toHaveBeenCalled();
+
+      link.activate(new MouseEvent("click"), link.text);
+      expect(clipboardStub.writeText).toHaveBeenCalledWith(link.text);
+    });
+
+    it("opens no file link, also one that names no machine", async () => {
+      createScenario("Bash", "linux", "/home/lars", "office");
+      const range = { start: { x: 1, y: 1 }, end: { x: 4, y: 1 } };
+
+      terminal.options.linkHandler?.activate(ctrlClick(), "file:///etc/hosts", range);
+      await new Promise((resolve) => setTimeout(resolve));
+
+      expect(openPathSpy).not.toHaveBeenCalled();
+    });
+
+    it("opens web addresses as everywhere", () => {
+      createScenario("Bash", "linux", "/home/lars", "office");
+      const [link] = linksOf("https://example.com/a");
+
+      link.activate(ctrlClick(), link.text);
+
+      expect(openUrlSpy).toHaveBeenCalledWith("https://example.com/a");
     });
   });
 

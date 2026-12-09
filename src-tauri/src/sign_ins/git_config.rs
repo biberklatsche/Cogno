@@ -41,7 +41,7 @@ fn render(origins: &[String]) -> String {
 
 /// Rewrites the file for the origins signed in right now.
 pub fn write(cogno_home: &Path, origins: &[String]) -> io::Result<()> {
-    crate::private_file::write(&path(cogno_home), &render(origins))
+    cogno_host::private_file::write_atomically(&path(cogno_home), render(origins).as_bytes())
 }
 
 /// What a process Cogno starts needs for git to read the file.

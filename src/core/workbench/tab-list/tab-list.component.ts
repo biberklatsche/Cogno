@@ -20,6 +20,7 @@ import { ColorSelectComponent } from "@cogno/core/workbench/color/color-select.c
 import { DragPreviewService } from "@cogno/core/workbench/drag-preview/drag-preview.service";
 import { trackPointerDrag } from "@cogno/core/workbench/drag-preview/pointer-drag";
 import { StackId, TabId } from "@cogno/core/workbench/grid-layout";
+import { MachineNames, ShownElsewhere } from "@cogno/core/workbench/hosts/machine-names.service";
 import { IdCreator } from "@cogno/core/workbench/id-creator";
 import {
   flatTabs,
@@ -37,6 +38,7 @@ import {
   ContextMenuItem,
   ContextMenuOverlayService,
   IconComponent,
+  MachineBadgeComponent,
   StartEllipsisDirective,
   TooltipDirective,
 } from "@cogno/shared/ui";
@@ -62,6 +64,7 @@ const REORDER_EDGE_SHARE = 0.25;
     StartEllipsisDirective,
     BusyIndicatorComponent,
     ColorSelectComponent,
+    MachineBadgeComponent,
   ],
   templateUrl: "./tab-list.component.html",
   styleUrl: "./tab-list.component.scss",
@@ -72,6 +75,8 @@ export class TabListComponent implements OnDestroy {
 
   private readonly animationCountCache = new Map<string, Observable<number>>();
   private readonly stackBusyCache = new Map<string, Observable<TabId | undefined>>();
+  private readonly machinesCache = new Map<TabId, Observable<string>>();
+  private readonly shownElsewhereCache = new Map<TabId, Observable<ShownElsewhere | undefined>>();
 
   readonly slots: Signal<TabList>;
   readonly showRename: Signal<TabId | StackId | undefined>;
@@ -100,6 +105,7 @@ export class TabListComponent implements OnDestroy {
     private menu: ContextMenuOverlayService,
     private dragPreviewService: DragPreviewService,
     readonly busyIndicatorService: BusyIndicatorService,
+    private readonly machineNames: MachineNames,
   ) {
     this.slots = toSignal(this.tabListService.slots$, { initialValue: [] });
     this.showRename = this.tabListService.showRename$;
@@ -117,11 +123,15 @@ export class TabListComponent implements OnDestroy {
         ...flatTabs(slots).map((tab) => tab.id),
         ...slots.filter(isStack).map((stack) => this.stackAnimationKey(stack)),
       ]);
-      for (const key of this.animationCountCache.keys()) {
-        if (!currentKeys.has(key)) this.animationCountCache.delete(key);
-      }
-      for (const key of this.stackBusyCache.keys()) {
-        if (!currentKeys.has(key)) this.stackBusyCache.delete(key);
+      for (const cache of [
+        this.animationCountCache,
+        this.machinesCache,
+        this.shownElsewhereCache,
+        this.stackBusyCache,
+      ]) {
+        for (const key of cache.keys()) {
+          if (!currentKeys.has(key)) cache.delete(key);
+        }
       }
     });
 
@@ -187,14 +197,30 @@ export class TabListComponent implements OnDestroy {
   }
 
   getTabAnimationCount$(tabId: TabId): Observable<number> {
-    let obs = this.animationCountCache.get(tabId);
-    if (!obs) {
-      obs = this.busyIndicatorService
+    return cached(this.animationCountCache, tabId, () =>
+      this.busyIndicatorService
         .forTab$(tabId)
-        .pipe(map((regs) => new Set(regs.map((r) => r.terminalId)).size));
-      this.animationCountCache.set(tabId, obs);
-    }
-    return obs;
+        .pipe(map((regs) => new Set(regs.map((r) => r.terminalId)).size)),
+    );
+  }
+
+  /** The other machines the tab's shells run on; empty for this one. */
+  getTabMachines$(tabId: TabId): Observable<string> {
+    return cached(this.machinesCache, tabId, () => this.machineNames.forTab$(tabId));
+  }
+
+  /** The tab's shells another Cogno shows right now; undefined while all are shown here. */
+  getTabShownElsewhere$(tabId: TabId): Observable<ShownElsewhere | undefined> {
+    return cached(this.shownElsewhereCache, tabId, () =>
+      this.machineNames.shownElsewhereForTab$(tabId),
+    );
+  }
+
+  /** The tab's title, and where its shells are shown when not all here. */
+  tooltipOf(tab: Tab, shown: ShownElsewhere | null | undefined): string {
+    if (!shown) return this.displayTitle(tab);
+    const where = shown.by ? `on ${shown.by}` : "in another Cogno";
+    return `${this.displayTitle(tab)} - ${shown.all ? "shown" : "partly shown"} ${where}`;
   }
 
   /**
@@ -411,4 +437,18 @@ export class TabListComponent implements OnDestroy {
     if (!(eventTarget instanceof HTMLElement)) return false;
     return !!eventTarget.closest(".close, .inline-input, .stack-chevron");
   }
+}
+
+/** The stream kept for `key`, made the first time it is asked for: the template asks on every check. */
+function cached<K, T>(
+  cache: Map<K, Observable<T>>,
+  key: K,
+  make: () => Observable<T>,
+): Observable<T> {
+  let stream = cache.get(key);
+  if (!stream) {
+    stream = make();
+    cache.set(key, stream);
+  }
+  return stream;
 }

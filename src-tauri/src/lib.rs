@@ -1,22 +1,28 @@
 #[path = "actions.generated.rs"]
 pub mod actions_generated;
+pub mod agent_hook;
 mod app_identity;
 pub mod cli;
+mod cogno_message;
+mod command_error;
 pub mod commands;
 mod db;
-mod endpoint;
-mod http_server;
-mod private_file;
+mod host_connection;
+pub mod host_endpoint;
+mod hosts;
+mod pairing;
+mod relayed;
+mod runnable_actions;
 mod shell_bootstrap_logs;
 pub mod sign_ins;
 mod updater;
 
 use app_identity::LOG_FILE_STEM;
 use cli::Cli;
-use commands::pty::PtyState;
 use commands::window_registry::{route, WindowRegistry};
 use db::Db;
-use http_server::{HttpServerState, RunnableActionsState};
+use hosts::HostState;
+use runnable_actions::RunnableActionsState;
 use tauri::window::Color;
 use tauri::{Builder, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -29,7 +35,7 @@ const LOG_MAX_FILE_SIZE: u128 = 5 * 1024 * 1024;
 pub fn run(cli: Cli) {
     // Capture the user's login-shell environment in the background so the
     // first terminal spawn does not pay the login-shell startup cost.
-    crate::commands::login_environment::prefetch_login_environment();
+    cogno_host::login_environment::prefetch_login_environment();
 
     Builder::default()
         .plugin(tauri_plugin_os::init())
@@ -43,6 +49,11 @@ pub fn run(cli: Cli) {
                 .level(log_level)
                 // Suppress tao's harmless Windows event loop ordering warnings (known tao/winit issue on Windows, not fixable from userland)
                 .level_for("tao", tauri_plugin_log::log::LevelFilter::Error)
+                // iroh and what it stands on log packets and the addresses they
+                // go to at info; that is nobody's to find in a log file.
+                .level_for("iroh", tauri_plugin_log::log::LevelFilter::Warn)
+                .level_for("swarm_discovery", tauri_plugin_log::log::LevelFilter::Warn)
+                .level_for("tracing", tauri_plugin_log::log::LevelFilter::Warn)
                 .targets([
                     tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Webview),
                     tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::LogDir {
@@ -65,7 +76,7 @@ pub fn run(cli: Cli) {
                 return;
             };
             if let Some(action_payload) = cli.action_payload() {
-                route(app, "cli-action", &action_payload, None);
+                route(app, cli::CLI_ACTION_EVENT, &action_payload, None);
             }
             // `--config` and `--set` shape a process at its start; the one
             // already running cannot take them on, and the second process
@@ -89,9 +100,7 @@ pub fn run(cli: Cli) {
                 let _ = window.set_focus();
             }
         }))
-        .manage(PtyState::new())
         .manage(crate::commands::window::QuitState::default())
-        .manage(HttpServerState::new())
         .manage(RunnableActionsState::new())
         .manage(Db::new())
         .manage(WindowRegistry::new())
@@ -107,7 +116,10 @@ pub fn run(cli: Cli) {
                 let app = window.app_handle();
                 app.state::<crate::commands::window::QuitState>()
                     .cancel_window(window.label());
-                app.state::<PtyState>().release_window(window.label());
+                app.state::<HostState>().window_closed(window.label());
+                if let Some(pairing) = app.try_state::<crate::commands::pairing::PairingState>() {
+                    pairing.window_closed(window.label());
+                }
                 app.state::<WindowRegistry>().on_destroyed(window.label());
             }
             _ => {}
@@ -128,21 +140,43 @@ pub fn run(cli: Cli) {
             crate::sign_ins::commands::sign_ins_list,
             crate::sign_ins::commands::sign_ins_origin_of,
             crate::commands::config::get_default_config,
-            crate::commands::shells::list_shells,
             crate::commands::executables::find_executables,
+            crate::commands::hosts::list_shells,
+            crate::commands::hosts::host_connect,
+            crate::commands::hosts::host_connections,
+            crate::commands::hosts::host_sessions,
+            crate::commands::hosts::host_session,
+            crate::commands::hosts::host_kill_session,
+            crate::commands::hosts::host_offer_profiles,
+            crate::commands::hosts::host_share_hooks,
+            crate::commands::hosts::host_kept_hooks,
+            crate::commands::hosts::host_start_shell,
+            crate::commands::hosts::host_disconnect,
+            crate::commands::hosts::host_install_shell_integration,
+            crate::commands::pairing::pairing_state,
+            crate::commands::pairing::pairing_enable,
+            crate::commands::pairing::pairing_disable,
+            crate::commands::pairing::pairing_set_open,
+            crate::commands::pairing::pairing_pair,
+            crate::commands::pairing::pairing_answer,
+            crate::commands::pairing::pairing_rename,
+            crate::commands::pairing::pairing_remove,
             crate::commands::keyboard::get_keyboard_layout,
             crate::commands::pty::pty_spawn,
+            crate::commands::pty::pty_attach,
+            crate::commands::pty::pty_place,
             crate::commands::pty::pty_write,
             crate::commands::pty::pty_execute_line_editor_action,
             crate::commands::pty::pty_resize,
-            crate::commands::pty::pty_kill,
+            crate::commands::pty::pty_pane_closed,
             crate::commands::pty::pty_ack,
+            crate::commands::pty::pty_replayed,
             crate::commands::processes::pty_get_process_tree_by_terminal_id,
             crate::commands::processes::pty_list_terminal_processes,
             crate::commands::processes::pty_terminate_process,
-            crate::commands::processes::pty_terminate_processes,
+            crate::commands::processes::pty_terminate_foreground_job,
             crate::commands::environment::get_cogno_home_dir,
-            crate::commands::environment::get_cogno_endpoint_file_path,
+            crate::commands::environment::get_cogno_starter_path,
             crate::commands::environment::get_cogno_config_file_path,
             crate::commands::environment::get_cogno_db_file_path,
             crate::commands::environment::get_cogno_log_file_path,
@@ -152,17 +186,19 @@ pub fn run(cli: Cli) {
             crate::commands::window::window_release_workspace,
             crate::commands::notification::send_os_notification,
             crate::commands::clipboard_image::save_clipboard_image_to_file,
-            crate::http_server::start_http_server,
-            crate::http_server::set_runnable_actions,
+            crate::runnable_actions::set_runnable_actions,
             crate::updater::updater_state,
             crate::updater::updater_check,
             crate::updater::updater_install
         ])
         .setup(move |app| {
+            // Before the first window: its webview spawns the first shells.
+            crate::shell_bootstrap_logs::manage(app.handle());
+            app.manage(HostState::new(app.handle().clone()));
+            app.manage(crate::commands::pairing::PairingState::new(app.handle()));
             crate::updater::manage(app.handle());
             crate::sign_ins::manage(app.handle());
             std::thread::spawn(crate::commands::clipboard_image::remove_leftover_paste_files);
-            crate::shell_bootstrap_logs::manage(app.handle());
 
             let webview_window_builder =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
@@ -183,7 +219,7 @@ pub fn run(cli: Cli) {
 
             // Run the requested command on first launch when present.
             if let Some(action_payload) = cli.action_payload() {
-                route(app.handle(), "cli-action", &action_payload, None);
+                route(app.handle(), cli::CLI_ACTION_EVENT, &action_payload, None);
             }
 
             #[cfg(debug_assertions)] // only include this code on debug builds
@@ -197,11 +233,15 @@ pub fn run(cli: Cli) {
         .expect("error while building tauri application")
         .run(|app, event| {
             if let RunEvent::Exit = event {
-                // Shells first, so none outlives the app (SIGHUP lets them
-                // write their history on the way out).
-                app.state::<PtyState>().release_all();
-                // No process must find this instance's port once it is gone.
-                app.state::<HttpServerState>().remove_endpoint();
+                // Nothing is reachable any more, and this machine's shells
+                // end with the app. A start that failed in `setup` never got
+                // a host.
+                if let Some(pairing) = app.try_state::<crate::commands::pairing::PairingState>() {
+                    pairing.close();
+                }
+                if let Some(host) = app.try_state::<HostState>() {
+                    host.close();
+                }
                 // Fold the WAL back into the main file so the database is a
                 // single, consistent file once the process is gone.
                 app.state::<Db>().close();

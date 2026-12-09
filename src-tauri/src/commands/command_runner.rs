@@ -1,5 +1,6 @@
-use crate::commands::run_questions::{RunQuestions, SESSION_ENV};
-use crate::http_server::HttpServerState;
+use crate::commands::askpass::{point_ssh_at_helper, SSH_ASKPASS_ENV, SSH_ASKPASS_REQUIRE_ENV};
+use crate::commands::run_questions::{RunQuestions, SESSION_ENV, TOKEN_ENV};
+use crate::hosts::HostState;
 use serde::Serialize;
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
@@ -10,20 +11,21 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
+/// Where git asks when it has no terminal, whether it may ask in one, and
+/// whether a read may take the index lock.
+const GIT_ASKPASS_ENV: &str = "GIT_ASKPASS";
+const GIT_TERMINAL_PROMPT_ENV: &str = "GIT_TERMINAL_PROMPT";
+const GIT_OPTIONAL_LOCKS_ENV: &str = "GIT_OPTIONAL_LOCKS";
+
 /// How long output may still arrive after the process ended. A grandchild that
 /// inherited the pipes (ssh or a credential helper started by git) keeps them
 /// open; the result must not wait for it.
 const PIPE_GRACE: Duration = Duration::from_millis(500);
 
 #[cfg(windows)]
-use super::process_job::ProcessJob;
+use cogno_host::process_job::ProcessJob;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,9 +62,7 @@ pub async fn command_runner_execute(
 ) -> Result<CommandRunnerResult, String> {
     let mut command = Command::new(program);
     command.current_dir(cwd).args(args);
-
-    #[cfg(windows)]
-    command.creation_flags(CREATE_NO_WINDOW);
+    cogno_host::console::without_console_window(&mut command);
 
     let session_id = prompt_session;
     let session_token =
@@ -70,7 +70,8 @@ pub async fn command_runner_execute(
             .open_session(&session_id, window.label(), answers);
     // Bounded like the shell spawn: the login shell is normally captured long
     // before the first run; if it hangs, run with the process PATH instead.
-    let login_path = super::login_environment::get_login_environment(Duration::from_secs(2)).path;
+    let login_path =
+        cogno_host::login_environment::get_login_environment(Duration::from_secs(2)).path;
     apply_runner_environment(&mut command, login_path);
     apply_prompt_environment(&mut command, &app, &session_id, &session_token);
 
@@ -79,9 +80,18 @@ pub async fn command_runner_execute(
         let session_id = session_id.clone();
         move || app.state::<RunQuestions>().has_pending(&session_id)
     };
-    let result =
-        tauri::async_runtime::spawn_blocking(move || run(command, timeout_ms, stdin, &pending))
-            .await;
+    let result = tauri::async_runtime::spawn_blocking({
+        let app = app.clone();
+        let session_id = session_id.clone();
+        move || {
+            // What its processes ask comes to this app - of every run: git
+            // asks for a sign-in also where nobody answers a prompt. Without
+            // a host, nothing can ask.
+            let _owned = app.state::<HostState>().own_prompts(&session_id);
+            run(command, timeout_ms, stdin, &pending)
+        }
+    })
+    .await;
     app.state::<RunQuestions>().close_session(&app, &session_id);
 
     result
@@ -99,31 +109,24 @@ fn apply_runner_environment(command: &mut Command, login_path: Option<String>) {
     if let Some(path) = login_path {
         command.env("PATH", path);
     }
-    command.env("GIT_OPTIONAL_LOCKS", "0");
+    command.env(GIT_OPTIONAL_LOCKS_ENV, "0");
 }
 
 /// Git and ssh ask through this binary instead of a terminal. The variables
 /// also reach a WSL distro, with the helper path translated (`WSLENV` `/p`).
-/// `COGNO_TOKEN` is the run's own token, not the launch token: hooks and
-/// helpers git starts inherit this environment (`run_questions.rs`).
+/// The token is the run's own: hooks and helpers git starts inherit this
+/// environment (`run_questions.rs`).
 fn apply_prompt_environment(
     command: &mut Command,
     app: &AppHandle,
     session_id: &str,
     session_token: &str,
 ) {
-    command.env("GIT_TERMINAL_PROMPT", "0");
-    let http = app.state::<HttpServerState>();
-    let helper = std::env::current_exe().ok();
-    let (Some(helper), true) = (helper, http.port() != 0) else {
+    command.env(GIT_TERMINAL_PROMPT_ENV, "0");
+    let Some(helper) = point_ssh_at_helper(command, session_id, session_token) else {
         return;
     };
-    command.env("GIT_ASKPASS", &helper);
-    command.env("SSH_ASKPASS", &helper);
-    command.env("SSH_ASKPASS_REQUIRE", "force");
-    command.env(SESSION_ENV, session_id);
-    command.env("COGNO_PORT", http.port().to_string());
-    command.env("COGNO_TOKEN", session_token);
+    command.env(GIT_ASKPASS_ENV, &helper);
     // Git asks this binary for credentials too (sign_ins/git_config.rs).
     let credential_environment = crate::sign_ins::git_config::environment_for(
         app,
@@ -132,18 +135,20 @@ fn apply_prompt_environment(
     for (key, value) in &credential_environment.variables {
         command.env(key, value);
     }
+    // `/p`: a path, translated for WSL.
     let shared = [
-        "GIT_ASKPASS/p",
-        "SSH_ASKPASS/p",
-        "SSH_ASKPASS_REQUIRE",
-        "GIT_TERMINAL_PROMPT",
-        "GIT_OPTIONAL_LOCKS",
-        SESSION_ENV,
-        "COGNO_PORT",
-        "COGNO_TOKEN",
+        format!("{GIT_ASKPASS_ENV}/p"),
+        format!("{SSH_ASKPASS_ENV}/p"),
+        SSH_ASKPASS_REQUIRE_ENV.to_string(),
+        GIT_TERMINAL_PROMPT_ENV.to_string(),
+        GIT_OPTIONAL_LOCKS_ENV.to_string(),
+        SESSION_ENV.to_string(),
+        TOKEN_ENV.to_string(),
+        // A path, but of the host on this side: WSL's processes reach it
+        // through the Windows helper, which reads it as it is.
+        cogno_host::env_vars::COGNO_HOST.to_string(),
     ]
     .into_iter()
-    .map(str::to_string)
     .chain(credential_environment.wslenv)
     .collect::<Vec<_>>()
     .join(":");

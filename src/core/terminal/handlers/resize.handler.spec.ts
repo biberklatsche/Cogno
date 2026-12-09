@@ -42,6 +42,7 @@ describe("ResizeHandler", () => {
   let mockPty: IPty;
   let mockFitAddon: FitAddon;
   let container: HTMLDivElement;
+  let held: boolean;
   let stateManager: ReturnType<typeof createMachineState>;
 
   beforeEach(() => {
@@ -58,7 +59,8 @@ describe("ResizeHandler", () => {
       fit: vi.fn(),
     } as unknown as FitAddon;
 
-    handler = new ResizeHandler(mockPty, container, stateManager);
+    held = false;
+    handler = new ResizeHandler(mockPty, container, stateManager, () => held);
     mockTerminal = TerminalMockFactory.createTerminal({ cols: 80, rows: 24 });
   });
 
@@ -85,6 +87,25 @@ describe("ResizeHandler", () => {
       handler.registerTerminal(mockTerminal);
 
       expect(mockFitAddon.fit).not.toHaveBeenCalled();
+    });
+
+    it("leaves a held terminal alone, and says its size afterwards, for the pty to have", () => {
+      vi.mocked(mockFitAddon.proposeDimensions).mockReturnValue({ cols: 100, rows: 30 });
+      handler.registerTerminal(mockTerminal);
+      handler.registerFitAddon(mockFitAddon);
+      held = true;
+      handler.resize();
+      expect(mockFitAddon.fit).not.toHaveBeenCalled();
+      expect(mockPty.resize).not.toHaveBeenCalled();
+
+      held = false;
+      vi.mocked(mockFitAddon.fit).mockImplementation(() => {
+        Object.assign(mockTerminal, { cols: 100, rows: 30 });
+      });
+      expect(handler.sizeAfterHold()).toEqual({ cols: 100, rows: 30 });
+      // It goes with the end of the hold: not again on its own.
+      handler.resize();
+      expect(mockPty.resize).not.toHaveBeenCalled();
     });
 
     it("should call fit and notify PTY when dimensions change", () => {

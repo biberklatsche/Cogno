@@ -58,6 +58,14 @@ export class BinaryTree<Data> {
     return this._root.find(find);
   }
 
+  /** The branches from the root to the node `key`, and whether it lies in their second half. */
+  branchesTo(key: string): { data: Data | undefined; second: boolean }[] {
+    return [...key].map((side, depth) => ({
+      data: BinaryTree.getNode(this._root, key.slice(0, depth))?.data,
+      second: side === "r",
+    }));
+  }
+
   first(find: (node: BinaryNode<Data>) => boolean): BinaryNode<Data> | undefined {
     return this._root.first(find);
   }

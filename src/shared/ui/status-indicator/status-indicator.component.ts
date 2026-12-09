@@ -74,27 +74,20 @@ function nextLayers(
                   stroke-width="28"
                   stroke-linecap="round"
                 />
-              </svg>
-              <svg class="ball" viewBox="66 34 290 310">
                 <circle cx="252" cy="69" r="24" fill="currentColor" />
               </svg>
             </div>
             <div class="head">
               <div class="eyes">
-                <svg class="eye left" viewBox="66 34 290 310">
+                <svg viewBox="66 34 290 310">
                   <path
                     fill="currentColor"
                     fill-rule="evenodd"
-                    d="M-100 -400 H213 V850 H-100 Z M122 222 a33 33 0 1 0 66 0 a33 33 0 1 0 -66 0 Z"
+                    d="M66 34 H356 V344 H66 Z M122 222 a33 33 0 1 0 66 0 a33 33 0 1 0 -66 0 Z M232 222 a33 33 0 1 0 66 0 a33 33 0 1 0 -66 0 Z"
                   />
                 </svg>
-                <svg class="eye right" viewBox="66 34 290 310">
-                  <path
-                    fill="currentColor"
-                    fill-rule="evenodd"
-                    d="M207 -400 H520 V850 H207 Z M232 222 a33 33 0 1 0 66 0 a33 33 0 1 0 -66 0 Z"
-                  />
-                </svg>
+                <span class="lid left"></span>
+                <span class="lid right"></span>
               </div>
               <svg class="crossed" viewBox="66 34 290 310">
                 <defs>
@@ -177,11 +170,8 @@ function nextLayers(
       }
     }
 
-    /* The face is a stack of parts that each move by transform or opacity alone, so the
-       compositor animates them and the main thread stays idle: the antenna, and the head as a
-       still outline that clips what moves inside it. In there each eye is the hole of a cover
-       in the head's colour, and the crosses are the holes of another. Lengths are percentages
-       of the 290 x 310 drawing. */
+    /* The outline and eye holes stay fixed. Small lids cover only the holes using transforms;
+       no animated SVG geometry or masks. Lengths refer to the 290 x 310 drawing. */
     .face {
       display: flex;
       justify-content: center;
@@ -214,200 +204,51 @@ function nextLayers(
     .antenna {
       transform-origin: 57.241% 22.581%;
     }
-    .ball {
-      transform-origin: 64.138% 11.29%;
+    .lid {
+      position: absolute;
+      top: 50%;
+      width: 22.759%;
+      height: 21.29%;
+      background: currentColor;
+      transform-origin: center top;
+      transform: scaleY(0);
     }
-    .eye.left {
-      transform-origin: 30.69% 60.645%;
+    .lid.left {
+      left: 19.31%;
     }
-    .eye.right {
-      transform-origin: 68.621% 60.645%;
+    .lid.right {
+      left: 57.241%;
     }
 
-    /* Face, calm: still, a quick blink every five seconds; the antenna twitches along. */
-    .face.calm .antenna {
-      animation: antenna-twitch 5s ease-in-out infinite;
-    }
-    @keyframes antenna-twitch {
-      0%, 95%, 99.5%, 100% { transform: rotate(0); }
-      96.5%, 97.5% { transform: rotate(12deg); }
-    }
-    .face.calm .eye {
+    /* Ready: just an occasional blink. Working adds a gentle antenna movement. */
+    .face.calm .lid,
+    .face.busy .lid {
       animation: blink 5s ease-in-out infinite;
     }
     @keyframes blink {
-      0%,
-      95%,
-      99%,
-      100% {
-        transform: scaleY(1);
-      }
-      96.5%,
-      97% {
-        transform: scaleY(0.1);
-      }
-    }
-
-    /* Face, busy: one 6.4 s round. Reads three lines, glances up with a blink, reads on; the head
-       bobs all the while and the antenna swings from its rest pose to the left and back, once per
-       two nods. Slow enough to read as a bob at 14px, and it starts where the other moods stand. */
-    .face.busy .eyes {
-      animation: busy-eyes 6.4s ease-in-out infinite;
-    }
-    .face.busy .eye {
-      animation: busy-blink 6.4s ease-in-out infinite;
-    }
-    .face.busy .tilt {
-      animation: busy-nod 0.8s ease-in-out infinite;
+      0%, 95%, 99%, 100% { transform: scaleY(0); }
+      96.5%, 97% { transform: scaleY(1); }
     }
     .face.busy .antenna {
-      animation: antenna-sway 1.6s ease-in-out infinite;
+      animation: antenna-sway 2.4s ease-in-out infinite;
     }
     @keyframes antenna-sway {
       0%, 100% { transform: rotate(0); }
-      50% { transform: rotate(-58deg); }
-    }
-    @keyframes busy-eyes {
-      0% {
-        transform: translate(-5.862%, 0);
-        animation-timing-function: linear;
-      }
-      17.14% {
-        transform: translate(5.862%, 0);
-      }
-      21.43% {
-        transform: translate(-5.862%, 0);
-        animation-timing-function: linear;
-      }
-      38.57% {
-        transform: translate(5.862%, 0);
-      }
-      42.86% {
-        transform: translate(-5.862%, 0);
-        animation-timing-function: linear;
-      }
-      60% {
-        transform: translate(5.862%, 0);
-      }
-      67.14%,
-      85.71% {
-        transform: translate(5.172%, -5.806%);
-      }
-      100% {
-        transform: translate(-5.862%, 0);
-      }
-    }
-    @keyframes busy-blink {
-      0%,
-      73.8%,
-      79.5%,
-      100% {
-        transform: scaleY(1);
-      }
-      75.9%,
-      76.6% {
-        transform: scaleY(0.1);
-      }
-    }
-    @keyframes busy-nod {
-      0%,
-      100% {
-        transform: translateY(-1.613%);
-      }
-      50% {
-        transform: translateY(2.258%);
-      }
+      50% { transform: rotate(-20deg); }
     }
 
-    /* Face, asking: tilts its head and opens its eyes wide. */
+    /* Questions and errors hold a distinct pose instead of looping. */
     .face.asking .tilt {
-      animation: tilt 2.4s ease-in-out infinite;
-    }
-    .face.asking .eye {
-      animation: wide 2.4s ease-in-out infinite;
+      transform: rotate(-13deg);
     }
     .face.asking .antenna {
-      animation: antenna-up 2.4s ease-in-out infinite;
+      transform: rotate(-30deg);
     }
-    @keyframes antenna-up {
-      0%, 100% { transform: rotate(0); }
-      18%, 70% { transform: rotate(-30deg); }
-    }
-    @keyframes tilt {
-      0%,
-      100% {
-        transform: rotate(0);
-      }
-      18%,
-      70% {
-        transform: rotate(-13deg);
-      }
-    }
-    @keyframes wide {
-      0%,
-      100% {
-        transform: scale(1);
-      }
-      18%,
-      70% {
-        transform: scale(1.18);
-      }
-    }
-
-    /* Face, failed: looks at you briefly, then its eyes turn to crosses (x x) and it shakes its head. */
-    .face.failed .eye {
-      animation: open-eyes 3.2s steps(1, end) infinite;
+    .face.failed .eyes {
+      opacity: 0;
     }
     .face.failed .crossed {
-      animation: cross-eyes 3.2s steps(1, end) infinite;
-    }
-    .face.failed .tilt {
-      animation: shake 3.2s ease-in-out infinite;
-    }
-    /* The antenna ball beats like a warning light, slow enough to read at 14px. */
-    .face.failed .ball {
-      animation: ball-alarm 3.2s ease-in-out infinite;
-    }
-    @keyframes ball-alarm {
-      0%, 22%, 92%, 100% { transform: scale(1); }
-      32.94%, 54.81%, 76.69% { transform: scale(1.5); }
-      43.88%, 65.75%, 87.62% { transform: scale(0.6); }
-    }
-    @keyframes open-eyes {
-      0% {
-        opacity: 1;
-      }
-      22% {
-        opacity: 0;
-      }
-    }
-    @keyframes cross-eyes {
-      0% {
-        opacity: 0;
-      }
-      22% {
-        opacity: 1;
-      }
-    }
-    @keyframes shake {
-      0%,
-      23%,
-      41%,
-      100% {
-        transform: translateX(0);
-      }
-      27% {
-        transform: translateX(-3.103%);
-      }
-      31% {
-        transform: translateX(3.103%);
-      }
-      35% {
-        transform: translateX(-3.103%);
-      }
-      38% {
-        transform: translateX(1.724%);
-      }
+      opacity: 1;
     }
 
     /* Equalizer: five HTML bars, so WebKit can run their transforms on the compositor. Each bar
@@ -481,18 +322,6 @@ function nextLayers(
       .layer * {
         animation: none !important;
         transition: none !important;
-      }
-      .face.failed .eye {
-        opacity: 0;
-      }
-      .face.failed .crossed {
-        opacity: 1;
-      }
-      .face.asking .tilt {
-        transform: rotate(-13deg);
-      }
-      .face.asking .antenna {
-        transform: rotate(-30deg);
       }
       .equalizer.busy .bar {
         transform: scaleY(0.7);

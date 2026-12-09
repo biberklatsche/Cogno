@@ -271,9 +271,11 @@ impl Store {
             .filter(|(_, held)| held.in_memory.is_none())
             .map(|(origin, held)| (origin.clone(), held.sign_in.clone()))
             .collect();
-        if let Err(error) = crate::private_file::write(
+        if let Err(error) = cogno_host::private_file::write_atomically(
             &self.index_path,
-            &serde_json::to_string_pretty(&index).unwrap_or_default(),
+            serde_json::to_string_pretty(&index)
+                .unwrap_or_default()
+                .as_bytes(),
         ) {
             log::error!(target: "sign_ins", "cannot write {}: {error}", self.index_path.display());
         }

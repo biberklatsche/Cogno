@@ -6,7 +6,7 @@ import type {
   TabSelectedEvent,
 } from "@cogno/core/workbench/bus/tab-list/events";
 import type { TerminalConfig } from "@cogno/core/workbench/grid-layout";
-import type { SessionHostFactory } from "@cogno/core/workbench/grid-list/+state/session-host-factory";
+import type { PaneSessionManager } from "@cogno/core/workbench/grid-list/+state/pane-session-manager";
 import { IdCreator } from "@cogno/core/workbench/id-creator";
 import { defaultWorkspaceIdContract } from "@cogno/core/workbench/workspace/workspace-entry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +15,7 @@ import {
   emitSessionFact,
   getAppBus,
   getDestroyRef,
-  getSessionHostFactory,
+  getPaneSessionManager,
   getTerminalSessionRegistry,
 } from "../../../../__test__/test-factory";
 import type { Grid } from "../+model/model";
@@ -24,14 +24,14 @@ import { GridListService } from "./grid-list.service";
 describe("GridListService", () => {
   let service: GridListService;
   let bus: AppBus;
-  let componentFactory: SessionHostFactory;
+  let paneSessionManager: PaneSessionManager;
 
   beforeEach(() => {
     bus = getAppBus();
-    componentFactory = getSessionHostFactory();
+    paneSessionManager = getPaneSessionManager();
     service = new GridListService(
       bus,
-      componentFactory,
+      paneSessionManager,
       getTerminalSessionRegistry(),
       getDestroyRef(),
     );
@@ -53,7 +53,7 @@ describe("GridListService", () => {
 
       bus.publish({
         type: "TabAdded",
-        payload: { tabId, workingDir, isActive: true },
+        payload: { tabId, pane: { workingDir }, isActive: true },
       } as TabAddedEvent);
 
       let grids: Grid[] = [];
@@ -65,6 +65,25 @@ describe("GridListService", () => {
       let activeTabId: string | undefined;
       service.activeTabId$.subscribe((id) => (activeTabId = id));
       expect(activeTabId).toBe(tabId);
+    });
+
+    it("tells the sessions that a tab opened to show a shell here takes it over", () => {
+      bus.publish({
+        type: "TabAdded",
+        payload: { tabId: "tab-1", isActive: true, pane: { terminalId: "t1", host: "office" } },
+      } as TabAddedEvent);
+      expect(paneSessionManager.takeOverWhenOpened).not.toHaveBeenCalled();
+
+      bus.publish({
+        type: "TabAdded",
+        payload: {
+          tabId: "tab-2",
+          isActive: true,
+          pane: { terminalId: "t2", host: "office" },
+          takeOver: true,
+        },
+      } as TabAddedEvent);
+      expect(paneSessionManager.takeOverWhenOpened).toHaveBeenCalledWith("t2");
     });
 
     it("should handle TabRemoved event", () => {
@@ -172,6 +191,22 @@ describe("GridListService", () => {
       }
     });
 
+    it("says the way to a pane, split by split", () => {
+      expect(service.findSplitsByTerminalId(initialTerminalId)).toEqual([]);
+      vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-2");
+      service.split(initialTerminalId, "vertical", "r");
+      vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-3");
+      service.split("term-2", "horizontal", "l");
+
+      const half = (direction: string, second: boolean) => ({ direction, ratio: 0.5, second });
+      expect(service.findSplitsByTerminalId(initialTerminalId)).toEqual([half("vertical", false)]);
+      expect(service.findSplitsByTerminalId("term-3")).toEqual([
+        half("vertical", true),
+        half("horizontal", false),
+      ]);
+      expect(service.findSplitsByTerminalId("nobody")).toEqual([]);
+    });
+
     it("should split pane right", () => {
       vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-2");
       const publishSpy = vi.spyOn(bus, "publish");
@@ -200,7 +235,7 @@ describe("GridListService", () => {
       // Split first so we have something to remove that isn't root
       service.split(initialTerminalId, "vertical", "r");
 
-      const destroySpy = vi.spyOn(componentFactory, "destroy");
+      const destroySpy = vi.spyOn(paneSessionManager, "destroy");
 
       service.removePane("term-2");
 
@@ -228,9 +263,9 @@ describe("GridListService", () => {
     it("removes only the exited pane when the session exits and others remain", () => {
       vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-2");
       service.split(initialTerminalId, "vertical", "r");
-      const destroySpy = vi.spyOn(componentFactory, "destroy");
+      const destroySpy = vi.spyOn(paneSessionManager, "destroy");
 
-      emitSessionFact("term-2", { type: "exited", exitCode: 0 });
+      emitSessionFact("term-2", { type: "exited", exit: { kind: "exited", code: 0 } });
 
       let grids: Grid[] = [];
       service.grids$.subscribe((g) => (grids = g));
@@ -242,11 +277,25 @@ describe("GridListService", () => {
     it("removes the tab when the last pane's session exits", () => {
       const publishSpy = vi.spyOn(bus, "publish");
 
-      emitSessionFact(initialTerminalId, { type: "exited", exitCode: 0 });
+      emitSessionFact(initialTerminalId, { type: "exited", exit: { kind: "exited", code: 0 } });
 
       expect(publishSpy).toHaveBeenCalledWith(
         expect.objectContaining({ type: "RemoveTab", payload: tabId }),
       );
+    });
+
+    it("keeps the pane when its shell ended without the user, and when the user hung up removes it", () => {
+      vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-2");
+      service.split(initialTerminalId, "vertical", "r");
+      const destroySpy = vi.spyOn(paneSessionManager, "destroy");
+
+      for (const kind of ["connectionLost", "killedByAnotherClient", "ptyFailed"] as const) {
+        emitSessionFact("term-2", { type: "exited", exit: { kind } });
+      }
+      expect(destroySpy).not.toHaveBeenCalled();
+
+      emitSessionFact("term-2", { type: "exited", exit: { kind: "hungUp" } });
+      expect(destroySpy).toHaveBeenCalledWith("term-2");
     });
 
     it("should split pane down", () => {
@@ -491,7 +540,7 @@ describe("GridListService", () => {
       const tabId = "tab-1";
       bus.publish({
         type: "TabAdded",
-        payload: { tabId, workingDir: "/home", isActive: true },
+        payload: { tabId, pane: { workingDir: "/home" }, isActive: true },
       } as TabAddedEvent);
 
       const configs = service.getGridConfigs();

@@ -7,6 +7,7 @@ import { groupByWorkspace } from "@cogno/shared/domain";
 import {
   CopyEditDeleteComponent,
   IconComponent,
+  MachineBadgeComponent,
   SpinnerComponent,
   StatusIndicator,
   StatusIndicatorComponent,
@@ -60,6 +61,7 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
     TileComponent,
     TabChipComponent,
     WorkspaceGroupComponent,
+    MachineBadgeComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -148,6 +150,9 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
                       [color]="agent.placement?.tabColor"
                       [tooltip]="agent.cwd ?? ''"
                     ></app-tab-chip>
+                    @if (agent.placement?.machine; as machine) {
+                      <app-machine-badge [name]="machine"></app-machine-badge>
+                    }
                   } @else {
                     <span class="agent-folder" [appTooltip]="unplacedTooltip(agent)">
                       <app-icon name="mdiFolderOutline"></app-icon>

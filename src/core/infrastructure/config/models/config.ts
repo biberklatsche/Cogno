@@ -11,26 +11,13 @@ import { MenuSchema } from "./menu-config";
 import { NotificationConfigSchema } from "./notification-config";
 import { PaddingSchema } from "./padding-config";
 import { PromptConfigSchema } from "./prompt-config";
+import { RemoteConfigSchema } from "./remote-config";
 import { ScrollbarSchema } from "./scrollbar-config";
 import { SelectionSchema } from "./selection-config";
 import { ShellConfigSchema, ShellType } from "./shell-config";
 import { TerminalConfigSchema } from "./terminal-config";
 
 export { Color, ShellType };
-
-const HttpServerSchema = z.strictObject({
-  enabled: z
-    .boolean()
-    .optional()
-    .describe(
-      "Let the `cogno` command and the coding-agent hooks reach this app through a local server.",
-    ),
-  port: z.number().int().min(1).max(65535).optional().describe("Port the local server listens on."),
-  auto_next_port: z
-    .boolean()
-    .optional()
-    .describe("If the port is taken, try the next free one instead of failing."),
-});
 
 /**
  * The top-level keys in the order the settings panel and the reference show
@@ -62,9 +49,7 @@ export const baseConfigSchemaShape = {
   terminal: TerminalConfigSchema.optional().describe("Terminal rendering and behaviour."),
   autocomplete: AutocompleteConfigSchema.optional().describe("Command autocomplete behaviour."),
   notification: NotificationConfigSchema.optional().describe("Which events notify you, and how."),
-  http_server: HttpServerSchema.meta({ title: "HTTP server" })
-    .optional()
-    .describe("Local HTTP server used by the CLI."),
+  remote: RemoteConfigSchema.optional().describe("How paired machines reach each other."),
 } satisfies z.ZodRawShape;
 
 const ConfigSchema = z

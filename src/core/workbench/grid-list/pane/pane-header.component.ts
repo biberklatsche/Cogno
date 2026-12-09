@@ -6,14 +6,21 @@ import { BusyIndicatorComponent } from "@cogno/core/workbench/busy-indicator/bus
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
 import { DragPreviewService } from "@cogno/core/workbench/drag-preview/drag-preview.service";
 import { trackPointerDrag } from "@cogno/core/workbench/drag-preview/pointer-drag";
-import { IconComponent, TooltipDirective } from "@cogno/shared/ui";
+import { MachineNames } from "@cogno/core/workbench/hosts/machine-names.service";
+import { IconComponent, MachineBadgeComponent, TooltipDirective } from "@cogno/shared/ui";
 import { switchMap } from "rxjs";
 import { GridListService } from "../+state/grid-list.service";
 
 @Component({
   selector: "app-pane-header",
   standalone: true,
-  imports: [IconComponent, BusyIndicatorComponent, TooltipDirective, ActionKeybindingPipe],
+  imports: [
+    IconComponent,
+    MachineBadgeComponent,
+    BusyIndicatorComponent,
+    TooltipDirective,
+    ActionKeybindingPipe,
+  ],
   template: `
     @if (shouldShow()) {
       <div class="pane-header" (mousedown)="startPaneSwapDrag($event)">
@@ -23,6 +30,9 @@ import { GridListService } from "../+state/grid-list.service";
           </span>
         }
         <span class="title">{{ title() }}</span>
+        @if (machine(); as machine) {
+          <app-machine-badge [name]="machine"></app-machine-badge>
+        }
         <div class="buttons">
           <button class="button icon-button" type="button" [class.maximized]="isMaximized()"
                   (mousedown)="$event.stopPropagation()" (click)="$event.stopPropagation(); toggleMaximize()"
@@ -65,6 +75,11 @@ import { GridListService } from "../+state/grid-list.service";
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
+    }
+
+    app-machine-badge {
+      max-width: 40%;
+      margin-left: 8px;
     }
 
     .busy-indicator {
@@ -128,12 +143,16 @@ export class PaneHeaderComponent implements OnDestroy {
     ),
     { initialValue: [] },
   );
+  readonly machine = toSignal(
+    toObservable(this.terminalId).pipe(switchMap((id) => this.machineNames.forTerminal$(id))),
+  );
   readonly hasBusyRegistrations = computed(() => this.busyRegistrations().length > 0);
 
   constructor(
     private gridListService: GridListService,
     private dragPreviewService: DragPreviewService,
     private readonly busyIndicatorService: BusyIndicatorService,
+    private readonly machineNames: MachineNames,
     @Inject(DOCUMENT) private readonly document: Document,
   ) {}
 

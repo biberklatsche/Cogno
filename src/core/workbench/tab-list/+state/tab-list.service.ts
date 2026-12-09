@@ -12,7 +12,13 @@ import {
   RemoveTabAction,
   SelectTabAction,
 } from "@cogno/core/workbench/bus/tab-list/actions";
-import { StackId, TabConfig, TabId, TabStackConfig } from "@cogno/core/workbench/grid-layout";
+import {
+  PaneConfig,
+  StackId,
+  TabConfig,
+  TabId,
+  TabStackConfig,
+} from "@cogno/core/workbench/grid-layout";
 import { IdCreator } from "@cogno/core/workbench/id-creator";
 import { defaultWorkspaceIdContract } from "@cogno/core/workbench/workspace/workspace-entry";
 import { ColorName } from "@cogno/shared/support";
@@ -91,7 +97,7 @@ export class TabListService {
       .pipe(takeUntilDestroyed(destroyRef))
       .subscribe((event: CreateTabAction) => {
         if (!event.payload?.tabId) return;
-        const shellName = event.payload.shellName;
+        const shellName = event.payload.pane?.shellName;
         this.addTab(
           {
             id: event.payload.tabId,
@@ -99,7 +105,7 @@ export class TabListService {
             activeShellType: configService.getShellProfileOrDefault(shellName).shell_type,
             isActive: event.payload.isActive ?? true,
           },
-          { shellName, workingDir: event.payload.workingDir },
+          { pane: event.payload.pane, takeOver: event.payload.takeOver },
         );
       });
     this.bus
@@ -198,7 +204,7 @@ export class TabListService {
   }
 
   /** Adds a copy of `tab` as the last slot of the shown workspace; the caller keeps its own object. */
-  addTab(tab: Tab, paneConfig?: { shellName?: string; workingDir?: string }) {
+  addTab(tab: Tab, { pane, takeOver }: { pane?: PaneConfig; takeOver?: boolean } = {}) {
     const workspaceIdentifier = this.getRequiredActiveWorkspaceIdentifier();
     const slots = this.activeSlots();
     if (this.activeTabs().some((s) => s.id === tab?.id)) return;
@@ -211,8 +217,8 @@ export class TabListService {
       payload: {
         tabId: tab.id,
         isActive: tab.isActive,
-        shellName: paneConfig?.shellName,
-        workingDir: paneConfig?.workingDir,
+        pane,
+        takeOver,
       },
     });
   }
@@ -544,7 +550,7 @@ export class TabListService {
         activeShellType: this.configService.getShellProfileOrDefault(shellName).shell_type,
         isActive: true,
       },
-      { shellName },
+      { pane: { shellName } },
     );
   }
 

@@ -161,6 +161,7 @@ describe("TabListComponent drag interaction", () => {
           { openAtElement: vi.fn() } as unknown as ContextMenuOverlayService,
           dragPreview as unknown as DragPreviewService,
           { forTab$: vi.fn() } as unknown as BusyIndicatorService,
+          { forTab$: vi.fn() } as never,
         ),
     );
   });

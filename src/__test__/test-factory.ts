@@ -7,7 +7,7 @@ import { MachineState } from "@cogno/core/terminal/machine-state";
 import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
-import type { SessionHostFactory } from "@cogno/core/workbench/grid-list/+state/session-host-factory";
+import type { PaneSessionManager } from "@cogno/core/workbench/grid-list/+state/pane-session-manager";
 import { TabListService } from "@cogno/core/workbench/tab-list/+state/tab-list.service";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
 import type { TerminalBusyStateService } from "@cogno/core/workbench/terminal/terminal-busy-state.service";
@@ -16,7 +16,7 @@ import { WorkspaceHostApplicationService } from "@cogno/core/workbench/workspace
 import { AppWindow } from "@cogno/platform/window";
 import { WindowCore } from "@cogno/platform/window-core";
 import { TerminalId } from "@cogno/shared/domain";
-import { Subject } from "rxjs";
+import { NEVER, Subject } from "rxjs";
 import { vi } from "vitest";
 import { getDestroyRef } from "./destroy-ref";
 import { ConfigServiceMock } from "./mocks/config-service.mock";
@@ -29,7 +29,7 @@ let gridListService: GridListService | undefined;
 let terminalSessionRegistry: TerminalSessionRegistry | undefined;
 const sessionFactSubjects = new Map<TerminalId, Subject<SessionFact>>();
 let tabListService: TabListService | undefined;
-let terminalComponentFactory: SessionHostFactory | undefined;
+let paneSessionManager: PaneSessionManager | undefined;
 let windowService: WindowService | undefined;
 let selectionHandler: SelectionHandler | undefined;
 let machineState: MachineState | undefined;
@@ -60,7 +60,7 @@ export function getGridListService(): GridListService {
   if (!gridListService) {
     gridListService = new GridListService(
       getAppBus(),
-      getSessionHostFactory(),
+      getPaneSessionManager(),
       getTerminalSessionRegistry(),
       getDestroyRef(),
     );
@@ -91,6 +91,7 @@ export function emitSessionFact(terminalId: TerminalId, fact: SessionFact): void
       {} as ShellProfile,
       {
         facts$: subject.asObservable(),
+        runtime$: NEVER,
       } as unknown as SessionHost,
     );
   }
@@ -110,15 +111,16 @@ export function getTabListService(): TabListService {
   return tabListService;
 }
 
-export function getSessionHostFactory(): SessionHostFactory {
-  if (!terminalComponentFactory) {
-    terminalComponentFactory = {
+export function getPaneSessionManager(): PaneSessionManager {
+  if (!paneSessionManager) {
+    paneSessionManager = {
       destroy: vi.fn(),
       ensureSession: vi.fn(),
+      takeOverWhenOpened: vi.fn(),
       attach: vi.fn(),
-    } as unknown as SessionHostFactory;
+    } as unknown as PaneSessionManager;
   }
-  return terminalComponentFactory;
+  return paneSessionManager;
 }
 
 export function getWindowService(
@@ -170,7 +172,7 @@ export function clear() {
   terminalSessionRegistry = undefined;
   sessionFactSubjects.clear();
   tabListService = undefined;
-  terminalComponentFactory = undefined;
+  paneSessionManager = undefined;
   windowService = undefined;
   selectionHandler = undefined;
   machineState = undefined;

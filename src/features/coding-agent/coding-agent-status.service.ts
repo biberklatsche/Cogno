@@ -1,4 +1,5 @@
 import { computed, DestroyRef, Injectable, Signal, signal } from "@angular/core";
+import { HookSharingPort } from "@cogno/core/api/hook-sharing-port";
 import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
 import { TerminalAnimationPort } from "@cogno/core/api/terminal-animation-port";
 import { TerminalMonitorPort } from "@cogno/core/api/terminal-monitor-port";
@@ -63,8 +64,9 @@ const UNBOUND_POLL_MS = 3000;
 
 /**
  * A session no terminal of Cogno's runs (an agent in another program's
- * terminal reaches Cogno over the endpoint file too) is ignored. The id is
- * kept this long: a resumed session may come back in a Cogno terminal.
+ * terminal reaches Cogno through the host too, naming no terminal) is
+ * ignored. The id is kept this long: a resumed session may come back in a
+ * Cogno terminal.
  */
 const FOREIGN_SESSION_TTL_MS = 60_000;
 
@@ -75,6 +77,8 @@ const ANONYMOUS_SUBAGENT_PREFIX = "anonymous-";
 type SessionState = {
   agent: ActiveAgent;
   provider: ICodingAgentProvider;
+  /** The paired machine it runs on; none for this one. */
+  readonly host?: string;
   /** Unix milliseconds of the first event. */
   firstSeenAt: number;
   /**
@@ -85,6 +89,14 @@ type SessionState = {
   shown: boolean;
   /** When the newest status event applied was sent; older ones are stale. */
   lastSentAt: number;
+  /** When the newest event of any kind was sent. */
+  newestSentAt: number;
+  /**
+   * The newest status event was played back, not lived: what it changes is
+   * shown, but nobody is notified of it (`AgentSessionEvent.replayed`) - as
+   * of what another window notifies of (`AgentSessionEvent.silent`).
+   */
+  quiet: boolean;
   subagentIds: Set<string>;
   /** The main agent reported "ready" while subagents were still running. */
   readyDeferred: boolean;
@@ -144,6 +156,7 @@ export class CodingAgentStatusService {
     private readonly processes: TerminalProcessesPort,
     destroyRef: DestroyRef,
     private readonly notificationCenterPort: NotificationCenterPort,
+    private readonly hookSharing: HookSharingPort,
   ) {
     destroyRef.onDestroy(() => this.stop());
   }
@@ -192,8 +205,23 @@ export class CodingAgentStatusService {
           filter(({ isBusy }) => !isBusy),
           map(({ terminalId }) => terminalId),
         ),
+        this.monitor.programGone$,
         this.monitor.terminated$,
       ).subscribe((terminalId) => this.forgetTerminal(terminalId)),
+    );
+
+    // A machine that shares its agents no more says nothing of them - but of
+    // a terminal with a pane here, which it shows.
+    running.add(
+      this.hookSharing.notSharing$.subscribe((machines) => {
+        const hosts = new Set(machines);
+        for (const [key, { host, agent }] of this.states) {
+          if (host === undefined || !hosts.has(host)) continue;
+          if (agent.terminalId === undefined || !this.monitor.hasPane(agent.terminalId)) {
+            this.forget(key);
+          }
+        }
+      }),
     );
   }
 
@@ -212,12 +240,8 @@ export class CodingAgentStatusService {
   }
 
   private onSessionEvent(provider: ICodingAgentProvider, event: AgentSessionEvent): void {
-    const key = this.keyOf(provider, event.sessionId);
-    const foreignUntil = this.foreign.get(key);
-    if (foreignUntil !== undefined) {
-      if (foreignUntil > Date.now()) return;
-      this.foreign.delete(key);
-    }
+    const key = this.keyOf(provider, event);
+    if (this.isForeign(key)) return;
     // A terminal from the hook's environment counts only when this window has
     // it: a daemon's environment may name a terminal of an earlier launch.
     const terminalId =
@@ -227,10 +251,40 @@ export class CodingAgentStatusService {
     // An agent that always names its terminal runs outside Cogno's when it names none.
     if (!terminalId && provider.processNames.length === 0) return;
 
+    if (!this.takeNews(this.states.get(key), event)) return;
+
     const hook = event.event;
     if (hook.kind === "subagent") this.onSubagentEvent(key, provider, event, terminalId, hook);
     else if (hook.kind === "model") this.onModelSwitch(key, hook.model);
     else this.onAgentStatus(key, provider, event, terminalId, hook);
+  }
+
+  /**
+   * Notes when the status was sent, unless a later one came already: hooks run
+   * as parallel processes, and one overtaken is stale. Whether it is not.
+   */
+  private takeInOrder(state: SessionState, sentAt: number): boolean {
+    if (sentAt <= 0) return true;
+    if (sentAt < state.lastSentAt) return false;
+    state.lastSentAt = sentAt;
+    return true;
+  }
+
+  /** Whether the session turned out to run in another program's terminal, not long ago. */
+  private isForeign(key: string): boolean {
+    const until = this.foreign.get(key);
+    if (until === undefined) return false;
+    if (until > Date.now()) return true;
+    this.foreign.delete(key);
+    return false;
+  }
+
+  /** What is played back says nothing new to who lived it, or had it played back before. */
+  private takeNews(state: SessionState | undefined, event: AgentSessionEvent): boolean {
+    if (!state) return true;
+    if (event.replayed && event.sentAt > 0 && event.sentAt <= state.newestSentAt) return false;
+    state.newestSentAt = Math.max(state.newestSentAt, event.sentAt);
+    return true;
   }
 
   /** A model switch changes only the model; a session never seen stays unknown. */
@@ -288,8 +342,8 @@ export class CodingAgentStatusService {
     const existing = this.states.get(key);
     const shownBefore = existing?.agent.status;
     const state = existing ?? this.createState(key, provider, event, terminalId, hook.status);
-    if (event.sentAt > 0 && event.sentAt < state.lastSentAt) return;
-    if (event.sentAt > 0) state.lastSentAt = event.sentAt;
+    if (!this.takeInOrder(state, event.sentAt)) return;
+    state.quiet = event.replayed === true || event.silent === true;
 
     const subagentsRunning = this.countSubagents(state, hook);
 
@@ -314,9 +368,7 @@ export class CodingAgentStatusService {
     this.registerAnimation(state);
     this.publish();
 
-    if (state.shown && shownBefore !== undefined && shownBefore !== shown.status) {
-      this.notifyStatusChanged(provider.name, shown.status);
-    }
+    if (existing && shownBefore !== shown.status) this.notifyUnlessQuiet(state, shown.status);
   }
 
   /** Brings the subagent count up to what a status hook says; whether any still runs. */
@@ -350,7 +402,7 @@ export class CodingAgentStatusService {
     state.agent = { ...state.agent, status: "ready", statusSince: Date.now() };
     this.registerAnimation(state);
     this.publish();
-    if (state.shown) this.notifyStatusChanged(state.provider.name, "ready");
+    this.notifyUnlessQuiet(state, "ready");
   }
 
   /**
@@ -400,9 +452,12 @@ export class CodingAgentStatusService {
         subagentCount: 0,
       },
       provider,
+      host: event.host,
       firstSeenAt: Date.now(),
       shown: terminalId !== undefined,
       lastSentAt: 0,
+      newestSentAt: event.sentAt,
+      quiet: false,
       subagentIds: new Set(),
       readyDeferred: false,
     };
@@ -467,7 +522,8 @@ export class CodingAgentStatusService {
     for (const [key, state] of this.states) {
       if (state.agent.terminalId !== undefined) continue;
       const session = { cwd: state.agent.cwd, firstSeenAt: state.firstSeenAt };
-      const binding = bindSession(processes, session, state.provider.processNames, taken);
+      const onItsMachine = processes.filter(({ host }) => host === state.host);
+      const binding = bindSession(onItsMachine, session, state.provider.processNames, taken);
       if (binding.kind === "bound") {
         this.bindTo(state, binding.terminalId);
         taken.add(binding.terminalId);
@@ -519,8 +575,9 @@ export class CodingAgentStatusService {
     this.publish();
   }
 
-  private keyOf(provider: ICodingAgentProvider, sessionId: string): string {
-    return `${provider.id}:${sessionId}`;
+  /** No machine speaks for a session of another. */
+  private keyOf(provider: ICodingAgentProvider, { host, sessionId }: AgentSessionEvent): string {
+    return `${host ?? ""}:${provider.id}:${sessionId}`;
   }
 
   private placementOf(terminalId: string | undefined): TerminalPlacement | undefined {
@@ -567,11 +624,16 @@ export class CodingAgentStatusService {
     );
   }
 
-  private notifyStatusChanged(providerName: string, status: AgentStatus): void {
+  private notifyUnlessQuiet(state: SessionState, status: AgentStatus): void {
+    if (state.shown && !state.quiet) this.notifyStatusChanged(state, status);
+  }
+
+  private notifyStatusChanged({ provider, agent }: SessionState, status: AgentStatus): void {
+    const machine = agent.placement?.machine;
     this.notificationCenterPort.dispatch({
       event: { source: CODING_AGENT_NOTIFICATION_SOURCE_ID, id: status },
       header: STATUS_NOTIFICATION_HEADERS[status],
-      body: providerName || undefined,
+      body: machine ? `${provider.name} on ${machine}` : provider.name || undefined,
       type: this.getNotificationType(status),
       timestamp: new Date(),
     });

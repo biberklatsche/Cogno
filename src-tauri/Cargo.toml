@@ -15,10 +15,15 @@ license = "MPL-2.0"
 name = "cogno_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[workspace]
+members = [".", "crates/cogno-host"]
+default-members = [".", "crates/cogno-host"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+cogno-host = { path = "crates/cogno-host" }
 tauri = { version = "2", features = ["protocol-asset"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -32,22 +37,28 @@ tauri-plugin-log = "2.7.0"
 tauri-plugin-os = "2.3.1"
 tauri-plugin-window-state = "2.4.0"
 tauri-plugin-updater = "2.13.2"
-portable-pty = "0.8"
-which = "5"
 hex = "0.4"
 ring = "0.16.20"
 dirs = "6.0.0"
 tauri-plugin-notification = "2"
 uuid = { version = "1.11", features = ["v4"] }
-sysinfo = "0.33"
 base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "blocking", "json"] }
 # `bundled` compiles SQLite into the binary so every platform runs the same
 # version, with FTS5 included (needed for the trigram command search index).
 rusqlite = { version = "0.40", features = ["bundled"] }
 log = "0.4"
-axum = "0.7"
 tokio = { version = "1", features = ["net", "sync", "time", "io-util", "macros", "rt"] }
+# Pairing with another machine (ARCHITECTURE.md 2.7.3). Without metrics and
+# port mapping: neither is used, both add size.
+iroh = { version = "1.4.1", default-features = false, features = ["tls-ring", "fast-apple-datapath"] }
+# Finds the machines in the local network: paired ones to connect to, and
+# the ones to pair with.
+iroh-mdns-address-lookup = "0.6.1"
+# The stream of what the local network finds.
+n0-future = "0.3"
+# iroh's async streams for the blocking host protocol.
+tokio-util = { version = "0.7", features = ["io-util"] }
 
 # The system keychain for sign-ins (sign_ins/store.rs), one backend per
 # platform. Linux talks to the Secret Service over zbus, so no libdbus is
@@ -60,7 +71,7 @@ keyring = { version = "3.6", features = ["async-secret-service", "async-io", "cr
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", features = ["windows-native"] }
-winapi = { version = "0.3", features = ["winuser", "jobapi2", "handleapi", "processthreadsapi", "winnt", "minwindef", "winreg", "winerror"] }
+winapi = { version = "0.3", features = ["winuser"] }
 tauri-winrt-notification = "0.7"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
@@ -68,6 +79,11 @@ notify-rust = "4"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+sysinfo = "0.33"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+iroh = { version = "1.4.1", default-features = false, features = ["tls-ring", "test-utils"] }
 
 [profile.release]
 lto = true

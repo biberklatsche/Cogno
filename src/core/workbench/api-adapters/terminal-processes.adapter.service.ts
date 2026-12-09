@@ -8,6 +8,7 @@ export class TerminalProcessesAdapterService extends TerminalProcessesPort {
     const processes = await TauriPty.listTerminalProcesses();
     return processes.map((process) => ({
       terminalId: process.terminalId,
+      ...(process.host ? { host: process.host } : {}),
       name: process.name,
       ...(process.currentWorkingDirectory ? { cwd: process.currentWorkingDirectory } : {}),
       startedAt: process.startedAt,

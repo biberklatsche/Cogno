@@ -1,17 +1,27 @@
 import { TerminalIpcPort } from "@cogno/core/api/terminal-ipc-port";
+import type { TerminalIpcMessage } from "@cogno/shared/domain";
 import { filter, map, Observable } from "rxjs";
 import { AgentStatus } from "../../agent-status";
 import { AgentHookEvent, AgentSessionEvent } from "../../ports";
 import { CODING_AGENT_HOOK_COMMAND } from "./hook-command";
 
-/** One hook as the script posted it, before the adapter reads the payload. */
+/** One hook as it arrived, before the adapter reads the payload. */
 export type HookMessage = {
   readonly hookEvent: string;
   /** The terminal from the hook's environment, when it had one. */
   readonly terminalId?: string;
   readonly sentAt: number;
+  /** Played back by the host when this Cogno began to show the terminal. */
+  readonly replayed?: boolean;
+  /** The paired machine the agent runs on; none for this one. */
+  readonly host?: string;
+  /** Another window notifies of it. */
+  readonly silent?: boolean;
   readonly payload: unknown;
 };
+
+/** The fourth argument of a hook message that the host played back. */
+const REPLAYED = "replayed";
 
 /** What the adapter reads from a payload about the session it belongs to. */
 export type HookSession = {
@@ -37,7 +47,10 @@ export type HookReading = {
   readonly sessionOf: (payload: unknown) => HookSession;
 };
 
-/** One adapter's hooks, as they arrive over Cogno's HTTP server, read as session events. */
+/**
+ * One adapter's hooks, read as session events. They arrive from the host of
+ * the machine the agent runs on, as `[provider, sentAt, event, replayed?]`.
+ */
 export function hookSessionEvents$(
   ipc: TerminalIpcPort,
   providerId: string,
@@ -45,19 +58,28 @@ export function hookSessionEvents$(
 ): Observable<AgentSessionEvent> {
   return ipc.messages$.pipe(
     filter((m) => m.command === CODING_AGENT_HOOK_COMMAND && m.args?.[0] === providerId),
-    map((m) =>
-      toSessionEvent(
-        {
-          hookEvent: m.args?.[2] ?? "",
-          ...(m.terminalId ? { terminalId: m.terminalId } : {}),
-          sentAt: Number(m.args?.[1] ?? 0) || 0,
-          payload: m.payload,
-        },
-        reading,
-      ),
-    ),
+    map((m) => toSessionEvent(hookMessageOf(m), reading)),
     filter((event): event is AgentSessionEvent => event !== undefined),
   );
+}
+
+function hookMessageOf({
+  args,
+  terminalId,
+  payload,
+  host,
+  notify,
+}: TerminalIpcMessage): HookMessage {
+  const [, sentAt, hookEvent = "", replayed] = args ?? [];
+  return {
+    hookEvent,
+    sentAt: Number(sentAt) || 0,
+    payload,
+    ...(terminalId ? { terminalId } : {}),
+    ...(replayed === REPLAYED ? { replayed: true } : {}),
+    ...(host ? { host } : {}),
+    ...(notify === false ? { silent: true } : {}),
+  };
 }
 
 export function toSessionEvent(
@@ -79,6 +101,9 @@ export function toSessionEvent(
     ...(message.terminalId ? { terminalId: message.terminalId } : {}),
     ...(session.cwd ? { cwd: session.cwd } : {}),
     sentAt: message.sentAt,
+    ...(message.replayed ? { replayed: true } : {}),
+    ...(message.host ? { host: message.host } : {}),
+    ...(message.silent ? { silent: true } : {}),
     event,
   };
 }

@@ -6,16 +6,23 @@ import {
   TabRemovedEvent,
   TabSelectedEvent,
 } from "@cogno/core/workbench/bus/tab-list/events";
-import { GridConfig, PaneConfig, TabId } from "@cogno/core/workbench/grid-layout";
+import {
+  asNewLocalPane,
+  GridConfig,
+  PaneConfig,
+  TabId,
+  terminalIdsOf,
+} from "@cogno/core/workbench/grid-layout";
 import { PaneLayoutLookup } from "@cogno/core/workbench/grid-list/+state/pane-layout-lookup";
-import { SessionHostFactory } from "@cogno/core/workbench/grid-list/+state/session-host-factory";
+import { PaneSessionManager } from "@cogno/core/workbench/grid-list/+state/pane-session-manager";
+import { closesPane } from "@cogno/core/workbench/grid-list/+state/shell-end";
 import { BinaryNode, BinaryTree } from "@cogno/core/workbench/grid-list/binary-tree";
 import { IdCreator } from "@cogno/core/workbench/id-creator";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
 import { defaultWorkspaceIdContract } from "@cogno/core/workbench/workspace/workspace-entry";
 import { TerminalId } from "@cogno/shared/domain";
 import { BehaviorSubject, distinctUntilChanged, map, Observable } from "rxjs";
-import { Grid, GridList, Pane, SplitDirection } from "../+model/model";
+import { Grid, GridList, Pane, PaneSplit, SplitDirection } from "../+model/model";
 
 /** What one workspace owns here. It is activated, moved and removed as one. */
 type WorkspaceGrids = {
@@ -92,9 +99,36 @@ export class GridListService implements PaneLayoutLookup {
     return this.locate(terminalId)?.tabId;
   }
 
+  /** The way from its tab to the terminal's pane, split by split. */
+  findSplitsByTerminalId(terminalId: TerminalId): PaneSplit[] {
+    const located = this.locate(terminalId);
+    if (!located) return [];
+    return located.grid.tree.branchesTo(located.node.key).flatMap(({ data, second }) => {
+      const direction = data?.splitDirection;
+      return direction ? [{ direction, ratio: data.ratio ?? 0.5, second }] : [];
+    });
+  }
+
   /** The shell the terminal's pane was opened with; undefined for the default one. */
   findShellNameByTerminalId(terminalId: TerminalId): string | undefined {
     return this.locate(terminalId)?.node.data?.shellName;
+  }
+
+  /** The terminals of a tab, in the shown workspace. */
+  findTerminalIdsByTabId(tabId: TabId): TerminalId[] {
+    const grid = this.activeState()?.grids[tabId];
+    return grid ? this.leafTerminalIds(grid) : [];
+  }
+
+  /** The machines the shells of a tab run on, in the shown workspace; none for this one. */
+  findHostsByTabId(tabId: TabId): (string | undefined)[] {
+    const grid = this.activeState()?.grids[tabId];
+    return grid ? grid.tree.find((node) => node.isLeaf).map((node) => node.data?.host) : [];
+  }
+
+  /** The machine the terminal's shell runs on; none for this one. */
+  findHostByTerminalId(terminalId: TerminalId): string | undefined {
+    return this.locate(terminalId)?.node.data?.host;
   }
 
   removeWorkspaceRuntime(workspaceIdentifier: string): void {
@@ -118,7 +152,7 @@ export class GridListService implements PaneLayoutLookup {
 
   constructor(
     private bus: AppBus,
-    private componentFactory: SessionHostFactory,
+    private paneSessionManager: PaneSessionManager,
     private readonly sessionRegistry: TerminalSessionRegistry,
     destroyRef: DestroyRef,
   ) {
@@ -150,10 +184,14 @@ export class GridListService implements PaneLayoutLookup {
       .subscribe((event: TabAddedEvent) => {
         const payload = event.payload;
         if (!payload) return;
-        this.restoreGrid({
-          tabId: payload.tabId,
-          pane: { workingDir: payload.workingDir, shellName: payload.shellName },
-        });
+        const { pane = {} } = payload;
+        // Said before the panes exist: their sessions start with them.
+        if (payload.takeOver) {
+          for (const terminalId of terminalIdsOf(pane)) {
+            this.paneSessionManager.takeOverWhenOpened(terminalId);
+          }
+        }
+        this.restoreGrid({ tabId: payload.tabId, pane });
         if (payload.isActive) {
           this.selectGrid(payload.tabId);
         }
@@ -179,9 +217,10 @@ export class GridListService implements PaneLayoutLookup {
             this.applyPaneCwd(terminalId, fact.cwd);
             break;
           case "exited":
-            // The shell ended: drop its pane (and the tab/session with the last
-            // one). No bus hop - the session reports, the workbench acts.
-            this.removePane(terminalId);
+            // The user ended the shell: drop its pane (and the tab/session with
+            // the last one). Any other end leaves the pane, which says what
+            // happened. No bus hop - the session reports, the workbench acts.
+            if (closesPane(fact.exit)) this.removePane(terminalId);
             break;
           case "focusChanged":
             if (fact.focused) this.applyPaneFocus(terminalId);
@@ -223,7 +262,7 @@ export class GridListService implements PaneLayoutLookup {
         this.deferFocusTo(newChild?.data?.terminalId);
       }
     }
-    this.componentFactory.destroy(terminalId);
+    this.paneSessionManager.destroy(terminalId);
     this.storeWorkspaceGridList(workspaceIdentifier, state.grids);
   }
 
@@ -312,7 +351,13 @@ export class GridListService implements PaneLayoutLookup {
     this.setActiveWorkspaceGridList(gridList);
   }
 
-  split(terminalId: TerminalId, splitDirection: SplitDirection, side: "l" | "r") {
+  /** Splits the pane: the new one is `added`, or else one with a new shell of this machine. */
+  split(
+    terminalId: TerminalId,
+    splitDirection: SplitDirection,
+    side: "l" | "r",
+    added?: { readonly terminalId: TerminalId; readonly host: string },
+  ) {
     if (!this.activeTabId) throw new Error("No active tab id found.");
     const gridList = this.getActiveWorkspaceGridList();
     const tree = gridList[this.activeTabId].tree;
@@ -329,7 +374,7 @@ export class GridListService implements PaneLayoutLookup {
       payload: terminalIdToBlur,
     });
 
-    const paneChild: Pane = { terminalId: IdCreator.newTerminalId() };
+    const paneChild: Pane = { ...(added ?? { terminalId: IdCreator.newTerminalId() }) };
     tree.add(node.key, side, paneParent, paneChild);
     this.setActiveWorkspaceGridList(gridList);
     // The new pane gets the keyboard once its view is up; a session never
@@ -365,7 +410,7 @@ export class GridListService implements PaneLayoutLookup {
   private ensureSessions(gridList: GridList): void {
     for (const grid of Object.values(gridList)) {
       for (const node of grid.tree.find((node) => node.isLeaf)) {
-        if (node.data?.terminalId) this.componentFactory.ensureSession(node.data);
+        if (node.data?.terminalId) this.paneSessionManager.ensureSession(node.data);
       }
     }
   }
@@ -438,16 +483,16 @@ export class GridListService implements PaneLayoutLookup {
           `[grid-list] Terminal ${persistedTerminalId} is laid out twice; the second pane gets a new id.`,
         );
       }
-      const terminalId =
-        persistedTerminalId && !takenTerminalIds.has(persistedTerminalId)
-          ? persistedTerminalId
-          : IdCreator.newTerminalId();
+      const keepsItsShell = !!persistedTerminalId && !takenTerminalIds.has(persistedTerminalId);
+      const terminalId = keepsItsShell ? persistedTerminalId : IdCreator.newTerminalId();
+      const leaf = keepsItsShell ? nodeConfig : asNewLocalPane(nodeConfig, terminalId);
       takenTerminalIds.add(terminalId);
       parent.data = {
-        shellName: nodeConfig.shellName,
-        workingDir: nodeConfig.workingDir,
-        title: nodeConfig.title,
+        shellName: leaf.shellName,
+        workingDir: leaf.workingDir,
+        title: leaf.title,
         terminalId,
+        host: leaf.host,
       };
     }
   }
@@ -462,6 +507,7 @@ export class GridListService implements PaneLayoutLookup {
         // Persisted so a restored pane keeps its terminal id and its scrollback
         // snapshot (keyed by it) can be replayed.
         terminalId: node.data?.terminalId,
+        host: node.data?.host,
       };
     }
     // Split node
@@ -491,7 +537,7 @@ export class GridListService implements PaneLayoutLookup {
     const terminalIds = this.leafTerminalIds(grid);
     delete state.grids[tab];
     for (const terminalId of terminalIds) {
-      this.componentFactory.destroy(terminalId);
+      this.paneSessionManager.destroy(terminalId);
     }
     this.storeWorkspaceGridList(workspaceIdentifier, state.grids);
     if (state.activeTabId === tab) {
@@ -753,7 +799,7 @@ export class GridListService implements PaneLayoutLookup {
     if (!gridList) return;
     for (const grid of Object.values(gridList)) {
       for (const terminalId of this.leafTerminalIds(grid)) {
-        this.componentFactory.destroy(terminalId);
+        this.paneSessionManager.destroy(terminalId);
       }
     }
   }

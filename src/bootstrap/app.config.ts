@@ -10,7 +10,11 @@ import {
 import { ActionCatalog, ActionDispatcher } from "@cogno/core/api/action-catalog-port";
 import { ApplicationConfigurationPort } from "@cogno/core/api/application-configuration-port";
 import { CommandRunner } from "@cogno/core/api/command-runner-port";
+import { HookSharingPort } from "@cogno/core/api/hook-sharing-port";
 import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
+import { OpenedHerePort } from "@cogno/core/api/opened-here-port";
+import { PairingPort } from "@cogno/core/api/pairing-port";
+import { RemoteShellsPort } from "@cogno/core/api/remote-shells-port";
 import { SessionApi } from "@cogno/core/api/session-api";
 import { TerminalAnimationPort } from "@cogno/core/api/terminal-animation-port";
 import { TerminalIpcPort } from "@cogno/core/api/terminal-ipc-port";
@@ -19,6 +23,7 @@ import { TerminalNavigator } from "@cogno/core/api/terminal-navigator-port";
 import { TerminalPlacementPort } from "@cogno/core/api/terminal-placement-port";
 import { TerminalProcessesPort } from "@cogno/core/api/terminal-processes-port";
 import { TerminalSearchApi } from "@cogno/core/api/terminal-search-api";
+import { TerminalStatusPort } from "@cogno/core/api/terminal-status-port";
 import { ApplicationConfigurationPortAdapterService } from "@cogno/core/infrastructure/config/application-configuration-port.adapter.service";
 import { ConfigService, RealConfigService } from "@cogno/core/infrastructure/config/config.service";
 import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
@@ -31,7 +36,10 @@ import { FilesystemHostService } from "@cogno/core/session/exec/filesystem-host.
 import { ActionCatalogAdapterService } from "@cogno/core/workbench/actions/action-catalog.adapter.service";
 import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
 import { ConfigActionsHandler } from "@cogno/core/workbench/actions/config-actions.handler";
+import { HookSharingAdapterService } from "@cogno/core/workbench/api-adapters/hook-sharing.adapter.service";
 import { NotificationCenterPortAdapterService } from "@cogno/core/workbench/api-adapters/notification-center-port.adapter.service";
+import { OpenedHereAdapterService } from "@cogno/core/workbench/api-adapters/opened-here.adapter.service";
+import { RemoteShellsAdapterService } from "@cogno/core/workbench/api-adapters/remote-shells.adapter.service";
 import { TerminalAnimationAdapterService } from "@cogno/core/workbench/api-adapters/terminal-animation.adapter.service";
 import { TerminalGatewayService } from "@cogno/core/workbench/api-adapters/terminal-gateway.service";
 import { TerminalIpcAdapterService } from "@cogno/core/workbench/api-adapters/terminal-ipc.adapter.service";
@@ -40,15 +48,19 @@ import { TerminalNavigatorAdapterService } from "@cogno/core/workbench/api-adapt
 import { TerminalPlacementAdapterService } from "@cogno/core/workbench/api-adapters/terminal-placement.adapter.service";
 import { TerminalProcessesAdapterService } from "@cogno/core/workbench/api-adapters/terminal-processes.adapter.service";
 import { TerminalSearchApiService } from "@cogno/core/workbench/api-adapters/terminal-search-api.service";
+import { TerminalStatusAdapterService } from "@cogno/core/workbench/api-adapters/terminal-status.adapter.service";
 import { ConfigBootstrapAdapter } from "@cogno/core/workbench/config-bootstrap/config-bootstrap.adapter";
 import { ErrorReportingRuntimeService } from "@cogno/core/workbench/error/error-reporting-runtime.service";
 import { CliActionService } from "@cogno/core/workbench/external/cli-action.service";
-import { HttpMessageAdapterService } from "@cogno/core/workbench/external/http-message-adapter.service";
+import { CognoMessageAdapterService } from "@cogno/core/workbench/external/cogno-message-adapter.service";
 import { RunnableActionsPublisher } from "@cogno/core/workbench/external/runnable-actions-publisher.service";
 import { FEATURE_DEFINITIONS } from "@cogno/core/workbench/feature-host/feature-definitions.token";
 import { FeatureHost } from "@cogno/core/workbench/feature-host/feature-host";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { PaneLayoutLookup } from "@cogno/core/workbench/grid-list/+state/pane-layout-lookup";
+import { PairingService } from "@cogno/core/workbench/hosts/pairing.service";
+import { ProfileOffer } from "@cogno/core/workbench/hosts/profile-offer.service";
+import { SessionPlacementPublisher } from "@cogno/core/workbench/hosts/session-placement.publisher";
 import { ActionKeybindingPortAdapterService } from "@cogno/core/workbench/keybindings/action-keybinding-port.adapter.service";
 import { KeybindService } from "@cogno/core/workbench/keybindings/keybind.service";
 import { NativeMenuService } from "@cogno/core/workbench/native-menu/native-menu.service";
@@ -89,10 +101,15 @@ export const appConfig: ApplicationConfig = {
     { provide: PaneLayoutLookup, useExisting: GridListService },
     { provide: TerminalMonitorPort, useExisting: TerminalMonitorAdapterService },
     { provide: TerminalAnimationPort, useExisting: TerminalAnimationAdapterService },
+    { provide: TerminalStatusPort, useExisting: TerminalStatusAdapterService },
     { provide: TerminalNavigator, useExisting: TerminalNavigatorAdapterService },
     { provide: TerminalPlacementPort, useExisting: TerminalPlacementAdapterService },
     { provide: TerminalProcessesPort, useExisting: TerminalProcessesAdapterService },
     { provide: TerminalIpcPort, useExisting: TerminalIpcAdapterService },
+    { provide: RemoteShellsPort, useExisting: RemoteShellsAdapterService },
+    { provide: OpenedHerePort, useExisting: OpenedHereAdapterService },
+    { provide: HookSharingPort, useExisting: HookSharingAdapterService },
+    { provide: PairingPort, useExisting: PairingService },
     provideZonelessChangeDetection(),
     provideEnvironmentInitializer(() => {
       void Logger.initialize();
@@ -141,7 +158,7 @@ export const appConfig: ApplicationConfig = {
         eager(WorkspaceHostApplicationService);
         eager(KeybindService);
         eager(CliActionService);
-        eager(HttpMessageAdapterService);
+        eager(CognoMessageAdapterService);
         eager(RunnableActionsPublisher);
         eager(NativeMenuService);
         eager(SettingsPanelService);
@@ -150,6 +167,8 @@ export const appConfig: ApplicationConfig = {
         eager(SideMenuStatePersistenceService);
         eager(TerminalSearchApiService);
         eager(WorkspaceShortcutActionService);
+        eager(SessionPlacementPublisher);
+        eager(ProfileOffer);
 
         // Construct the tab-list so its actions register, then verify every core
         // action has a handler (a catalog action nothing handles is a bug).

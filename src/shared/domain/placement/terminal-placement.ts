@@ -10,6 +10,8 @@ export type TerminalPlacement = {
   readonly tabTitle: string;
   /** Colour name of the tab, absent when the user gave it none. */
   readonly tabColor?: string;
+  /** What the paired machine is called the terminal runs on; none for this one. */
+  readonly machine?: string;
   /** Position of the tab in its workspace's tab order; a stack's members count in its place. */
   readonly tabIndex: number;
 };

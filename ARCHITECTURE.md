@@ -212,7 +212,7 @@ Recorder (Kontext-Spalte der History) nicht mehr. Ein einmal beim Start aus
 dem Profil abgeleiteter Kontext reicht deshalb nicht.
 
 Das Sitzungsmodell führt eine **Kontext-Zeitachse**. Ein Kontext hat
-`{ shellType, backendOs, wslDistro?, remoteHost?, capabilities, since }`; der
+`{ shellType, backendOs, wslDistro?, host?, capabilities, since }`; der
 aktuelle ist der letzte Eintrag. Kontextwechsel erkennt die Session aus
 denselben Quellen wie alles andere: der neue `COGNO:CAPS`-Handshake, wenn die
 innere Shell die Integration geladen hat (der erwünschte Fall), sonst
@@ -231,7 +231,7 @@ die Ausgabe eines SSH-Hosts. Sobald `COGNO:CAPS` und `COGNO:PROMPT`
 Pfadauflösung, Editor-Aktionen und `run` steuern, muss die Session wissen,
 dass die Sequenz von *ihrer* Integration stammt. Dafür erzeugt Rust beim
 Spawn ein zufälliges Sitzungsgeheimnis `COGNO_SESSION_TOKEN` in der
-Umgebung (neben `COGNO_PORT`/`COGNO_TERMINAL_ID`); die Integrationsskripte
+Umgebung (neben `COGNO_TERMINAL_ID` und `COGNO_HOST`); die Integrationsskripte
 senden es in jeder modelländernden Sequenz mit (`COGNO:CAPS;token=…`,
 `COGNO:PROMPT;token=…`). Die Session verwirft Sequenzen ohne passendes
 Token, zählt sie und meldet ab einer Schwelle sichtbar „nicht
@@ -255,38 +255,46 @@ meldet den Fakt `clipboardReadRequested`, die Workbench fragt den Nutzer und
 ruft `answerClipboardRead` auf dem Host. Einfügen durch den Nutzer ist davon
 nicht berührt.
 
-**Der lokale HTTP-Server ist ebenso geschützt.** Über ihn melden
-Coding-Agent-Hooks ihre Ereignisse und löst `cogno action run` Aktionen aus.
-Rust erzeugt je Start ein Geheimnis `COGNO_TOKEN` und gibt es jeder Shell mit
-(neben `COGNO_PORT`); jede Anfrage muss es im Header `X-Cogno-Token` tragen
-und die Loopback-Adresse (`127.0.0.1:<port>`, `localhost:<port>`) als Host
-nennen. So erreicht den Server nur, was in einem Cogno-Terminal gestartet
-wurde — kein anderer lokaler Prozess und keine Webseite, die ihren Namen per
-DNS-Rebinding auf 127.0.0.1 umbiegt.
+**Was Prozesse Cogno sagen, geht über den Host ihres Rechners.** Einen
+HTTP-Server hat die App nicht. Drei Dinge kommen von Prozessen, die nicht die
+App sind: die Hooks eines Coding-Agents (3.2), `cogno action run`, in einem
+Terminal getippt, und was git und ssh fragen (unten). Alle drei sprechen
+mit dem Host ihres Rechners (2.7.1, „Weitergabe"), über dieselbe
+Endpoint-Datei `host.json` und dasselbe Token wie die App; welche Datei, sagt
+`COGNO_HOST`, das der Host jeder Shell mitgibt. Der Host reicht weiter,
+was er nicht selbst beantwortet: an den Cogno, der das Terminal zeigt - auf
+diesem Rechner oder einem anderen -, an den Cogno, dem die Sitzung des
+Terminals gehört, oder an die App, die die Prompts einer Sitzung angemeldet
+hat.
 
-Prozesse außerhalb jedes Cogno-Terminals haben einen eigenen Schlüssel —
-etwa der Hintergrunddienst eines Coding-Agents (3.2). Für sie schreibt der
-Server beim Start eine Endpoint-Datei `~/.cogno/endpoint.json` (Port
-und ein **externes Token**, nur für den Nutzer lesbar) und löscht sie beim
-Beenden. Rust kennt dabei keinen Konsumenten: das externe Token öffnet
-ausschließlich `POST /action`, das eine Nachricht an die Webview reicht;
-`/action/run` (Aktionen auslösen) und `/askpass` bleiben beim Launch- bzw.
-Lauf-Token. Ein lokaler Prozess, der die Datei liest, kann damit nur
-Nachrichten schicken. Heute liest sie allein das Coding-Agents-Feature, das
-Schlimmste ist eine falsche Agent-Karte. **Wer künftig `/action`-Nachrichten
-mit Wirkung verarbeitet, muss davon ausgehen, dass sie von außen kommen
-können.**
+Geschützt ist das wie die App selbst: Die Datei darf nur ihr Eigentümer
+lesen, der Host hört nur auf Loopback und spricht kein HTTP, eine Webseite
+kann ihn also auch per DNS-Rebinding nicht erreichen. Den einzigen Port nach
+außen öffnet die App für gekoppelte Rechner (2.7.3), und dort spricht sie nur
+mit Rechnern ihrer Liste. Wer die Datei lesen
+kann, kann ohnehin alles, was der Nutzer kann. Ein Hook, der kein Terminal
+nennt (der Hintergrunddienst eines Agents, 3.2), geht an jeden Cogno des
+Rechners und, wenn er seine Agenten teilt, an gekoppelte (2.7.1): Das Schlimmste ist eine falsche Agent-Karte. `cogno action run`
+geht nur an den Cogno, der das Terminal zeigt, in dem es getippt wurde; der
+beantwortet es aus den Aktionen, die gerade laufen (`set_runnable_actions`).
+Eine Shell erbt kein `COGNO_*` aus der Umgebung, mit der Cogno gestartet
+wurde: Diese Variablen setzt nur der Host selbst.
 
-**Prozesse ohne Terminal fragen über denselben Server.** Was `run` startet
+**Prozesse ohne Terminal fragen über denselben Weg.** Was `run` startet
 (2.2), hat keine PTY; git und ssh würden Zugangsdaten, Passphrasen und
 Host-Keys dort abfragen und ohne Terminal abbrechen. Sie fragen deshalb
 über einen Helfer, und der Helfer ist das Cogno-Binary selbst unter anderem
-Aufruf: er erreicht das laufende Cogno über den lokalen Server und druckt
-die Antwort. Zwei Helfer gibt es. **Askpass** für das, was `ssh` fragt: der
-Runner setzt `GIT_TERMINAL_PROMPT=0` und zeigt `GIT_ASKPASS`/`SSH_ASKPASS`
-auf das Binary, das den Prompt-Text an `POST /askpass` schickt
-(`commands/askpass.rs`). Und gits **Credential-Helper** für Zugangsdaten
-über HTTPS (`POST /credential`, nächster Absatz).
+Aufruf: er fragt über den Host seines Rechners und druckt die Antwort. Zwei
+Helfer gibt es. **Askpass** für das, was `ssh` fragt: der Runner setzt
+`GIT_TERMINAL_PROMPT=0` und zeigt `GIT_ASKPASS`/`SSH_ASKPASS` auf das
+Binary, das mit dem Prompt-Text und dem Token des Laufs fragt
+(`commands/askpass.rs`, `Question::Prompt`). Solange der Lauf dauert, hat
+die App die Prompts seiner Sitzung beim Host angemeldet (`OwnPrompts`, mit
+Antwort, bevor der Lauf startet; der Wächter `OwnedPrompts` meldet sie auf
+derselben Verbindung wieder ab); der Host gibt sie ihr und keinem anderen
+Cogno. Das tut jeder Lauf, auch einer, der keine Prompts beantwortet: git
+fragt nach einer Anmeldung auch dort. Und gits **Credential-Helper** für
+Zugangsdaten über HTTPS (`Question::Credential`, nächster Absatz).
 
 Beide münden in denselben Kanal zum Fenster
 (`commands/run_questions.rs`): eine **Frage einer Art** mit Nutzlast an das
@@ -314,10 +322,11 @@ endet der Prozess vorher, feuert das `closed`-Signal der Frage und der
 Dialog geht zu. Solange eine Frage offen ist, läuft der Timeout des Befehls
 nicht.
 
-Das Token der Helfer ist eines je Lauf und öffnet nur `/askpass` und
-`/credential` für diese Sitzung — nicht das Launch-Token, denn Hooks und
-Helper, die git startet, erben die Umgebung des Laufs. Für eine WSL-Distro
-übersetzt `WSLENV` die Pfade.
+Das Token der Helfer ist eines je Lauf (`COGNO_RUN_TOKEN`), und die App
+beantwortet einem Helfer nur Fragen mit dem Token seines Laufs: Hooks und
+Helper, die git startet, erben die Umgebung des Laufs und können damit
+höchstens das Fenster dieses Laufs fragen. Für eine WSL-Distro übersetzt
+`WSLENV` die Pfade.
 
 **Anmeldungen: Cogno ist gits Credential-Helper.** GitHub, GitLab und
 Codeberg nehmen über HTTPS kein Kontopasswort an, nur ein Token. Statt es
@@ -328,8 +337,8 @@ Besitzer:
 - **Das Backend besitzt die Anmeldungen** (`src-tauri/src/sign_ins/`). Es
   öffnet den Browser, nimmt den Rücksprung auf einem eigenen Listener an
   `127.0.0.1` mit zufälligem Port entgegen (einer je Anmeldung, mit Timeout
-  und abbrechbar; der lokale HTTP-Server taugt dafür nicht, der Browser
-  kennt dessen Token nicht), tauscht den Code und erneuert Tokens. Es gibt
+  und abbrechbar; es ist der einzige Ort, an dem die App HTTP annimmt),
+  tauscht den Code und erneuert Tokens. Es gibt
   genau diesen einen Ort, weil Refresh-Tokens Einmal-Tokens sind: zwei
   Fenster, die gleichzeitig erneuern, verlören die Anmeldung. Je Origin
   (`https://host[:port]`) läuft alles hintereinander, und das neue Paar ist
@@ -391,25 +400,32 @@ angefasst. Daraus folgen die Regeln:
 2. **Jeder andere Origin läuft über die Helper des Nutzers** (`gh`, `glab`,
    Keychain, Credential Manager), Cogno zuletzt.
 3. **Der Helper ist das Binary selbst** (`cogno git-credential
-   get|store|erase`), wie bei Askpass, und fragt `POST /credential` des
-   lokalen Servers. Ist der Origin angemeldet, antwortet das Backend
-   selbst, ohne Fenster. Sonst entscheidet, wer fragt. Ein Lauf des Runners
-   (Lauf-Token) reicht die Anfrage an den **Lauf, der sie ausgelöst hat**:
-   als Frage der Art `credential` (oben). Das
+   get|store|erase`), wie bei Askpass, und fragt über den Host seines
+   Rechners (`Question::Credential`) den Cogno, der gestartet hat, worin
+   git läuft: aus einem Lauf des Runners die App, die dessen Prompts
+   angemeldet hat (`PromptSession`, mit dem Lauf-Token), aus einem Terminal
+   den Cogno, dem dessen Sitzung gehört (`TerminalOwner`). Das ist immer
+   der Cogno des Rechners, auf dem git läuft, auch wenn ein gekoppelter
+   Rechner das Terminal zeigt: Es gelten die Anmeldungen dieses Rechners,
+   und die App gibt ihr Token keinem anderen Rechner. Was in der Shell läuft,
+   bekommt es aber, und wer sie zeigt, sieht, was sie ausgibt (unten). Ist der Origin angemeldet, antwortet das
+   Backend selbst, ohne Fenster. Sonst entscheidet, wer fragt. Aus einem
+   Lauf des Runners geht die Anfrage an den **Lauf, der sie ausgelöst
+   hat**: als Frage der Art `credential` (oben). Das
    Git-Feature zeigt seinen Dialog: im Browser anmelden, dann antwortet das
    Backend mit dem neuen Token, oder Name und Token tippen, dann reicht das
    Feature beides durch. Lehnt der Nutzer ab, sagt der Helper git `quit`,
    und git fragt nicht weiter. Ein Lauf, der keine Zugangsdaten beantwortet,
    bekommt vom Helper nichts: kein Fenster wird gefragt, und git geht weiter
    zu seinem eigenen Prompt, der über Askpass als `prompt` ankommt.
-   Ein `git push`, das der Nutzer im Terminal tippt (Launch-Token), bekommt
+   Ein `git push`, das der Nutzer im Terminal tippt, bekommt
    nur für angemeldete Origins eine Antwort: sonst fragt git im Terminal,
    wo es hingehört.
 4. **Getipptes merkt sich das Backend eine Stunde im Speicher**, damit ein
    Push nicht für jeden Fetch danach neu fragt. Länger speichern die Helper
    des Nutzers, die git nach einem erfolgreichen Zugriff selbst ruft; Cogno
-   ignoriert `store`, im Helper wie am Endpunkt: `POST /credential`
-   antwortet nur auf `get` und `erase`.
+   ignoriert `store`, im Helper wie in der App: sie antwortet nur auf
+   `get` und `erase`.
 5. **Ein abgelehntes Token meldet git mit `erase`.** Das Backend erneuert
    einmal; gelingt das nicht, ist der Origin abgemeldet, die Datei neu
    geschrieben und die Fenster benachrichtigt (`sign-ins-changed`). Kommt
@@ -426,17 +442,20 @@ angefasst. Daraus folgen die Regeln:
 
 Die Variablen für gits Config-Datei bekommt jeder Prozess, den Cogno
 startet, nicht nur git: eine Anmeldung gilt für die Umgebung, wie
-`COGNO_PORT`, und git wird auch von dem gestartet, was Cogno startet (ein
+`COGNO_HOST`, und git wird auch von dem gestartet, was Cogno startet (ein
 Skript, `npm`, `gh`). Einem Programm, das kein git ist, sagen sie nichts.
+Einer Shell gibt die App sie beim Start mit der Umgebung ihres Profils mit
+(`pty_spawn`); der Host weiß nichts von git.
 
 Wer in einer Cogno-Shell läuft, kann sich über den Helper das Token eines
-angemeldeten Origins geben lassen. Das ist dieselbe Grenze wie beim
-Launch-Token (oben) und wie bei jedem Keychain-Helper, den `git credential
-fill` befragt. `include.path` aus der Umgebung braucht git 2.31; ein älteres
+angemeldeten Origins geben lassen - auch in einer Shell, die ein gekoppelter
+Rechner zeigt oder hier gestartet hat: Wer sie bedient, kann es mit `git
+credential fill` lesen. Mit dem Koppeln bekommt der andere Rechner eine Shell
+dieses Nutzers, und mit ihr alles, was dieser Nutzer hier darf. Das ist dieselbe Grenze wie bei der
+Endpoint-Datei des Hosts (oben) und wie bei jedem Keychain-Helper, den `git
+credential fill` befragt. `include.path` aus der Umgebung braucht git 2.31; ein älteres
 git sieht die Datei nicht und fragt über Askpass, Name und Passwort als
-zwei Prompts, bei jedem Lauf neu: dort merkt sich niemand etwas. Ist der lokale Server aus
-(`http_server.enabled`), gibt es weder Askpass noch Helper, und eine
-Anmeldung wird abgelehnt statt gespeichert. Eine Shell in einer WSL-Distro
+zwei Prompts, bei jedem Lauf neu: dort merkt sich niemand etwas. Eine Shell in einer WSL-Distro
 bekommt die Datei noch nicht mit (der Runner dort schon, über `WSLENV`).
 
 Jeder Kontexteintrag der Zeitachse hat eine **Revision**; `run` und jede
@@ -481,7 +500,7 @@ u. a.: `tab-list/`, `grid-list/`, `terminal/` (Einhängen der Session-Hosts,
 `TerminalSessionRegistry`), `workspace/`, `side-menu/` (Rail, Panel,
 `ui-state`), `window/`, `app-buttons/`, `header/`, `app-menu/`,
 `native-menu/`, `notification/`, `actions/`, `keybindings/`, `external/`
-(CLI/HTTP), `bus/`, `feature-host/` und `api-adapters/`.
+(CLI), `bus/`, `feature-host/` und `api-adapters/`.
 
 `command-log/` hängt in `core/` nur von `infrastructure/` ab (DB-Bridge);
 `session/` und `workbench/` dürfen es importieren.
@@ -536,7 +555,7 @@ umgekehrt.** Die Workbench erzeugt Sessions (Tab öffnen, Split), hängt sie
 ein und aus, schließt sie und liest ihr Modell für Titel, Busy und Badge —
 das geht nicht ohne die Host-Schnittstelle. Die Session dagegen muss ohne
 Workbench sinnvoll sein: im Test, beim Restore in einem unsichtbaren Tab, in
-einem künftigen Headless-Betrieb über CLI/HTTP. Dieselbe Richtung gilt eine
+einem künftigen Headless-Betrieb über die CLI. Dieselbe Richtung gilt eine
 Ebene tiefer: der Session-Host besitzt die Maschine und importiert sie, die
 Maschine weiß nichts von der Session.
 
@@ -787,6 +806,9 @@ allocated -> starting -> running          (PTY läuft, Core parst, Modell lebt)
                      \-> failed
 running   -> exited  -> closed            (Prozess endete; Exit-Code im Zustand)
 running   -> closing -> closed            (expliziter Close durch die Workbench)
+running   -> takenOver                    (ein anderes Cogno zeigt die Shell, 2.7.2)
+allocated -> takenOver                    (die gefundene Shell zeigt schon ein anderes)
+exited    -> starting                     (eine neue Shell nach einem Ende ohne den Nutzer)
 ```
 
 **Achse B — Darstellung** (steuert die Workbench über den Host):
@@ -810,10 +832,10 @@ späteren Anzeigen stimmen; `attach` fittet und resized die PTY, xterm
 reflowt.
 
 `exited` ist ein Fakt der Session, `closing` ein Befehl der Workbench. Bei
-`exited` entscheidet die Workbench: Pane entfernen, war es das letzte Pane
-des Tabs auch den Tab — und danach den Host schließen. Ob ein Pane bei
-Exit-Code ≠ 0 stattdessen mit sichtbarem Ergebnis stehen bleibt, ist eine
-Workbench-Option, keine Session-Entscheidung.
+`exited` entscheidet die Workbench am Grund (`closesPane`): Hat der Nutzer
+die Shell beendet (`exit` in der Shell, Auflegen beim Host), entfernt sie das
+Pane, war es das letzte Pane des Tabs auch den Tab — und schließt danach den
+Host. Jedes andere Ende lässt das Pane mit sichtbarem Zustand stehen (2.7.2).
 
 Ein Startfehler lässt das Pane mit sichtbarem Fehlerzustand, Retry und Close
 bestehen. Reparenting, Tab-Wechsel und Workspace-Wechsel verändern nur die
@@ -1040,8 +1062,8 @@ Stellen halten das:
 Ein Tauri-Fenster ist eine eigene Webview mit eigener Angular-Instanz. Zwei
 Fenster teilen keinen JS-Zustand: jedes hat seine eigene Workbench, eigene
 Session-Hosts, einen eigenen Feature-Host. Geteilt ist nur der Rust-Prozess —
-und der ist fensterunabhängig: alle PTYs in einer Map
-`terminalId → Session` (`pty.rs`), eine Datenbank, ein HTTP-Server.
+und der ist fensterunabhängig: ein Host, der alle PTYs hält (2.7), eine
+Datenbank.
 Nachrichten an die Fenster routet `window_registry.rs` (Entscheidung 2),
 statt sie per `app.emit` an *alle* Fenster zu senden.
 
@@ -1049,14 +1071,18 @@ Entscheidungen:
 
 1. **Identität ist vierteilig:** `{windowId, workspaceId, tabId, sessionId}`.
    `windowId` ist das Tauri-Label. Alles, was ein Ziel adressiert
-   (Notifications, `navigateToTerminal`, CLI/HTTP mit `terminalId`), trägt es.
+   (Notifications, `navigateToTerminal`, CLI mit `terminalId`), trägt es.
 2. **Rust ist der Besitzer alles Prozessglobalen** und die einzige Stelle,
-   die alle Fenster kennt: PTYs, Datenbank, HTTP-Server, CLI-Empfang,
+   die alle Fenster kennt: PTYs, Datenbank, CLI-Empfang,
    Coding-Agent-Hook-Empfang, Config-Watcher, OS-Notification-Klicks,
    Selbst-Update (`updater.rs`: ein Prüf-, Download- und Installationszustand
-   für die ganze App). Welches Fenster zu einem Terminal gehört, weiß
-   allein sein PTY: der Spawn kommt immer aus einem Fenster, und dessen
-   Label trägt die Session in `pty.rs` (keine zweite Tabelle). Rust routet:
+   für die ganze App). Welches Fenster zu einem Terminal gehört, steht
+   an zwei Stellen, weil die App mit dem Host nur über sein Protokoll
+   spricht: Die App führt eine Tabelle Terminal → Fenster und Host
+   (`hosts/routes.rs`), aus der sie Nachrichten zustellt, und die Session im
+   Host trägt das Label als ihr Fenster (2.7), damit er sie beim
+   Verschwinden des Fensters freigibt. Beide entstehen beim Spawn und vergehen mit der
+   Sitzung. Rust routet:
    Nachricht mit `terminalId` → `emit_to` an das Fenster dieses PTY; globale Aktion ohne Ziel → das fokussierte Fenster;
    Config-Änderung und Update-Zustand → Broadcast (die Fälle, in denen
    Broadcast richtig ist: prozessweiter Zustand, den jedes Fenster zeigt).
@@ -1093,11 +1119,11 @@ Entscheidungen:
    Nachrichten für sich.
 3. **Eine Session gehört dem Fenster, dessen Webview ihren xterm-Core
    hält.** Der PTY-Prozess lebt in Rust; nur der Buffer ist im JS-Heap.
-   Rust merkt sich am PTY das Fenster, das ihn gestartet hat: daraus routet
-   es seine Nachrichten (Entscheidung 2), und damit gibt es ihn frei, wenn
-   dieses Fenster verschwindet (Entscheidung 4). Weil das Fenster nur am
-   PTY steht, entscheidet das Aufräumen unter demselben Lock wie der Spawn,
-   welche Sessions dem Fenster gehören. „Pane in anderes Fenster" ist damit kein Umhängen,
+   Der Host merkt sich am PTY das Fenster, das ihn gestartet hat (als
+   Besitzer, je Client), und gibt ihn damit frei, wenn die App meldet, dass
+   dieses Fenster verschwunden ist (Entscheidung 4). Weil der Besitzer am
+   PTY steht, entscheidet das Aufräumen im Host unter demselben Lock wie
+   der Spawn, welche Sessions dem Fenster gehören. „Pane in anderes Fenster" ist damit kein Umhängen,
    sondern ein Restore (2.5): Snapshot im Quellfenster, neuer Core im
    Zielfenster, Übernahme derselben PTY über `terminalId` – dabei zieht
    das gemerkte Fenster des PTY mit um. Die Architektur trägt das; geplant
@@ -1135,6 +1161,744 @@ Entscheidungen:
 
 ---
 
+### 2.7 Hosts und Sitzungen
+
+Der Rust-Teil besteht aus zwei Crates. **`cogno-host`**
+(`src-tauri/crates/cogno-host/`) ist alles, was auf dem Rechner laufen muss,
+auf dem die Shell läuft: PTYs mit Flow-Control, Shell-Start und Umgebung,
+Login-Umgebung, Line-Editor-Kanal, die Prozesse unter einer Shell, die
+installierten Shells. Es importiert kein Tauri und kennt weder Fenster noch
+Webview. Die **App** (`src-tauri/src/`) ist der Rest: Fenster, Datenbank,
+Config, Askpass, Command-Runner, Updater, und das Koppeln mit anderen
+Rechnern.
+
+Dieser Abschnitt hat drei Teile: der Host und sein Protokoll (2.7.1), wie
+das Frontend Hosts und Sitzungen führt (2.7.2), und wie zwei Rechner sich
+koppeln und verbinden (2.7.3). Vorab die Begriffe; rund um Hosts heißt jede
+Sache überall gleich, in Rust wie in TypeScript:
+
+| Begriff | Bedeutung | Im Code |
+|---|---|---|
+| Rechner, Remote | Ein Rechner, auf dem Shells laufen. Ein Remote ist ein anderer, gekoppelter Rechner. Erkannt wird er an seiner ID (Panes, Verbindungen und die Historie nennen sie); sein Name ist nur, wie der Nutzer ihn nennt, und frei zu ändern | `paired.json`, `RemoteHost` |
+| Koppeln | Zwei Rechner lernen sich einmal kennen und speichern einander, in beide Richtungen. Entkoppeln wirkt auf beiden Seiten | `pairing/`, `PairingPort` |
+| Verbinden | Jeder spätere Zugriff auf einen gekoppelten Rechner, ohne Rückfrage dort | `host_connect`, `RemoteHostsService` |
+| Annehmen | Die App nimmt die Verbindung eines gekoppelten Rechners an und gibt sie ihrem Host | `pairing/` |
+| Host | Was auf einem Rechner die Shells hält: die Struktur `Host`, in der App dieses Rechners. Als Feld eines Panes, Backends oder Shell-Kontexts die ID eines Remotes; fehlt sie, ist es dieser Rechner | `Host`, `Pane.host`, `SessionBackend.host` |
+| Sitzung | Eine Shell samt PTY auf einem Host, geschlüsselt nach der Terminal-ID. Im Frontend steuert sie ein `SessionHost`; Variablen, die einen halten, heißen `session` | `Session`, `SharedSession`, `SessionHost`, `TerminalId` |
+| Client | Ein Cogno, das mit einem Host spricht, mit allen seinen Fenstern: eine Verbindung, mit ID und Namen aus ihrem Hello. Es ist die App dieses Rechners oder das Cogno eines anderen | `Client`, `ClientId`, `ClientHello` |
+| Besitzer | Wem eine Sitzung gehört: dem Fenster der App dieses Rechners, das sie startete – sie endet mit ihm –, oder dem gekoppelten Rechner, der sie hier startete | `SessionOwner`, `Owner`, `WindowClosed` |
+| Leihen | Das Cogno eines anderen Rechners zeigt eine Sitzung, die ihm nicht gehört; sie bleibt die ihres Fensters | `PtyAttach` eines anderen Rechners |
+| Platz | Wo eine Sitzung im Cogno sitzt, dem sie gehört: Workspace, Tab, Teilungen bis zum Pane, Titel, Verzeichnis | `SessionPlacement`, `PtyPlace` |
+| Starten | Eine neue Shell beginnen: auf diesem Rechner, oder auf einem Remote nach einem Profil, das er anbietet | `PtySpawn`, `StartShell` |
+| Andocken, Abhängen | Ein Client zeigt eine laufende Sitzung, oder nicht mehr; nur im Protokoll. Das Einhängen einer Ansicht ins DOM heißt `mount` | `PtyAttach`, `PaneClosed`, `Attached` |
+| Wer zeigt | Aus Sicht des fragenden Clients: niemand, er selbst, ein anderer. Das Remote-Panel unterscheidet für sich dieses Fenster, ein anderes Fenster dieses Cognos und ein anderes Cogno | `Attached::{Nowhere, ThisClient, OtherClient}`, `RemoteShell.shown` |
+| Zeigen | Was der Nutzer im Remote-Panel will: zum Pane gehen, zurückholen oder einen Tab öffnen | `RemoteShellsPort.show` |
+| Übernommen, zurückgegeben | Ein anderer Client dockte an; der ließ wieder los | `PtyTakenOver`, `PtyHandedBack`, Fakt `handedBack` |
+| Zurückholen | Eine übernommene Sitzung hier wieder zeigen | `takeBack`, `ReattachTerminal` |
+| Beenden | Eine Sitzung auf Wunsch enden lassen, vom Remote-Panel aus | `PtyKill`, `host_kill_session` |
+| Pane geschlossen | Ein Pane ist endgültig weg. Seine Shell endet, wenn sie dem Fenster oder dem Rechner gehört und niemand sonst sie zeigt; sonst wird sie losgelassen | `PaneClosed`, `pty_pane_closed` |
+| Ende | Eine Sitzung endete, mit Grund | `PtyExit`, `ExitReason`, `TerminalExit` |
+| Auflegen | Die App beendet eine Verbindung selbst, auf Wunsch des Nutzers oder beim Beenden | `HostConnection::hang_up`, `Ending::HungUp`, Ende `hungUp` |
+| Strom | Der Ausgabekanal eines Andockens | `StreamId` |
+| Weitergabe | Was ein Prozess eines Rechners einem Cogno sagt, über den Host dieses Rechners: ein Hook, eine Frage mit Antwort | `relay.rs`, `AgentHook`, `Ask`/`Asked`/`Answer`, `OwnPrompts`, `once` |
+
+#### 2.7.1 Der Host und sein Protokoll (Rust)
+
+**Der Host läuft in der App**, einer je Nutzer und Rechner, und lebt so lange
+wie sie. Die App spricht mit ihm trotzdem nicht direkt, sondern als einer
+seiner Clients über eine Verbindung; das Cogno eines anderen Rechners ist ein
+weiterer. So gibt es einen Weg für alle.
+
+Der Host hat genau einen Eingang und einen Ausgang (`protocol.rs`):
+
+- **`Host::handle(client, Request) -> Reply`** beantwortet eine Anfrage (PTY
+  starten, schreiben, Größe, beenden, quittieren; andocken, trennen,
+  Sitzungen auflisten; Prozessbaum; Shells auflisten). Die Tauri-Kommandos
+  der App sind nur noch Hüllen, die eine Anfrage bauen.
+- **Ein `Client`** hat eine ID, den Namen aus seinem Hello und einen
+  **`EventSink`**, der nimmt, was der Host für ihn meldet: Ausgabe einer
+  Sitzung unter dem Strom, den er beim Start oder Andocken genannt hat, ihr
+  Ende, und dass ein anderer sie übernommen hat. Die App reicht die Ausgabe
+  an den Webview-Channel dieses Stroms und das Ende per `emit_to` an das
+  Fenster (`src-tauri/src/hosts/`).
+
+Auf diesem Rechner wie auf einem anderen läuft damit jeder Aufruf über
+Anfrage und Ereignis, über dieselbe Art Verbindung (`host_connection.rs` in
+der App). Einen zweiten, direkten Weg der App zu ihrem eigenen Host gibt es
+nicht.
+
+**Eine Sitzung hat einen Besitzer, wer immer sie zeigt.**
+Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
+*angedockt*. Daraus folgt:
+
+- **Ausgabe geht immer in den Behalt** (`kept_output.rs`): das Ende des
+  Byte-Stroms, wie die Shell ihn schrieb, begrenzt auf die Menge, um die ein
+  Client ohnehin zurückliegen darf, gekürzt an einer Zeilengrenze. Ist ein
+  Client angedockt, geht sie zusätzlich an ihn, unter Flusskontrolle. Ohne
+  Client wartet nichts: die Shell läuft weiter. Eine Quittung (`PtyAck`)
+  nennt ihren Strom; die eines früheren Andockens zählt nicht. Ebenso nennt
+  die Quittung des Webviews an die App den Kanal, über den die Ausgabe kam.
+- **Andocken** (`PtyAttach`) spielt zuerst den Behalt ab, dann kommt, was die
+  Shell schreibt. Der Host ist dabei kein Terminal-Emulator. Er liest im
+  Strom nur die Sequenzen mit, die einen Modus schalten (Alt-Screen, Maus,
+  Bracketed Paste, Cursor, Tastaturmodi, Umbruch, Scrollbereich), und nennt,
+  was gilt: die Modi nach dem Abspielen, den Scrollbereich davor (er setzt den
+  Cursor), auch wenn ihre Einschalt-Sequenz längst aus dem Behalt
+  gefallen ist. Ein Reset (`ESC c`) setzt alle zurück, ein Soft-Reset
+  (`CSI ! p`) die, die er auch im Terminal zurücksetzt. Prompt-Marker, cwd
+  und Kommando-Grenzen entstehen im Frontend beim Abspielen von selbst neu;
+  das Sitzungsmodell bleibt dort.
+- **Abgespielt wird in der Größe, für die geschrieben wurde.** Der Behalt führt
+  mit, ab welcher Stelle welche Größe galt. Das Abspielen besteht aus Stücken,
+  die ihre Größe nennen und als abgespielt gekennzeichnet sind (`Replayed`);
+  beides reist mit den Bytes, nicht als Ereignis daneben, denn nur so stimmt
+  die Reihenfolge. Das Terminal nimmt vor jedem Stück dessen Größe an und erst
+  nach dem letzten die seines Panes; bis dahin meldet es keine. Dann sagt der
+  Client, dass er das Abgespielte verarbeitet hat, samt der Größe seines Panes
+  (`PtyReplayed`, ohne Größe, solange das Pane nicht zu sehen ist): eine
+  eigene Meldung, denn eine Quittung (`PtyAck`) ist nur Kredit und darf früher
+  kommen, etwa in einem verborgenen Fenster. Ein Programm,
+  das im normalen Bildschirm mit Cursorsprüngen neu zeichnet, stünde sonst
+  nach einem anderen Umbruch mehrfach da.
+- **Beim Abspielen antwortet das Terminal nicht.** Was ein Programm damals
+  fragte (Cursorposition, Terminalart), ist beantwortet; eine zweite Antwort
+  käme als Eingabe in der Shell an. Was der Nutzer währenddessen tippt, geht
+  ebenso nirgends hin.
+- **Der Alt-Screen wird nicht behalten.** Was ein Vollbildprogramm gezeichnet
+  hat, galt der alten Größe, und ein Terminal führt davon auch keinen
+  Verlauf. Ein andockender Client wird nur in den Alt-Screen gesetzt.
+- **Nach jedem Andocken bittet der Host das Vordergrundprogramm, neu zu
+  zeichnen**, nicht nur im Alt-Screen (`ask_for_redraw`: unter Unix
+  `SIGWINCH` an die Vordergrund-Prozessgruppe, unter Windows eine Größe hin
+  und zurück – eine gleich gebliebene Größe allein meldet kein System). Das
+  geschieht mit `PtyReplayed`, in der Größe, die es nennt. Wurde nichts
+  abgespielt, gibt es nichts abzuwarten.
+- **Ein Client je Sitzung.** Dockt ein zweiter an, endet der Strom des ersten
+  und er bekommt `PtyTakenOver` mit dem Namen des neuen (unten). `PaneClosed`
+  eines Clients, der sie nur geliehen hat, hängt ihn ab, die Sitzung läuft
+  weiter und gehört weiter ihrem Besitzer. Übernommen wird auch zwischen zwei Fenstern derselben App: Ein
+  Fenster ist Client **und** Name; nur dasselbe Fenster dockt ohne
+  Meldung erneut an (Neuladen). Darum hört ein Fenster `pty-exit` und
+  `pty-taken-over` nur für sich (`platform/pty.ts`); ein gewöhnliches
+  `listen` hörte auch, was dem Fenster gesagt wird, das die Shell verlor.
+- **Wer eine Sitzung beendet, sagt es den anderen.** Beendet ein Client eine
+  Sitzung (`PtyKill`), hört nur er nichts: wer sie zeigt und wem sie genommen
+  wurde, bekommt `PtyExit` mit dem Grund (`ExitReason`: beendet mit Code, von
+  einem anderen beendet, PTY kaputt). Getipptes,
+  Größe und Quittungen wirken nur für den Client, der die Sitzung gerade
+  zeigt; eine Anfrage, die eine Übernahme kreuzt, scheitert mit
+  `attachedElsewhere` und ändert nichts.
+- **Eine Sperre je Sitzung.** Was ausgegeben wurde, wer sie zeigt, wem sie
+  gehört und wem sie genommen wurde, liegt unter einer Sperre
+  (`SharedSession`): Andocken, Abhängen und Beenden entscheiden in einem
+  Schritt, zwei gleichzeitige Andockvorgänge lassen die Sitzung nie einem
+  gehören und beim anderen hängen. Reihenfolge: erst die Tabelle aller
+  Sitzungen, dann die einer Sitzung, nie umgekehrt; unter der Tabelle
+  geschieht nichts, was blockieren kann. Starten und Andocken prüfen unter
+  der Tabelle, ob ihr Client noch da ist: ein gerade gegangener bekommt keine
+  Sitzung mehr.
+- **Senden blockiert nie.** Jeder Client hat einen Schreib-Thread, der Rest
+  des Hosts reiht nur ein. Ein Client, der langsam liest (eine stockende
+  Verbindung), hält weder die Leser seiner Sitzungen noch die Anfragen eines
+  anderen Clients auf; die Flusskontrolle begrenzt, was sich ansammelt.
+  Hooks laufen außerhalb davon: Liegen für einen Client schon zu viele
+  ungeschrieben in der Schlange (`MAX_QUEUED_HOOK_BYTES`), verwirft der
+  Host weitere für ihn - die Sitzung behält sie ohnehin, ein späteres
+  Andocken bekommt sie.
+- **Wer eine Sitzung verlor, bekommt sie zurück, wenn der Übernehmer sie
+  loslässt.** Der Host merkt sich an der Sitzung, wem sie zuletzt genommen
+  wurde. Hängt der Übernehmer ab (`PaneClosed`), schließt sein Fenster oder
+  verschwindet seine Verbindung, bekommt jener `PtyHandedBack`. Eine Sitzung,
+  die niemand zeigte, wurde niemandem genommen; und für einen Client, der
+  selbst gegangen ist, wartet nichts mehr.
+- **Der Host kennt zu jeder Sitzung ihren Platz** (`SessionPlacement`):
+  Workspace und Tab mit Id, Name und Reihenfolge, die Lage des Panes im Tab
+  (der Weg durch die Splits, je Teilung Richtung, Verhältnis und Seite), Titel
+  und Verzeichnis. Den Platz sagt der Besitzer, auch
+  während ein anderer Rechner sie zeigt; wer sie nur leiht, sagt keinen. Bei
+  einer von außen geöffneten Sitzung sind es nur Titel und Verzeichnis. Zu jedem Client kennt
+  er einen Namen (aus seinem Hello, der Rechnername). Beides sind Worte des
+  Clients, die der Host nur aufhebt und mit `ListSessions` und `GetSession`
+  weitergibt, zusammen mit `Attached` (`nowhere`, `thisClient`, `otherClient`
+  samt Name und ob er der Besitzer ist). Daran findet ein anderes Cogno eine Shell und ordnet sie wie das
+  Cogno, dem sie gehört. Geordnet und zusammengefasst wird nach Ids, nie nach
+  Namen.
+- **Wer die Sitzungen gelesen hat, hört, wenn sie sich ändern**
+  (`Event::SessionsChanged`, ohne Inhalt): eine Sitzung begann oder endete,
+  sie wird anderswo gezeigt, ihr Platz änderte sich. Der Host sagt es einem
+  Client nach jedem `ListSessions` höchstens einmal; erst wenn der wieder
+  gelesen hat, sagt er es wieder. So staut sich nichts, wie schnell sich auch
+  ein Titel ändert, und wer nie gelesen hat, hört nichts.
+- **Eine Sitzung endet mit ihrem Besitzer** (oben). Schließt das Fenster, dem
+  sie gehört, oder endet die App, endet die Sitzung, auch wenn ein anderer
+  Rechner sie gerade zeigt; der bekommt `PtyExit`. Ebenso beendet ein
+  geschlossener Tab seine Shell in jedem Fall (`PaneClosed`: nicht, wenn ein
+  anderes Fenster dieser App sie übernommen hat). Geht ein Rechner, der sie
+  geliehen hat, bekommt ihr Besitzer sie zurück. Das Aufräumen eines
+  gegangenen Clients läuft auch nach einer Panik seines Threads (ein
+  Drop-Wächter).
+- **Der Handshake der Shell-Integration wird eigens behalten.** Er kommt
+  einmal, beim Start der Shell, und ohne ihn kennt ein Client weder Shell noch
+  Fähigkeiten. Ist er aus dem Behalt gefallen, steht er beim Abspielen vorn.
+  Das ist die eine Stelle, an der der Host eine Cogno-Sequenz kennt; ihren
+  Inhalt liest er nicht.
+
+Bekannte Grenzen: Programme, die ohne Alt-Screen über mehrere Zeilen
+zeichnen, sehen nach dem Andocken kurz unordentlich aus, bis sie neu malen;
+unter Windows liefert ConPTY sein eigenes, für die alte Breite umbrochenes
+Abbild, sodass älterer Verlauf nach einem Breitenwechsel weniger gut passt.
+
+**Wie man den Host erreicht.**
+
+- **Auf diesem Rechner: TCP auf der Loopback-Schnittstelle, mit Token.** Die
+  App öffnet beim Start einen Port auf Loopback und schreibt ihn mit einem
+  frischen Geheimnis nach `~/.cogno/host.json`; jede Verbindung beginnt mit
+  diesem Token. Die Datei darf nur ihr Eigentümer lesen (Unix `0600`; unter
+  Windows eine eigene Zugriffsliste ohne Vererbung, weil ein Profil anderen
+  Lesezugriff vererben kann). So kommen die App selbst und die Prozesse
+  herein, die ihr etwas zu sagen haben: Hooks, `cogno action run` und
+  Askpass-Helfer (2.1).
+- **Von einem gekoppelten Rechner: iroh und die App** (2.7.3). Zwei
+  gekoppelte Rechner verbinden sich über QUIC (iroh). Die App nimmt an: Sie
+  prüft die ID des Partners gegen ihre Liste gekoppelter Rechner, öffnet den
+  Strom (der Host spricht zuerst) und gibt ihn dem Host als Client eines
+  anderen Rechners. Dafür bindet sie einen UDP-Port, nur solange das
+  Remote-Feature an ist und ein Rechner gekoppelt oder „Koppeln" offen ist
+  (2.7.3). iroh hängt nur am App-Crate, nie an `cogno-host`.
+- **Der Starter.** `~/.cogno/bin/cogno` ist eine kleine Datei, die die App
+  beim Start in ihr Cogno-Home legt und die auf ihr Binary zeigt. Hook-Skripte
+  und Plugins rufen Cogno darüber auf, unabhängig vom Installationsort (3.2).
+
+**Kein Client füllt den Speicher des Hosts.** Ausgabe wartet auf die
+Bestätigungen des Clients, Antworten und Ereignisse auf nichts: Was auf einen
+Client wartet, ist darum in der Summe begrenzt, und wer so weit zurückliegt,
+wird nicht mehr bedient. Ebenso begrenzt ist, was getippt auf eine Shell
+wartet, die nicht liest, und wie viele länger laufende Anfragen eines Clients
+zugleich beantwortet werden; weitere warten, statt je einen Thread zu
+bekommen (`server.rs`, `ShellInput`).
+
+**Zwei Arten von Clients.** Der Host weiß von jeder Verbindung, woher sie
+kommt: von diesem Rechner (über Loopback) oder von einem gekoppelten (von der
+App hereingereicht, mit der ID, die iroh bewiesen hat; nichts, was der andere
+sagt, ändert sie). Was nur dieser Rechner darf - Shells mit eigenem Programm
+starten, Profile anbieten, Skripte der Shell-Integration ablegen, Prompts
+übernehmen, Hooks melden und Fragen stellen -, nimmt der Host von keinem
+anderen an (`Request::only_from_this_machine`).
+
+**Was ein gekoppelter Rechner darf.** Alles Übrige: jede Sitzung dieses
+Rechners sehen (mit ihrem Profil, also auch dessen Umgebung), sie leihen,
+hineintippen, ihre Prozesse ansehen und beenden und sie selbst beenden -
+auch ohne angedockt zu sein. Das ist keine Lücke, sondern die Kopplung: Wer
+in einer Shell dieses Rechners tippen darf, kann dort ohnehin alles, was
+dessen Nutzer kann. Eine feinere Grenze zwischen einzelnen Anfragen gäbe nur
+den Anschein von Schutz. Die Grenze ist das Koppeln selbst (2.7.3) und was
+oben nur dieser Rechner darf.
+
+**Wem eine Sitzung gehört** (`SessionOwner`). Entweder einem Fenster dieses
+Rechners oder einem gepaarten Rechner, der sie hier öffnete. Alle anderen
+**leihen**: Sie docken an, tippen, hängen ab und können sie auf Wunsch des
+Nutzers beenden. Wer andockt, wird Besitzer nur unter den Fenstern dieses
+Rechners; eine von außen geöffnete Sitzung behält ihren Besitzer.
+
+**Ein anderer Rechner öffnet eine Shell nur nach Profilen dieses Rechners.**
+Die App bietet dem Host ihre Profile an (`OfferProfiles`), solange
+`remote.new_shells` an ist; sonst keine, und ohne Angebot scheitert jeder
+Start mit `newShellsOff`. Ein gekoppelter Rechner hört die Namen, wenn er
+sich verbindet und sooft sie sich ändern (`ProfilesOffered`), und startet
+eines (`StartShell`: Name, Ordner). Programm,
+Argumente und Umgebung stehen im Profil; Terminal-Id und Sitzungsgeheimnis
+macht der Host. Das Angebot gilt, solange die App verbunden ist, die es
+machte. Was git in einer solchen Shell fragt (`TerminalOwner`), geht an diese
+App: an den Cogno des Rechners, auf dem git läuft.
+
+**Wer öffnet, beendet.** Die Sitzung eines Fensters endet mit ihm. Die eines
+anderen Rechners endet, wenn er ihr Pane schließt und niemand anderes sie
+zeigt, wenn die Kopplung endet oder die App hier endet. Trennt er, bricht die
+Verbindung ab oder schließt er sein Fenster oder Cogno, läuft sie weiter, und
+er findet sie wieder. Schließt ein Pane eine geliehene Sitzung, wird sie nur
+losgelassen. Der Client sagt in beiden Fällen dasselbe (`PaneClosed`); was
+daraus folgt, entscheidet der Host.
+
+**Umgekehrt genauso.** Die App weiß von jedem Ereignis, welcher Host es
+schickt (`EventsOf`). Was der Host eines anderen Rechners über Terminals und
+Ausgabeströme eines anderen Hosts meldet, nimmt sie nicht an - auch nicht,
+wenn er eine Sitzung unter der Id eines Terminals eines anderen Hosts nennt:
+Öffnen und Beenden rühren nur die Route des eigenen Hosts an
+(`TerminalRoutes`) -, und Fragen
+(`Event::Asked`) beantwortet sie nur dem Host dieses Rechners: Eine Anmeldung
+verlässt ihn nicht, und `cogno action run` in einer geliehenen Shell löst hier
+nichts aus (`ActionRunStatus::Refused`).
+
+**Lebenslauf.** Der Host beginnt und endet mit der App, und mit ihr enden
+alle Shells. Die App läuft je Nutzer und Build einmal (Single-Instance), also
+gibt es je `host.json` einen Host. Eine Datei, die ein abgestürztes Cogno
+hinterließ, überschreibt der nächste Start; beim Beenden nimmt die App ihre
+mit. Einen eigenen Prozess für den Host gibt es nicht: Shells, die das
+Beenden von Cogno überleben, sind nicht geplant (8).
+
+**Die Rahmung** (`wire.rs`) ist für jeden Client dieselbe:
+
+- Der Host beginnt mit einer **Kennung** und einem `HostHello` (Bereich der
+  Protokollversionen, die er spricht, und Betriebssystem). An der Kennung
+  erkennt die Gegenseite den Host; sie antwortet mit ihrem `ClientHello`
+  (ihr Bereich und ihr Name).
+- **Versionsbereich:** Laptop und Büro-Rechner werden nie gleichzeitig
+  aktualisiert. Jeder Build spricht `OLDEST_PROTOCOL_VERSION` bis
+  `PROTOCOL_VERSION`; beide Seiten prüfen, ob sich die Bereiche treffen
+  (`check_versions`), sonst nennt der Fehler, welche Seite zu alt ist
+  (`thisCognoTooOld`, `hostTooOld`). Gesprochen wird die neueste gemeinsame
+  Version. Eine neue Version ergänzt das Protokoll und wird nur genutzt, wo
+  beide Seiten sie kennen; `OLDEST_PROTOCOL_VERSION` steigt nur, wenn sie
+  aufgibt, was ältere brauchen.
+- **Was eine spätere Version ergänzt, kostet höchstens eine Anfrage, nie die
+  Verbindung.** Anfragen, Antworten, Ereignisse und Fehlercodes sind getaggte
+  Enums mit `#[serde(other)] Unknown`, ebenso `Attached` und `ExitReason`. Ein
+  Frame wird erst als Hülle (`type`, `id`) gelesen: Passt der Inhalt nicht,
+  antwortet der Host dieser einen Anfrage mit `invalidRequest`, eine
+  unbekannte Art beantwortet er mit `unknownRequest`; beim Client wird eine
+  unlesbare Antwort zum Fehler `unknown` dieser Anfrage und ein unlesbares
+  Ereignis übersprungen. Nur was gar kein JSON ist, beendet die Verbindung.
+  Die Leitungstypen stehen alle in `protocol.rs`, keine sind von den Modulen
+  geliehen, die die Arbeit tun; ein Test hält das Format von Version 1 fest.
+- Danach laufen in beide Richtungen **Frames** aus Länge, Art und Inhalt.
+  Eine `Request` (mit ID) bekommt eine Antwort mit derselben ID; ein `Post`
+  (Getipptes, Größe, Quittungen) bekommt keine. Ereignisse sind JSON;
+  die Ausgabe einer Sitzung ist ein eigener, binärer Frame (Stream, Nummer,
+  Bytes eines ganzen Lesevorgangs); ein abgespielter nennt zusätzlich seine
+  Größe und ob er der letzte ist. Erst die App schneidet sie für die
+  Webview in Stücke unter 1 KiB (`hosts/webview.rs`, die Begründung steht
+  dort) und übersetzt deren Quittungen zurück in die Nummern des Hosts.
+- **Endet der Strom eines Clients, ist dieser Client weg** — was er geliehen
+  hatte, geht an sein Fenster zurück (oben). Ein
+  Start oder Andocken eines Clients, das erst danach ankommt, scheitert mit
+  `windowClosed`.
+
+**Fehler tragen einen Code** (`HostError { code, message }` im Protokoll,
+`CommandError { code, message }` für jeden Tauri-Befehl um Hosts und Shells,
+`HostError` mit `HostErrorCode` in `platform/host-error.ts`). Code entscheidet
+nur am Code; der Text ist für Menschen und wird nie verglichen. Die App
+ergänzt eigene Codes (`connectionLost`, `notConnected`, `notPaired`, …).
+Erwartbare Fehler einer kreuzenden Anfrage (`sessionNotFound`,
+`attachedElsewhere`, `connectionLost` bei Quittung, Getipptem oder Größe)
+meldet die PTY nicht als Störung.
+
+Anfragen, die dauern können (`Request::may_block`), beantwortet der Host
+auf einem eigenen Thread, damit Eingabe und Quittungen der übrigen Sitzungen
+nicht warten.
+
+**Die App als Client** (`hosts/`, `host_connection.rs`). Die Verbindungen
+(`connections.rs`), die Tabelle Terminal → Host, Verbindung, Fenster und
+Stream mit einem Wächter, der nach einer gescheiterten Anfrage den alten
+Stand zurückstellt (`routes.rs`), und die Zustellung an die Webview
+(`webview.rs`) sind getrennt; `mod.rs` ist die Fassade für die Befehle.
+
+- **Verbinden.** `host_connect` wählt den gekoppelten Rechner an (2.7.3)
+  und hält die Verbindung unter seiner ID; die Verbindung zum eigenen
+  Host hält sie ebenso, für sich aufgebaut. Je Rechner entsteht eine
+  Verbindung zur Zeit; einer, der nicht antwortet, hält weder die Terminals
+  hier noch das Verbinden zu einem anderen auf. Bis der Host sich
+  vorgestellt hat, kann der Nutzer aufgeben (`host_disconnect` während des
+  Verbindens). Zum Stand einer Verbindung gehört ihr **Weg** (`Way`): direkt
+  von Rechner zu Rechner oder über das Relay. iroh meldet ihn laufend - eine
+  Verbindung beginnt meist über das Relay und wechselt, sobald die Rechner
+  einander direkt erreichen -, die App führt ihn im Stand mit, und das Panel
+  zeigt ihn. Nur für die Verbindung, die dieser Rechner aufgebaut hat.
+- **Routen.** Jedes Terminal der App steht in der Tabelle mit der Verbindung,
+  über die es kam; jede Anfrage mit Terminal-ID geht über genau diese, ohne
+  dass das Frontend den Host nennt, und jede Nachricht an das richtige
+  Fenster (2.6). Ist diese Verbindung weg, geht die Anfrage nirgends hin –
+  sie baut keine neue auf. Getipptes, Größenänderungen und Quittungen werden
+  gesendet, ohne auf die Antwort zu warten. Eine Verbindung schreibt über
+  einen eigenen Thread, kein Befehl blockiert auf einer stockenden
+  Verbindung.
+- **Auflegen** (`HostConnection::hang_up`) beendet die Verbindung sofort,
+  auch wenn eine Anfrage sie noch hält, und lässt alles scheitern, was auf
+  eine Antwort wartet. Ihre Terminals enden mit `hungUp`. Bricht die
+  Verbindung dagegen von selbst ab, enden sie mit `connectionLost`.
+- **Der Verbindungsstand gehört der App**, wie die Verbindung selbst: je
+  gekoppeltem Rechner `connecting`, `connected` oder
+  `failed` (mit Code und Grund), ohne Eintrag nicht verbunden. Eine
+  abgebrochene Verbindung steht als `failed` (`connectionLost`), bis wieder
+  verbunden oder aufgelegt wird. Die Fenster erfragen den Stand
+  (`host_connections`) und hören von jeder Änderung
+  (`host-connections-changed`); keins führt einen eigenen, und keins meldet
+  einen Abbruch eigens. So zeigen alle
+  Fenster dasselbe, gleich welches verbunden oder aufgelegt hat.
+- **Wer nicht antwortet, hält nur sich auf.** Die Prozesse unter den Shells
+  (`terminal_processes`) fragt die App bei allen Hosts zugleich und wartet
+  je Host höchstens zwei Sekunden.
+- `pty_spawn` startet nur auf dem Host dieses Rechners. Auf einem anderen
+  startet `host_start_shell` nach einem seiner Profile; an die Shell wird
+  danach wie an jede dort angedockt (`pty_attach`).
+
+Eins gibt die App dem Host mit, weil er es nicht kennen soll:
+
+- **Das Fenster einer Sitzung.** Für den Host ist es ein Name ohne
+  Bedeutung; die App nennt das Fenster, das sie startete oder andockte. Es
+  steht an der Sitzung selbst, damit Spawn und Aufräumen eines Fensters
+  unter einem Lock entscheiden (2.6, Entscheidung 3 und 4). `WindowClosed`
+  beendet alle Sitzungen eines Fensters. Der Name gilt je Client: zwei Apps, deren Fenster beide `main`
+  heißen, sind zwei Besitzer.
+
+**Weitergabe.** Was ein Prozess eines Rechners einem Cogno zu sagen hat,
+gibt der Host dieses Rechners weiter (`relay.rs`). Ein Prozess, der nur eine
+Sache zu sagen hat, spricht ihn kurz an (`once::post`, `once::ask`) - den
+Host, den `COGNO_HOST` nennt (jede Shell bekommt es nach der Umgebung ihres
+Profils), sonst den seines Builds. Läuft Cogno nicht, gibt es niemanden, dem
+er etwas sagen könnte:
+
+- **Hooks** (`Request::AgentHook`, ohne Antwort): Nennt der Hook sein
+  Terminal, behält die Sitzung ihn (die letzten 256 KiB, `kept_hooks.rs`). Er
+  geht an den Client, der die Sitzung zeigt, und an jeden, der **folgt**
+  (`FollowHooks`, `followers.rs`); niemand bekommt ihn zweimal. Wer zu folgen
+  beginnt, bekommt die behaltenen nachgespielt, ohne etwas zu übernehmen. Ein
+  kurzer Client, der nur etwas zu sagen hat, folgt nicht. Dockt ein Client an,
+  kommen die behaltenen Hooks erst mit `PtyReplayed`, auch die, die
+  währenddessen kamen; sie stehen nur an einer Stelle, bei der Sitzung. Beim
+  Verarbeiten geht der Client durch jedes Kommando, das damals endete, und
+  ein Hook davor endete mit ihnen. Ohne Terminal geht ein Hook an
+  alle, die folgen.
+- **Ein anderer Rechner folgt nur, solange dieser es erlaubt** (`ShareHooks`,
+  nur von diesem Rechner; sonst aus). Wer es setzt, ist ein Feature über
+  `HookSharingPort`: Core kennt die Hooks, nicht was sie sagen. Ist es aus,
+  bekommt er nur die Hooks der Sitzungen, die er zeigt. Jede Änderung sagt
+  der Host den Folgenden (`HooksShared`), samt Nachspielen beim Einschalten.
+- **Der Host sagt, wann ein Programm fort ist** (`ProgramGone`), das Hooks
+  gab. Für Sitzungen mit
+  behaltenen Hooks prüft er alle drei Sekunden, ob die Shell wieder im
+  Vordergrund ist (Unix: ihre eigene Prozessgruppe; Windows: nichts läuft
+  unter ihr), und verwirft dann auch die Hooks. Unter Unix nur, wenn bei einem Hook ein anderes Programm vorn
+  war: Ein Programm an Stelle der Shell (`exec`) endet mit der Sitzung. Wer zu
+  diesem Programm später kommt, bekommt keinen alten Stand.
+- **Fragen mit Antwort** (`Request::Ask`, `Event::Asked`, `Request::Answer`):
+  Der Host liest nur den Empfänger (`Addressee`): `Terminal` geht an den
+  Client, der das Terminal zeigt, `TerminalOwner` an den, dem die Sitzung
+  des Terminals gehört (der sie gestartet hat: der Cogno dieses Rechners,
+  wer auch immer sie zeigt), `PromptSession` an den, der die
+  Prompt-Sitzung angemeldet hat (`OwnPrompts`). Frage und Antwort reicht er
+  als Text durch, ohne sie zu lesen: Er weiß nichts von Aktionen oder
+  Prompts. Nimmt sie niemand, kommt sofort `noAddressee`;
+  geht der Gefragte, bekommt der Fragende `noAnswer`. Nur der Gefragte kann
+  antworten. Wer kurz fragt (`once::ask`), unterscheidet „nicht gefragt"
+  (`Unreached`) von „keine Antwort" (`Unanswered`): `cogno action run`
+  weicht nur im ersten Fall auf den Single-Instance-Weg aus, die Aktion kann
+  sonst schon gelaufen sein.
+
+Das Format der Fragen und Antworten gehört der App (`relayed.rs`: `RunAction`,
+`Prompt`, `Credential` und ihre Antworten), auf beiden Seiten: der Kommandozeile, die
+fragt, und der App, die antwortet. `hosts/questions.rs` beantwortet sie, auch
+eine unbekannte (`Answer::Unknown`), damit niemand vergeblich wartet. Hooks
+gehen als Cogno-Nachricht (`cogno_message.rs`), die ihren Host nennt, an das
+Fenster mit dem Pane ihres Terminals: das es zeigt, oder das, dem ein anderes
+Cogno es abnahm, bis das Pane geschlossen wird (`TerminalRoutes`); hat keines
+ein Pane davon, an keines. Ohne Terminal gehen sie an das zuletzt
+fokussierte. Die eines anderen Rechners hören alle Fenster, denn jedes zeigt
+dessen Agenten, und nur das zuletzt fokussierte benachrichtigt (`notify`). Ein neues Fenster holt
+die behaltenen nur für sich (`KeptHooks`, `host_kept_hooks`), nach denselben
+Regeln. Die eines anderen Rechners reicht Core
+(`CognoMessageAdapterService`) erst weiter, wenn dessen Shells bekannt sind
+(`RemoteTerminals`), und nur für Terminals, die er hat: Kein Rechner verändert
+die Karten eines anderen. Ihre Form prüfen App und Feature an derselben Datei
+(`hook-message.contract.json`). OpenCodes Plugin startet je Ereignis einen
+Prozess, und zwar erst, wenn der vorige seinen Hook abgegeben hat: ein
+später gestarteter kann einen früheren nicht überholen.
+
+#### 2.7.2 Hosts im Frontend
+
+**Eine Sitzung läuft auf einem Host.** Das ist dieser Rechner oder ein
+Remote. Den Host nennt das **Pane** (`Pane.host`, mit dem Layout
+gespeichert), nicht das Shell-Profil: Ein anderer Rechner wird ferngesteuert
+— Cogno zeigt Shells, die dort laufen; auch eine neue startet der Host dort,
+nach seinem Profil (`RemoteShellStarter`). Ein solches Pane kommt aus dem
+Remote-Panel (unten) oder vom Teilen eines solchen. Bekommt ein Pane eine neue
+Terminal-ID (ein kopierter Workspace, eine doppelte ID), zeigt es nicht mehr
+die Shell, mit der es gespeichert wurde: es startet eine neue auf diesem
+Rechner und verliert Host und Verzeichnis des anderen (`asNewLocalPane`).
+
+Die Zuständigkeiten:
+
+- **`platform/hosts.ts`:** verbinden, auflegen, Sitzungen eines Hosts
+  auflisten, eine erfragen und beenden, Profile anbieten, die eines Hosts auflisten und
+  danach eine Shell starten, Hooks teilen und nachholen,
+  Shell-Integration ablegen, den Verbindungsstand erfragen und von seinen
+  Änderungen hören. **`platform/pairing.ts`:** was 2.7.3 beschreibt.
+- **Workbench (`core/workbench/hosts/`):** Alles zu Hosts, dem dieses
+  Rechners wie den entfernten. `RemoteHostsService` verbindet, wenn der
+  Nutzer es verlangt oder ein Pane den Host braucht, und gibt den Stand je
+  Host weiter (`connections$`), wie die App ihn führt (2.7.1): Er liest ihn
+  neu, wenn die App eine Änderung meldet, und merkt sich selbst nichts. Ein Fehlschlag trägt seinen Code
+  (`ConnectFailure`); ob ein neuer Versuch etwas ändern kann, sagt
+  `isWorthRetrying` (nicht bei `notPaired`: da hilft nur neu koppeln; nach
+  einem Versionskonflikt hilft er, sobald das ältere Cogno aktualisiert
+  ist). `RemoteTerminals` führt die Shells jedes verbundenen Rechners: gelesen
+  nach dem Verbinden und nach jedem `SessionsChanged`, frühestens eine halbe
+  Sekunde nach dem letzten Lesen, und vergessen, wenn die Verbindung endet. Es
+  ist die eine Quelle für alles, was Core von entfernten Terminals weiß, die
+  hier nicht offen sind. `TerminalOpener` zeigt ein Terminal in diesem Fenster,
+  wo immer es läuft: Es geht zu seinem Pane, holt es zurück oder öffnet einen
+  Tab dafür. `RemoteShellsPort.show` und `TerminalNavigator.navigateToTerminal`
+  benutzen es beide. So kommt ein Feature, das nur eine Terminal-Id kennt, auch
+  zu einer Shell eines verbundenen Rechners, ohne vom Remote-Feature zu wissen.
+  **Wo eine Shell läuft, sagt der Tab** (`MachineNames`): Ein Tab nennt rechts
+  den Rechner jeder entfernten Shell, die er zeigt, ein Pane den seinen. Der
+  linke Platz gehört dem Status. Der Name kommt aus dem Pairing, nie vom
+  anderen Rechner selbst. `PairingService` führt, was vom Koppeln zu sehen ist, in
+  beiden Richtungen: Auch was ein anderer Rechner fragt, der koppeln will,
+  reicht er über `PairingPort` weiter (`requests$`). Den Nutzer fragt das
+  Feature (`RemotePairingRequestPrompt`): Core kennt weder den Dialog noch
+  seine Texte, das Feature nicht die Plattform.
+- **Vertrag und Feature:** `RemoteShellsPort` (`core/api/`, Adapter in
+  `core/workbench/api-adapters/`) gibt einem Feature die Remotes (die
+  gekoppelten Rechner, 2.7.3) mit ihrem Verbindungsstand (bei einem
+  Fehlschlag mit `worthRetrying`), Umbenennen und Entkoppeln, Verbinden und
+  Auflegen, die Shells der verbundenen Remotes als Strom (`shells$`, geordnet
+  wie dort), die Profile eines Remotes, und was mit einer Shell geht: hier
+  zeigen (zum Pane gehen, zurückholen oder einen Tab öffnen), eine neue öffnen,
+  beenden (die Ablehnung `newShellsOff` in Worte zu fassen, ist des
+  Features). Die Shells, die ein anderer Rechner hier geöffnet hat, gibt
+  `OpenedHerePort`: zeigen, beenden. Wer
+  eine Shell zeigt, löst die App für das Fenster auf: Der Host kennt nur die
+  App (`thisClient`), sie kennt ihre Fenster und sagt zu jeder Sitzung, ob
+  das fragende sie zeigt (`shownInThisWindow`) - auch gleich nach dem
+  Neuladen einer Webview, wenn dort nichts mehr davon weiß.
+  `features/remote` ist das Panel dazu: je Remote seine Tabs nach Workspace,
+  eine Zeile pro Tab, unter einem mit mehreren Shells auch diese. Von diesem Rechner steht dort nur,
+  was ein anderer hier geöffnet hat: alles Übrige zeigen seine Tabs. Dazu „Koppeln" (`PairingPort`): die Rechner in der Nähe, anfragen,
+  und die Prüfzahl bestätigen. Verbindung, Kopplung und Sitzungen bleiben
+  Core — das Feature ist nur die Ansicht.
+- **Session:** bekommt als Wert, wo ihre Shell läuft (`SessionBackend`: Host
+  und dessen Betriebssystem). Daraus leiten sich Shell-Kontext,
+  Pfadadapter und das ConPTY-Verhalten des Renderers ab — nicht aus dem
+  Betriebssystem des Fensters. `OsPlatform` braucht die Sitzung nur noch für
+  das, was das Fenster betrifft (welche Taste einen Link öffnet).
+
+**Andocken.** Ob eine Shell läuft, entscheidet der Host, nie ein Stand im
+Frontend: Eine Sitzung, die eine laufende Shell zeigen soll, fragt den
+Host frisch nach genau ihr (`GetSession`: Profil und Token, oder
+`sessionNotFound`) und dockt dann an. Verschwindet die Shell zwischen Frage
+und Andocken, scheitert das Andocken mit `sessionNotFound`. Kein Cache, kein
+Zeitfenster.
+
+- Ein Pane, dessen Shell schon läuft, bekommt eine Sitzung, die **andockt
+  statt startet** (`SessionHost.showRunning`): mit dem Token, mit dem die
+  Shell gestartet wurde, ohne gespeicherten Scrollback (der Behalt des Hosts
+  ist neuer) und mit dem Shell-Typ der laufenden Shell (`runningShell`). Hat
+  der Host keinen Token zu ihr, gilt ihre Integration nicht als
+  vertrauenswürdig und die Sitzung nimmt ein Geheimnis, das niemand
+  zurücksenden kann. Das ist der dritte Weg neben Start und
+  Wiederherstellung (2.5). Er gilt für die Shell eines anderen Rechners und
+  auf diesem Rechner nach einem Neuladen der Webview: Das Fenster blieb, also
+  laufen seine Shells noch.
+- **Übernehmen ist Sache des Nutzers.** Zeigt ein anderes Cogno (oder ein
+  anderes Fenster) die Shell, die ein Pane findet, nimmt das Pane sie nicht:
+  seine Sitzung beginnt `takenOver` (`SessionHost.startShownElsewhere`) und
+  sagt, wo sie gezeigt wird. Genommen wird sie, wenn der Nutzer es will:
+  „Show it here" im Pane, oder „zeigen" im Remote-Panel, das den neuen Tab
+  mit diesem Auftrag anlegt (`CreateTab.takeOver`; die Workbench merkt ihn vor,
+  ehe das Pane entsteht: `PaneSessionManager.takeOverWhenOpened`). Das gilt beim
+  Wiederherstellen eines Workspaces wie für ein Pane, dessen Start eine
+  laufende Shell fand.
+- **Beim Start der Webview** fragt die Workbench einmal, welche Shells auf
+  diesem Rechner laufen (`ShellsFoundAtStart`), vor dem ersten Pane. Nach
+  dem Start der App sind es keine; nach einem Neuladen der Webview die des
+  Fensters. Das ist nur ein Hinweis, damit ein Pane mit laufender Shell
+  nicht erst seinen Scrollback abspielt und dann startet; jede Shell wird
+  einmal abgeholt. Stimmt der Hinweis nicht mehr, sagen es die Codes: Ein
+  Start unter einer laufenden ID bekommt `shellAlreadyRuns`, ein Andocken an
+  eine beendete `sessionNotFound`.
+- **Eine laufende Shell wird nie für einen Start beendet.** Wollte ein Pane
+  starten, weil Cogno die Shell unter seiner ID nicht kannte, lehnt der
+  Host den Start ab (`Response::ShellAlreadyRuns`, im Webview der Code
+  `shellAlreadyRuns`). Die Sitzung bleibt `starting` und nennt das als Fakt
+  (`shellAlreadyRuns`); die Sitzungsfabrik fragt nach der Shell und dockt an
+  – oder sagt, wo sie gezeigt wird. War die Shell, an die eine Sitzung
+  andocken sollte, inzwischen beendet, nennt sie den Fakt `shellGone`: auf
+  diesem Rechner startet die Fabrik eine neue, auf einem anderen sagt das
+  Pane, dass sie fehlt.
+- Ein Pane eines anderen Rechners dockt **nur** an: Es zeigt eine Shell, die
+  dort läuft, und startet nie eine. Bis die Verbindung steht und der Rechner
+  gesagt hat, dass die Shell läuft, hat es **keine Sitzung**; es wartet
+  (`WaitingPanes`) und zeigt, wie weit das ist (`WaitingPaneComponent`:
+  verbinden, nach der Shell fragen, Verbindung gescheitert, keine Antwort,
+  Shell weg). Ein Retry gibt es nur, wo er etwas ändern kann. Verbindet der
+  Nutzer den Rechner anderswo, fragt das wartende Pane von selbst. Wird es
+  geschlossen, sagt es das dem Host dort (`PaneClosed`), und der entscheidet:
+  Eine geliehene Shell wird losgelassen, eine von hier geöffnete endet
+  (2.7.1). Eine neue Shell dort wird zuerst gestartet (`RemoteShellStarter`),
+  und erst mit ihrer Id entsteht das Pane; beim Wiederherstellen startet es
+  deshalb nie eine neue. Ein Split in einem solchen Pane startet auf demselben
+  Rechner im selben Ordner - oder gar nicht, und der Nutzer hört warum; ein
+  neuer Tab ist immer lokal. Was gekoppelte Rechner **hier** geöffnet haben,
+  zeigt das Remote-Panel unter „Opened by <Rechner>" (`ShellsOpenedHere`), zum
+  Anzeigen und Beenden: Kein Tab hier hat es. Öffnet der Nutzer einen
+  ganzen Tab eines Remotes, entsteht hier ein Tab mit denselben Splits
+  (`CreateTab.panes`, aus `SessionPlacement.splits`, `remote-tab-layout.ts`).
+  Das ist eine Kopie im Moment des Öffnens; danach gehen beide Layouts ihren
+  eigenen Weg. Eine Shell, die hier schon gezeigt wird, bleibt, wo sie ist, und
+  fehlt in der Kopie. Passen die Splits nicht zusammen (eine Richtung eines
+  späteren Cognos, eine Shell inzwischen beendet), füllt der Rest den Platz.
+  Die Angaben kommen von einem anderen Rechner: Verhältnisse werden begrenzt,
+  und mehr Panes, als es Shells gibt, entstehen nicht. Warum die Sitzung warten
+  muss: Sie braucht das Betriebssystem ihrer Shell schon beim Entstehen, und
+  das sagt erst der verbundene Host.
+- Übernimmt ein anderes Cogno eine Sitzung, wird sie hier `takenOver`
+  (Runtime-Achse, 2.3) und nennt, wo sie jetzt gezeigt wird: Die Shell läuft
+  weiter und gehört weiter diesem Fenster. Wird ihr Pane hier geschlossen,
+  endet sie, auch beim anderen.
+  Die PTY merkt sich die Übernahme, damit auch hört, wer sich erst danach
+  anmeldet (eine Übernahme kann ein Andocken kreuzen). „Hier zeigen"
+  verwirft die Sitzung und dockt mit einer neuen an
+  (`PaneSessionManager.takeBack`, aus dem Pane über `ReattachTerminal` auf dem
+  Bus); das Terminal bleibt dabei, Features hören kein `TerminalRemoved`. Ist
+  der Rechner dafür nicht verbunden, wartet das Pane wieder auf ihn. Was
+  hier getippt wird, geht nach der Übernahme nirgends mehr hin. Das Andocken
+  geschieht auch von selbst, wenn der Host meldet, dass die Shell wieder frei
+  ist: Die Sitzung, die noch wartet, nennt das als Fakt (`handedBack`), die
+  Sitzungsfabrik dockt neu an.
+- **Ein Pane geht nur, wenn der Nutzer es will** (`closesPane`): wenn die
+  Shell selbst endete (`exit`) oder der Nutzer beim Host auflegte (`hungUp`).
+  Jedes andere Ende lässt das Pane stehen, und es sagt, was geschah. Bricht
+  die Verbindung zu einem anderen Rechner ab, wartet das Pane wieder auf ihn
+  – die Shell läuft dort womöglich weiter. Endet eine Shell dieses Rechners
+  anders (von einem anderen Cogno beendet, PTY kaputt), bietet das Pane eine
+  neue an (`SessionHost.retry`; läuft die alte noch, wird sie gezeigt).
+- **Die Sitzungsfabrik** (`grid-list/+state/`) ist in drei Teile geschnitten:
+  `PaneSessionManager` entscheidet, was ein Pane bekommt, und hält die
+  Sitzungen und den Platz jedes Panes auf dem Bildschirm; `SessionScopeBuilder`
+  baut eine Sitzung samt ihrem Injector und baut sie wieder ab – auch ihre
+  Ansicht aus dem DOM, damit eine ersetzte Sitzung keine zurücklässt;
+  `WaitingPanes` führt die Panes, die auf ihren Rechner warten.
+- **Die Plätze pflegt die Workbench** (`SessionPlacementPublisher`): Für jede
+  laufende Shell dieses Rechners sagt sie dem Host, wo sie sitzt, und wieder,
+  wenn sich Workspace, Tab, Lage im Tab, Titel oder Verzeichnis ändern, auch
+  während ein anderer Rechner sie zeigt. Eine Shell eines
+  anderen Rechners, die hier gezeigt wird, behält den Platz im Cogno, zu dem
+  sie gehört.
+
+Grenze: Das Sitzungsmodell entsteht beim Andocken aus dem Behalt neu. Was
+vor dessen Anfang lag, kennt es nicht — etwa eine vor langer Zeit gestartete
+innere Shell (`wsl`, `ssh`), in der die Sitzung noch steckt.
+
+**Der Host steht im Shell-Kontext** (`host`, fehlt für diesen Rechner). Eine
+Shell, die in einer Sitzung auf einem Host gestartet wird, bleibt auf ihm.
+Daran hängen zwei Dinge:
+
+- **Nichts von dort wird hier geöffnet oder gestartet.** Pfade eines solchen
+  Kontexts gehören dem anderen Rechner. `CommandRunnerHostService` und
+  `FilesystemHostService` (`core/session/exec/`), die Stellen, die
+  im Sitzungskontext diesen Rechner anfassen, lehnen ihn ab; die
+  Sitzungs-API weist `run`, `insertInput` und `fs` mit `unknown-context`
+  zurück, wie bei einer fremden Shell. Ein Link auf einen Pfad wird dort nur
+  kopiert, nie geöffnet (`LinkHandler`); Web-Adressen öffnen sich wie überall.
+  Der History-Import liest die Datei
+  dieses Rechners und läuft für einen Host nicht. `run` und Dateien über den
+  Host zu leiten ist der nächste Ausbau; bis dahin zeigen Features in einer
+  solchen Sitzung „nicht verfügbar". Prozess-Info geht schon, weil sie über
+  die Terminal-ID läuft.
+- **Die Historie ist je Rechner getrennt.** `shell_context` führt den Host im
+  Schlüssel (2.4), Kommandos und Verzeichnisse zweier Rechner mischen sich
+  nicht.
+
+**Die Shell-Integration gehört dem Cogno, das die Shell startet.** Die
+Skripte stehen in `core/session/shells/`; `ShellIntegrationWriter` reicht sie
+beim Laden der Config mit ihrer Version (`INTEGRATION_VERSION`) an den Host
+dieses Rechners (`InstallShellIntegration`), und der legt sie unter
+`~/.cogno/shell-integration/<version>/` ab, wenn eine Datei fehlt. Jede
+Version hat ihr eigenes Verzeichnis. Ein Start nennt die Version, deren
+Skripte die Shell lädt (`SpawnOptions.integration_version`). Die Pfade
+kommen über die Leitung: der Host nimmt nur relative Pfade unterhalb seines
+Integrationsverzeichnisses an. Auf einen anderen Rechner wird nichts gelegt:
+was dort startet, startet das Cogno dort mit seinen eigenen Skripten.
+
+#### 2.7.3 Koppeln und Verbinden
+
+**Der eine Weg zu einem anderen Rechner.** **Koppeln** ist das einmalige
+Kennenlernen zweier Rechner, **Verbinden** jeder spätere Zugriff. Ein
+gekoppelter Rechner ist ein Remote: Über die Verbindung läuft das
+Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Hooks.
+
+- **Identität.** Jeder Rechner hat einen geheimen Schlüssel (`pairing-key`);
+  der öffentliche Teil ist seine ID. iroh beweist beim Aufbau jeder
+  Verbindung beiden Seiten die ID der anderen.
+- **Erreichbar erst nach einer Handlung des Nutzers.** Der Endpunkt läuft
+  nur, solange das Remote-Feature an ist **und** ein Rechner gekoppelt oder
+  „Koppeln" offen ist. Ein Cogno, das niemand gekoppelt hat, kündigt nichts
+  an, bindet keinen Port und verbindet sich mit keinem Relay. Das entscheidet
+  die App (`Pairing::follow`), nicht ein Fenster: `enable` sagt nur, dass das
+  Feature an ist und mit welchem Relay. Wer „Koppeln" öffnet, ohne dass ein
+  Rechner gekoppelt ist, wird vorher gefragt (`RemoteReachablePrompt`, im
+  Feature): Der Dialog sagt, was angekündigt wird und was das Relay sieht.
+  Gemerkt wird die Zustimmung nicht - erreichbar hält den Rechner die
+  Kopplung selbst (`paired.json`). Schließt „Koppeln", ohne dass gekoppelt
+  wurde, oder endet die letzte Kopplung, stoppt der Endpunkt wieder, nach den
+  Gesprächen zum Koppeln, die noch laufen; das nächste Öffnen fragt erneut.
+- **Finden im lokalen Netz.** Solange der Endpunkt läuft, kündigt die
+  App ihre ID mit ihren Adressen im lokalen Netz an (mDNS, Dienst
+  `_cogno._udp`): So findet ein gekoppelter Rechner sie ohne Server. Ihren
+  **Namen** kündigt sie nur an, solange der Nutzer „Koppeln" offen hat –
+  höchstens fünf Minuten am Stück: Dann schließt die App es selbst, nach
+  einer Kopplung, die gerade läuft, und die Seite bietet „Open again". Nur
+  dann steht sie bei anderen, die ebenfalls „Koppeln" offen haben, unter
+  „Rechner in der Nähe", und nur dann nimmt sie eine Anfrage zum Koppeln an.
+  Gekoppelte Rechner stehen dort nicht; sie stehen als Remotes im Panel.
+- **Koppeln.** B wählt A unter „Rechner in der Nähe" und fragt an
+  (`cogno/pair/1`), mit seinem Namen. A fragt seinen Nutzer, ob es
+  weitergeht, und erst dann zeigen beide dieselbe sechsstellige
+  **Prüfzahl**; der Nutzer vergleicht sie und bestätigt auf beiden Rechnern.
+  Erst wenn beide bestätigt haben, speichern beide einander. Die Prüfzahl
+  entsteht aus beiden IDs und je einer frischen Zufallszahl; B legt sich auf
+  seine fest, bevor A ihre nennt. B kennt die Zahl aber, bevor A sie zeigt,
+  und könnte abbrechen, bis eine passt. Deshalb kostet jede Zahl auf A einen
+  Klick des Nutzers, und ein Rechner steckt immer nur in einer Kopplung,
+  angefragt oder anfragend; weitere Anfragen lehnt er ab. Ein Rechner, der
+  sich im Netz nur als A oder B ausgibt, kann so keine passende Zahl
+  herbeirechnen: Je Klick trifft er sie mit eins zu einer Million. Eine
+  Anfrage, die niemand bestätigt, verfällt nach zwei Minuten.
+- **Ablage.** Der eigene geheime Schlüssel und die Liste der gekoppelten
+  Rechner (`paired.json`: Name, ID) liegen in Cognos Home, nur für den
+  Eigentümer lesbar wie `host.json`, und nur die App schreibt sie. Der
+  Schlüssel ist das einzige dauerhafte Geheimnis. Die Config bleibt die Datei
+  des Nutzers: Eine Kopplung entsteht durch den Handschlag und gilt nur mit
+  diesem Schlüssel, sie wandert nicht mit, wenn jemand seine Config kopiert.
+  Wer aber Cognos ganzes Home auf einen zweiten Rechner kopiert, gibt ihm
+  dieselbe Identität.
+- **Verbinden.** Verbunden wird, wenn der Nutzer es im Remote-Panel verlangt
+  oder ein Pane den Rechner braucht, ohne Rückfrage auf der anderen Seite.
+  Die App nimmt Verbindungen gekoppelter Rechner an, solange Cogno mit dem
+  Remote-Feature läuft. Ist es aus oder kein Rechner gekoppelt, gibt es
+  keinen Endpunkt und keinen offenen Port.
+- **Am gekoppelten Rechner** lässt sich nur der Name ändern, und er lässt
+  sich entkoppeln. Der Name ist Anzeige: Panes, Verbindung und Historie
+  hängen an der ID und bleiben beim Umbenennen, was sie sind. Wird ein
+  Rechner erneut gekoppelt, behält er den Namen, den der Nutzer ihm gab. Entkoppeln sagt es dem anderen, wenn er erreichbar ist;
+  sonst lehnt er beim nächsten Versuch ab (`notPaired`) und bietet dort das
+  Entfernen an. Wer auch entkoppelt hat: Beide Seiten trennen sofort, was
+  zwischen ihnen steht, die angenommenen Verbindungen wie die eigene
+  (`PairingEvents::unpaired`).
+- **Geschützt** ist der Weg durch QUIC mit gegenseitig bewiesenen IDs: Die
+  App spricht dort nur mit Rechnern ihrer Liste und, solange „Koppeln" offen
+  ist, mit einem, der koppeln will. HTTP spricht sie nicht.
+- **Über Netzgrenzen.** Im lokalen Netz braucht es keinen Server. Für
+  Rechner in verschiedenen Netzen kommt ein **Relay** dazu, ein
+  unverändertes `iroh-relay`: Über es findet ein Rechner den anderen an
+  dessen ID, die beiden öffnen mit seiner Hilfe einen direkten Weg durch
+  ihre Router, und wo das nicht geht, leitet es die verschlüsselten Pakete
+  weiter. Es sieht, welche IDs miteinander sprechen, ihre IP-Adressen und
+  wie viel, nie den Inhalt. Seine Adresse steht in der Config
+  (`remote.relay`, Standard `https://relay.cogno.rocks`, `off` für nur das
+  lokale Netz); `PairingService` gibt sie beim Einschalten mit, auch wieder,
+  wenn sie sich ändert. Den Endpunkt führt die App: Sie lässt ihn, wie er
+  ist, wenn er schon mit diesem Relay läuft, und startet ihn einmal neu,
+  wenn ein anderes verlangt wird - gleich, wie viele Fenster fragen; dabei
+  schließt „Koppeln". Ist das Relay nicht erreichbar,
+  bleibt das lokale Netz, wie es ist. Dienste Dritter werden nicht benutzt.
+- **Einladung.** Für einen Rechner in einem anderen Netz gibt es keine Liste
+  „in der Nähe": A zeigt seine ID zum Kopieren (die Einladung, nur wenn ein
+  Relay gesetzt ist), B fügt sie ein. Danach derselbe Handschlag mit
+  Prüfzahl, und auch dafür muss „Koppeln" auf A offen sein. Die Einladung
+  ist kein Geheimnis: Ohne die Bestätigung auf beiden Rechnern koppelt sie
+  niemanden. Einen Treffpunkt-Dienst und Codes gibt es nicht.
+
 ## 3. Das Protokoll (`core/api/`)
 
 Das Protokoll ist **die Schnittstelle zwischen Core und Features, in beide
@@ -1146,7 +1910,8 @@ Features importieren, und besteht **nur aus Verträgen**:
 - **Ports** (Core → Feature): `SessionApi`, `TerminalMonitorPort`,
   `ApplicationConfigurationPort`,
   `TerminalIpcPort`, `TerminalAnimationPort`, `TerminalSearchApi`, `NotificationCenterPort`,
-  `TerminalNavigator`, `TerminalPlacementPort`, `TerminalProcessesPort`,
+  `TerminalNavigator`, `TerminalPlacementPort`, `TerminalProcessesPort`, `TerminalStatusPort`,
+  `RemoteShellsPort`,
   `ActionCatalog`/`ActionDispatcher`, `CommandRunner`.
 - **Contributions** (Feature → Core, `core/api/contributions/`):
   `FeatureDefinition`, Side-Menu-Features, Feature-Settings,
@@ -1182,13 +1947,23 @@ Session-Identität und Capability. Damit kann eine verspätete asynchrone Antwor
 nach einem Fokuswechsel nicht in das falsche Terminal schreiben.
 
 **Übergreifende Features** bekommen `TerminalMonitorPort` (Aktivität, Ende und
-cwd je Terminal), `TerminalNavigator.navigateToTerminal(id)` (Workspace,
+cwd je Terminal; er und `TerminalPlacementPort` kennen auch die Terminals
+verbundener Rechner, die hier nicht offen sind, und der Platz nennt dann den
+Rechner; `programGone$` sagt, wann ein Programm mit Hooks fort ist, `hasPane`,
+ob ein Pane hier das Terminal hat), `TerminalStatusPort` (was der Status jedes
+Terminals zeigt, mit seiner Priorität; das Remote-Panel zeigt den wichtigsten,
+ohne die Agenten zu kennen), `HookSharingPort` (ob gekoppelte Rechner den
+Hooks hier folgen, und welche verbundenen ihre nicht teilen; das
+Coding-Agents-Feature setzt es nach `feature.coding_agents.share` und sagt in
+seiner Anzeige, welcher Rechner seine Agenten nicht teilt),
+`TerminalNavigator.navigateToTerminal(id)` (Workspace,
 Tab und Fokus auf ein Terminal bringen), `TerminalNavigator.showTerminal(id)`
 (dasselbe für ein Panel, das mit dem Terminal weiterarbeitet: ein Side-Panel,
 das die Tastatur hat, behält sie), `TerminalNavigator.openTabAt(cwd, id)`
-(neuer Tab in einem Ordner, mit der Shell und im Workspace dieses Terminals;
-auch hier behält ein Side-Panel die Tastatur; Konsument beider: das Git-Panel,
-das zu einem Worktree geht — zu dessen offenem Tab oder einem neuen) und als
+(neuer Tab in einem Ordner, mit der Shell, auf dem Rechner und im Workspace
+dieses Terminals; auch hier behält ein Side-Panel die Tastatur; Konsument
+beider: das Git-Panel, das zu einem Worktree geht — zu dessen offenem Tab oder
+einem neuen) und als
 dessen lesendes Gegenstück
 `TerminalPlacementPort.getPlacement(id)` (Workspace und Tab eines Terminals
 samt Anzeigereihenfolge, plus `changes$`; Konsument: Coding-Agents-Panel,
@@ -1267,12 +2042,11 @@ Für Ports und Schnittstellen gelten drei Regeln:
 ### 3.2 Coding-Agents: Sitzung des Agenten als Schlüssel
 
 Die Coding-Agents waren zuerst **terminalgeschlüsselt**: der Hook eines
-Agenten erbte `COGNO_PORT`, `COGNO_TOKEN` und `COGNO_TERMINAL_ID` aus der
-Shell, meldete sich damit, und das Feature führte je Terminal einen
-Agenten. Das trägt nicht mehr: Codex (ab 0.157) und OpenCode (ab 2.x) lassen
-Hooks und Plugins in einem zentralen Hintergrunddienst laufen, der die
-Umgebung der Shell hat, die ihn zuerst gestartet hat — oder gar keine. Dort
-gibt es weder Port noch Terminal. Cogno zwingt die Agenten nicht in einen
+Agenten erbte die Umgebung der Shell, meldete sich mit ihrem Terminal, und
+das Feature führte je Terminal einen Agenten. Das trägt nicht mehr: Codex
+(ab 0.157) und OpenCode (ab 2.x) lassen Hooks und Plugins in einem zentralen
+Hintergrunddienst laufen, der die Umgebung der Shell hat, die ihn zuerst
+gestartet hat — oder gar keine. Dort gibt es oft kein Terminal. Cogno zwingt die Agenten nicht in einen
 Betrieb ohne Dienst (`--no-daemon`, `daemon_auto_start = false`): das ist
 ein Eingriff in fremde Befehle und Konfiguration, und der Modus fällt
 absehbar weg.
@@ -1283,16 +2057,21 @@ Deshalb gilt:
    jedem Ereignis nennt (`session_id` bei Codex und Claude Code, die
    Session-ID bei OpenCode). Das Terminal ist ein Attribut der Sitzung, das
    Cogno ermittelt, nicht die Identität.
-2. **Hooks finden Cogno ohne Umgebung.** Das Feature legt je Shell ein
-   stabiles Hook-Skript unter `~/.cogno/coding-agents/` ab (sh und
+2. **Hooks gehen über den Host ihres Rechners.** Das Feature legt je Shell
+   ein stabiles Hook-Skript unter `~/.cogno/coding-agents/` ab (sh und
    PowerShell; geschrieben über `platform/`, wenn ein Adapter es zum ersten
-   Mal braucht, inhaltsgleich bleibt unberührt). Das Skript liest den Payload
-   von stdin, nimmt Port, Token und Terminal aus der Umgebung, wenn sie da
-   ist, sonst Port und externes Token aus der Endpoint-Datei (2.1), und
-   sendet die Nachricht `coding_agent_hook` mit `[provider, sentAt, event]`
-   an `POST /action`. Das Protokoll kennt nur das Feature; Rust reicht die
-   Nachricht weiter wie jede andere. In der Agenten-Config steht nur
-   `<skript> <provider> <event>`:
+   Mal braucht, inhaltsgleich bleibt unberührt). Das Skript reicht den
+   Payload von stdin an den Starter weiter, `~/.cogno/bin/cogno hook
+   <provider> <event>` (`agent_hook.rs`): Der nimmt das Terminal aus der
+   Umgebung, wenn sie eins nennt, und gibt den Hook dem Host des Rechners
+   (2.7.1, „Weitergabe"). Der Host gibt ihn dem Cogno, der das Terminal
+   zeigt, auch auf einem anderen Rechner, und spielt die letzten einem
+   Cogno ab, der es später zeigt (`replayed`: ein abgespielter Hook ändert
+   die Karte, benachrichtigt aber niemanden). Einen Hook ohne Terminal
+   bekommt jeder Cogno des Rechners. In der App wird er zur Nachricht
+   `coding_agent_hook` mit `[provider, sentAt, event, replayed?]`; das
+   Protokoll des Payloads kennt nur das Feature. In der Agenten-Config steht
+   nur `<skript> <provider> <event>`:
    der Befehl ändert sich nie, auch wenn das Protokoll sich ändert. Das
    zählt, weil Codex jeden geänderten Hook-Befehl bis zur erneuten Freigabe
    im Terminal (`/hooks`, `trusted_hash`) stillschweigend nicht ausführt;
@@ -1311,14 +2090,15 @@ Deshalb gilt:
    `sessionId` (Status, Details, Sitzungsgrenze, Subagent) mit dem, was der
    Agent über die Sitzung weiß: `terminalId`, wenn der Hook sie noch hatte,
    `cwd`, Startzeit. Woher die Ereignisse kommen — Hook-Payloads über
-   `/action`, ein Plugin, später ein App-Server-Protokoll — entscheidet der
+   den Host, ein Plugin, später ein App-Server-Protokoll — entscheidet der
    Adapter; das Feature sieht nur `events$`. Der Status steht nicht mehr im
    Hook-Befehl, sondern wird im Adapter aus dem Ereignis gelesen. OpenCode
    ist der Plugin-Fall: ein Ordner von Cogno unter
-   `~/.config/opencode/plugins/`, der im Hintergrunddienst läuft, Cogno über
-   die Endpoint-Datei findet, nie ein Terminal nennt (die Umgebung des
-   Dienstes ist die des ersten Starters) und Kind-Sitzungen (`parentID`) als
-   Subagenten der Eltern-Sitzung meldet.
+   `~/.config/opencode/plugins/`, der im Hintergrunddienst läuft, jedes
+   Ereignis dem Starter (`cogno hook`) gibt, dabei nie ein Terminal nennt
+   (die Umgebung des Dienstes ist die des ersten Starters, das Plugin nimmt
+   `COGNO_TERMINAL_ID` und `COGNO_HOST` heraus) und Kind-Sitzungen
+   (`parentID`) als Subagenten der Eltern-Sitzung meldet.
 4. **Die Zuordnung zum Terminal ist generisch.** Ein Binder im Feature nimmt
    `terminalId`, wenn das Ereignis eine nennt (Claude Code: exakt wie
    bisher). Sonst gleicht er `cwd` und Startzeit der Sitzung gegen die
@@ -1384,7 +2164,7 @@ selbst in `try/catch` rufen.
 | Refresh-Token abgelehnt oder Schlüsselbund-Eintrag fehlt | ✅ Origin gilt als abgemeldet, der nächste Lauf fragt neu (`sign_ins/mod.rs`, `sign_ins/store.rs`) |
 | Anbieter beim Erneuern nicht erreichbar | ✅ Anmeldung bleibt, der Lauf bekommt kein Token (`sign_ins/mod.rs`) |
 | Kein Schlüsselbund (Linux ohne Secret Service) | ✅ Anmeldung nur bis zum Beenden, im Dialog gesagt (`sign_ins/store.rs`) |
-| git älter als 2.31 oder lokaler Server aus | ✅ kein Helper; Fragen kommen über Askpass bzw. gar nicht, eine Anmeldung wird abgelehnt |
+| git älter als 2.31 | ✅ kein Helper; Fragen kommen über Askpass |
 
 ### 4.2 Testen
 
@@ -1424,7 +2204,7 @@ Signal-Knoten gesetzt, weil `fixture.setInput` dafür nicht greift.
 ## 5. Der Aktionskatalog
 
 Aktionen sind die gemeinsame Sprache: ausgelöst per Keybinding,
-Menü, Palette, CLI und HTTP. Eine Aktion wird an vielen Orten gebraucht —
+Menü, Palette und CLI. Eine Aktion wird an vielen Orten gebraucht —
 Handler, Menü-Labels, Palette, CLI (`cli.rs`), Default-Konfiguration je OS,
 Doku —, und jeder Ort, der sie selbst aufschreibt, kann für sich abdriften.
 
@@ -1443,7 +2223,7 @@ defineAction({
 }),
 ```
 
-`name` ist der Bezeichner überall (Config, CLI, HTTP, Handler), `label` der
+`name` ist der Bezeichner überall (Config, CLI, Handler), `label` der
 Anzeigename, `description` der Text für `cogno action list` und die Doku.
 `defaultKeys` trägt je Keybinding die Flags `always` (feuert auch bei
 fokussiertem Terminal) und `performable` (verbraucht die Taste nur, wenn die
@@ -1482,7 +2262,7 @@ Der Katalog in der Workbench hat zwei Mengen, nicht eine:
   Features steht dort und tut nichts); das native Menü zeigt die Einträge
   ausgeschalteter Features deaktiviert.
 
-Damit antworten CLI und HTTP dreistufig: nicht in `known` → „unbekannte
+Damit antwortet `cogno action run` dreistufig: nicht in `known` → „unbekannte
 Aktion"; in `known`, nicht in `active` → „Feature *x* ist nicht aktiv";
 sonst ausführen. Der Start-Test „keine Aktion ohne Handler" prüft
 `known` minus `active` gegen die Menge der ausgeschalteten Features: was
@@ -1499,11 +2279,11 @@ sonst ausführen. Der Start-Test „keine Aktion ohne Handler" prüft
 | Default-Keybindings | Teil der generierten Default-Konfiguration, siehe unten |
 | Doku | Codegen → `docs/actions.md`, analog zu Zod `.describe()` bei den Settings |
 | Config-Validierung | das Schema prüft die Form einer `keybind`-Zeile; ob ihr Aktionsname deklariert ist, prüft `ConfigBootstrapAdapter` gegen `known` und meldet es als Config-Warnung mit Zeile und Name. Dort und nicht im Config-Reader, weil `infrastructure/` den Katalog nicht kennen darf |
-| HTTP und CLI | Rust kennt die Mengen `dispatched` und `inactive` (`set_runnable_actions`) und antwortet damit dreistufig |
+| CLI | Rust kennt die Mengen `dispatched` und `inactive` (`set_runnable_actions`) und beantwortet `cogno action run` aus einem Terminal damit dreistufig, über den Host, der das Terminal führt |
 
 **Vom Auslöser zum Handler, vom Handler zur Wirkung.** Alle Auslöser —
-Keybinding, Palette, natives Menü, Hamburger, Kontextmenü eines Terminals, CLI,
-HTTP — feuern dasselbe `ActionFired`; `ActionHandlers` hat darauf das eine Abo
+Keybinding, Palette, natives Menü, Hamburger, Kontextmenü eines Terminals,
+CLI — feuern dasselbe `ActionFired`; `ActionHandlers` hat darauf das eine Abo
 und ruft den registrierten Handler. Das ist der Bus-Teil, weil die Auslöser
 einander und den Handler nicht kennen. Ab dem Handler gibt es keinen Bus mehr:
 er ruft die Workbench oder die Sitzung direkt auf
@@ -1512,7 +2292,7 @@ meldet mit `false`, wenn er nichts getan hat, damit ein `performable`-Keybinding
 zum Terminal durchfällt.
 
 Eine Aktion, die ein Terminal braucht, läuft auf dem, das sie **nennt**
-(`ActionFired.terminalId` — das Kontextmenü eines Panes, HTTP), sonst auf dem
+(`ActionFired.terminalId` — das Kontextmenü eines Panes), sonst auf dem
 fokussierten. Ein Keybinding kann das Ziel weiten: `broadcast:` trifft jede
 lebende Sitzung des Fensters, `workspace:` jedes Terminal des angezeigten
 Workspace. Layout-Aktionen (Split, Pane-Wechsel, Maximieren) werden
@@ -1558,7 +2338,7 @@ Default (aus `composeDefaultSettings`, 5.1); der Doku-Generator liest
 dieselben Descriptoren. Abschnitte folgen einer Konvention statt einer
 Liste: Jeder Top-Level-Schlüssel, der Gruppe, Map oder Liste ist, ist ein
 Abschnitt mit dem Namen seines Schlüssels (`.meta({ title })` nur, wo der
-Name falsch läse, etwa „HTTP server"), in der Reihenfolge des Schemas;
+Name falsch läse, etwa „App UI"), in der Reihenfolge des Schemas;
 einzelne Werte stehen unter „General". Ein neues Setting oder ein neuer
 Top-Level-Schlüssel, auch eines Features, erscheint damit im Panel und in
 der Referenz, ohne dass jemand eines von beiden anfasst. Was das Panel
@@ -1631,6 +2411,14 @@ Feature = {
 }
 ```
 
+**Kein Feature ist Pro.** Der Client kennt keine Bezahlung: kein Feld, kein
+Abzeichen, keine Prüfung. Kosten soll nur, was auf dem eigenen Server Kosten
+verursacht - das Relay `relay.cogno.rocks` (2.7.3). Rechner im selben Netz und
+solche mit einem eigenen Relay bleiben frei. Eine Prüfung gibt es noch nicht
+(während Alpha und Beta ist alles frei). Kommt sie, sitzt sie am Relay, das
+je Rechner-ID fragt, ob sie darf: Was im Client geprüft wird, lässt sich bei
+offenem Code umgehen.
+
 `mode` ist der persistierte, per Hot-Reload wechselbare Produktzustand. Davon
 getrennt hat die Runtime einen nicht persistierten Status:
 
@@ -1688,8 +2476,8 @@ Drei Aufgaben:
    unabhängig vom Modus bekannt sein muss: IDs, `requires`,
    **Settings-Schemas** (sonst kann die Config, in der `mode` steht, nicht
    validiert werden — das wäre ein Zirkel), **Migrationen** (laufen einmal,
-   Daten werden nicht abgeschaltet) und **Aktionsdefinitionen** (damit CLI,
-   HTTP und Palette den Namen kennen). Erst danach liest er `mode` und führt
+   Daten werden nicht abgeschaltet) und **Aktionsdefinitionen** (damit CLI
+   und Palette den Namen kennen). Erst danach liest er `mode` und führt
    je Feature den Runtime-Status: `inactive ⇄ active`, dazu
    `inactive → failed`.
 2. **Aktivierung (dynamisch, nur bei `mode: on`).** Löst `requires`
@@ -1807,6 +2595,7 @@ erreicht, ohne sie zu importieren.
 | Deaktivierungstest je Feature (4.2) | fehlt für `git` und `process-info` |
 | **Fenster, TS-Seite (Abschnitt 2.6)** | Rust routet über `WindowRegistry`; auf der TS-Seite fehlen `windowId` in Identität, Notification-Ziel, `side_menu_state` und Workspace-Zustand sowie `window.reveal(windowId, target)` in `platform/`. |
 | `platform`-Quellen zu injectable Klassen (3.1) | `keyboard-layout.loader.spec.ts` ersetzt `@cogno/platform/keyboard-layout` noch per `vi.mock`. |
+| **Relay-Server (2.7.3)** | `relay.cogno.rocks` muss aufgesetzt werden; bis dahin koppeln und verbinden sich Rechner nur im lokalen Netz, oder über ein Relay, das der Nutzer selbst einträgt. |
 
 ---
 
@@ -1817,4 +2606,6 @@ erreicht, ohne sie zu importieren.
 - Umbenennung bestehender DB-Tabellen
 - Protokoll-Operationen ohne Konsumenten
 - Pane in ein anderes Fenster verschieben: von 2.6 getragen (Snapshot + PTY-Übernahme), aber nicht gebaut
-- Feature-Funktionen in Remote-Sitzungen (SSH): `boundSession.run` gibt es dort nicht, also kein Git-Panel, keine Prozess-Info, keine Agent-Erkennung. Manches geht in SSH einfach nicht; ein Cogno-Agent auf dem Host wäre ein eigenes Vorhaben.
+- Shells, die das Beenden von Cogno überleben: Der Host läuft in der App (2.7.1)
+- Rechner ohne laufendes Cogno erreichen (kein `ssh`, kein eigener Dienst): Verbindungen nimmt die App an (2.7.3)
+- Feature-Funktionen in einer Sitzung, in der der Nutzer selbst `ssh` tippt: `boundSession.run` gibt es dort nicht, also kein Git-Panel, keine Prozess-Info, keine Agent-Erkennung. Dafür gibt es Sitzungen auf einem Host (2.7).
