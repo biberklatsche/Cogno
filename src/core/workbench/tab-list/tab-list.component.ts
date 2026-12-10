@@ -51,7 +51,7 @@ import { drawnPlaces, findShown, LiftedTab, layoutPlaceOf, slideFrom } from "./t
 const REORDER_EDGE_SHARE = 0.25;
 
 /** How long a dragged pane rests on a tab before the tab is shown. */
-const SHOW_TAB_DELAY_MS = 500;
+export const SHOW_TAB_DELAY_MS = 1200;
 
 @Component({
   selector: "app-tab-list",
@@ -89,6 +89,8 @@ export class TabListComponent implements OnDestroy {
   readonly gapTitle: Signal<string>;
   /** The slot or member a dragged pane rests on, until its tab is shown. */
   readonly resting: Signal<TabId | StackId | undefined>;
+  /** The fill under a resting tab takes as long as the wait, so it is full when the tab is shown. */
+  readonly showTabDelay = `${SHOW_TAB_DELAY_MS}ms`;
   readonly isStack = isStack;
 
   /** Shows the tab a dragged pane rests on, once it rested long enough. */
@@ -548,12 +550,19 @@ export class TabListComponent implements OnDestroy {
 
   /**
    * The pointer left a slot or member; the bar's own handler takes over
-   * between them. Onto the gap a dragged pane opened, the gap stays.
+   * between them. Onto the gap a dragged pane opened, the gap stays; a gap
+   * that is closing is no target any more, the slot is left.
    */
   clearStackTarget(event: MouseEvent): void {
     const onto = event.relatedTarget;
-    if (onto instanceof Element && onto.closest(".gap")) return;
+    if (onto instanceof Element && onto.closest(".gap:not(.closing)")) return;
     this.dragDrop.aim(undefined);
+  }
+
+  /** The pointer left the bar: what it aimed at in the bar is aimed at no more. */
+  leaveBar(): void {
+    const kind = this.dragDrop.target()?.kind;
+    if (kind === "slot" || kind === "gap") this.dragDrop.aim(undefined);
   }
 
   closeTabMiddle(event: MouseEvent, tabId: TabId) {

@@ -15,8 +15,6 @@ export interface LetterBadge {
   letter: string;
   /** CSS background color. */
   color: string;
-  /** CSS color of the letter. */
-  textColor: string;
   marker?: LetterBadgeMarker;
 }
 
@@ -27,7 +25,6 @@ export interface LetterBadge {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent, TooltipDirective],
   host: {
-    "[style.color]": "badge.textColor",
     "[style.background-color]": "badge.color",
   },
   template: `
@@ -58,6 +55,7 @@ export interface LetterBadge {
         place-items: center;
         line-height: 1;
         text-transform: capitalize;
+        color: var(--background-color);
       }
 
       /* Trims the line box to cap height and baseline, so the capital sits in the optical centre whatever the font. */

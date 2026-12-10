@@ -412,7 +412,7 @@ app-machine-badge + app-machine-badge {
 }
 
 // A dragged pane resting on a tab: a line fills along its bottom edge, and the
-// tab is shown when it is full (SHOW_TAB_DELAY_MS).
+// tab is shown when it is full (--show-tab-delay, set from SHOW_TAB_DELAY_MS).
 .tab.is-resting::after {
   content: "";
   position: absolute;
@@ -423,7 +423,7 @@ app-machine-badge + app-machine-badge {
   border-radius: 1px;
   background: var(--highlight-color);
   transform-origin: left;
-  animation: resting 500ms linear forwards;
+  animation: resting var(--show-tab-delay) linear forwards;
 }
 
 @keyframes resting {

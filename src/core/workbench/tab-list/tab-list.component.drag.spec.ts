@@ -11,7 +11,7 @@ import { TabListService } from "@cogno/core/workbench/tab-list/+state/tab-list.s
 import { ContextMenuOverlayService } from "@cogno/shared/ui";
 import { Observable, of } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { TabListComponent } from "./tab-list.component";
+import { SHOW_TAB_DELAY_MS, TabListComponent } from "./tab-list.component";
 
 TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 
@@ -335,7 +335,9 @@ describe("TabListComponent drag interaction", () => {
 
     component.dragOver(moveOver(0.5), slot("t2"));
     TestBed.tick();
-    vi.advanceTimersByTime(500);
+    vi.advanceTimersByTime(SHOW_TAB_DELAY_MS - 1);
+    expect(tabListService.selectTab).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
 
     expect(tabListService.selectTab).toHaveBeenCalledExactlyOnceWith("t2");
   });
@@ -405,6 +407,28 @@ describe("TabListComponent drag interaction", () => {
       expect(component.gapsIn("bar")).toEqual([{ key: "t2", order: 2 }]);
     });
 
+    it("leaves the tab when the pointer moves on to a gap that is closing", () => {
+      dragPane();
+      component.dragOver(moveOver(0.5), slot("t2"));
+      const gap = document.createElement("span");
+      gap.className = "gap closing";
+
+      component.clearStackTarget({ relatedTarget: gap } as unknown as MouseEvent);
+
+      expect(dragDrop.target()).toBeUndefined();
+    });
+
+    it("closes the gap and leaves the tab once the pointer leaves the bar", () => {
+      dragPane();
+      component.dragOver(moveOver(0.1), slot("t2"));
+      component.leaveBar();
+      expect(component.gapsIn("bar")).toEqual([]);
+
+      component.dragOver(moveOver(0.5), slot("t2"));
+      component.leaveBar();
+      expect(dragDrop.target()).toBeUndefined();
+    });
+
     it("goes into the slot over its middle and shows that tab after resting there", () => {
       vi.useFakeTimers();
       onTestFinished(() => {
@@ -415,7 +439,7 @@ describe("TabListComponent drag interaction", () => {
       component.dragOver(moveOver(0.5), slot("s1"));
       expect(dragDrop.target()).toEqual({ kind: "slot", id: "s1" });
       TestBed.tick();
-      vi.advanceTimersByTime(499);
+      vi.advanceTimersByTime(SHOW_TAB_DELAY_MS - 1);
       expect(tabListService.selectTab).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);
 
@@ -435,7 +459,7 @@ describe("TabListComponent drag interaction", () => {
       TestBed.tick();
       component.dragOver(moveOver(0.5), slot("t1"));
       TestBed.tick();
-      vi.advanceTimersByTime(1000);
+      vi.advanceTimersByTime(SHOW_TAB_DELAY_MS * 2);
 
       expect(tabListService.selectTab).not.toHaveBeenCalled();
     });

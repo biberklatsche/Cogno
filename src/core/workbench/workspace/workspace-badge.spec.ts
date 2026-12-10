@@ -14,7 +14,6 @@ describe("workspaceBadge", () => {
     expect(workspaceBadge(entry(), true)).toEqual({
       letter: "b",
       color: "var(--color-blue)",
-      textColor: "var(--background-color)",
       marker: undefined,
     });
   });
@@ -25,7 +24,6 @@ describe("workspaceBadge", () => {
     expect(badge).toMatchObject({
       letter: "?",
       color: "var(--color-green)",
-      textColor: "var(--background-color)",
     });
   });
 

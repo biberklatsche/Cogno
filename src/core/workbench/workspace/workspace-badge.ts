@@ -10,7 +10,6 @@ export function workspaceBadge(
   return {
     letter: (entry.name || "")[0] || "?",
     color: `var(--color-${entry.color ?? DEFAULT_WORKSPACE_COLOR})`,
-    textColor: "var(--background-color)",
     marker: workspaceBadgeMarker(entry, restoreEnabled),
   };
 }
