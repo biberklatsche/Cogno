@@ -1,4 +1,8 @@
-import { type PaneSide, splitOn } from "@cogno/core/workbench/drag-drop/drop-target";
+import {
+  type PaneDropTarget,
+  type PaneSide,
+  splitOn,
+} from "@cogno/core/workbench/drag-drop/drop-target";
 import { clampSplitRatio, type PaneConfig } from "@cogno/core/workbench/grid-layout";
 
 /** A pane's place in the grid, in pixels from the grid's top left corner. */
@@ -117,10 +121,10 @@ export function edgeOf(box: Box, side: PaneSide | "swap"): Box {
 export function afterDrop(
   shown: PaneConfig,
   incoming: PaneConfig,
-  target: { readonly terminalId: string; readonly side: PaneSide | "swap" },
+  target: PaneDropTarget,
 ): PaneConfig {
   const moved = incoming.terminalId;
   if (target.side === "swap") return moved ? withSwapped(shown, moved, target.terminalId) : shown;
-  const rest = moved && leafOf(shown, moved) ? withoutLeaf(shown, moved) : shown;
+  const rest = moved ? withoutLeaf(shown, moved) : shown;
   return withBeside(rest, target.terminalId, target.side, incoming);
 }

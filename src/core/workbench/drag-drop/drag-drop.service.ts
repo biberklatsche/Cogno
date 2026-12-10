@@ -45,10 +45,10 @@ export class DragDropService {
   }
 
   /** The pointer is over `target`, or over none; ignored while nothing is dragged. */
-  aim(target: DropTarget | undefined): void {
-    if (!this.draggedSignal()) return;
-    if (sameDropTarget(this.targetSignal(), target)) return;
+  aim(target: DropTarget | undefined): boolean {
+    if (!this.draggedSignal() || sameDropTarget(this.targetSignal(), target)) return false;
     this.targetSignal.set(target);
+    return true;
   }
 
   /** Ends the drag without a drop. */

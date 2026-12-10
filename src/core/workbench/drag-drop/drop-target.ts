@@ -37,9 +37,16 @@ export type TabBarPlace = DragTarget & { readonly side: "before" | "after" };
  * - `gap`: a new tab at that place in the bar; none given, at the end.
  */
 export type DropTarget =
-  | { readonly kind: "pane"; readonly terminalId: TerminalId; readonly side: PaneSide | "swap" }
+  | PaneDropTarget
   | { readonly kind: "slot"; readonly id: TabId | StackId }
   | { readonly kind: "gap"; readonly place?: TabBarPlace };
+
+/** A pane under the pointer: split on one of its edges, or swapped with. */
+export type PaneDropTarget = {
+  readonly kind: "pane";
+  readonly terminalId: TerminalId;
+  readonly side: PaneSide | "swap";
+};
 
 /** The share of a pane's size, from its middle, that swaps instead of splitting. */
 const SWAP_SHARE = 0.5;

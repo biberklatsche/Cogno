@@ -75,13 +75,13 @@ describe("the layout after a drop", () => {
 
 describe("afterDrop", () => {
   it("moves a pane of the grid out of its place and beside the target", () => {
-    expect(afterDrop(grid, leaf("t1"), { terminalId: "t3", side: "right" })).toEqual(
+    expect(afterDrop(grid, leaf("t1"), { kind: "pane", terminalId: "t3", side: "right" })).toEqual(
       split("horizontal", leaf("t2"), split("vertical", leaf("t3"), leaf("t1"))),
     );
   });
 
   it("swaps a pane of the grid with the target", () => {
-    expect(afterDrop(grid, leaf("t1"), { terminalId: "t2", side: "swap" })).toEqual(
+    expect(afterDrop(grid, leaf("t1"), { kind: "pane", terminalId: "t2", side: "swap" })).toEqual(
       split("vertical", leaf("t2"), split("horizontal", leaf("t1"), leaf("t3"))),
     );
   });
@@ -89,7 +89,7 @@ describe("afterDrop", () => {
   it("brings a whole tab's grid beside the target", () => {
     const tab = split("vertical", leaf("t8"), leaf("t9"));
 
-    expect(afterDrop(grid, tab, { terminalId: "t1", side: "top" })).toEqual(
+    expect(afterDrop(grid, tab, { kind: "pane", terminalId: "t1", side: "top" })).toEqual(
       split(
         "vertical",
         split("horizontal", tab, leaf("t1")),

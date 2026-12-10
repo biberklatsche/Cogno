@@ -9,7 +9,7 @@ import {
 } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
-import type { Dragged, PaneSide } from "@cogno/core/workbench/drag-drop/drop-target";
+import type { Dragged, PaneDropTarget } from "@cogno/core/workbench/drag-drop/drop-target";
 import { terminalIdsOf } from "@cogno/core/workbench/grid-layout";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { afterDrop, Box, boxesOf, edgeOf, leafOf } from "./drop-layout";
@@ -132,7 +132,7 @@ export class DropPreviewComponent implements OnDestroy {
   private readonly activeTabId;
   /** The grid's box and the gap between its panes, read once per drag. */
   private measured: { box: Box; gap: number } | undefined;
-  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  private timer: ReturnType<typeof setTimeout> | undefined;
   private frame: number | undefined;
 
   constructor(
@@ -150,8 +150,7 @@ export class DropPreviewComponent implements OnDestroy {
           this.clear();
           return;
         }
-        const plans =
-          target?.kind === "pane" ? this.plan(dragged, target.terminalId, target.side) : undefined;
+        const plans = target?.kind === "pane" ? this.plan(dragged, target) : undefined;
         if (plans) this.show(plans);
         else this.retreat();
       });
@@ -163,7 +162,7 @@ export class DropPreviewComponent implements OnDestroy {
   }
 
   /** The panes of the shown grid after the drop, each with where it starts and where it goes. */
-  private plan(dragged: Dragged, terminalId: string, side: PaneSide | "swap"): Plan[] | undefined {
+  private plan(dragged: Dragged, drop: PaneDropTarget): Plan[] | undefined {
     const grids = this.gridListService.getGridConfigs();
     const shown = grids.find((grid) => grid.tabId === this.activeTabId())?.pane;
     const incoming =
@@ -173,14 +172,14 @@ export class DropPreviewComponent implements OnDestroy {
     if (!shown || !incoming) return undefined;
     const { box, gap } = this.measure();
     const now = boxesOf(shown, box, gap);
-    const target = now.get(terminalId);
+    const target = now.get(drop.terminalId);
     if (!target) return undefined;
-    const next = boxesOf(afterDrop(shown, incoming, { terminalId, side }), box, gap);
+    const next = boxesOf(afterDrop(shown, incoming, drop), box, gap);
     const coming = new Set(terminalIdsOf(incoming));
     return [...next].map(([key, to]) => ({
       key,
       label: this.gridListService.findTitleByTerminalId(key) ?? "",
-      home: now.get(key) ?? edgeOf(target, side),
+      home: now.get(key) ?? edgeOf(target, drop.side),
       to,
       land: coming.has(key),
     }));
@@ -238,8 +237,10 @@ export class DropPreviewComponent implements OnDestroy {
         gone: item.home.w === 0 || item.home.h === 0,
       })),
     );
-    this.later(MOVE_MS, () => this.on.set(false));
-    this.later(MOVE_MS + FADE_MS + 10, () => this.items.set([]));
+    this.later(MOVE_MS, () => {
+      this.on.set(false);
+      this.later(FADE_MS + 10, () => this.items.set([]));
+    });
   }
 
   private clear(): void {
@@ -259,17 +260,13 @@ export class DropPreviewComponent implements OnDestroy {
   }
 
   private later(ms: number, callback: () => void): void {
-    const timer = setTimeout(() => {
-      this.timers.delete(timer);
-      callback();
-    }, ms);
-    this.timers.add(timer);
+    this.timer = setTimeout(callback, ms);
   }
 
   private cancel(): void {
     if (this.frame !== undefined) cancelAnimationFrame(this.frame);
     this.frame = undefined;
-    for (const timer of this.timers) clearTimeout(timer);
-    this.timers.clear();
+    clearTimeout(this.timer);
+    this.timer = undefined;
   }
 }

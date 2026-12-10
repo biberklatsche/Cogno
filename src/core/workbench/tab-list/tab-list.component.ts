@@ -18,12 +18,7 @@ import { BusyIndicatorComponent } from "@cogno/core/workbench/busy-indicator/bus
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
 import { ColorSelectComponent } from "@cogno/core/workbench/color/color-select.component";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
-import {
-  DragTarget,
-  DropTarget,
-  sameDropTarget,
-  TabBarPlace,
-} from "@cogno/core/workbench/drag-drop/drop-target";
+import { DragTarget, DropTarget, TabBarPlace } from "@cogno/core/workbench/drag-drop/drop-target";
 import { StackId, TabId } from "@cogno/core/workbench/grid-layout";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { MachineNames, ShownElsewhere } from "@cogno/core/workbench/hosts/machine-names.service";
@@ -116,7 +111,17 @@ export class TabListComponent implements OnDestroy {
     private readonly gridListService: GridListService,
     readonly busyIndicatorService: BusyIndicatorService,
     private readonly machineNames: MachineNames,
+    host: ElementRef<HTMLElement>,
   ) {
+    // Listened to only while a pane is dragged: a listener of the template
+    // would run change detection on every move over the bar.
+    effect((onCleanup) => {
+      if (this.dragDrop.dragged()?.kind !== "pane") return;
+      const element = host.nativeElement;
+      const over = (event: MouseEvent) => this.dragOverStrip(event);
+      element.addEventListener("mousemove", over);
+      onCleanup(() => element.removeEventListener("mousemove", over));
+    });
     this.slots = toSignal(this.tabListService.slots$, { initialValue: [] });
     this.dragged = computed(() => {
       const dragged = this.dragDrop.dragged();
@@ -135,12 +140,13 @@ export class TabListComponent implements OnDestroy {
         ? (this.gridListService.findTitleByTerminalId(dragged.terminalId) ?? "")
         : "";
     });
-    this.resting = computed(() => (this.draggedPaneRestsOn() ? this.stackTarget() : undefined));
+    const restsOn = computed(() => this.draggedPaneRestsOn());
+    this.resting = computed(() => (restsOn() ? this.stackTarget() : undefined));
 
     // A pane resting on a tab shows that tab, so it can be dropped into its grid.
     effect(() => {
       clearTimeout(this.showTabTimer);
-      const tabId = this.draggedPaneRestsOn();
+      const tabId = restsOn();
       if (!tabId) return;
       this.showTabTimer = setTimeout(() => this.tabListService.selectTab(tabId), SHOW_TAB_DELAY_MS);
     });
@@ -404,10 +410,8 @@ export class TabListComponent implements OnDestroy {
     let aimed: DropTarget = { kind: "slot", id: target.id };
     if (share < REORDER_EDGE_SHARE) aimed = this.gapAt(target, "before");
     else if (share > 1 - REORDER_EDGE_SHARE && !expandedHead) aimed = this.gapAt(target, "after");
-    const before = this.dragDrop.target();
-    this.dragDrop.aim(aimed);
     // A gap moves the slots: their boxes are read anew.
-    if (!sameDropTarget(before, this.dragDrop.target())) this.targetRectangles.clear();
+    if (this.dragDrop.aim(aimed)) this.targetRectangles.clear();
   }
 
   /**
@@ -478,15 +482,16 @@ export class TabListComponent implements OnDestroy {
     return { container: gap.stackId, key: `${gap.id}:${gap.side}`, order };
   }
 
-  /**
-   * Asks the service once per crossing: pointer moves within the same zone are
-   * skipped. A placement moves the slots, so the boxes are read anew after it.
-   */
   /** A new drag asks anew and reads the boxes anew. */
   private forgetPlacement(): void {
     this.lastPlacement = undefined;
     this.targetRectangles.clear();
   }
+
+  /**
+   * Asks the service once per crossing: pointer moves within the same zone are
+   * skipped. A placement moves the slots, so the boxes are read anew after it.
+   */
 
   private place(target: DragTarget, side: PlacementSide, ask: () => void): void {
     const placement = `${target.kind}:${target.id}:${side}`;

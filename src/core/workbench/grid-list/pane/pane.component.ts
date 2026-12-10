@@ -10,7 +10,7 @@ import {
 } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
-import { Dragged, paneLanding, paneZone } from "@cogno/core/workbench/drag-drop/drop-target";
+import { paneLanding, paneZone } from "@cogno/core/workbench/drag-drop/drop-target";
 import { PaneSessionManager } from "@cogno/core/workbench/grid-list/+state/pane-session-manager";
 import { TerminalId } from "@cogno/shared/domain";
 import { Pane } from "../+model/model";
@@ -19,8 +19,6 @@ import { PaneHeaderComponent } from "./pane-header.component";
 
 /** One stay of the pointer on a pane during a drag. */
 type Visit = {
-  readonly dragged: Dragged;
-  readonly terminalId: TerminalId;
   readonly rectangle: DOMRect;
   readonly landing: { canSwap: boolean } | undefined;
 };
@@ -138,14 +136,14 @@ export class PaneComponent implements AfterViewInit {
    * (`paneLanding`) lands on the zone under the pointer (`paneZone`).
    */
   aimAt(event: MouseEvent): void {
+    const terminalId = this.pane().terminalId;
     const visit = this.visitDuring(event);
-    this.dragDrop.aim(
-      visit?.landing && {
-        kind: "pane",
-        terminalId: visit.terminalId,
-        side: paneZone(visit.rectangle, event.clientX, event.clientY, visit.landing.canSwap),
-      },
-    );
+    if (!terminalId || !visit?.landing) {
+      this.dragDrop.aim(undefined);
+      return;
+    }
+    const side = paneZone(visit.rectangle, event.clientX, event.clientY, visit.landing.canSwap);
+    this.dragDrop.aim({ kind: "pane", terminalId, side });
   }
 
   /** This visit of the current drag, read when the pointer came in; none without a drag. */
@@ -153,10 +151,7 @@ export class PaneComponent implements AfterViewInit {
     const dragged = this.dragDrop.dragged();
     const terminalId = this.pane().terminalId;
     if (!dragged || !terminalId) return undefined;
-    if (this.visit?.dragged === dragged) return this.visit;
-    this.visit = {
-      dragged,
-      terminalId,
+    this.visit ??= {
       rectangle: (event.currentTarget as HTMLElement).getBoundingClientRect(),
       landing: paneLanding(dragged, terminalId, (id) =>
         this.gridListService.findTabIdByTerminalId(id),

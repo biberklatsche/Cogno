@@ -330,8 +330,7 @@ export class GridListService implements PaneLayoutLookup {
     const at = this.dropPlace(target);
     if (!grid || !at || at.grid === grid) return;
     if (this.maximizedTerminalId) this.minimizePane();
-    const focused = grid.tree.first((node) => node.isLeaf && !!node.data?.isFocused);
-    const terminalId = focused?.data?.terminalId ?? this.getFirstTerminalId(grid.tree.root);
+    const terminalId = this.terminalToFocusIn(grid);
     delete gridList[tabId];
     this.putBeside(at, grid.tree.root);
     this.bus.publish({ type: "RemoveTab", payload: tabId });
@@ -587,9 +586,13 @@ export class GridListService implements PaneLayoutLookup {
     if (!grid) return;
     this.minimizePane();
     this.setActiveWorkspaceTabIdentifier(tab);
-    const focusedNode = grid.tree.first((n) => n.isLeaf && (n.data?.isFocused ?? false));
-    const terminalId = focusedNode?.data?.terminalId ?? this.getFirstTerminalId(grid.tree.root);
-    this.deferFocusTo(terminalId);
+    this.deferFocusTo(this.terminalToFocusIn(grid));
+  }
+
+  /** The pane of a grid that gets the keyboard: the one that had it, or the first. */
+  private terminalToFocusIn(grid: Grid): TerminalId {
+    const focused = grid.tree.first((node) => node.isLeaf && !!node.data?.isFocused);
+    return focused?.data?.terminalId ?? this.getFirstTerminalId(grid.tree.root);
   }
 
   private getFirstTerminalId(node: BinaryNode<Pane>): TerminalId {
