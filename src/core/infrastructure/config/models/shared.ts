@@ -1,6 +1,7 @@
+import { hexColorSchema } from "@cogno/core/api/contributions";
 import { z } from "zod";
 
-export const TerminalNamedColorSchema = z.union([
+const TerminalNamedColorSchema = z.union([
   z.literal("black"),
   z.literal("red"),
   z.literal("green"),
@@ -34,3 +35,12 @@ export const terminalColorConfigKey = (name: TerminalNamedColor) => splitCamelCa
 /** `brightRed` -> `--color-bright-red`, the CSS variable the theme sets for it. */
 export const terminalColorCssVariable = (name: TerminalNamedColor) =>
   `--color-${splitCamelCase(name, "-")}`;
+
+/** A color of the theme by its name, or one of its own as hex. */
+export const ThemeColorSchema = z.union([TerminalNamedColorSchema, hexColorSchema]);
+
+/** The CSS value of a `ThemeColorSchema` color: a name follows the theme; anything else is hex, stored without `#`. */
+export function themeColorCssValue(color: string): string {
+  const name = terminalColorNames.find((candidate) => candidate === color);
+  return name ? `var(${terminalColorCssVariable(name)})` : `#${color}`;
+}

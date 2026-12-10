@@ -485,7 +485,7 @@ const descriptorsBySchema = new WeakMap<object, ReadonlyArray<SettingDescriptor>
       }
       .error {
         opacity: 1;
-        color: var(--color-red, inherit);
+        color: var(--color-error, inherit);
       }
     `,
   ],

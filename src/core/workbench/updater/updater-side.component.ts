@@ -144,7 +144,7 @@ import { UpdaterService } from "./updater.service";
     }
 
     .status--good .status__icon {
-      color: var(--color-green);
+      color: var(--color-success);
       opacity: 1;
     }
 
@@ -154,7 +154,7 @@ import { UpdaterService } from "./updater.service";
     }
 
     .status--bad .status__icon {
-      color: var(--color-red);
+      color: var(--color-error);
       opacity: 1;
     }
 

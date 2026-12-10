@@ -117,6 +117,23 @@ describe("StyleService", () => {
       );
     });
 
+    it("lets a colour that says what a state means follow the terminal colour it names", () => {
+      _styleService = new StyleService(configService, destroyRef, pathsStub, fs);
+      configService.setConfig({
+        ...baseConfig,
+        color: { ...baseConfig.color, error: "red", warning: "ff8800" },
+      });
+
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith(
+        "--color-error",
+        "var(--color-red)",
+      );
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith(
+        "--color-warning",
+        "#ff8800",
+      );
+    });
+
     it("should handle light theme background factor", () => {
       const lightConfig = {
         ...baseConfig,

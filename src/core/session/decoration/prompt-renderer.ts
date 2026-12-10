@@ -1,8 +1,5 @@
 import { PromptSegment } from "@cogno/core/infrastructure/config/models/prompt-config";
-import {
-  terminalColorCssVariable,
-  terminalColorNames,
-} from "@cogno/core/infrastructure/config/models/shared";
+import { themeColorCssValue } from "@cogno/core/infrastructure/config/models/shared";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import { timespan } from "@cogno/shared/support";
 import { ContextMenuItem, ContextMenuOverlayService } from "@cogno/shared/ui";
@@ -397,10 +394,10 @@ export class PromptMarkerRenderer {
 
   private applyColors(element: HTMLElement, segment: PromptSegment): void {
     if (segment.foreground) {
-      element.style.color = this.resolveColor(segment.foreground);
+      element.style.color = themeColorCssValue(segment.foreground);
     }
     if (segment.background) {
-      element.style.backgroundColor = this.resolveColor(segment.background);
+      element.style.backgroundColor = themeColorCssValue(segment.background);
     }
   }
 
@@ -452,11 +449,5 @@ export class PromptMarkerRenderer {
     if (segment.title) {
       element.title = segment.title;
     }
-  }
-
-  /** A color name follows the theme; anything else is hex, stored without `#`. */
-  private resolveColor(color: string): string {
-    const name = terminalColorNames.find((candidate) => candidate === color);
-    return name ? `var(${terminalColorCssVariable(name)})` : `#${color}`;
   }
 }

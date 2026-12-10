@@ -131,19 +131,19 @@ const TAKEOVER_CLICK_GUARD_MS = 500;
         }
 
         .pill[data-type="success"] {
-            --status: var(--color-green);
+            --status: var(--color-success);
         }
 
         .pill[data-type="error"] {
-            --status: var(--color-red);
+            --status: var(--color-error);
         }
 
         .pill[data-type="warning"] {
-            --status: var(--color-yellow);
+            --status: var(--color-warning);
         }
 
         .pill[data-type="info"] {
-            --status: var(--color-blue);
+            --status: var(--color-info);
         }
 
         .icon {

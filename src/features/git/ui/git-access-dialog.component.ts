@@ -186,7 +186,7 @@ export type GitAccessDialogData = {
         font-size: 0.9em;
       }
       .refusal {
-        color: var(--color-red);
+        color: var(--color-error);
       }
     `,
   ],

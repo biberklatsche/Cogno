@@ -14,7 +14,7 @@ function setInput<T>(input: InputSignal<T>, value: T): void {
 }
 
 /**
- * Pins how the indicator switches: a new mood restarts the animation in place,
+ * Pins how the indicator switches: a new mood changes the look in place,
  * a new motif cross-fades, and no indicator fades out and leaves nothing behind.
  */
 describe("StatusIndicatorComponent", () => {

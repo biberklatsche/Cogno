@@ -188,10 +188,10 @@ function summaryLabel(state: ProgramState, count: number): string {
       text-box: trim-both cap alphabetic;
     }
 
-    .working { --agent-state-color: var(--color-blue); }
-    .blocked { --agent-state-color: var(--color-yellow); }
-    .error { --agent-state-color: var(--color-red); }
-    .done { --agent-state-color: var(--color-green); }
+    .working { --agent-state-color: var(--color-info); }
+    .blocked { --agent-state-color: var(--color-warning); }
+    .error { --agent-state-color: var(--color-error); }
+    .done { --agent-state-color: var(--color-success); }
     .idle { --agent-state-color: color-mix(in srgb, var(--foreground-color) 65%, transparent); }
 
     .active-list {
@@ -304,7 +304,7 @@ function summaryLabel(state: ProgramState, count: number): string {
       opacity: 0.75;
     }
 
-    /* The animation stands free, as it does in the tab header; only the label carries the state colour. */
+    /* The row is in the state's colour, which is the one the face has for its mood; an idle face has none and takes the row's. */
     .agent-state {
       display: flex;
       align-items: center;

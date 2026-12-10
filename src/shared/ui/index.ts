@@ -26,4 +26,5 @@ export * from "./icons/icon/icon.component";
 export * from "./icons/notification-glyph-paths";
 export * from "./menu/context-menu-overlay/context-menu.component";
 export * from "./menu/context-menu-overlay/context-menu-overlay.service";
+export * from "./status-indicator/status-beats";
 export * from "./status-indicator/status-indicator.component";

@@ -53,11 +53,11 @@ describe("CodingAgentsSideMenuLifecycle", () => {
 
     attention.set("blocked");
     TestBed.tick();
-    expect(handle.updateBadgeColor).toHaveBeenLastCalledWith("var(--color-yellow)");
+    expect(handle.updateBadgeColor).toHaveBeenLastCalledWith("var(--color-warning)");
 
     attention.set("error");
     TestBed.tick();
-    expect(handle.updateBadgeColor).toHaveBeenLastCalledWith("var(--color-red)");
+    expect(handle.updateBadgeColor).toHaveBeenLastCalledWith("var(--color-error)");
   });
 
   it("stops updating the badge once the feature is off", () => {
