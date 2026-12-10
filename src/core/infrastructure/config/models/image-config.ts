@@ -5,7 +5,7 @@ export const ImageSchema = z.strictObject({
     .string()
     .optional()
     .describe(
-      "Path to a background image. Leave it empty for none. It shows only with `terminal.allow_transparency` on.",
+      "Path to a background image. Leave it empty for none. With an image the terminal is transparent, which costs some rendering performance.",
     ),
   opacity: z
     .number()

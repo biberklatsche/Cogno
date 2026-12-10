@@ -257,9 +257,6 @@ describe("StyleService", () => {
     it("should set background image properties when path is provided", async () => {
       const configWithImage = {
         ...baseConfig,
-        terminal: {
-          allow_transparency: true,
-        },
         background_image: {
           path: "/path/to/image.png",
           opacity: 50,
@@ -283,7 +280,7 @@ describe("StyleService", () => {
       _styleService = new StyleService(configService, destroyRef, pathsStub, fs);
       configService.setConfig({
         ...baseConfig,
-        terminal: { allow_transparency: true, inactive_overlay_opacity: 80 },
+        terminal: { inactive_overlay_opacity: 80 },
         background_image: { path: "/path/to/image.png", opacity: 50, blur: 0 },
       });
       await waitForAsyncEffects();
@@ -301,9 +298,6 @@ describe("StyleService", () => {
     it("should resolve ~/ paths for background images", async () => {
       const configWithTildePath = {
         ...baseConfig,
-        terminal: {
-          allow_transparency: true,
-        },
         background_image: {
           path: "~/.cogno-dev/background-image.png",
           opacity: 50,

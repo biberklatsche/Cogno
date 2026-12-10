@@ -1,4 +1,4 @@
-import { Config } from "@cogno/core/infrastructure/config/models/config";
+import { Config, hasBackgroundImage } from "@cogno/core/infrastructure/config/models/config";
 import type { ITheme } from "@xterm/xterm";
 
 /**
@@ -17,7 +17,7 @@ export function toTerminalTheme(config: Config): ITheme {
     // Seen through, the background still has its colour: the terminal measures
     // `terminal.minimum_contrast_ratio` against it, and against a transparent
     // black it would lighten the dark text of a light theme.
-    background: `#${color?.background}${config.terminal?.allow_transparency ? "00" : ""}`,
+    background: `#${color?.background}${hasBackgroundImage(config) ? "00" : ""}`,
     cursor: `#${config.cursor?.color}`,
     cursorAccent: `#${config.cursor?.accent_color}`,
     foreground: `#${color?.foreground}`,

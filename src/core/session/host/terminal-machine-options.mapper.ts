@@ -1,4 +1,4 @@
-import { Config } from "@cogno/core/infrastructure/config/models/config";
+import { Config, hasBackgroundImage } from "@cogno/core/infrastructure/config/models/config";
 import { TerminalMachineOptions } from "@cogno/core/terminal/terminal-machine.options";
 import { toTerminalTheme } from "./terminal-theme.mapper";
 
@@ -10,7 +10,7 @@ import { toTerminalTheme } from "./terminal-theme.mapper";
 export function toTerminalMachineOptions(config: Config): TerminalMachineOptions {
   return {
     webgl: config.terminal?.webgl,
-    allowTransparency: config.terminal?.allow_transparency,
+    allowTransparency: hasBackgroundImage(config),
     ignoreBracketedPasteMode: config.terminal?.ignore_bracketed_paste_mode,
     minimumContrastRatio: config.terminal?.minimum_contrast_ratio,
     screenReaderMode: config.terminal?.screen_reader_mode,

@@ -56,12 +56,6 @@ export const TerminalConfigSchema = z.strictObject({
     .boolean()
     .optional()
     .describe("Let screen readers read the terminal output."),
-  allow_transparency: z
-    .boolean()
-    .optional()
-    .describe(
-      "Allow transparent background colors. A background image needs it. This costs some rendering performance.",
-    ),
   tab_stop_width: z.number().optional().describe("Width of a tab character in columns."),
   word_separator: z
     .string()

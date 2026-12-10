@@ -59,3 +59,8 @@ const ConfigSchema = z
   .strict();
 
 export type Config = z.infer<typeof ConfigSchema> & Record<string, unknown>;
+
+/** A background image is set: the terminal is seen through to it, and only then. */
+export function hasBackgroundImage(config: Config): boolean {
+  return !!config.background_image?.path;
+}
