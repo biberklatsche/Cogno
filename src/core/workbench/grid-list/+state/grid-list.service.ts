@@ -316,7 +316,7 @@ export class GridListService implements PaneLayoutLookup {
     if (!at || at.node === source.node) return;
     if (this.maximizedTerminalId === terminalId) this.minimizePane();
     this.takeOut(source);
-    this.putBeside(at, source.node);
+    this.putBeside(at, source.node, terminalId);
     this.deferFocusTo(terminalId);
   }
 
@@ -332,7 +332,7 @@ export class GridListService implements PaneLayoutLookup {
     if (this.maximizedTerminalId) this.minimizePane();
     const terminalId = this.terminalToFocusIn(grid);
     delete gridList[tabId];
-    this.putBeside(at, grid.tree.root);
+    this.putBeside(at, grid.tree.root, terminalId);
     this.bus.publish({ type: "RemoveTab", payload: tabId });
     this.deferFocusTo(terminalId);
   }
@@ -347,19 +347,33 @@ export class GridListService implements PaneLayoutLookup {
     return location ? { grid: location.grid, node: location.node, side: target.side } : undefined;
   }
 
-  /** Takes a pane out of its grid; its sibling takes the split's place and nothing has the keyboard there. */
+  /**
+   * Takes a pane out of its grid; its sibling takes the split's place. A grid
+   * keeps one pane with the keyboard: was it this one, the first of what took
+   * its place has it now, and names the tab.
+   */
   private takeOut(location: PaneLocation): void {
+    const hadKeyboard = !!location.node.data?.isFocused;
     const promoted = location.grid.tree.remove(location.node.key);
-    if (promoted?.data) promoted.data = { ...promoted.data, isFocused: false };
+    const heir = hadKeyboard ? promoted?.find((each) => each.isLeaf)[0] : undefined;
+    if (!heir?.data) return;
+    heir.data = { ...heir.data, isFocused: true };
+    this.publishPaneTitleToTab(location.tabId, heir.data);
   }
 
-  /** Splits `at.node` and puts `node` on `at.side`; the moved panes come without the keyboard. */
-  private putBeside(at: DropPlace, node: BinaryNode<Pane>): void {
-    for (const leaf of node.find((each) => each.isLeaf)) {
-      if (leaf.data) leaf.data = { ...leaf.data, isFocused: false };
-    }
+  /**
+   * Splits `at.node` and puts `node` on `at.side`. Of the grid's panes, the
+   * moved ones included, `keyboard` alone has the keyboard after it and names
+   * the tab.
+   */
+  private putBeside(at: DropPlace, node: BinaryNode<Pane>, keyboard: TerminalId): void {
     const { splitDirection, first } = splitOn(at.side);
     at.grid.tree.insert(at.node.key, first ? "l" : "r", node, { splitDirection, ratio: 0.5 });
+    for (const leaf of at.grid.tree.root.find((each) => each.isLeaf)) {
+      if (!leaf.data) continue;
+      leaf.data = { ...leaf.data, isFocused: leaf.data.terminalId === keyboard };
+      if (leaf.data.isFocused) this.publishPaneTitleToTab(at.grid.tabId, leaf.data);
+    }
     this.setActiveWorkspaceGridList(this.getActiveWorkspaceGridList());
   }
 

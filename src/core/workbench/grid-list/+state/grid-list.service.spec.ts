@@ -786,6 +786,47 @@ describe("GridListService", () => {
       expect(paneSessionManager.destroy).not.toHaveBeenCalledWith("t1");
     });
 
+    describe("the keyboard after a move", () => {
+      let frames: FrameRequestCallback[];
+      const nextFrame = () => {
+        for (const frame of frames.splice(0)) frame(0);
+      };
+      const focusedIn = (tabId: string) =>
+        grid(tabId)?.tree.first((node) => node.isLeaf && !!node.data?.isFocused)?.data?.terminalId;
+
+      beforeEach(() => {
+        frames = [];
+        vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => frames.push(frame));
+        bus.publish({ type: "FocusTerminal", payload: "t1" });
+      });
+
+      afterEach(() => {
+        vi.unstubAllGlobals();
+      });
+
+      it("goes to a pane dropped on another tab, when that tab is shown", () => {
+        service.movePane("t1", { tabId: "tab-2" });
+        bus.publish({ type: "TabSelected", payload: "tab-2" } as TabSelectedEvent);
+        nextFrame();
+
+        expect(focusedIn("tab-2")).toBe("t1");
+      });
+
+      it("leaves the tab a focused pane was taken from one pane with the keyboard, and its title", () => {
+        const publishSpy = vi.spyOn(bus, "publish");
+
+        service.movePane("t1", { tabId: "tab-2" });
+
+        expect(focusedIn("tab-1")).toBe("t2");
+        expect(publishSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: "ChangeTabTitle",
+            payload: expect.objectContaining({ tabId: "tab-1" }),
+          }),
+        );
+      });
+    });
+
     it("does not move a pane onto itself, nor a tab into its own grid", () => {
       service.movePane("t1", { terminalId: "t1", side: "left" });
       service.moveTab("tab-1", { terminalId: "t2", side: "left" });
