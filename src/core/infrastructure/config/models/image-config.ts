@@ -1,10 +1,7 @@
 import { z } from "zod";
 
 export const ImageSchema = z.strictObject({
-  path: z
-    .string()
-    .optional()
-    .describe("Path to a background image; empty means no background image."),
+  path: z.string().optional().describe("Path to a background image. Leave it empty for none."),
   opacity: z
     .number()
     .int()

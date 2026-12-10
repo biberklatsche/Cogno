@@ -5,6 +5,7 @@ import { Logger } from "@cogno/platform/logger";
 import { Opener } from "@cogno/platform/opener";
 import { OsPlatform } from "@cogno/platform/os";
 import { Updater, UpdaterState } from "@cogno/platform/updater";
+import { distinctUntilChanged, EMPTY, interval, map, startWith, switchMap } from "rxjs";
 
 /** How often a running window asks for a check; Rust skips the ones that come too close together. */
 export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -32,12 +33,21 @@ export class UpdaterService {
     private readonly os: OsPlatform,
   ) {}
 
-  /** Called once, by the always-on updater panel; the service lives as long as the window. */
+  /**
+   * Called once, by the always-on updater panel; the service lives as long as
+   * the window. Checks on its own only while `general.update_check` is on: the
+   * first check when it is switched on, then on the interval.
+   */
   start(): void {
     this.updater.state$.subscribe((state) => this.stateSignal.set(state));
     this.updater.announcement$.subscribe((state) => this.announce(state));
-    void this.check(false);
-    setInterval(() => void this.check(false), CHECK_INTERVAL_MS);
+    this.config.config$
+      .pipe(
+        map((config) => config.general?.update_check === true),
+        distinctUntilChanged(),
+        switchMap((enabled) => (enabled ? interval(CHECK_INTERVAL_MS).pipe(startWith(0)) : EMPTY)),
+      )
+      .subscribe(() => void this.check(false));
   }
 
   checkNow(): Promise<void> {
@@ -65,7 +75,7 @@ export class UpdaterService {
     }
   }
 
-  /** `background` until the config is loaded; a check may run before it is. */
+  /** A check by hand can come before the config is loaded, at the first start: the default then. */
   private installMode(): InstallMode {
     try {
       return this.config.config.general?.update_install ?? "background";

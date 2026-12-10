@@ -9,6 +9,7 @@ const commandPaletteFeatureId = "command-palette";
 const commandPaletteSideMenuFeatureDefinition = {
   id: commandPaletteFeatureId,
   title: "Command Palette",
+  description: "Do anything by typing its name.",
   icon: "mdiPaletteSwatch",
   order: 60,
   actionName: "open_command_palette",

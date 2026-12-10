@@ -47,7 +47,7 @@ export const ShellConfigSchema = z
     default: z
       .string()
       .min(1)
-      .describe("Name of the profile new terminals start with; must exist in `shell.profiles`."),
+      .describe("Name of the profile new terminals start with. It must exist in `shell.profiles`."),
     order: z
       .array(z.string().min(1))
       .optional()

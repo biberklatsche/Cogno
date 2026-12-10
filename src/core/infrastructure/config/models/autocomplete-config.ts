@@ -17,12 +17,12 @@ export const AutocompleteConfigSchema = z.strictObject({
     .array(z.number().int())
     .optional()
     .describe(
-      "Suggest only commands from your history that ended with one of these exit codes. `[0]` suggests only successful commands; empty suggests all.",
+      "Suggest only commands from your history that ended with one of these exit codes. `[0]` suggests only successful commands. Empty suggests all.",
     ),
   allowed_return_codes_by_command: z
     .record(z.string(), z.array(z.number().int()))
     .optional()
     .describe(
-      "Exit codes for one command, named by its first word, instead of `allowed_return_codes`; e.g. `allowed_return_codes_by_command.grep = [0,1]`.",
+      "Exit codes for one command, named by its first word, instead of `allowed_return_codes`, e.g. `allowed_return_codes_by_command.grep = [0,1]`.",
     ),
 });

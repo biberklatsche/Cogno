@@ -28,7 +28,7 @@ export const baseConfigSchemaShape = {
   general: GeneralConfigSchema.optional().describe("Settings that apply to the whole app."),
   font: FontSchema.optional().describe("Terminal and app fonts."),
   color: ColorSchema.optional().describe(
-    "Terminal color palette. Colors are hex without `#`; 8 digits add alpha.",
+    "Terminal color palette. Colors are hex without `#`. 8 digits add alpha.",
   ),
   cursor: CursorSchema.optional().describe("Cursor shape, color and behaviour."),
   padding: PaddingSchema.optional().describe("Padding around the terminal content."),
@@ -38,13 +38,13 @@ export const baseConfigSchemaShape = {
   selection: SelectionSchema.optional().describe("Text selection colors and behaviour."),
   clipboard: ClipboardConfigSchema.optional().describe("Clipboard access and copy behaviour."),
   shell: ShellConfigSchema.optional().describe(
-    "Shell profiles and which one starts by default. `<name>` is a profile name you choose. At most 9 profiles; `shell.default` must name one of them.",
+    "Shell profiles and which one starts by default. `<name>` is a profile name you choose. At most 9 profiles. `shell.default` must name one of them.",
   ),
   prompt: PromptConfigSchema.optional().describe(
     "The configurable prompt rendered by Cogno. `<name>` is a profile or segment name you choose. A segment sets exactly one of `field` or `text`.",
   ),
   keybind: KeybindsSchema.optional().describe(
-    "A key for an action, one per line, e.g. `keybind = Command+T=new_tab`. Your lines add to the defaults; the last line for an action wins.",
+    "A key for an action, one per line, e.g. `keybind = Command+T=new_tab`. Your lines add to the defaults. The last line for an action wins.",
   ),
   terminal: TerminalConfigSchema.optional().describe("Terminal rendering and behaviour."),
   autocomplete: AutocompleteConfigSchema.optional().describe("Command autocomplete behaviour."),

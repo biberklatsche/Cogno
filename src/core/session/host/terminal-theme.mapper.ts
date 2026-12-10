@@ -14,7 +14,10 @@ export function toTerminalTheme(config: Config): ITheme {
     scrollbarSliderHoverBackground: `#${scrollbar?.slider_hover_color}`,
     scrollbarSliderActiveBackground: `#${scrollbar?.slider_active_color}`,
 
-    background: config.terminal?.allow_transparency ? "#00000000" : `#${color?.background}`,
+    // Seen through, the background still has its colour: the terminal measures
+    // `terminal.minimum_contrast_ratio` against it, and against a transparent
+    // black it would lighten the dark text of a light theme.
+    background: `#${color?.background}${config.terminal?.allow_transparency ? "00" : ""}`,
     cursor: `#${config.cursor?.color}`,
     cursorAccent: `#${config.cursor?.accent_color}`,
     foreground: `#${color?.foreground}`,

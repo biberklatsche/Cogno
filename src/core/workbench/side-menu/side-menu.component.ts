@@ -215,7 +215,8 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
                 width: 8px;
                 height: 8px;
                 border-radius: 50%;
-                border: 1px solid var(--background-color);
+                /* A ring in the colour the icons lie on sets it off from its icon. */
+                border: 1px solid var(--app-background);
             }
         }
 

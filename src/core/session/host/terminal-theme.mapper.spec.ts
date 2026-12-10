@@ -11,4 +11,15 @@ describe("toTerminalTheme", () => {
     expect(theme.white).toBe("#aaaaaa");
     expect(theme.brightWhite).toBe("#ffffff");
   });
+
+  it("keeps the background's colour when the terminal is seen through, so contrast is measured against it", () => {
+    const color = { background: "f5f1e8" };
+
+    expect(
+      toTerminalTheme({ color, terminal: { allow_transparency: true } } as Config).background,
+    ).toBe("#f5f1e800");
+    expect(
+      toTerminalTheme({ color, terminal: { allow_transparency: false } } as Config).background,
+    ).toBe("#f5f1e8");
+  });
 });

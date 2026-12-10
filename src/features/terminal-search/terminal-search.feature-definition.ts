@@ -9,6 +9,7 @@ const terminalSearchFeatureId = "terminal-search";
 const terminalSearchSideMenuFeatureDefinition = {
   id: terminalSearchFeatureId,
   title: "Terminal Search",
+  description: "Find text in what a terminal shows.",
   icon: "mdiFilter",
   order: 40,
   actionName: "open_terminal_search",

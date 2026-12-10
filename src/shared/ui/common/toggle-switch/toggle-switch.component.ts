@@ -51,11 +51,15 @@ import { ChangeDetectionStrategy, Component, Input } from "@angular/core";
         width: var(--knob-size);
         height: var(--knob-size);
         border-radius: 50%;
-        background: var(--foreground-color);
+        /* Off, the knob is as quiet as text that is not the current one. */
+        background: color-mix(in srgb, var(--foreground-color) var(--opacity-subtle), transparent);
         transition: left .12s ease;
       }
 
+      /* On the accent the knob has the colour of the surface around the switch,
+         so it reads as an opening in every theme. */
       :host(.on) .knob {
+        background: var(--background-color);
         left: calc(100% - var(--knob-size) - var(--toggle-gap));
       }
     `,

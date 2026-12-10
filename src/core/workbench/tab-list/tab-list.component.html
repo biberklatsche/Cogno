@@ -1,4 +1,4 @@
-<nav class="tab-list" data-tauri-drag-region>
+<nav class="tab-list on-window-background" data-tauri-drag-region>
     @for (slot of slots(); track slot.id) {
         @if (isStack(slot)) {
             @let isExpanded = slot.isExpanded;
