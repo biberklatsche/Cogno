@@ -32,9 +32,9 @@ import {
           class="selected-workspace-header selected-workspace-header--interactive"
           type="button"
           [appTooltip]="workspaceStatusTooltip(activeWorkspaceEntry)"
-          appTooltipSecondary="Open workspaces"
+          appTooltipSecondary="Workspaces"
           aria-haspopup="menu"
-          aria-label="Select open workspace"
+          aria-label="Select workspace"
           (click)="openWorkspaceMenu($event)"
         >
           <app-letter-badge
@@ -139,7 +139,6 @@ import {
 export class SelectedWorkspaceHeaderComponent {
   private readonly workspaceEntries: Signal<ReadonlyArray<WorkspaceEntryContract>>;
   protected readonly activeWorkspace: Signal<WorkspaceEntryContract | undefined>;
-  protected readonly openWorkspaceEntries: Signal<WorkspaceEntryContract[]>;
   protected readonly hasWorkspaceMenu: Signal<boolean>;
   /** When session restore is on, the workspace auto-saves. */
   private readonly restoreEnabledSignal = signal(true);
@@ -157,6 +156,7 @@ export class SelectedWorkspaceHeaderComponent {
         this.restoreEnabledSignal.set(config.general?.session_restore?.enabled ?? true),
       );
     this.workspaceEntries = this.workspaces.workspaceEntries;
+    this.hasWorkspaceMenu = computed(() => this.workspaceEntries().length > 1);
     this.activeWorkspace = computed(() => {
       const activeWorkspaceEntry = this.workspaceEntries().find(
         (workspaceEntry) => workspaceEntry.isActive,
@@ -166,14 +166,8 @@ export class SelectedWorkspaceHeaderComponent {
         return activeWorkspaceEntry;
       }
 
-      return this.openWorkspaceEntries().length > 1 ? activeWorkspaceEntry : undefined;
+      return this.hasWorkspaceMenu() ? activeWorkspaceEntry : undefined;
     });
-    this.openWorkspaceEntries = computed(() =>
-      this.workspaceEntries().filter(
-        (workspaceEntry) => workspaceEntry.isOpen || workspaceEntry.isActive,
-      ),
-    );
-    this.hasWorkspaceMenu = computed(() => this.openWorkspaceEntries().length > 1);
   }
 
   protected openWorkspaceMenu(event: Event): void {
@@ -186,6 +180,7 @@ export class SelectedWorkspaceHeaderComponent {
 
     this.contextMenuOverlayService.openAtElement(event.currentTarget as HTMLElement, {
       items: this.buildWorkspaceMenuItems(),
+      maxHeight: "20rem",
     });
   }
 
@@ -200,14 +195,24 @@ export class SelectedWorkspaceHeaderComponent {
       : workspaceEntry.name;
   }
 
+  /** The open workspaces first, the closed ones below them; choosing one opens or switches to it. */
   private buildWorkspaceMenuItems(): ContextMenuItem[] {
-    return this.openWorkspaceEntries().map((workspaceEntry) => ({
+    const isOpen = (workspaceEntry: WorkspaceEntryContract) =>
+      workspaceEntry.isOpen || workspaceEntry.isActive;
+    const toItem = (workspaceEntry: WorkspaceEntryContract): ContextMenuItem => ({
       label: workspaceEntry.name,
       badge: workspaceBadge(workspaceEntry, this.restoreEnabled()),
+      dimmed: !isOpen(workspaceEntry),
       action: () => {
         if (workspaceEntry.isActive) return;
         void this.workspaces.restoreWorkspaceById(workspaceEntry.id);
       },
-    }));
+    });
+    const items = this.workspaceEntries().filter(isOpen).map(toItem);
+    const closedItems = this.workspaceEntries()
+      .filter((workspaceEntry) => !isOpen(workspaceEntry))
+      .map(toItem);
+    if (items.length > 0 && closedItems.length > 0) items.push({ separator: true });
+    return [...items, ...closedItems];
   }
 }

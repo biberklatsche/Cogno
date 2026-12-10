@@ -5,12 +5,21 @@ import { ToggleSwitchComponent } from "../../common/toggle-switch/toggle-switch.
 import { ContextMenuItem } from "../../context-menu-item";
 import { IconComponent } from "../../icons/icon/icon.component";
 
+/** The overlay keeps a menu this far (px) from every window edge. */
+export const MENU_WINDOW_MARGIN = 8;
+
 @Component({
   selector: "app-context-menu",
   standalone: true,
   imports: [NgTemplateOutlet, IconComponent, LetterBadgeComponent, ToggleSwitchComponent],
   template: `
-        <div class="ctx-menu base-overlay" (contextmenu)="$event.preventDefault()" role="menu" tabindex="0">
+        <div
+                class="ctx-menu base-overlay"
+                [style.max-height]="cappedHeight"
+                (contextmenu)="$event.preventDefault()"
+                role="menu"
+                tabindex="0">
+          <div class="items">
             @for (item of items; track item; let i = $index) {
                 @if (item.separator) {
                     <div class="sep"></div>
@@ -40,6 +49,7 @@ import { IconComponent } from "../../icons/icon/icon.component";
                     <button
                             class="item"
                             [class.with-badge]="item.badge"
+                            [class.dimmed]="item.dimmed"
                             type="button"
                             [disabled]="item.disabled"
                             (click)="onItemClick(item)"
@@ -62,6 +72,7 @@ import { IconComponent } from "../../icons/icon/icon.component";
                     </button>
                 }
             }
+          </div>
         </div>
     `,
   styles: [
@@ -88,6 +99,21 @@ import { IconComponent } from "../../icons/icon/icon.component";
                     opacity: 1;
                     transform: translateY(0) scale(1);
                 }
+            }
+
+            /* A menu taller than its cap keeps its frame and padding; only its
+               items scroll, and the scrollbar sits inside the frame. */
+            .ctx-menu {
+                display: flex;
+                flex-direction: column;
+            }
+
+            .items {
+                flex: 1 1 auto;
+                min-height: 0;
+                overflow-x: hidden;
+                overflow-y: auto;
+                overscroll-behavior: contain;
             }
 
             .item {
@@ -146,6 +172,10 @@ import { IconComponent } from "../../icons/icon/icon.component";
                 outline: none;
             }
 
+            .item.dimmed {
+                opacity: var(--opacity-strong);
+            }
+
             .item:disabled {
                 opacity: 0.5;
                 cursor: default;
@@ -183,7 +213,15 @@ import { IconComponent } from "../../icons/icon/icon.component";
 export class ContextMenuComponent {
   @Input() items: ContextMenuItem[] = [];
   @Input() close?: () => void;
+  /** A height the menu does not grow beyond; past it, its items scroll. */
+  @Input() maxHeight?: string;
   @Input() customItemTemplate?: TemplateRef<{ $implicit: ContextMenuItem }>;
+
+  /** The menu never grows past the window either. */
+  protected get cappedHeight(): string {
+    const windowHeight = `calc(100vh - ${MENU_WINDOW_MARGIN * 2}px)`;
+    return this.maxHeight ? `min(${this.maxHeight}, ${windowHeight})` : windowHeight;
+  }
 
   onItemClick(item: ContextMenuItem) {
     if (item.disabled) return;

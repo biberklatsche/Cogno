@@ -18,6 +18,9 @@ export interface ContextMenuItem {
   // Letter badge shown before the label
   badge?: LetterBadge;
 
+  // Drawn faint, still choosable (e.g. a workspace that is not open)
+  dimmed?: boolean;
+
   // CSS color applied to the label (e.g. "var(--color-red)")
   color?: string;
 
