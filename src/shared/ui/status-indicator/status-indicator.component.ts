@@ -14,7 +14,7 @@ import {
 export type StatusIndicator =
   | {
       readonly motif: "face";
-      readonly mood: "calm" | "busy" | "asking" | "failed";
+      readonly mood: "calm" | "busy" | "asking" | "failed" | "happy";
     }
   | { readonly motif: "equalizer"; readonly mood: "calm" | "busy" };
 
@@ -47,8 +47,8 @@ function nextLayers(
 }
 
 /**
- * The small animated status of a tab, a pane or an agent. A change of motif
- * cross-fades; a change of mood switches the animation in place; no indicator
+ * The small status of a tab, a pane or an agent. A change of motif
+ * cross-fades; a change of mood switches the look in place; no indicator
  * fades out. Sized by the host, 14px unless the consumer says otherwise.
  */
 @Component({
@@ -83,12 +83,17 @@ function nextLayers(
                   <path
                     fill="currentColor"
                     fill-rule="evenodd"
-                    d="M66 34 H356 V344 H66 Z M122 222 a33 33 0 1 0 66 0 a33 33 0 1 0 -66 0 Z M232 222 a33 33 0 1 0 66 0 a33 33 0 1 0 -66 0 Z"
+                    d="M8 34 H414 V344 H8 Z M122 222 a33 33 0 1 0 66 0 a33 33 0 1 0 -66 0 Z M232 222 a33 33 0 1 0 66 0 a33 33 0 1 0 -66 0 Z"
                   />
                 </svg>
-                <span class="lid left"></span>
-                <span class="lid right"></span>
               </div>
+              <svg class="arcs" viewBox="66 34 290 310">
+                <path
+                  fill="currentColor"
+                  fill-rule="evenodd"
+                  d="M66 34 H356 V344 H66 Z M122 222 a33 33 0 0 1 66 0 Z M232 222 a33 33 0 0 1 66 0 Z"
+                />
+              </svg>
               <svg class="crossed" viewBox="66 34 290 310">
                 <defs>
                   <mask
@@ -129,9 +134,11 @@ function nextLayers(
           [class.leaving]="layer.leaving"
           aria-hidden="true"
         >
-          @for (bar of bars; track bar) {
-            <span class="bar" [style.--i]="bar"></span>
-          }
+          <span class="bar"></span>
+          <span class="bar"></span>
+          <span class="bar"></span>
+          <span class="bar"></span>
+          <span class="bar"></span>
         </div>
       }
     }
@@ -170,8 +177,10 @@ function nextLayers(
       }
     }
 
-    /* The outline and eye holes stay fixed. Small lids cover only the holes using transforms;
-       no animated SVG geometry or masks. Lengths refer to the 290 x 310 drawing. */
+    /* The head is a still outline that clips what is inside it: a cover in the head's colour
+       with the eyes as its holes, and one more cover each for the arcs and the crosses, shown
+       by opacity. Parts move by transform alone; no animated SVG geometry or masks. Lengths
+       refer to the 290 x 310 drawing. */
     .face {
       display: flex;
       justify-content: center;
@@ -196,6 +205,7 @@ function nextLayers(
       mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='66 34 290 310' preserveAspectRatio='none'%3E%3Cpath d='M84 226C76 150 146 90 226 94C308 98 336 166 322 238C308 306 236 330 170 322C112 314 90 284 84 226Z'/%3E%3C/svg%3E")
         center / 100% 100% no-repeat;
     }
+    .arcs,
     .crossed {
       opacity: 0;
     }
@@ -204,55 +214,75 @@ function nextLayers(
     .antenna {
       transform-origin: 57.241% 22.581%;
     }
-    .lid {
-      position: absolute;
-      top: 50%;
-      width: 22.759%;
-      height: 21.29%;
-      background: currentColor;
-      transform-origin: center top;
-      transform: scaleY(0);
+    /* Each mood is told apart three ways: by its colour, by a pose of its own that holds as a
+       still, and by whether it moves. What moves has a second pose it jumps to on a beat
+       (status-beats.ts); nothing here runs an animation while it stands. Where the colours
+       of the moods would not show - on a surface that has one of them -, the consumer sets
+       --status-indicator-color and every mood takes that. */
+    .face.busy {
+      color: var(--status-indicator-color, var(--color-info));
     }
-    .lid.left {
-      left: 19.31%;
+    .face.asking {
+      color: var(--status-indicator-color, var(--color-warning));
     }
-    .lid.right {
-      left: 57.241%;
+    .face.failed {
+      color: var(--status-indicator-color, var(--color-error));
+    }
+    .face.happy {
+      color: var(--status-indicator-color, var(--color-success));
     }
 
-    /* Ready: just an occasional blink. Working adds a gentle antenna movement. */
-    .face.calm .lid,
-    .face.busy .lid {
-      animation: blink 5s ease-in-out infinite;
-    }
-    @keyframes blink {
-      0%, 95%, 99%, 100% { transform: scaleY(0); }
-      96.5%, 97% { transform: scaleY(1); }
+    /* Busy: looks down at its work, antenna to the left. */
+    .face.busy .eyes {
+      transform: translate(-6%, 4%);
     }
     .face.busy .antenna {
-      animation: antenna-sway 2.4s ease-in-out infinite;
-    }
-    @keyframes antenna-sway {
-      0%, 100% { transform: rotate(0); }
-      50% { transform: rotate(-20deg); }
+      transform: rotate(-58deg);
     }
 
-    /* Questions and errors hold a distinct pose instead of looping. */
+    /* Asking: head tilted, looking up, antenna raised. */
     .face.asking .tilt {
-      transform: rotate(-13deg);
+      transform: rotate(-16deg);
+    }
+    .face.asking .eyes {
+      transform: translate(2%, -6%);
     }
     .face.asking .antenna {
       transform: rotate(-30deg);
     }
-    .face.failed .eyes {
-      opacity: 0;
+
+    /* Failed: knocked over, eyes crossed. */
+    .face.failed .tilt {
+      transform: rotate(78deg);
     }
     .face.failed .crossed {
       opacity: 1;
     }
 
-    /* Equalizer: five HTML bars, so WebKit can run their transforms on the compositor. Each bar
-       keeps its own tempo while busy, so it never looks like a loop. */
+    /* Happy: eyes closed to two arcs. */
+    .face.happy .arcs {
+      opacity: 1;
+    }
+    .face.failed .eyes,
+    .face.happy .eyes {
+      opacity: 0;
+    }
+
+    /* What moves: busy looks to the other side and its antenna goes along, asking waves its
+       antenna. */
+    :host-context(.beat-tick) .face.busy .eyes {
+      transform: translate(6%, 4%);
+    }
+    :host-context(.beat-tick) .face.busy .antenna {
+      transform: rotate(0);
+    }
+    :host-context(.beat-nudge) .face.asking .antenna {
+      transform: rotate(-72deg);
+    }
+
+    /* Equalizer: five bars. Busy, they stand high and jump on two beats, so the figure does
+       not look like a loop; calm - the command runs but has been quiet for a while - they
+       stand low and the wave turns over slowly. */
     .equalizer {
       display: flex;
       align-items: flex-end;
@@ -266,68 +296,29 @@ function nextLayers(
       border-radius: 1px;
       background: currentColor;
       transform-origin: center bottom;
-      will-change: transform;
     }
-    .equalizer.busy .bar {
-      animation-name: equalizer-busy;
-      animation-timing-function: ease-in-out;
-      animation-iteration-count: infinite;
-      animation-direction: alternate;
-    }
-    .equalizer.busy .bar:nth-child(1) {
-      animation-duration: 0.62s;
-      animation-delay: -0.3s;
-    }
-    .equalizer.busy .bar:nth-child(2) {
-      animation-duration: 0.44s;
-      animation-delay: -0.1s;
-    }
-    .equalizer.busy .bar:nth-child(3) {
-      animation-duration: 0.71s;
-      animation-delay: -0.55s;
-    }
-    .equalizer.busy .bar:nth-child(4) {
-      animation-duration: 0.5s;
-      animation-delay: -0.2s;
-    }
-    .equalizer.busy .bar:nth-child(5) {
-      animation-duration: 0.58s;
-      animation-delay: -0.42s;
-    }
-    @keyframes equalizer-busy {
-      from {
-        transform: scaleY(0.18);
-      }
-      to {
-        transform: scaleY(1);
-      }
-    }
+    .equalizer.busy .bar:nth-child(1) { transform: scaleY(0.35); }
+    .equalizer.busy .bar:nth-child(2) { transform: scaleY(0.9); }
+    .equalizer.busy .bar:nth-child(3) { transform: scaleY(0.5); }
+    .equalizer.busy .bar:nth-child(4) { transform: scaleY(1); }
+    .equalizer.busy .bar:nth-child(5) { transform: scaleY(0.45); }
+    :host-context(.beat-quick) .equalizer.busy .bar:nth-child(1) { transform: scaleY(0.85); }
+    :host-context(.beat-brisk) .equalizer.busy .bar:nth-child(2) { transform: scaleY(0.4); }
+    :host-context(.beat-quick) .equalizer.busy .bar:nth-child(3) { transform: scaleY(0.2); }
+    :host-context(.beat-brisk) .equalizer.busy .bar:nth-child(4) { transform: scaleY(0.55); }
+    :host-context(.beat-quick) .equalizer.busy .bar:nth-child(5) { transform: scaleY(0.95); }
 
-    /* Equalizer, calm: the command runs but has been quiet for a while; the bars swell low and slow, as a wave. */
-    .equalizer.calm .bar {
-      animation: equalizer-calm 1.8s ease-in-out calc(var(--i) * -0.36s) infinite alternate;
-    }
-    @keyframes equalizer-calm {
-      from {
-        transform: scaleY(0.14);
-      }
-      to {
-        transform: scaleY(0.34);
-      }
-    }
+    .equalizer.calm .bar:nth-child(odd) { transform: scaleY(0.14); }
+    .equalizer.calm .bar:nth-child(even) { transform: scaleY(0.34); }
+    :host-context(.beat-tick) .equalizer.calm .bar:nth-child(odd) { transform: scaleY(0.34); }
+    :host-context(.beat-tick) .equalizer.calm .bar:nth-child(even) { transform: scaleY(0.14); }
 
-    /* Less motion: every mood as a still that still tells it apart. */
+    /* Less motion: the beats rest, so every mood stands in its pose; what is left to stop is
+       the fade of a layer. */
     @media (prefers-reduced-motion: reduce) {
       .layer,
       .layer * {
         animation: none !important;
-        transition: none !important;
-      }
-      .equalizer.busy .bar {
-        transform: scaleY(0.7);
-      }
-      .equalizer.calm .bar {
-        transform: scaleY(0.25);
       }
     }
   `,
@@ -336,7 +327,6 @@ export class StatusIndicatorComponent implements OnDestroy {
   /** What to show; none fades the indicator out. */
   indicator = input<StatusIndicator | undefined>(undefined);
 
-  protected readonly bars = [0, 1, 2, 3, 4];
   protected readonly layers = linkedSignal<StatusIndicator | undefined, readonly Layer[]>({
     source: this.indicator,
     computation: (indicator, previous) => nextLayers(previous?.value ?? [], indicator),

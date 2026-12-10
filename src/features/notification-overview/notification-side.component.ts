@@ -163,19 +163,19 @@ import { NotificationCenterStateService } from "./notification-center-state.serv
       }
 
       .notification.info {
-        --accent: var(--color-blue);
+        --accent: var(--color-info);
       }
 
       .notification.success {
-        --accent: var(--color-green);
+        --accent: var(--color-success);
       }
 
       .notification.warning {
-        --accent: var(--color-yellow);
+        --accent: var(--color-warning);
       }
 
       .notification.error {
-        --accent: var(--color-red);
+        --accent: var(--color-error);
       }
     `,
   ],

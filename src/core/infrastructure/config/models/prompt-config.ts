@@ -1,6 +1,5 @@
-import { hexColorSchema } from "@cogno/core/api/contributions";
 import { z } from "zod";
-import { TerminalNamedColorSchema } from "./shared";
+import { ThemeColorSchema } from "./shared";
 
 /**
  * Recommendation:
@@ -28,7 +27,7 @@ import { TerminalNamedColorSchema } from "./shared";
  */
 
 /* ----------------------------- colors ----------------------------- */
-const PromptColorSchema = z.union([TerminalNamedColorSchema, hexColorSchema]);
+const PromptColorSchema = ThemeColorSchema;
 
 /* ---------------------------- segments ---------------------------- */
 

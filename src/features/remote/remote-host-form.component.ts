@@ -76,7 +76,7 @@ import { RemotePanelService } from "./remote-panel.service";
     }
 
     .failure {
-      color: var(--color-red);
+      color: var(--color-error);
       font-size: 0.9rem;
       overflow-wrap: anywhere;
     }

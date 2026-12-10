@@ -1,11 +1,13 @@
 import { DestroyRef, Injectable } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
+import { semanticColorNames } from "@cogno/core/infrastructure/config/models/color-config";
 import { Config } from "@cogno/core/infrastructure/config/models/config";
 import {
   terminalColorConfigKey,
   terminalColorCssVariable,
   terminalColorNames,
+  themeColorCssValue,
 } from "@cogno/core/infrastructure/config/models/shared";
 import { Fs } from "@cogno/platform/fs";
 import { Logger } from "@cogno/platform/logger";
@@ -67,6 +69,14 @@ export class StyleService {
       `#${config.color?.foreground}`,
     );
     document.documentElement.style.setProperty("--highlight-color", `#${config.color?.highlight}`);
+    // What a state means: `--color-error`, `--color-warning`, ... Each follows the
+    // terminal color it names, or is one of its own.
+    for (const meaning of semanticColorNames) {
+      document.documentElement.style.setProperty(
+        `--color-${meaning}`,
+        themeColorCssValue(config.color?.[meaning] as string),
+      );
+    }
     // One variable per ANSI color (`--color-red`, `--color-bright-red`, ...); the
     // prompt segments reference them by name.
     const colors: Record<string, string | undefined> = config.color ?? {};

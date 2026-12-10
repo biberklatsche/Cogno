@@ -45,6 +45,7 @@ import { TerminalNavigatorAdapterService } from "@cogno/core/workbench/api-adapt
 import { TerminalPlacementAdapterService } from "@cogno/core/workbench/api-adapters/terminal-placement.adapter.service";
 import { TerminalSearchApiService } from "@cogno/core/workbench/api-adapters/terminal-search-api.service";
 import { TerminalStatusAdapterService } from "@cogno/core/workbench/api-adapters/terminal-status.adapter.service";
+import { StatusBeatService } from "@cogno/core/workbench/busy-indicator/status-beat.service";
 import { ConfigBootstrapAdapter } from "@cogno/core/workbench/config-bootstrap/config-bootstrap.adapter";
 import { ErrorReportingRuntimeService } from "@cogno/core/workbench/error/error-reporting-runtime.service";
 import { CliActionService } from "@cogno/core/workbench/external/cli-action.service";
@@ -161,6 +162,8 @@ export const appConfig: ApplicationConfig = {
         eager(WorkspaceShortcutActionService);
         eager(SessionPlacementPublisher);
         eager(ProfileOffer);
+        // The beats every status indicator in the window moves to.
+        eager(StatusBeatService);
 
         // Construct the tab-list so its actions register, then verify every core
         // action has a handler (a catalog action nothing handles is a bug).
