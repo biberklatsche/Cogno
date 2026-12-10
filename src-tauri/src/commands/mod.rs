@@ -3,7 +3,6 @@ pub mod clipboard_image;
 pub mod command_runner;
 pub mod config;
 pub mod environment;
-pub mod executables;
 pub mod hosts;
 pub mod keyboard;
 pub mod notification;

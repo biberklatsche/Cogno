@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::flow_control::FlowControl;
 use crate::host::{Client, ClientId, EventSink, MachineId};
 use crate::kept_output::ReplayPiece;
-use crate::protocol::{AgentHook, Event, ExitReason, StreamId, TerminalId, WindowLabel};
+use crate::protocol::{Event, ExitReason, ProgramStatus, StreamId, TerminalId, WindowLabel};
 use crate::wire::{Output, Replayed};
 
 /// Whom a session belongs to, and ends with.
@@ -43,9 +43,6 @@ pub(crate) struct Attachment {
     flow: Arc<FlowControl>,
     next_seq: Arc<AtomicU32>,
     /// Whether the client is still taking in what was played back to it.
-    /// What the agent's hooks say waits so long: parsing the replay, the
-    /// client goes through every command that ended back then, and a hook
-    /// that came first would end with them.
     replaying: Arc<AtomicBool>,
 }
 
@@ -103,12 +100,10 @@ impl Attachment {
         }
     }
 
-    /// Plays back what was kept, each piece in its size; whether the client
-    /// has something to take in now. Not counted: no more is kept than a client may be behind
-    /// anyway, and waiting for its acknowledgement would hold the session
-    /// the acknowledgement needs. Until the client says it took that in,
-    /// hooks wait.
-    pub fn replay(&self, pieces: Vec<ReplayPiece>) -> bool {
+    /// Plays back what was kept, each piece in its size. Not counted: no more
+    /// is kept than a client may be behind anyway, and waiting for its
+    /// acknowledgement would hold the session the acknowledgement needs.
+    pub fn replay(&self, pieces: Vec<ReplayPiece>) {
         let count = pieces.len();
         self.replaying.store(count > 0, Ordering::Release);
         for (index, piece) in pieces.into_iter().enumerate() {
@@ -120,10 +115,9 @@ impl Attachment {
             if !self.deliver(seq, piece.bytes, Some(replayed)) {
                 // The client never takes it in: nothing is to wait for it.
                 self.replaying.store(false, Ordering::Release);
-                return false;
+                return;
             }
         }
-        count > 0
     }
 
     /// The client took in what was played back; whether it was still doing
@@ -132,14 +126,10 @@ impl Attachment {
         self.replaying.swap(false, Ordering::AcqRel)
     }
 
-    /// Sends what was kept of the agent's hooks.
-    pub fn send_kept_hooks(&self, hooks: impl IntoIterator<Item = AgentHook>) {
-        for hook in hooks {
-            self.sink.event(Event::AgentHook {
-                hook,
-                replayed: true,
-            });
-        }
+    /// What the programs in the session report, as it is: to a client that
+    /// attached, not as news.
+    pub fn replay_status(&self, status: ProgramStatus) {
+        self.sink.program_status(status, true);
     }
 
     fn deliver(&self, seq: u32, bytes: Vec<u8>, replayed: Option<Replayed>) -> bool {
@@ -173,12 +163,9 @@ impl Attachment {
         });
     }
 
-    /// Passes on what the agent in the session's terminal just said; not
-    /// while the replay is taken in, at whose end it comes with the rest.
-    pub fn send_hook(&self, hook: &AgentHook) {
-        if !self.replaying.load(Ordering::Acquire) {
-            self.sink.agent_hook(hook);
-        }
+    /// What the programs in the session report now.
+    pub fn send_status(&self, status: &ProgramStatus) {
+        self.sink.program_status(status.clone(), false);
     }
 
     /// Tells the client that the session ended.

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CliActionListener } from "./cli-action";
-import { CognoMessageListener } from "./cogno-message";
+import { ProgramStatusSource } from "./program-status";
 import { listenInThisWindow } from "./window-events";
 
 type Handler = (event: { payload: unknown }) => void;
@@ -54,13 +54,13 @@ describe("events sent to one window", () => {
     expect(globalListenMock).not.toHaveBeenCalled();
   });
 
-  it("is how a terminal's message reaches the window that holds the terminal", async () => {
-    const messages: unknown[] = [];
+  it("is how what a terminal's programs report reaches the window that holds the terminal", async () => {
+    const heard: string[] = [];
 
-    await new CognoMessageListener().register((message) => messages.push(message));
-    send("cogno-message", { terminalId: "t1" });
+    await new ProgramStatusSource().listen((status) => heard.push(status.terminalId));
+    send("program-status", { terminalId: "t1", host: null, records: [] });
 
-    expect(messages).toEqual([{ terminalId: "t1" }]);
+    expect(heard).toEqual(["t1"]);
     expect(globalListenMock).not.toHaveBeenCalled();
   });
 });

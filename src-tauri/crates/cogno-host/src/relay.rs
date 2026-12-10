@@ -1,7 +1,6 @@
 //! What one client of the host has for another: a question to answer, for
-//! the client that shows a terminal or owns a prompt session, and what an
-//! agent's hook said that no terminal of its own names. The host routes it
-//! and passes it on; what it says is the clients' business.
+//! the client that shows a terminal or owns a prompt session. The host
+//! routes it and passes it on; what it says is the clients' business.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -24,7 +23,7 @@ fn sink_of(client: &Client) -> Arc<dyn EventSink> {
 
 #[derive(Default)]
 struct RelayState {
-    /// The clients connected now: the one list of them. Who follows hooks
+    /// The clients connected now: the one list of them. Who follows what programs report
     /// (`Followers`) and who read the sessions (`sessions::Readers`) are
     /// what clients asked for, not who is there.
     clients: HashMap<ClientId, Client>,
@@ -44,7 +43,7 @@ impl Relay {
         lock(&self.state)
     }
 
-    /// `client` is connected: questions and hooks can reach it.
+    /// `client` is connected: questions can reach it.
     pub fn came(&self, client: &Client) {
         self.state().clients.insert(client.id, client.clone());
     }
@@ -87,14 +86,6 @@ impl Relay {
                     "The Cogno that was to answer went away",
                 )),
             );
-        }
-    }
-
-    /// Tells `client`, if it is connected.
-    pub fn tell(&self, client: ClientId, event: Event) {
-        let sink = self.state().clients.get(&client).map(sink_of);
-        if let Some(sink) = sink {
-            sink.event(event);
         }
     }
 

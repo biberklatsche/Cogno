@@ -410,28 +410,8 @@
         "count": 1
       }
     },
-    "src/features/coding-agent/coding-agent-startup.service.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "src/features/coding-agent/coding-agent-status.service.ts": {
-      "crap_high": {
-        "count": 1
-      }
-    },
     "src/features/coding-agent/coding-agents-side.component.ts": {
       "complexity_critical": {
-        "count": 1
-      }
-    },
-    "src/features/coding-agent/providers/_shared/claude-style-hook.interpreter.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "src/features/coding-agent/providers/opencode/opencode-event.interpreter.ts": {
-      "crap_moderate": {
         "count": 1
       }
     },

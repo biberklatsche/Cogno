@@ -1,0 +1,22 @@
+{
+  "terminalId": "t1",
+  "host": "office-id",
+  "records": [
+    {
+      "id": "",
+      "state": "blocked",
+      "blockedOn": "permission",
+      "progress": 40,
+      "app": "codex",
+      "title": "Tests",
+      "msg": "Run them?"
+    },
+    {
+      "id": "build/test",
+      "state": "done",
+      "app": "codex"
+    }
+  ],
+  "running": true,
+  "quiet": true
+}

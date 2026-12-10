@@ -1,6 +1,7 @@
 //! What the hosts report, delivered to the webview: a session's output over
-//! its channel, events to the window they concern, coding agents' hooks as
-//! Cogno messages; what a host passes on to be answered goes to `questions`.
+//! its channel, events to the window they concern, what the programs in a
+//! terminal report; what a host passes on to be answered goes to
+//! `questions`.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,9 +16,9 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use super::questions;
 use super::routes::TerminalRoutes;
-use crate::cogno_message::{CognoMessage, COGNO_MESSAGE_EVENT};
-use crate::commands::window_registry::{route, WindowRegistry};
+use crate::commands::window_registry::WindowRegistry;
 use crate::host_connection::{Answers, HostEvents};
+use crate::program_status::{ProgramStatusMessage, PROGRAM_STATUS_EVENT};
 
 /// Largest framed chunk ever handed to the webview channel in one message.
 ///
@@ -58,8 +59,6 @@ pub const HOST_CONNECTIONS_CHANGED_EVENT: &str = "host-connections-changed";
 /// To every window: the sessions of a host are others than were read; with
 /// the host's id, none for this machine's.
 const HOST_SESSIONS_CHANGED_EVENT: &str = "host-sessions-changed";
-/// To every window: the agent of a terminal is gone.
-const PROGRAM_GONE_EVENT: &str = "program-gone";
 
 fn terminal_event(name: &str, terminal_id: &str) -> String {
     format!("{name}:{terminal_id}")
@@ -94,14 +93,6 @@ impl From<ExitReason> for TerminalExit {
 #[derive(Clone, Serialize)]
 struct ExitPayload {
     reason: TerminalExit,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ProgramGonePayload {
-    terminal_id: String,
-    /// None for this machine's host.
-    host: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -247,29 +238,28 @@ pub struct WebviewEvents {
     routes: Arc<TerminalRoutes>,
 }
 
-/// Which window a coding agent's hook is for.
-pub(super) enum HookWindow {
+/// Which window hears what the programs in a terminal report.
+pub(super) enum StatusWindow {
     /// Of this machine: the one with the terminal's pane.
     One(WindowLabel),
-    /// Of another machine: every window, they all follow its hooks.
+    /// Of another machine: every window, they all follow it.
     All,
-    /// It names no terminal: the last focused window places it.
-    LastFocused,
     /// A terminal of this machine no window has a pane of.
     None,
 }
 
-pub(super) fn hook_window(routes: &TerminalRoutes, message: &CognoMessage) -> HookWindow {
-    let pane = message
-        .terminal_id
-        .as_deref()
-        .and_then(|id| routes.pane_window(id));
-    match (pane, &message.host, &message.terminal_id) {
-        // Its agent shows in every window, with a pane or without.
-        (_, Some(_), _) => HookWindow::All,
-        (Some(window), None, _) => HookWindow::One(window),
-        (None, None, None) => HookWindow::LastFocused,
-        (None, None, Some(_)) => HookWindow::None,
+/// The window for what `host` (this machine's when `None`) says the programs
+/// in `terminal_id` report.
+pub(super) fn status_window(
+    routes: &TerminalRoutes,
+    host: Option<&str>,
+    terminal_id: &str,
+) -> StatusWindow {
+    match (host, routes.pane_window(terminal_id)) {
+        // It shows in every window, with a pane or without.
+        (Some(_), _) => StatusWindow::All,
+        (None, Some(window)) => StatusWindow::One(window),
+        (None, None) => StatusWindow::None,
     }
 }
 
@@ -313,13 +303,12 @@ fn terminal_of(event: &Event) -> Option<&str> {
     match event {
         Event::PtyExit { terminal_id, .. }
         | Event::PtyHandedBack { terminal_id, .. }
-        | Event::PtyTakenOver { terminal_id, .. }
-        | Event::ProgramGone { terminal_id } => Some(terminal_id),
-        Event::AgentHook { hook, .. } => hook.terminal_id.as_deref(),
+        | Event::PtyTakenOver { terminal_id, .. } => Some(terminal_id),
+        Event::ProgramStatus { status, .. } => Some(&status.terminal_id),
         // Streams and questions are judged where they are taken.
         Event::PtyStreamEnded { .. }
         | Event::SessionsChanged
-        | Event::HooksShared { .. }
+        | Event::StatusShared { .. }
         | Event::ProfilesOffered { .. }
         | Event::Asked { .. }
         | Event::Unknown => None,
@@ -343,15 +332,15 @@ impl HostEvents for EventsOf {
 
 impl WebviewEvents {
     /// Every window hears `message`; the last focused one notifies of it.
-    fn tell_all_windows(&self, message: CognoMessage) {
+    fn tell_all_windows(&self, message: ProgramStatusMessage) {
         let focused = self.app.state::<WindowRegistry>().last_focused();
         for label in self.app.webview_windows().into_keys() {
-            let notify = focused.as_ref().is_none_or(|focused| *focused == label);
-            let message = CognoMessage {
-                notify,
+            let notifies = focused.as_ref().is_none_or(|focused| *focused == label);
+            let message = ProgramStatusMessage {
+                quiet: message.quiet || !notifies,
                 ..message.clone()
             };
-            let _ = self.app.emit_to(label, COGNO_MESSAGE_EVENT, message);
+            let _ = self.app.emit_to(label, PROGRAM_STATUS_EVENT, message);
         }
     }
 
@@ -396,31 +385,25 @@ impl WebviewEvents {
             Event::SessionsChanged => {
                 let _ = self.app.emit(HOST_SESSIONS_CHANGED_EVENT, host);
             }
-            Event::AgentHook { hook, replayed } => {
-                let message = CognoMessage::of_agent_hook(hook, replayed, host.map(str::to_string));
-                match hook_window(&self.routes, &message) {
-                    HookWindow::One(window) => {
-                        let _ = self.app.emit_to(window, COGNO_MESSAGE_EVENT, message);
+            Event::ProgramStatus { status, replayed } => {
+                match status_window(&self.routes, host, &status.terminal_id) {
+                    StatusWindow::One(window) => {
+                        let message = ProgramStatusMessage::of(status, replayed, None);
+                        let _ = self.app.emit_to(window, PROGRAM_STATUS_EVENT, message);
                     }
-                    HookWindow::All => self.tell_all_windows(message),
-                    HookWindow::LastFocused => {
-                        route(&self.app, COGNO_MESSAGE_EVENT, message, None);
-                    }
-                    HookWindow::None => {}
+                    StatusWindow::All => self.tell_all_windows(ProgramStatusMessage::of(
+                        status,
+                        replayed,
+                        host.map(str::to_string),
+                    )),
+                    StatusWindow::None => {}
                 }
             }
-            Event::ProgramGone { terminal_id } => {
-                let gone = ProgramGonePayload {
-                    terminal_id,
-                    host: host.map(str::to_string),
-                };
-                let _ = self.app.emit(PROGRAM_GONE_EVENT, gone);
-            }
-            Event::HooksShared { shared } => {
+            Event::StatusShared { shared } => {
                 if let Some(host) = host {
                     self.app
                         .state::<super::HostState>()
-                        .hooks_shared(host, shared);
+                        .status_shared(host, shared);
                 }
             }
             Event::ProfilesOffered { mut names, default } => {
@@ -448,19 +431,9 @@ impl WebviewEvents {
 mod tests {
     use super::*;
 
-    fn hook_of(host: Option<&str>, terminal_id: Option<&str>) -> CognoMessage {
-        CognoMessage {
-            command: "hook".into(),
-            args: Vec::new(),
-            terminal_id: terminal_id.map(str::to_string),
-            payload: serde_json::Value::Null,
-            host: host.map(str::to_string),
-            notify: true,
-        }
-    }
-
     #[test]
-    fn a_hook_goes_to_the_pane_of_this_machine_s_terminal_and_of_another_machine_to_every_window() {
+    fn a_status_goes_to_the_pane_of_this_machine_s_terminal_and_of_another_machine_to_every_window()
+    {
         let routes = TerminalRoutes::default();
         for (id, host) in [("local", None), ("remote", Some("office".to_string()))] {
             let route = super::super::routes::Route {
@@ -471,19 +444,17 @@ mod tests {
             };
             routes.register(&id.to_string(), route).unwrap().commit();
         }
-        let window = |host, id| match hook_window(&routes, &hook_of(host, id)) {
-            HookWindow::One(window) => window,
-            HookWindow::All => "all".into(),
-            HookWindow::LastFocused => "last focused".into(),
-            HookWindow::None => "none".into(),
+        let window = |host, id| match status_window(&routes, host, id) {
+            StatusWindow::One(window) => window,
+            StatusWindow::All => "all".into(),
+            StatusWindow::None => "none".into(),
         };
 
-        assert_eq!(window(None, Some("local")), "second");
-        // Its agent shows in every window, also where no pane has it.
-        assert_eq!(window(Some("office"), Some("remote")), "all");
-        assert_eq!(window(Some("office"), Some("other")), "all");
-        assert_eq!(window(None, None), "last focused");
-        assert_eq!(window(None, Some("nowhere")), "none");
+        assert_eq!(window(None, "local"), "second");
+        // It shows in every window, also where no pane has it.
+        assert_eq!(window(Some("office"), "remote"), "all");
+        assert_eq!(window(Some("office"), "other"), "all");
+        assert_eq!(window(None, "nowhere"), "none");
     }
 
     /// A stream whose pieces were cut into these many chunks each.

@@ -14,14 +14,14 @@ use std::time::Duration;
 use cogno_host::local_host::LocalHost;
 use cogno_host::protocol::{
     HostErrorCode, Request, Response, SessionInfo, SessionPlacement, SpawnOptions, StreamId,
-    TerminalId, TerminalProcess, TerminalSize, WindowLabel,
+    TerminalId, TerminalSize, WindowLabel,
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::cogno_message::CognoMessage;
 use crate::command_error::{AppErrorCode, CommandError, CommandResult, ErrorCode};
 use crate::host_connection::{Ending, HostConnection, OnLost};
+use crate::program_status::ProgramStatusMessage;
 use connections::Connections;
 pub use connections::RemoteState;
 use routes::{Route, TerminalRoutes};
@@ -34,18 +34,9 @@ pub struct Spawned {
     pub shell_process_id: Option<u32>,
 }
 
-/// A process under a terminal's shell, and the host that runs it.
-#[derive(Debug, serde::Serialize)]
-pub struct HostProcess {
-    /// None for this machine's.
-    host: Option<String>,
-    #[serde(flatten)]
-    process: TerminalProcess,
-}
-
-/// How long a host is given to say which processes run under its shells: the
-/// ones that answer are shown without waiting for one that does not.
-const PROCESSES_PATIENCE: Duration = Duration::from_secs(2);
+/// How long a host is given to say what its programs report: the ones that
+/// answer are shown without waiting for one that does not.
+const STATUSES_PATIENCE: Duration = Duration::from_secs(2);
 
 /// Runs `work` on a blocking worker, never on the thread that drives the UI.
 async fn blocking<T: Send + 'static>(
@@ -86,7 +77,7 @@ impl Hosts {
                 .map_err(|error| not_started(error.to_string()))?;
             let connection =
                 HostConnection::to_this_machine(stream, self.events.of(None), self.on_lost(None))?;
-            connection.post(Request::FollowHooks)?;
+            connection.post(Request::FollowStatus)?;
             Ok(connection)
         })
     }
@@ -133,9 +124,9 @@ impl Hosts {
         }
     }
 
-    /// What was kept of the hooks on every machine, as far as it is for
+    /// What the programs report on every machine, as far as it is for
     /// `window`; every host asked at once, as for the processes.
-    fn kept_hooks(&self, window: &str) -> Vec<CognoMessage> {
+    fn program_statuses(&self, window: &str) -> Vec<ProgramStatusMessage> {
         let connections = self.connections.all_by_host();
         let answers: Vec<_> = std::thread::scope(|scope| {
             let asked: Vec<_> = connections
@@ -144,7 +135,7 @@ impl Hosts {
                     scope.spawn(move || {
                         (
                             host,
-                            connection.request_within(Request::KeptHooks, PROCESSES_PATIENCE),
+                            connection.request_within(Request::Statuses, STATUSES_PATIENCE),
                         )
                     })
                 })
@@ -157,55 +148,23 @@ impl Hosts {
         answers
             .into_iter()
             .filter_map(|(host, answer)| match answer {
-                Some(Ok(Response::KeptHooks { hooks })) => Some((host, hooks)),
+                Some(Ok(Response::Statuses { statuses })) => Some((host, statuses)),
                 _ => None,
             })
-            .flat_map(|(host, hooks)| {
-                hooks
+            .flat_map(|(host, statuses)| {
+                statuses
                     .into_iter()
-                    .map(move |hook| CognoMessage::of_agent_hook(hook, true, host.clone()))
+                    .map(move |status| ProgramStatusMessage::of(status, true, host.clone()))
             })
-            .filter(
-                |message| match webview::hook_window(&self.routes, message) {
-                    webview::HookWindow::One(of) => of == window,
-                    webview::HookWindow::All | webview::HookWindow::LastFocused => true,
-                    webview::HookWindow::None => false,
-                },
-            )
+            .filter(|message| {
+                let host = message.host.as_deref();
+                match webview::status_window(&self.routes, host, &message.terminal_id) {
+                    webview::StatusWindow::One(of) => of == window,
+                    webview::StatusWindow::All => true,
+                    webview::StatusWindow::None => false,
+                }
+            })
             .collect()
-    }
-
-    /// The processes under every terminal's shell, on every machine, every
-    /// host asked at once: a slow one must not hold up the others, and one
-    /// that does not answer in time has none to show.
-    fn terminal_processes(&self) -> Vec<HostProcess> {
-        let connections = self.connections.all_by_host();
-        std::thread::scope(|scope| {
-            let asked: Vec<_> = connections
-                .iter()
-                .map(|(host, connection)| {
-                    scope.spawn(move || {
-                        let answer = connection
-                            .request_within(Request::TerminalProcesses, PROCESSES_PATIENCE);
-                        (host, answer)
-                    })
-                })
-                .collect();
-            asked
-                .into_iter()
-                .filter_map(|answer| match answer.join() {
-                    Ok((host, Some(Ok(Response::TerminalProcesses { processes })))) => {
-                        let on_host = move |process| HostProcess {
-                            host: host.clone(),
-                            process,
-                        };
-                        Some(processes.into_iter().map(on_host))
-                    }
-                    _ => None,
-                })
-                .flatten()
-                .collect()
-        })
     }
 
     /// Opens the output stream of the terminal `terminal_id` of `window` on
@@ -309,7 +268,7 @@ impl HostState {
                     hosts.on_lost(host),
                     on_way,
                 )?;
-                connection.post(Request::FollowHooks)?;
+                connection.post(Request::FollowStatus)?;
                 Ok(connection)
             },
         )
@@ -541,28 +500,25 @@ impl HostState {
         .map(|_| ())
     }
 
-    /// What was kept of agents' hooks on every machine, as Cogno messages:
-    /// for `window`, which has just begun. What is of a terminal of this
-    /// machine only where its pane is that window's.
-    pub async fn kept_hooks(&self, window: WindowLabel) -> CommandResult<Vec<CognoMessage>> {
+    /// What the programs report on every machine: for `window`, which has
+    /// just begun. What is of a terminal of this machine only where its pane
+    /// is that window's.
+    pub async fn program_statuses(
+        &self,
+        window: WindowLabel,
+    ) -> CommandResult<Vec<ProgramStatusMessage>> {
         let hosts = self.0.clone();
-        blocking(move || Ok(hosts.kept_hooks(&window))).await
+        blocking(move || Ok(hosts.program_statuses(&window))).await
     }
 
-    /// The machine `id` says whether it shares its hooks.
-    fn hooks_shared(&self, id: &str, shared: bool) {
-        self.0.connections.hooks_shared(id, shared);
+    /// The machine `id` says whether it shares what its programs report.
+    fn status_shared(&self, id: &str, shared: bool) {
+        self.0.connections.status_shared(id, shared);
     }
 
     /// The machine `id` says what profiles it offers, the default one first.
     fn profiles_offered(&self, id: &str, profiles: Vec<String>) {
         self.0.connections.profiles_offered(id, profiles);
-    }
-
-    /// The processes under every terminal's shell, on every machine.
-    pub async fn terminal_processes(&self) -> CommandResult<Vec<HostProcess>> {
-        let hosts = self.0.clone();
-        blocking(move || Ok(hosts.terminal_processes())).await
     }
 
     /// Whether `window` is the one that shows the terminal.

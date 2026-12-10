@@ -4,18 +4,16 @@ import {
   SideMenuFeatureLifecycleContract,
 } from "@cogno/core/api/contributions";
 import { AgentSharing } from "./agent-sharing.service";
-import { CodingAgentStartupService } from "./coding-agent-startup.service";
 import { CodingAgentStatusService } from "./coding-agent-status.service";
 
 const ATTENTION_BADGE_COLORS = {
   error: "var(--color-red)",
-  question: "var(--color-yellow)",
+  blocked: "var(--color-yellow)",
 } as const;
 
 @Injectable({ providedIn: "root" })
 export class CodingAgentsSideMenuLifecycle {
   constructor(
-    private readonly startupService: CodingAgentStartupService,
     private readonly statusService: CodingAgentStatusService,
     private readonly sharing: AgentSharing,
   ) {}
@@ -37,7 +35,6 @@ export class CodingAgentsSideMenuLifecycle {
         }
         this.statusService.start();
         this.sharing.start();
-        void this.startupService.rescan();
         // The dot on the menu entry says an agent needs the user, even while the panel is closed.
         badgeEffect = effect(
           () => {
@@ -48,9 +45,6 @@ export class CodingAgentsSideMenuLifecycle {
           },
           { injector },
         );
-      },
-      onOpen: () => {
-        void this.startupService.rescan();
       },
     };
   }

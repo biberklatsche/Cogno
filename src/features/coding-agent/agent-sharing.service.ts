@@ -3,7 +3,7 @@ import {
   ApplicationConfigurationContract,
   ApplicationConfigurationPort,
 } from "@cogno/core/api/application-configuration-port";
-import { HookSharingPort } from "@cogno/core/api/hook-sharing-port";
+import { ProgramStatusPort } from "@cogno/core/api/program-status-port";
 import { concatMap, distinctUntilChanged, map, Subject, Subscription } from "rxjs";
 
 /** Whether the config lets paired machines see the agents here (`feature.coding_agents.share`). */
@@ -13,8 +13,7 @@ function sharesOf(config: ApplicationConfigurationContract): boolean {
 }
 
 /**
- * Lets paired machines follow the agents that run here, with their prompts
- * and answers - while the feature is on and its config says so. The host
+ * Lets paired machines follow what the agents that run here report - while the feature is on and its config says so. The host
  * enforces it.
  */
 @Injectable({ providedIn: "root" })
@@ -25,7 +24,7 @@ export class AgentSharing {
 
   constructor(
     private readonly configuration: ApplicationConfigurationPort,
-    private readonly hooks: HookSharingPort,
+    private readonly programs: ProgramStatusPort,
     destroyRef: DestroyRef,
   ) {
     const saying = this.said.pipe(concatMap((on) => this.share(on))).subscribe();
@@ -48,7 +47,7 @@ export class AgentSharing {
 
   private async share(on: boolean): Promise<void> {
     try {
-      await this.hooks.share(on);
+      await this.programs.share(on);
     } catch (error) {
       console.warn("[coding-agent] could not say whether the agents are shared:", error);
     }

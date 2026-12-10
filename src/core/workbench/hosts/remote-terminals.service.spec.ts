@@ -24,7 +24,7 @@ describe("RemoteTerminals", () => {
       new Map(
         hosts.map((host) => [
           host,
-          { status: "connected", hooksShared: null, profiles: [], way: null },
+          { status: "connected", statusShared: null, profiles: [], way: null },
         ]),
       ),
     );
@@ -140,5 +140,30 @@ describe("RemoteTerminals", () => {
 
     await passed(5000);
     expect(known.get("office")?.status).toBe("loaded");
+  });
+
+  it("says that a shell ended when its machine names it no more, or is connected no more", async () => {
+    const ended: string[] = [];
+    service.ended$.subscribe(({ host, terminalId }) => ended.push(`${host}:${terminalId}`));
+    sessions.mockResolvedValueOnce([session("r1"), session("r2")]);
+    connect("office");
+    await passed(0);
+
+    sessions.mockResolvedValueOnce([session("r2")]);
+    changed("office");
+    await passed(500);
+    expect(ended).toEqual([`office:${session("r1").terminalId}`]);
+
+    // It could not say: nothing is known to have ended.
+    sessions.mockRejectedValueOnce(new HostError("unexpectedReply", "Did not understand"));
+    changed("office");
+    await passed(500);
+    expect(ended).toHaveLength(1);
+
+    connect();
+    expect(ended).toEqual([
+      `office:${session("r1").terminalId}`,
+      `office:${session("r2").terminalId}`,
+    ]);
   });
 });

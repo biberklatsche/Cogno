@@ -67,7 +67,7 @@ describe("RemoteShellsAdapterService", () => {
       },
     ]);
 
-    const connected = { status: "connected" as const, hooksShared: null, profiles: ["zsh"] };
+    const connected = { status: "connected" as const, statusShared: null, profiles: ["zsh"] };
     connections$.next(new Map([["office-id", { ...connected, way: null }]]));
     expect(hosts[0]).toMatchObject({ connection: "connected", profiles: ["zsh"], way: undefined });
 

@@ -4,7 +4,6 @@ import {
   BusyIndicatorRegisterEvent,
   BusyIndicatorUnregisterEvent,
 } from "@cogno/core/workbench/bus/busy-indicator/events";
-import { TerminalIpcMessageEvent } from "@cogno/core/workbench/bus/cogno-message/events";
 import { InitConfigAction } from "@cogno/core/workbench/bus/config/actions";
 import { ConfigLoadedEvent, DBInitializedEvent } from "@cogno/core/workbench/bus/config/events";
 import { FocusActiveTerminalAction } from "@cogno/core/workbench/bus/grid-list/actions";
@@ -61,5 +60,4 @@ export type AppMessage =
   | OpenNotificationTargetAction
   | SideMenuEvent
   | ChangeTabTitleEvent
-  | VisibleTerminalsChangedEvent
-  | TerminalIpcMessageEvent;
+  | VisibleTerminalsChangedEvent;

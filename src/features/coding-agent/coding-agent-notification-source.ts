@@ -1,31 +1,32 @@
 import { NotificationSourceContract } from "@cogno/core/api/contributions";
-import { AgentStatus } from "./agent-status";
+import { ProgramState } from "@cogno/shared/domain";
 
 export const CODING_AGENT_NOTIFICATION_SOURCE_ID = "coding_agents";
 
-/** One event per agent status; the event id is the status. */
+/** The states of an agent the user is notified of, and the event of each. */
+export const NOTIFIED_STATES = {
+  blocked: { id: "question", header: "Agent needs you", type: "warning" },
+  done: { id: "ready", header: "Agent is done", type: "success" },
+  error: { id: "error", header: "Agent reports an error", type: "error" },
+} as const satisfies Partial<Record<ProgramState, unknown>>;
+
 export const CODING_AGENT_NOTIFICATION_SOURCE: NotificationSourceContract = {
   id: CODING_AGENT_NOTIFICATION_SOURCE_ID,
   label: "Coding agents",
   events: [
     {
-      id: "working" satisfies AgentStatus,
-      label: "Agent starts working",
-      description: "Notify when an agent starts working.",
+      id: NOTIFIED_STATES.blocked.id,
+      label: NOTIFIED_STATES.blocked.header,
+      description: "Notify when an agent waits for a permission, an answer or a login.",
     },
     {
-      id: "question" satisfies AgentStatus,
-      label: "Agent has a question",
-      description: "Notify when an agent has a question and needs input.",
-    },
-    {
-      id: "ready" satisfies AgentStatus,
-      label: "Agent becomes ready",
+      id: NOTIFIED_STATES.done.id,
+      label: NOTIFIED_STATES.done.header,
       description: "Notify when an agent has finished and waits for you.",
     },
     {
-      id: "error" satisfies AgentStatus,
-      label: "Agent reports an error",
+      id: NOTIFIED_STATES.error.id,
+      label: NOTIFIED_STATES.error.header,
       description: "Notify when an agent reports an error.",
     },
   ],

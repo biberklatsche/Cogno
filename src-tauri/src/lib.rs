@@ -1,9 +1,7 @@
 #[path = "actions.generated.rs"]
 pub mod actions_generated;
-pub mod agent_hook;
 mod app_identity;
 pub mod cli;
-mod cogno_message;
 mod command_error;
 pub mod commands;
 mod db;
@@ -11,6 +9,7 @@ mod host_connection;
 pub mod host_endpoint;
 mod hosts;
 mod pairing;
+mod program_status;
 mod relayed;
 mod runnable_actions;
 mod shell_bootstrap_logs;
@@ -140,7 +139,6 @@ pub fn run(cli: Cli) {
             crate::sign_ins::commands::sign_ins_list,
             crate::sign_ins::commands::sign_ins_origin_of,
             crate::commands::config::get_default_config,
-            crate::commands::executables::find_executables,
             crate::commands::hosts::list_shells,
             crate::commands::hosts::host_connect,
             crate::commands::hosts::host_connections,
@@ -148,8 +146,8 @@ pub fn run(cli: Cli) {
             crate::commands::hosts::host_session,
             crate::commands::hosts::host_kill_session,
             crate::commands::hosts::host_offer_profiles,
-            crate::commands::hosts::host_share_hooks,
-            crate::commands::hosts::host_kept_hooks,
+            crate::commands::hosts::host_share_status,
+            crate::commands::hosts::host_program_statuses,
             crate::commands::hosts::host_start_shell,
             crate::commands::hosts::host_disconnect,
             crate::commands::hosts::host_install_shell_integration,
@@ -172,11 +170,9 @@ pub fn run(cli: Cli) {
             crate::commands::pty::pty_ack,
             crate::commands::pty::pty_replayed,
             crate::commands::processes::pty_get_process_tree_by_terminal_id,
-            crate::commands::processes::pty_list_terminal_processes,
             crate::commands::processes::pty_terminate_process,
             crate::commands::processes::pty_terminate_foreground_job,
             crate::commands::environment::get_cogno_home_dir,
-            crate::commands::environment::get_cogno_starter_path,
             crate::commands::environment::get_cogno_config_file_path,
             crate::commands::environment::get_cogno_db_file_path,
             crate::commands::environment::get_cogno_log_file_path,

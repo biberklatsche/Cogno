@@ -256,9 +256,9 @@ ruft `answerClipboardRead` auf dem Host. Einfügen durch den Nutzer ist davon
 nicht berührt.
 
 **Was Prozesse Cogno sagen, geht über den Host ihres Rechners.** Einen
-HTTP-Server hat die App nicht. Drei Dinge kommen von Prozessen, die nicht die
-App sind: die Hooks eines Coding-Agents (3.2), `cogno action run`, in einem
-Terminal getippt, und was git und ssh fragen (unten). Alle drei sprechen
+HTTP-Server hat die App nicht. Zwei Dinge kommen von Prozessen, die nicht die
+App sind: `cogno action run`, in einem
+Terminal getippt, und was git und ssh fragen (unten). Beide sprechen
 mit dem Host ihres Rechners (2.7.1, „Weitergabe"), über dieselbe
 Endpoint-Datei `host.json` und dasselbe Token wie die App; welche Datei, sagt
 `COGNO_HOST`, das der Host jeder Shell mitgibt. Der Host reicht weiter,
@@ -272,9 +272,7 @@ lesen, der Host hört nur auf Loopback und spricht kein HTTP, eine Webseite
 kann ihn also auch per DNS-Rebinding nicht erreichen. Den einzigen Port nach
 außen öffnet die App für gekoppelte Rechner (2.7.3), und dort spricht sie nur
 mit Rechnern ihrer Liste. Wer die Datei lesen
-kann, kann ohnehin alles, was der Nutzer kann. Ein Hook, der kein Terminal
-nennt (der Hintergrunddienst eines Agents, 3.2), geht an jeden Cogno des
-Rechners und, wenn er seine Agenten teilt, an gekoppelte (2.7.1): Das Schlimmste ist eine falsche Agent-Karte. `cogno action run`
+kann, kann ohnehin alles, was der Nutzer kann. `cogno action run`
 geht nur an den Cogno, der das Terminal zeigt, in dem es getippt wurde; der
 beantwortet es aus den Aktionen, die gerade laufen (`set_runnable_actions`).
 Eine Shell erbt kein `COGNO_*` aus der Umgebung, mit der Cogno gestartet
@@ -323,8 +321,8 @@ Dialog geht zu. Solange eine Frage offen ist, läuft der Timeout des Befehls
 nicht.
 
 Das Token der Helfer ist eines je Lauf (`COGNO_RUN_TOKEN`), und die App
-beantwortet einem Helfer nur Fragen mit dem Token seines Laufs: Hooks und
-Helper, die git startet, erben die Umgebung des Laufs und können damit
+beantwortet einem Helfer nur Fragen mit dem Token seines Laufs: Helper,
+die git startet, erben die Umgebung des Laufs und können damit
 höchstens das Fenster dieses Laufs fragen. Für eine WSL-Distro übersetzt
 `WSLENV` die Pfade.
 
@@ -564,7 +562,7 @@ features/            Git, Coding-Agents, Palette, …
     │  benutzen Ports, erfüllen Contributions
     ▼
 core/api/            nur Verträge: SessionApi, TerminalMonitor, TerminalNavigator,
-    ▲                TerminalPlacement, TerminalProcesses, Ports (Config, Actions, …), contributions/
+    ▲                TerminalPlacement, ProgramStatus, Ports (Config, Actions, …), contributions/
     │  implementieren Ports, lesen Contributions
     ├────────  core/workbench/   Fokus, Layout-Identität, Reveal, Feature-Host, api-adapters/
     │                 │  besitzt
@@ -754,8 +752,7 @@ wie `run`, und das Backend nimmt nur Nachfahren der Shell dieses Terminals an �
 nie die Shell selbst, nie eine fremde PID. Git bleibt eine vollständige
 Scheibe — Ermittlung über `boundSession.run({ executable: "git", args: ["status", "--porcelain"], contextRevision })`, Tabellen, UI,
 Settings — und
-`mode: off` heißt: alles weg. Coding-Agents bleiben ein Ganzes, inklusive
-Hook-Installation und Statusempfang.
+`mode: off` heißt: alles weg. Coding-Agents bleiben ein Ganzes.
 
 **Achse 2 — Lebensdauer.** Sitzungsgebundene Teile in `core/session/` leben und
 sterben mit der Session. Ein eigenständiger Session-Host besitzt ihre
@@ -1074,7 +1071,7 @@ Entscheidungen:
    (Notifications, `navigateToTerminal`, CLI mit `terminalId`), trägt es.
 2. **Rust ist der Besitzer alles Prozessglobalen** und die einzige Stelle,
    die alle Fenster kennt: PTYs, Datenbank, CLI-Empfang,
-   Coding-Agent-Hook-Empfang, Config-Watcher, OS-Notification-Klicks,
+   Config-Watcher, OS-Notification-Klicks,
    Selbst-Update (`updater.rs`: ein Prüf-, Download- und Installationszustand
    für die ganze App). Welches Fenster zu einem Terminal gehört, steht
    an zwei Stellen, weil die App mit dem Host nur über sein Protokoll
@@ -1200,7 +1197,7 @@ Sache überall gleich, in Rust wie in TypeScript:
 | Ende | Eine Sitzung endete, mit Grund | `PtyExit`, `ExitReason`, `TerminalExit` |
 | Auflegen | Die App beendet eine Verbindung selbst, auf Wunsch des Nutzers oder beim Beenden | `HostConnection::hang_up`, `Ending::HungUp`, Ende `hungUp` |
 | Strom | Der Ausgabekanal eines Andockens | `StreamId` |
-| Weitergabe | Was ein Prozess eines Rechners einem Cogno sagt, über den Host dieses Rechners: ein Hook, eine Frage mit Antwort | `relay.rs`, `AgentHook`, `Ask`/`Asked`/`Answer`, `OwnPrompts`, `once` |
+| Weitergabe | Was ein Prozess eines Rechners einem Cogno sagt, über den Host dieses Rechners: eine Frage mit Antwort | `relay.rs`, `Ask`/`Asked`/`Answer`, `OwnPrompts`, `once` |
 
 #### 2.7.1 Der Host und sein Protokoll (Rust)
 
@@ -1301,10 +1298,7 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   des Hosts reiht nur ein. Ein Client, der langsam liest (eine stockende
   Verbindung), hält weder die Leser seiner Sitzungen noch die Anfragen eines
   anderen Clients auf; die Flusskontrolle begrenzt, was sich ansammelt.
-  Hooks laufen außerhalb davon: Liegen für einen Client schon zu viele
-  ungeschrieben in der Schlange (`MAX_QUEUED_HOOK_BYTES`), verwirft der
-  Host weitere für ihn - die Sitzung behält sie ohnehin, ein späteres
-  Andocken bekommt sie.
+  Der Programm-Status läuft außerhalb davon (unten).
 - **Wer eine Sitzung verlor, bekommt sie zurück, wenn der Übernehmer sie
   loslässt.** Der Host merkt sich an der Sitzung, wem sie zuletzt genommen
   wurde. Hängt der Übernehmer ab (`PaneClosed`), schließt sein Fenster oder
@@ -1356,7 +1350,7 @@ Abbild, sodass älterer Verlauf nach einem Breitenwechsel weniger gut passt.
   diesem Token. Die Datei darf nur ihr Eigentümer lesen (Unix `0600`; unter
   Windows eine eigene Zugriffsliste ohne Vererbung, weil ein Profil anderen
   Lesezugriff vererben kann). So kommen die App selbst und die Prozesse
-  herein, die ihr etwas zu sagen haben: Hooks, `cogno action run` und
+  herein, die ihr etwas zu sagen haben: `cogno action run` und
   Askpass-Helfer (2.1).
 - **Von einem gekoppelten Rechner: iroh und die App** (2.7.3). Zwei
   gekoppelte Rechner verbinden sich über QUIC (iroh). Die App nimmt an: Sie
@@ -1366,8 +1360,7 @@ Abbild, sodass älterer Verlauf nach einem Breitenwechsel weniger gut passt.
   Remote-Feature an ist und ein Rechner gekoppelt oder „Koppeln" offen ist
   (2.7.3). iroh hängt nur am App-Crate, nie an `cogno-host`.
 - **Der Starter.** `~/.cogno/bin/cogno` ist eine kleine Datei, die die App
-  beim Start in ihr Cogno-Home legt und die auf ihr Binary zeigt. Hook-Skripte
-  und Plugins rufen Cogno darüber auf, unabhängig vom Installationsort (3.2).
+  beim Start in ihr Cogno-Home legt und die auf ihr Binary zeigt: Wer Cogno aufruft, tut es darüber, unabhängig vom Installationsort.
 - **Das ConPTY unter Windows.** Cogno liefert Microsofts ConPTY mit
   (`conpty.dll` und den Konsolen-Host `OpenConsole.exe`, Paket
   `Microsoft.Windows.Console.ConPTY`, MIT) und startet seine Shells darin,
@@ -1402,7 +1395,7 @@ kommt: von diesem Rechner (über Loopback) oder von einem gekoppelten (von der
 App hereingereicht, mit der ID, die iroh bewiesen hat; nichts, was der andere
 sagt, ändert sie). Was nur dieser Rechner darf - Shells mit eigenem Programm
 starten, Profile anbieten, Skripte der Shell-Integration ablegen, Prompts
-übernehmen, Hooks melden und Fragen stellen -, nimmt der Host von keinem
+übernehmen, den Status teilen und Fragen stellen -, nimmt der Host von keinem
 anderen an (`Request::only_from_this_machine`).
 
 **Was ein gekoppelter Rechner darf.** Alles Übrige: jede Sitzung dieses
@@ -1544,8 +1537,8 @@ Stand zurückstellt (`routes.rs`), und die Zustellung an die Webview
   (`host-connections-changed`); keins führt einen eigenen, und keins meldet
   einen Abbruch eigens. So zeigen alle
   Fenster dasselbe, gleich welches verbunden oder aufgelegt hat.
-- **Wer nicht antwortet, hält nur sich auf.** Die Prozesse unter den Shells
-  (`terminal_processes`) fragt die App bei allen Hosts zugleich und wartet
+- **Wer nicht antwortet, hält nur sich auf.** Den Programm-Status
+  (`program_statuses`) erfragt die App bei allen Hosts zugleich und wartet
   je Host höchstens zwei Sekunden.
 - `pty_spawn` startet nur auf dem Host dieses Rechners. Auf einem anderen
   startet `host_start_shell` nach einem seiner Profile; an die Shell wird
@@ -1567,29 +1560,53 @@ Host, den `COGNO_HOST` nennt (jede Shell bekommt es nach der Umgebung ihres
 Profils), sonst den seines Builds. Läuft Cogno nicht, gibt es niemanden, dem
 er etwas sagen könnte:
 
-- **Hooks** (`Request::AgentHook`, ohne Antwort): Nennt der Hook sein
-  Terminal, behält die Sitzung ihn (die letzten 256 KiB, `kept_hooks.rs`). Er
-  geht an den Client, der die Sitzung zeigt, und an jeden, der **folgt**
-  (`FollowHooks`, `followers.rs`); niemand bekommt ihn zweimal. Wer zu folgen
-  beginnt, bekommt die behaltenen nachgespielt, ohne etwas zu übernehmen. Ein
-  kurzer Client, der nur etwas zu sagen hat, folgt nicht. Dockt ein Client an,
-  kommen die behaltenen Hooks erst mit `PtyReplayed`, auch die, die
-  währenddessen kamen; sie stehen nur an einer Stelle, bei der Sitzung. Beim
-  Verarbeiten geht der Client durch jedes Kommando, das damals endete, und
-  ein Hook davor endete mit ihnen. Ohne Terminal geht ein Hook an
-  alle, die folgen.
-- **Ein anderer Rechner folgt nur, solange dieser es erlaubt** (`ShareHooks`,
-  nur von diesem Rechner; sonst aus). Wer es setzt, ist ein Feature über
-  `HookSharingPort`: Core kennt die Hooks, nicht was sie sagen. Ist es aus,
-  bekommt er nur die Hooks der Sitzungen, die er zeigt. Jede Änderung sagt
-  der Host den Folgenden (`HooksShared`), samt Nachspielen beim Einschalten.
-- **Der Host sagt, wann ein Programm fort ist** (`ProgramGone`), das Hooks
-  gab. Für Sitzungen mit
-  behaltenen Hooks prüft er alle drei Sekunden, ob die Shell wieder im
+- **Programm-Status** (OSC 7501, Program Status Protocol 0.4;
+  `program_status.rs`): Ein Programm sagt im Strom seines Terminals, was es
+  tut. Die Sitzung liest die Sequenz dort, wo sie auch Modi und Handshake
+  liest, und führt die **Records** des Terminals: je `id` (ohne: die Wurzel)
+  `state` (`idle`, `working`, `done`, `blocked`, `error`), bei `blocked` die
+  Art (`permission`, `question`, `auth`), `progress`, `app`, `title`, `msg`.
+  Ein Report ersetzt seinen Record ganz, `state=clear` nimmt ihn und alles
+  darunter weg. Grammatik, Grenzen und Verwerfen folgen der Spec: Ein Report
+  mit unbekanntem `state`, über einer Grenze oder mit Steuerzeichen im Text
+  gilt als nicht gesendet. Der Host liest nicht mehr als das: Er weiß nichts
+  von Agenten.
+- **Die Abfrage beantwortet der Host** (`OSC 7501 ; ?`), nicht ein Client:
+  Er schreibt die Antwort der Shell, einmal, gleich wie viele Clients die
+  Sitzung zeigen, auch wenn keiner sie zeigt. Die Sequenz selbst bleibt im
+  Strom; ein Terminal im Fenster überliest sie.
+- **Der Stand geht an alle, die ihn sehen dürfen** (`Event::ProgramStatus`:
+  Terminal und alle seine Records): bei jeder Änderung an den Client, der
+  die Sitzung zeigt, und an jeden, der **folgt** (`FollowStatus`,
+  `followers.rs`). Wer zu folgen beginnt oder andockt, bekommt den Stand,
+  wie er ist, als nachgespielt gekennzeichnet (`replayed`): Er ändert, was
+  gezeigt wird, benachrichtigt aber niemanden. Ein Fenster, das neu
+  beginnt, fragt ihn ab (`Statuses`), auch für die Sitzungen, die es schon
+  zeigt: Deren Stand kam, bevor es zuhörte. Auf das Nachspielen der Ausgabe
+  wartet der Status nicht: Er ersetzt nur, was bekannt war. Es gibt nichts zu behalten außer dem
+  Stand selbst.
+- **Wer in ein Terminal schreibt, kann melden, so oft er will.** Ausgabe
+  wartet auf Quittungen, der Status nicht. Deshalb erzählt der Host je
+  gelesenem Stück Ausgabe höchstens einmal, und für einen Client, der
+  langsam liest, wartet je Terminal nur der neueste Stand (`server.rs`):
+  Er verpasst, was inzwischen ersetzt wurde, und sonst nichts.
+- **Ein anderer Rechner folgt nur, solange dieser es erlaubt**
+  (`ShareStatus`, nur von diesem Rechner; sonst aus). Wer es setzt, ist ein
+  Feature über `ProgramStatusPort.share`. Ist es aus, bekommt er nur den
+  Stand der Sitzungen, die er zeigt. Jede Änderung sagt der Host den
+  Folgenden (`StatusShared`).
+- **Lebensdauer wie in der Spec, ohne Herzschlag.** Für Sitzungen mit
+  Records prüft der Host alle drei Sekunden, ob die Shell wieder im
   Vordergrund ist (Unix: ihre eigene Prozessgruppe; Windows: nichts läuft
-  unter ihr), und verwirft dann auch die Hooks. Unter Unix nur, wenn bei einem Hook ein anderes Programm vorn
-  war: Ein Programm an Stelle der Shell (`exec`) endet mit der Sitzung. Wer zu
-  diesem Programm später kommt, bekommt keinen alten Stand.
+  unter ihr). Dann ist das Programm fort: `working`, `blocked` und `idle`
+  fallen weg, `done` und `error` bleiben, bis ein Programm wieder meldet
+  oder die Sitzung endet, und der Stand sagt, dass niemand mehr läuft
+  (`running: false`). Unter Unix nur, wenn bei einem Report ein anderes
+  Programm vorn war: Ein Programm an Stelle der Shell (`exec`) endet mit der
+  Sitzung. OSC 133 liest der Host dafür nicht. Ein Reset des Terminals
+  (`RIS`) nimmt alle Records weg.
+- **Kein Weg neben dem Terminal.** Ein Programm, das nicht im Terminal
+  meldet, hat keinen Status.
 - **Fragen mit Antwort** (`Request::Ask`, `Event::Asked`, `Request::Answer`):
   Der Host liest nur den Empfänger (`Addressee`): `Terminal` geht an den
   Client, der das Terminal zeigt, `TerminalOwner` an den, dem die Sitzung
@@ -1607,21 +1624,21 @@ er etwas sagen könnte:
 Das Format der Fragen und Antworten gehört der App (`relayed.rs`: `RunAction`,
 `Prompt`, `Credential` und ihre Antworten), auf beiden Seiten: der Kommandozeile, die
 fragt, und der App, die antwortet. `hosts/questions.rs` beantwortet sie, auch
-eine unbekannte (`Answer::Unknown`), damit niemand vergeblich wartet. Hooks
-gehen als Cogno-Nachricht (`cogno_message.rs`), die ihren Host nennt, an das
-Fenster mit dem Pane ihres Terminals: das es zeigt, oder das, dem ein anderes
-Cogno es abnahm, bis das Pane geschlossen wird (`TerminalRoutes`); hat keines
-ein Pane davon, an keines. Ohne Terminal gehen sie an das zuletzt
-fokussierte. Die eines anderen Rechners hören alle Fenster, denn jedes zeigt
-dessen Agenten, und nur das zuletzt fokussierte benachrichtigt (`notify`). Ein neues Fenster holt
-die behaltenen nur für sich (`KeptHooks`, `host_kept_hooks`), nach denselben
-Regeln. Die eines anderen Rechners reicht Core
-(`CognoMessageAdapterService`) erst weiter, wenn dessen Shells bekannt sind
-(`RemoteTerminals`), und nur für Terminals, die er hat: Kein Rechner verändert
-die Karten eines anderen. Ihre Form prüfen App und Feature an derselben Datei
-(`hook-message.contract.json`). OpenCodes Plugin startet je Ereignis einen
-Prozess, und zwar erst, wenn der vorige seinen Hook abgegeben hat: ein
-später gestarteter kann einen früheren nicht überholen.
+eine unbekannte (`Answer::Unknown`), damit niemand vergeblich wartet. Der
+Programm-Status geht als eigene Nachricht (`program_status.rs`), die ihren
+Host nennt, an das Fenster mit dem Pane ihres Terminals: das es zeigt, oder
+das, dem ein anderes Cogno es abnahm, bis das Pane geschlossen wird
+(`TerminalRoutes`); hat keines ein Pane davon, an keines. Den eines anderen
+Rechners hören alle Fenster, denn jedes zeigt dessen Agenten, und nur das
+zuletzt fokussierte benachrichtigt (für die anderen ist er `quiet`, wie ein
+nachgespielter). Ein neues Fenster holt den
+Stand nur für sich (`Statuses`, `host_program_statuses`), nach denselben
+Regeln. Den eines anderen Rechners reicht Core (`ProgramStatusAdapterService`)
+erst weiter, wenn der Rechner die Shell als seine genannt hat
+(`RemoteTerminals`), und bis sie endet (`ended$`): Kein Rechner verändert die
+Karten eines anderen. Ihre
+Form prüfen App und Plattform an derselben Datei
+(`program-status.contract.json`).
 
 #### 2.7.2 Hosts im Frontend
 
@@ -1639,7 +1656,7 @@ Die Zuständigkeiten:
 
 - **`platform/hosts.ts`:** verbinden, auflegen, Sitzungen eines Hosts
   auflisten, eine erfragen und beenden, Profile anbieten, die eines Hosts auflisten und
-  danach eine Shell starten, Hooks teilen und nachholen,
+  danach eine Shell starten, den Programm-Status teilen,
   Shell-Integration ablegen, den Verbindungsstand erfragen und von seinen
   Änderungen hören. **`platform/pairing.ts`:** was 2.7.3 beschreibt.
 - **Workbench (`core/workbench/hosts/`):** Alles zu Hosts, dem dieses
@@ -1654,7 +1671,10 @@ Die Zuständigkeiten:
   nach dem Verbinden und nach jedem `SessionsChanged`, frühestens eine halbe
   Sekunde nach dem letzten Lesen, und vergessen, wenn die Verbindung endet. Es
   ist die eine Quelle für alles, was Core von entfernten Terminals weiß, die
-  hier nicht offen sind. `TerminalOpener` zeigt ein Terminal in diesem Fenster,
+  hier nicht offen sind, auch dafür, wann eine Shell dort endete (`ended$`:
+  ihr Rechner nennt sie nicht mehr oder ist nicht mehr verbunden; einer, der
+  nicht antworten konnte, beendet keine). Indikator und Programm-Status
+  enden daran, nach derselben Regel. `TerminalOpener` zeigt ein Terminal in diesem Fenster,
   wo immer es läuft: Es geht zu seinem Pane, holt es zurück oder öffnet einen
   Tab dafür. `RemoteShellsPort.show` und `TerminalNavigator.navigateToTerminal`
   benutzen es beide. So kommt ein Feature, das nur eine Terminal-Id kennt, auch
@@ -1835,7 +1855,7 @@ was dort startet, startet das Cogno dort mit seinen eigenen Skripten.
 **Der eine Weg zu einem anderen Rechner.** **Koppeln** ist das einmalige
 Kennenlernen zweier Rechner, **Verbinden** jeder spätere Zugriff. Ein
 gekoppelter Rechner ist ein Remote: Über die Verbindung läuft das
-Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Hooks.
+Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Programm-Status.
 
 - **Identität.** Jeder Rechner hat einen geheimen Schlüssel (`pairing-key`);
   der öffentliche Teil ist seine ID. iroh beweist beim Aufbau jeder
@@ -1929,8 +1949,8 @@ Features importieren, und besteht **nur aus Verträgen**:
 
 - **Ports** (Core → Feature): `SessionApi`, `TerminalMonitorPort`,
   `ApplicationConfigurationPort`,
-  `TerminalIpcPort`, `TerminalAnimationPort`, `TerminalSearchApi`, `NotificationCenterPort`,
-  `TerminalNavigator`, `TerminalPlacementPort`, `TerminalProcessesPort`, `TerminalStatusPort`,
+  `ProgramStatusPort`, `TerminalAnimationPort`, `TerminalSearchApi`, `NotificationCenterPort`,
+  `TerminalNavigator`, `TerminalPlacementPort`, `TerminalStatusPort`,
   `RemoteShellsPort`,
   `ActionCatalog`/`ActionDispatcher`, `CommandRunner`.
 - **Contributions** (Feature → Core, `core/api/contributions/`):
@@ -1969,13 +1989,11 @@ nach einem Fokuswechsel nicht in das falsche Terminal schreiben.
 **Übergreifende Features** bekommen `TerminalMonitorPort` (Aktivität, Ende und
 cwd je Terminal; er und `TerminalPlacementPort` kennen auch die Terminals
 verbundener Rechner, die hier nicht offen sind, und der Platz nennt dann den
-Rechner; `programGone$` sagt, wann ein Programm mit Hooks fort ist, `hasPane`,
-ob ein Pane hier das Terminal hat), `TerminalStatusPort` (was der Status jedes
+Rechner), `TerminalStatusPort` (was der Status jedes
 Terminals zeigt, mit seiner Priorität; das Remote-Panel zeigt den wichtigsten,
-ohne die Agenten zu kennen), `HookSharingPort` (ob gekoppelte Rechner den
-Hooks hier folgen, und welche verbundenen ihre nicht teilen; das
-Coding-Agents-Feature setzt es nach `feature.coding_agents.share` und sagt in
-seiner Anzeige, welcher Rechner seine Agenten nicht teilt),
+ohne die Agenten zu kennen), `ProgramStatusPort` (was die Programme in den Terminals melden, 3.2, und
+`share`: ob gekoppelte Rechner dem hier folgen; das Coding-Agents-Feature
+setzt es nach `feature.coding_agents.share`),
 `TerminalNavigator.navigateToTerminal(id)` (Workspace,
 Tab und Fokus auf ein Terminal bringen), `TerminalNavigator.showTerminal(id)`
 (dasselbe für ein Panel, das mit dem Terminal weiterarbeitet: ein Side-Panel,
@@ -2025,8 +2043,7 @@ Für Ports und Schnittstellen gelten drei Regeln:
 
 1. **Features haben keine eigenen Ports zum Produkt.** Was ein Feature vom
    Produkt braucht, steht in `core/api/`. Abstraktionen *innerhalb* eines
-   Features (etwa die Provider-Schnittstelle der Coding-Agents) sind davon
-   unberührt. Braucht ein Feature etwas, das dort fehlt,
+   Features sind davon unberührt. Braucht ein Feature etwas, das dort fehlt,
    wird die API erweitert — mit dem Feature als erstem Konsumenten
    (Abschnitt 8: keine Operationen ohne Konsumenten).
 2. **Quellen werden injiziert, Senken bleiben statisch.** Eine **Quelle**
@@ -2059,82 +2076,59 @@ Für Ports und Schnittstellen gelten drei Regeln:
    `core/api/` an seine Implementierung (`provide: Port, useExisting:
    Adapter`).
 
-### 3.2 Coding-Agents: Sitzung des Agenten als Schlüssel
+### 3.2 Coding-Agents: ein Leser des Programm-Status
 
-Die Coding-Agents waren zuerst **terminalgeschlüsselt**: der Hook eines
-Agenten erbte die Umgebung der Shell, meldete sich mit ihrem Terminal, und
-das Feature führte je Terminal einen Agenten. Das trägt nicht mehr: Codex
-(ab 0.157) und OpenCode (ab 2.x) lassen Hooks und Plugins in einem zentralen
-Hintergrunddienst laufen, der die Umgebung der Shell hat, die ihn zuerst
-gestartet hat — oder gar keine. Dort gibt es oft kein Terminal. Cogno zwingt die Agenten nicht in einen
-Betrieb ohne Dienst (`--no-daemon`, `daemon_auto_start = false`): das ist
-ein Eingriff in fremde Befehle und Konfiguration, und der Modus fällt
-absehbar weg.
+Die Coding-Agents meldeten sich zuerst über **Hooks**, die Cogno in die
+Config jedes Agenten schrieb: ein Adapter je Agent, ein Config-Format je
+Agent, ein Hook-Skript je Shell, eine Freigabe in Codex, und eine Zuordnung
+zum Terminal über Sitzungs-ID, Ordner und Startzeit, weil Hooks in einem
+Hintergrunddienst kein Terminal kennen. Das alles entfällt: Die Agenten
+melden ihren Stand selbst im Terminal (OSC 7501), und der Host liest ihn
+dort (2.7.1, „Programm-Status"). Ein Agent, der nicht meldet, wird nicht
+gezeigt.
 
 Deshalb gilt:
 
-1. **Der Schlüssel ist die Sitzung des Agenten**, die er selbst kennt und in
-   jedem Ereignis nennt (`session_id` bei Codex und Claude Code, die
-   Session-ID bei OpenCode). Das Terminal ist ein Attribut der Sitzung, das
-   Cogno ermittelt, nicht die Identität.
-2. **Hooks gehen über den Host ihres Rechners.** Das Feature legt je Shell
-   ein stabiles Hook-Skript unter `~/.cogno/coding-agents/` ab (sh und
-   PowerShell; geschrieben über `platform/`, wenn ein Adapter es zum ersten
-   Mal braucht, inhaltsgleich bleibt unberührt). Das Skript reicht den
-   Payload von stdin an den Starter weiter, `~/.cogno/bin/cogno hook
-   <provider> <event>` (`agent_hook.rs`): Der nimmt das Terminal aus der
-   Umgebung, wenn sie eins nennt, und gibt den Hook dem Host des Rechners
-   (2.7.1, „Weitergabe"). Der Host gibt ihn dem Cogno, der das Terminal
-   zeigt, auch auf einem anderen Rechner, und spielt die letzten einem
-   Cogno ab, der es später zeigt (`replayed`: ein abgespielter Hook ändert
-   die Karte, benachrichtigt aber niemanden). Einen Hook ohne Terminal
-   bekommt jeder Cogno des Rechners. In der App wird er zur Nachricht
-   `coding_agent_hook` mit `[provider, sentAt, event, replayed?]`; das
-   Protokoll des Payloads kennt nur das Feature. In der Agenten-Config steht
-   nur `<skript> <provider> <event>`:
-   der Befehl ändert sich nie, auch wenn das Protokoll sich ändert. Das
-   zählt, weil Codex jeden geänderten Hook-Befehl bis zur erneuten Freigabe
-   im Terminal (`/hooks`, `trusted_hash`) stillschweigend nicht ausführt;
-   ändert sich die Hooks-Datei doch, sagt der Codex-Adapter das per
-   Benachrichtigung. Ein Hook gilt nur als aktuell, wenn genau die Hooks
-   dieser Fassung da sind: ein älterer Cogno-Hook daneben liefe doppelt und
-   wird beim nächsten Abgleich entfernt.
-   Mehrere Cogno-Instanzen teilen eine Datei; die zuletzt gestartete gewinnt.
-   Rust routet einen Hook mit Terminal an dessen Fenster, einen ohne an das
-   zuletzt fokussierte (2.6); bei mehreren Fenstern kann die Zuordnung dort
-   fehlschlagen, die Karte erscheint dann ohne Platzierung.
-3. **Der Adapter besitzt seinen Transport.** Die Adapter-Schnittstelle
-   (`ICodingAgentProvider`, intern im Feature) liefert `install`, `remove`,
-   `state` wie bisher — Konfigurationsformat, Feature-Flags und Trust-Hinweise
-   sind Sache des Adapters — und dazu `events$`: normierte Ereignisse je
-   `sessionId` (Status, Details, Sitzungsgrenze, Subagent) mit dem, was der
-   Agent über die Sitzung weiß: `terminalId`, wenn der Hook sie noch hatte,
-   `cwd`, Startzeit. Woher die Ereignisse kommen — Hook-Payloads über
-   den Host, ein Plugin, später ein App-Server-Protokoll — entscheidet der
-   Adapter; das Feature sieht nur `events$`. Der Status steht nicht mehr im
-   Hook-Befehl, sondern wird im Adapter aus dem Ereignis gelesen. OpenCode
-   ist der Plugin-Fall: ein Ordner von Cogno unter
-   `~/.config/opencode/plugins/`, der im Hintergrunddienst läuft, jedes
-   Ereignis dem Starter (`cogno hook`) gibt, dabei nie ein Terminal nennt
-   (die Umgebung des Dienstes ist die des ersten Starters, das Plugin nimmt
-   `COGNO_TERMINAL_ID` und `COGNO_HOST` heraus) und Kind-Sitzungen
-   (`parentID`) als Subagenten der Eltern-Sitzung meldet.
-4. **Die Zuordnung zum Terminal ist generisch.** Ein Binder im Feature nimmt
-   `terminalId`, wenn das Ereignis eine nennt (Claude Code: exakt wie
-   bisher). Sonst gleicht er `cwd` und Startzeit der Sitzung gegen die
-   Prozesse der Terminals ab, mit den Prozessnamen, die der Adapter als Daten
-   nennt (`processNames`). Dafür bekommt das Protokoll
-   `TerminalProcessesPort` (Prozesse je Terminal: Name, cwd, Startzeit) —
-   die Daten gibt es (`pty_get_process_tree_by_terminal_id`), bisher nur
-   für die gebundene Sitzung. Kein Adapter und kein Service unterscheidet
-   Agenten per `if`/`switch`; ein neuer Agent ist ein neuer Adapter und ein
-   Eintrag in der Registry.
-5. **Lebenszyklus je Sitzung.** Der Status-Service führt Sitzungen, nicht
-   Terminals. Eine Sitzung endet mit ihrem Ende-Ereignis oder wenn ihr
-   Prozess aus den Terminals verschwindet; ein Terminal, das endet, nimmt die
-   Sitzungen mit, die ihm zugeordnet waren. Eine Sitzung ohne eindeutiges
-   Terminal (zwei Instanzen im selben Ordner, gleiches Zeitfenster) wird
-   gezeigt, ohne Platzierung — der Fall wird sichtbar statt still verloren.
+1. **Der Status ist eine Tatsache über das Terminal, nicht über Agenten.**
+   Core führt ihn je Terminal und gibt ihn Features über `ProgramStatusPort`
+   (`core/api`): die Records, ob das Programm noch läuft, der Rechner, und ob
+   der Stand still ist (nachgespielt, oder ein anderes Fenster
+   benachrichtigt). Neuigkeit ist ein Stand nur, wenn er ankommt: Wer später
+   liest, bekommt ihn still. Auch für Terminals, die kein Pane hier hat.
+   Core zeigt ihn selbst nirgends.
+2. **Ein Agent ist ein Programm mit bekannter `app`.** Das Feature hält eine
+   Liste (`known-agents.ts`): je Agent der Name und die `app`-Werte, an
+   denen er erkannt wird, mehrere je Agent (`claude-code`, `claude`), falls
+   ein Agent seinen ändert. Ein neuer Agent ist ein Eintrag; nichts
+   unterscheidet Agenten per `if`/`switch`. Programme mit anderer oder ohne
+   `app` gehen das Feature nichts an; für sie kommt später ein eigenes Panel.
+3. **Der Schlüssel ist das Terminal.** Eine Karte je Terminal, dessen
+   Wurzel-Record einen bekannten Agenten nennt. Sie zeigt, was der Record
+   hergibt - Zustand, Art der Blockade, `title`, `msg`, Fortschritt -, die
+   weiteren Records des Terminals darunter, und woran der Nutzer das Terminal
+   erkennt: den Tab-Namen (`TerminalPlacementPort`), in den der Agent selbst
+   schreibt, was er tut, und den Ordner (`TerminalMonitorPort`). Sitzungs-ID,
+   Prompt-Text, Modell und Subagenten aus den Hooks gibt es nicht mehr.
+4. **Am Tab steht, dass ein Agent läuft.** Das Feature meldet je Terminal
+   einen Indikator über `TerminalAnimationPort` an. Die Indikatoren sind die
+   Standardanimationen aus `shared/ui` (`StatusIndicator`: Motiv und
+   Stimmung, beides benannt und typisiert); ein Feature sagt nur, welche es
+   will und mit welchem Gewicht. Für Agenten: das Gesicht, `idle` und `done`
+   ruhig, `working` beschäftigt, `blocked` fragend, `error` gescheitert.
+5. **Benachrichtigt wird nur für Agenten**: bei `done`, `blocked` und
+   `error`, nicht bei einem nachgespielten Stand.
+6. **Die Karte endet**, wenn das Programm fort ist, sein Record gelöscht
+   wird (`clear`) oder das Terminal endet.
+7. **Alte Hooks räumt niemand weg.** Cogno ist Alpha: Was eine frühere
+   Version in die Configs der Agenten und nach `~/.cogno/coding-agents/`
+   geschrieben hat, bleibt liegen und läuft ins Leere. Dafür tut
+   `cogno hook` nichts und endet ohne Fehler: Ein Agent hält einen
+   scheiternden Hook für einen Fehler und weist damit jeden Schritt ab.
+
+Es entfallen: die Provider und ihr Transport, die Installation beim Start
+und ihre Einstellungen, der Binder, `TerminalIpcPort`,
+`TerminalProcessesPort` samt `terminal_processes`, `programGone$` und
+`HookSharingPort` (dafür `ProgramStatusPort.share`).
 
 ---
 

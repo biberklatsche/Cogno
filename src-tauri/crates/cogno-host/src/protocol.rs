@@ -34,35 +34,61 @@ pub struct StreamId(pub u64);
 #[serde(transparent)]
 pub struct RelayId(pub u64);
 
-/// What a coding agent's hook said, on its way to the Cogno that shows the
-/// agent's terminal. The host keeps and passes it on; it never reads it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AgentHook {
-    /// The terminal the agent runs in, when its hook knew it: an agent with a
-    /// background service of its own may not.
-    pub terminal_id: Option<TerminalId>,
-    /// Which agent: the id of its adapter in the app.
-    pub provider: String,
-    /// The agent's name for what happened.
-    pub event: String,
-    /// When the hook ran, in milliseconds since the epoch.
-    pub sent_at: u64,
-    /// What the agent handed the hook, as the JSON text it was.
-    pub payload: String,
+/// What a program says it does (Program Status Protocol, OSC 7501).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProgramState {
+    /// At rest, waiting for what the user wants next.
+    Idle,
+    Working,
+    /// Finished a piece of work the user has not looked at yet.
+    Done,
+    /// Cannot go on until the user acts.
+    Blocked,
+    /// Failed and stopped.
+    Error,
 }
 
-#[cfg(test)]
-impl AgentHook {
-    /// A hook of `event`, from Codex, with an empty payload.
-    pub fn of(terminal_id: Option<&str>, event: &str) -> Self {
-        Self {
-            terminal_id: terminal_id.map(str::to_string),
-            provider: "codex".to_string(),
-            event: event.to_string(),
-            sent_at: 1,
-            payload: "{}".to_string(),
-        }
-    }
+/// What a blocked program waits for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BlockedOn {
+    /// A yes to something it wants to do.
+    Permission,
+    /// An answer the user has to type.
+    Question,
+    /// A login, a token, a credential.
+    Auth,
+}
+
+/// One record of a terminal's program status: what a program last reported
+/// under an id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgramRecord {
+    /// Segments joined by `/`, a record beneath another; empty for the root.
+    pub id: String,
+    pub state: ProgramState,
+    /// Only while blocked, and only if the program said.
+    pub blocked_on: Option<BlockedOn>,
+    /// 0 to 100, while working or blocked; none when the program gave none.
+    pub progress: Option<u8>,
+    /// What the program calls itself, or the nearest record above it does.
+    pub app: Option<String>,
+    /// A short label, and one line for the user. Text of the program: free
+    /// of control characters, and of no meaning to Cogno.
+    pub title: Option<String>,
+    pub msg: Option<String>,
+}
+
+/// What the programs in a terminal report, all of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgramStatus {
+    pub terminal_id: TerminalId,
+    /// By id, the root first. May be empty: nothing is reported any more.
+    pub records: Vec<ProgramRecord>,
+    /// Whether the program that reported still runs: what it finished or
+    /// failed at outlives it.
+    pub running: bool,
 }
 
 /// Which client a process's question goes to (`Request::Ask`). The host
@@ -301,18 +327,6 @@ pub struct ProcessTreeSnapshot {
     pub descendants: Vec<ProcessDetails>,
 }
 
-/// A process under a terminal's shell: its name and working directory to
-/// find candidates, the start time to tell two apart.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TerminalProcess {
-    pub terminal_id: TerminalId,
-    pub name: String,
-    pub current_working_directory: Option<String>,
-    /// Unix seconds.
-    pub started_at: u64,
-}
-
 /// What a client asks of a host.
 ///
 /// A client waits for the reply to `PtySpawn` and `PtyAttach` before it sends
@@ -391,7 +405,7 @@ pub enum Request {
     /// The client has taken in what was played back under `stream`, and its
     /// pane has `size` (none: the pane is not shown). The host sizes the
     /// session, asks the program in front to draw again and sends what the
-    /// agent's hooks said meanwhile.
+    /// programs in it report.
     PtyReplayed {
         terminal_id: TerminalId,
         stream: StreamId,
@@ -419,8 +433,6 @@ pub enum Request {
     ProcessTree {
         terminal_id: TerminalId,
     },
-    /// The processes under every terminal's shell.
-    TerminalProcesses,
     TerminateProcess {
         terminal_id: TerminalId,
         process_id: u32,
@@ -439,24 +451,19 @@ pub enum Request {
         version: String,
         files: Vec<IntegrationFile>,
     },
-    /// What an agent's hook said (a post): the session of its terminal keeps
-    /// it for whoever attaches later, and the client that shows it gets it
-    /// now, as do those that follow (`FollowHooks`). Without a terminal, all
-    /// that follow get it.
-    AgentHook {
-        hook: AgentHook,
-    },
-    /// The caller gets what agents' hooks say in every session from now on,
-    /// and first what was kept of it - a paired machine only while this one
-    /// shares its hooks, which it hears as `HooksShared`.
-    FollowHooks,
-    /// What was kept of agents' hooks in the sessions the caller does not
-    /// show, as `FollowHooks` replays it: for a window of the caller that has
-    /// just begun. Answered with `KeptHooks`.
-    KeptHooks,
-    /// Whether paired machines may follow the hooks of this machine's
-    /// processes. For as long as the caller is connected.
-    ShareHooks {
+    /// The caller gets what the programs in every session report from now
+    /// on (`Event::ProgramStatus`), and first what they report now - a paired
+    /// machine only while this one shares it, which it hears as
+    /// `StatusShared`. The client that shows a session gets that one's
+    /// without following.
+    FollowStatus,
+    /// What the programs report in the sessions the caller does not show, as
+    /// `FollowStatus` begins with: for a window of the caller that has just
+    /// begun. Answered with `Statuses`.
+    Statuses,
+    /// Whether paired machines may follow what the programs of this machine
+    /// report. For as long as the caller is connected.
+    ShareStatus {
         on: bool,
     },
     /// A question for another client (a request): the host passes it on to
@@ -506,15 +513,13 @@ impl Request {
             | Request::GetSession { terminal_id } => Some(terminal_id),
             Request::WindowClosed { .. }
             | Request::ListSessions
-            | Request::TerminalProcesses
             | Request::OfferProfiles { .. }
             | Request::StartShell { .. }
-            | Request::FollowHooks
-            | Request::KeptHooks
-            | Request::ShareHooks { .. }
+            | Request::FollowStatus
+            | Request::Statuses
+            | Request::ShareStatus { .. }
             | Request::ListShells
             | Request::InstallShellIntegration { .. }
-            | Request::AgentHook { .. }
             | Request::Ask { .. }
             | Request::Answer { .. }
             | Request::OwnPrompts { .. }
@@ -534,17 +539,16 @@ impl Request {
         match self {
             Request::PtySpawn { .. }
             | Request::OfferProfiles { .. }
-            | Request::ShareHooks { .. }
+            | Request::ShareStatus { .. }
             | Request::InstallShellIntegration { .. }
             | Request::ListShells
-            | Request::AgentHook { .. }
             | Request::Ask { .. }
             | Request::OwnPrompts { .. }
             | Request::DisownPrompts { .. } => true,
             Request::PtyAttach { .. }
             | Request::PtyPlace { .. }
-            | Request::FollowHooks
-            | Request::KeptHooks
+            | Request::FollowStatus
+            | Request::Statuses
             | Request::StartShell { .. }
             | Request::PtyWrite { .. }
             | Request::PtyLineEditorAction { .. }
@@ -557,7 +561,6 @@ impl Request {
             | Request::ListSessions
             | Request::GetSession { .. }
             | Request::ProcessTree { .. }
-            | Request::TerminalProcesses
             | Request::TerminateProcess { .. }
             | Request::TerminateForegroundJob { .. }
             | Request::Answer { .. }
@@ -577,7 +580,6 @@ impl Request {
             | Request::PaneClosed { .. }
             | Request::PtyLineEditorAction { .. }
             | Request::ProcessTree { .. }
-            | Request::TerminalProcesses
             | Request::TerminateProcess { .. }
             | Request::TerminateForegroundJob { .. }
             | Request::ListShells
@@ -588,13 +590,12 @@ impl Request {
             | Request::PtyReplayed { .. }
             | Request::PtyPlace { .. }
             | Request::OfferProfiles { .. }
-            | Request::FollowHooks
-            | Request::KeptHooks
-            | Request::ShareHooks { .. }
+            | Request::FollowStatus
+            | Request::Statuses
+            | Request::ShareStatus { .. }
             | Request::WindowClosed { .. }
             | Request::ListSessions
             | Request::GetSession { .. }
-            | Request::AgentHook { .. }
             | Request::Ask { .. }
             | Request::Answer { .. }
             | Request::OwnPrompts { .. }
@@ -631,9 +632,6 @@ pub enum Response {
     ProcessTree {
         snapshot: Box<ProcessTreeSnapshot>,
     },
-    TerminalProcesses {
-        processes: Vec<TerminalProcess>,
-    },
     Shells {
         shells: Vec<ShellInfo>,
     },
@@ -641,9 +639,9 @@ pub enum Response {
     Answered {
         answer: String,
     },
-    /// What was kept of agents' hooks, oldest first.
-    KeptHooks {
-        hooks: Vec<AgentHook>,
+    /// What the programs report, terminal by terminal.
+    Statuses {
+        statuses: Vec<ProgramStatus>,
     },
     /// What a later version answers and this one does not know.
     #[serde(other)]
@@ -775,14 +773,16 @@ pub enum Event {
     /// shown elsewhere or sits elsewhere. Said once after every
     /// `ListSessions`, and again only when the client has read them again.
     SessionsChanged,
-    /// What an agent's hook said. `replayed`: it was kept, and comes now
-    /// because the client attached or began to follow - it is not news.
-    AgentHook { hook: AgentHook, replayed: bool },
-    /// The program whose hooks were kept for the terminal is gone: its shell
-    /// is back at its prompt.
-    ProgramGone { terminal_id: TerminalId },
-    /// To a paired machine that follows: whether this one shares its hooks.
-    HooksShared { shared: bool },
+    /// What the programs in a terminal report now, all of it: it replaces
+    /// what the client knew. `replayed`: nothing changed, it comes because
+    /// the client attached or began to follow - it is not news.
+    ProgramStatus {
+        status: ProgramStatus,
+        replayed: bool,
+    },
+    /// To a paired machine that follows: whether this one shares what its
+    /// programs report.
+    StatusShared { shared: bool },
     /// To a paired machine: what the profiles are called it may start a
     /// shell by here (`StartShell`), in their order; none when it starts no
     /// shells here. Said when it connects, and whenever they change.
@@ -857,24 +857,26 @@ mod tests {
 
     #[test]
     fn what_goes_from_process_to_cogno_has_these_names_on_the_wire() {
-        let hook = AgentHook {
-            terminal_id: Some("t1".into()),
-            provider: "codex".into(),
-            event: "Stop".into(),
-            sent_at: 7,
-            payload: "{}".into(),
+        let status = ProgramStatus {
+            terminal_id: "t1".into(),
+            records: vec![ProgramRecord {
+                id: String::new(),
+                state: ProgramState::Blocked,
+                blocked_on: Some(BlockedOn::Permission),
+                progress: Some(40),
+                app: Some("codex".into()),
+                title: None,
+                msg: Some("Run it?".into()),
+            }],
+            running: true,
         };
         assert_eq!(
-            serde_json::to_string(&Request::AgentHook { hook: hook.clone() }).unwrap(),
-            r#"{"type":"agentHook","hook":{"terminal_id":"t1","provider":"codex","event":"Stop","sent_at":7,"payload":"{}"}}"#
-        );
-        assert_eq!(
-            serde_json::to_string(&Event::AgentHook {
-                hook,
+            serde_json::to_string(&Event::ProgramStatus {
+                status,
                 replayed: true
             })
             .unwrap(),
-            r#"{"type":"agentHook","hook":{"terminal_id":"t1","provider":"codex","event":"Stop","sent_at":7,"payload":"{}"},"replayed":true}"#
+            r#"{"type":"programStatus","status":{"terminal_id":"t1","records":[{"id":"","state":"blocked","blocked_on":"permission","progress":40,"app":"codex","title":null,"msg":"Run it?"}],"running":true},"replayed":true}"#
         );
         assert_eq!(
             serde_json::to_string(&Request::Ask {

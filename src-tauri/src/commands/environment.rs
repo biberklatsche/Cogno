@@ -8,15 +8,6 @@ pub fn get_cogno_home_dir(dev_mode: bool) -> Result<String, String> {
     Ok(cogno_home(dev_mode)?.display().to_string())
 }
 
-/// The starter in the Cogno home: what a coding agent's hook runs to reach
-/// the host of this machine (`cogno hook`).
-#[tauri::command]
-pub fn get_cogno_starter_path(dev_mode: bool) -> Result<String, String> {
-    Ok(cogno_host::starter::starter_path(&cogno_home(dev_mode)?)
-        .display()
-        .to_string())
-}
-
 /// Returns the cogno config file path
 #[tauri::command]
 pub fn get_cogno_config_file_path(dev_mode: bool) -> Result<String, String> {

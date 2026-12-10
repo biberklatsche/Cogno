@@ -1,5 +1,4 @@
 import { Injectable } from "@angular/core";
-import type { TerminalIpcMessage } from "@cogno/shared/domain";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { HostErrorCode, invokeHost, toHostError } from "./host-error";
 import { OsType } from "./os";
@@ -17,7 +16,8 @@ export type HostInfo = {
 export type HostConnectionContract =
   | { status: "connecting" }
   /**
-   * `hooksShared`: whether it shares its hooks; null before it said so.
+   * `statusShared`: whether it shares what its programs report; null before
+   * it said so.
    * `profiles`: what the profiles are called a shell may be started by
    * there, its default one first; none when it lets nobody.
    * `way`: whether what is said goes there directly or through the relay;
@@ -26,7 +26,7 @@ export type HostConnectionContract =
    */
   | {
       status: "connected";
-      hooksShared: boolean | null;
+      statusShared: boolean | null;
       profiles: string[];
       way: "direct" | "relay" | null;
     }
@@ -47,8 +47,6 @@ export type OfferedProfileContract = {
 const HOST_CONNECTIONS_CHANGED_EVENT = "host-connections-changed";
 /** To every window: the shells of a host are others than were read. */
 const HOST_SESSIONS_CHANGED_EVENT = "host-sessions-changed";
-/** To every window: an agent is gone. */
-const PROGRAM_GONE_EVENT = "program-gone";
 
 /**
  * The machines whose shells Cogno shows: this one, and the ones paired with
@@ -145,29 +143,9 @@ export class Hosts {
     return connections;
   }
 
-  /** Whether paired machines follow the hooks of the processes on this one. */
-  shareHooks(on: boolean): Promise<void> {
-    return invokeHost("host_share_hooks", { on });
-  }
-
-  /**
-   * What was kept of agents' hooks, as Cogno messages, as far as it is for
-   * this window, which has just begun.
-   */
-  keptHooks(): Promise<TerminalIpcMessage[]> {
-    return invokeHost("host_kept_hooks");
-  }
-
-  /**
-   * The program whose hooks were kept for a terminal on `host`, this machine
-   * when none is named, is gone: the shell is back at its prompt.
-   */
-  onProgramGone(
-    listener: (terminalId: string, host: string | undefined) => void,
-  ): Promise<UnlistenFn> {
-    return listen<{ terminalId: string; host: string | null }>(PROGRAM_GONE_EVENT, ({ payload }) =>
-      listener(payload.terminalId, payload.host ?? undefined),
-    );
+  /** Whether paired machines follow what the programs on this one report. */
+  shareStatus(on: boolean): Promise<void> {
+    return invokeHost("host_share_status", { on });
   }
 
   /** The shells on `host`, this machine when none is named, are others than were read. */

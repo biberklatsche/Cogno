@@ -82,4 +82,15 @@ jobs:
         working-directory: src-tauri
 
       - run: cargo test
+        if: runner.os != 'macOS'
+        working-directory: src-tauri
+
+      # macOS grants the local network per app, and the runner grants it to
+      # no test: two machines never find each other there. The two tests that
+      # need it run on the other systems and on a developer's Mac.
+      - run: >
+          cargo test --
+          --skip machines_of_one_network_pair_also_when_the_relay_is_not_reached
+          --skip a_machine_is_seen_nearby_only_while_both_have_pairing_open
+        if: runner.os == 'macOS'
         working-directory: src-tauri

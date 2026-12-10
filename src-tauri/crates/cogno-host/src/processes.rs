@@ -1,5 +1,5 @@
 //! The processes under the terminals' shells: what runs there, for the
-//! process panel and the coding agents, and ending them on request.
+//! process panel, and ending them on request.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -9,56 +9,24 @@ use sysinfo::Signal;
 use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 use crate::protocol::{
-    HostError, HostErrorCode, ProcessDetails, ProcessStatus, ProcessTreeSnapshot, TerminalProcess,
+    HostError, HostErrorCode, ProcessDetails, ProcessStatus, ProcessTreeSnapshot,
 };
 
-/// The processes under every terminal's shell, in one pass over the machine.
-///
-/// Reading a process's cwd is the costly part (on Windows it reads the
-/// process's memory), so the machine is walked without it first and only the
-/// processes under the terminals' shells get their cwd read.
-pub(crate) fn list_terminal_processes(shells: &[(String, u32)]) -> Vec<TerminalProcess> {
+/// The terminals something runs in under the shell, in one pass over the
+/// machine.
+#[cfg(windows)]
+pub(crate) fn terminals_with_processes(
+    shells: &[(String, u32)],
+) -> std::collections::HashSet<String> {
     let mut system = System::new();
-    // Name, parent and start time come with every refresh.
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
-    let descendants: Vec<(&String, Vec<Pid>)> = shells
+    shells
         .iter()
-        .map(|(terminal_id, shell_pid)| {
-            (
-                terminal_id,
-                collect_descendant_process_ids(&system, Pid::from_u32(*shell_pid)),
-            )
+        .filter(|(_, shell_pid)| {
+            !collect_descendant_process_ids(&system, Pid::from_u32(*shell_pid)).is_empty()
         })
-        .collect();
-    let all: Vec<Pid> = descendants
-        .iter()
-        .flat_map(|(_, pids)| pids.clone())
-        .collect();
-    if all.is_empty() {
-        return Vec::new();
-    }
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::Some(&all),
-        false,
-        ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always),
-    );
-    let mut processes = Vec::new();
-    for (terminal_id, pids) in descendants {
-        for pid in pids {
-            let Some(process) = system.process(pid) else {
-                continue;
-            };
-            processes.push(TerminalProcess {
-                terminal_id: terminal_id.clone(),
-                name: process.name().to_string_lossy().to_string(),
-                current_working_directory: process
-                    .cwd()
-                    .map(|path| path.to_string_lossy().to_string()),
-                started_at: process.start_time(),
-            });
-        }
-    }
-    processes
+        .map(|(terminal_id, _)| terminal_id.clone())
+        .collect()
 }
 
 /// Enumerating the machine's processes takes a while: never call this on the
