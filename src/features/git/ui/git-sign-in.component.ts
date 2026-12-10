@@ -68,7 +68,7 @@ import { GitSignIns } from "../git-sign-ins.service";
         color: color-mix(in srgb, var(--foreground-color) var(--opacity-strong), transparent);
       }
       .failure {
-        color: var(--color-red);
+        color: var(--color-error);
       }
     `,
   ],

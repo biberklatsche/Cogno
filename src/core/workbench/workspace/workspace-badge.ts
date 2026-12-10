@@ -26,7 +26,7 @@ function workspaceBadgeMarker(
   if (restoreEnabled && entry.autoSaveFailed) {
     return {
       icon: "mdiAlert",
-      color: "var(--color-red)",
+      color: "var(--color-error)",
       tooltip: `${entry.name} · auto-save failed`,
     };
   }

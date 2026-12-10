@@ -127,6 +127,30 @@ Accent color for highlighted UI elements, e.g. the active tab.
 
 **Type:** hex color · **Default:** `34bbfe`
 
+### `color.error`
+
+Color of what failed: an error notification, an agent with an error. A terminal color name or hex.
+
+**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color · **Default:** `red`
+
+### `color.warning`
+
+Color of what needs you: a warning, an agent that waits for an answer. A terminal color name or hex.
+
+**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color · **Default:** `yellow`
+
+### `color.success`
+
+Color of what went well: a success notification, an agent that is done. A terminal color name or hex.
+
+**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color · **Default:** `green`
+
+### `color.info`
+
+Color of what is going on: an info notification, a working agent. A terminal color name or hex.
+
+**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color · **Default:** `blue`
+
 ### `color.black`
 
 ANSI color 0 (black).

@@ -125,8 +125,8 @@ type RowAction = "copy" | "edit" | "delete";
 
     /* A click takes it from there. */
     .shown.elsewhere {
-      color: var(--color-yellow);
-      background: color-mix(in srgb, var(--color-yellow) 14%, transparent);
+      color: var(--color-warning);
+      background: color-mix(in srgb, var(--color-warning) 14%, transparent);
     }
 
     .row-action {

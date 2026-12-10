@@ -367,7 +367,7 @@ function minutesAndSeconds(ms: number): string {
     }
 
     .failure {
-      color: var(--color-red);
+      color: var(--color-error);
     }
 
     /* Each stands where it would show; one that says nothing takes no room. */

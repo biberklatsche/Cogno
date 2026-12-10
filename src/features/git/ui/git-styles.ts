@@ -6,8 +6,8 @@ export const GIT_SHARED_STYLES = `
     --git-hover: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--background-color));
     --git-border: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--background-color));
     --git-selected: color-mix(in srgb, var(--highlight-color) var(--menu-opacity-ct2), transparent);
-    /* Conflicts are a warning, in one yellow everywhere: files, WIP header, graph row. */
-    --git-conflict: var(--color-yellow);
+    /* Conflicts are a warning, in one colour everywhere: files, WIP header, graph row. */
+    --git-conflict: var(--color-warning);
     /* Two sizes only: the text, and everything secondary (headers, counts, meta). */
     --git-font-small: 0.85em;
     --git-row-height: 26px;
@@ -89,27 +89,27 @@ export const GIT_SHARED_STYLES = `
     letter-spacing: normal;
   }
 
-  /* Stage, unstage and discard look alike at rest; discard turns red only under
-     the pointer, as it cannot be undone. The commit itself is a filled green button. */
+  /* Stage, unstage and discard look alike at rest; discard takes the error colour only under
+     the pointer, as it cannot be undone. The commit itself is a filled button. */
   .button.discard:hover:not(:disabled),
   .button.danger:hover:not(:disabled) {
-    color: var(--color-red);
-    border-color: color-mix(in srgb, var(--color-red) 60%, transparent);
-    background: color-mix(in srgb, var(--color-red) 12%, var(--background-color));
+    color: var(--color-error);
+    border-color: color-mix(in srgb, var(--color-error) 60%, transparent);
+    background: color-mix(in srgb, var(--color-error) 12%, var(--background-color));
   }
-  /* What throws work away for good (Abort Merge) is red at rest too. */
+  /* What throws work away for good (Abort Merge) has it at rest too. */
   .button.danger {
-    color: var(--color-red);
-    border-color: color-mix(in srgb, var(--color-red) 60%, transparent);
+    color: var(--color-error);
+    border-color: color-mix(in srgb, var(--color-error) 60%, transparent);
   }
   .button.commit {
     color: var(--background-color);
     border-color: transparent;
-    background: var(--color-green);
+    background: var(--color-success);
   }
   .button.commit:hover:not(:disabled) {
     border-color: transparent;
-    background: color-mix(in srgb, var(--color-green) 85%, var(--foreground-color));
+    background: color-mix(in srgb, var(--color-success) 85%, var(--foreground-color));
   }
 
   .icon-button app-icon, .icon-button app-spinner { width: 1rem; height: 1rem; }

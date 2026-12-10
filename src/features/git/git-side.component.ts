@@ -184,7 +184,7 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
         align-items: center;
         gap: 0.5rem;
         padding: 0.3rem 0.5rem;
-        background: color-mix(in srgb, var(--color-yellow) 15%, transparent);
+        background: color-mix(in srgb, var(--color-warning) 15%, transparent);
         border-bottom: 1px solid var(--git-border);
       }
       .button.small { padding: 0.1rem 0.6rem; font-size: 0.85em; }

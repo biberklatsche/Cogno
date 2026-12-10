@@ -186,10 +186,10 @@ function summaryLabel(state: ProgramState, count: number): string {
       text-box: trim-both cap alphabetic;
     }
 
-    .working { --agent-state-color: var(--color-blue); }
-    .blocked { --agent-state-color: var(--color-yellow); }
-    .error { --agent-state-color: var(--color-red); }
-    .done { --agent-state-color: var(--color-green); }
+    .working { --agent-state-color: var(--color-info); }
+    .blocked { --agent-state-color: var(--color-warning); }
+    .error { --agent-state-color: var(--color-error); }
+    .done { --agent-state-color: var(--color-success); }
     .idle { --agent-state-color: color-mix(in srgb, var(--foreground-color) 65%, transparent); }
 
     .active-list {

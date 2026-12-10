@@ -225,7 +225,7 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
 
     .status.failure {
       opacity: 1;
-      color: var(--color-red);
+      color: var(--color-error);
     }
 
     /* Only the hosts scroll; header and form stay in place. */
@@ -293,7 +293,7 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
     }
 
     .connection.failed {
-      color: var(--color-red);
+      color: var(--color-error);
     }
 
     /* A workspace's line and the other headings stand alike over their shells. */

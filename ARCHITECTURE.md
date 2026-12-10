@@ -2111,10 +2111,27 @@ Deshalb gilt:
    Prompt-Text, Modell und Subagenten aus den Hooks gibt es nicht mehr.
 4. **Am Tab steht, dass ein Agent läuft.** Das Feature meldet je Terminal
    einen Indikator über `TerminalAnimationPort` an. Die Indikatoren sind die
-   Standardanimationen aus `shared/ui` (`StatusIndicator`: Motiv und
+   Standardindikatoren aus `shared/ui` (`StatusIndicator`: Motiv und
    Stimmung, beides benannt und typisiert); ein Feature sagt nur, welche es
-   will und mit welchem Gewicht. Für Agenten: das Gesicht, `idle` und `done`
-   ruhig, `working` beschäftigt, `blocked` fragend, `error` gescheitert.
+   will und mit welchem Gewicht. Für Agenten: das Gesicht, je Zustand ein
+   eigenes: `idle` ruhig, `working` beschäftigt, `blocked` fragend, `error`
+   gescheitert, `done` zufrieden.
+
+   **Bewegung, für alle Indikatoren auf dieselbe Weise:** Kein Indikator
+   lässt eine Animation laufen, die nicht endet - eine Daueranimation lässt den
+   Compositor jeden Frame zeichnen, solange sie zu sehen ist. Ein Indikator
+   hält eine Pose und springt im Takt in eine zweite; das kostet einen Frame.
+   Ein Takt ist eine Klasse am Wurzelelement. Die Takte und welche Stimmung
+   sich zu welchem bewegt, stehen an einer Stelle:
+   `shared/ui/status-indicator/status-beats.ts` (`STATUS_BEATS`, dort auch,
+   wie man eine Bewegung hinzufügt). Gehalten werden sie von
+   `StatusBeatService` (`core/workbench/busy-indicator`), und nur solange
+   ein Indikator, der an seinem Terminal zu sehen ist, sich zu ihnen bewegt, das Fenster zu sehen ist
+   und der Nutzer keine reduzierte Bewegung wünscht. Der Indikator liest die
+   Klasse nur im CSS - wie die Farbvariablen des Themes -, `shared/ui` bleibt
+   ohne Zustand. Ein Test hält fest, dass im Indikator keine Daueranimation
+   steht und jeder im CSS benutzte Takt angemeldet ist. Was einmal abläuft und
+   endet - das Einblenden -, darf eine Animation sein.
 5. **Benachrichtigt wird nur für Agenten**: bei `done`, `blocked` und
    `error`, nicht bei einem nachgespielten Stand.
 6. **Die Karte endet**, wenn das Programm fort ist, sein Record gelöscht

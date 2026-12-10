@@ -139,7 +139,7 @@ export type GitDeleteBranchesResult = {
         visibility: hidden;
       }
       .remote-notes p.shown { visibility: visible; }
-      .remote-warning { color: var(--color-yellow); }
+      .remote-warning { color: var(--color-warning); }
       .actions {
         display: flex;
         justify-content: flex-end;

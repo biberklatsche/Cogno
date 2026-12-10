@@ -236,8 +236,8 @@ export type ProcessTreeNode = {
       font-size: 0.75rem;
       padding: 0 6px;
       border-radius: 999px;
-      color: var(--color-yellow);
-      background: color-mix(in srgb, var(--color-yellow) 14%, transparent);
+      color: var(--color-warning);
+      background: color-mix(in srgb, var(--color-warning) 14%, transparent);
     }
 
     /* The shell's line keeps the slot free, so the memory column lines up. */
@@ -264,10 +264,10 @@ export type ProcessTreeNode = {
       height: 14px;
     }
 
-    /* Red only under the pointer, like the git panel's discard. */
+    /* The error colour only under the pointer, like the git panel's discard. */
     .button.terminate:hover:not(:disabled) {
-      color: var(--color-red);
-      background: color-mix(in srgb, var(--color-red) 12%, var(--background-color));
+      color: var(--color-error);
+      background: color-mix(in srgb, var(--color-error) 12%, var(--background-color));
     }
 
     .details {

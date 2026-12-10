@@ -7,8 +7,8 @@ import { AgentSharing } from "./agent-sharing.service";
 import { CodingAgentStatusService } from "./coding-agent-status.service";
 
 const ATTENTION_BADGE_COLORS = {
-  error: "var(--color-red)",
-  blocked: "var(--color-yellow)",
+  error: "var(--color-error)",
+  blocked: "var(--color-warning)",
 } as const;
 
 @Injectable({ providedIn: "root" })

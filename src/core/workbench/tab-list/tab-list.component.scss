@@ -123,8 +123,15 @@
   align-items: center;
   gap: 3px;
   pointer-events: none;
-  // Inherits the tab's text colour, so it is as subtle, active or hovered as the title.
+  // The equalizer and an idle face take the tab's text colour, so they are as subtle,
+  // active or hovered as the title; the other faces have the colour of their mood.
   transform: translateY(-50%);
+}
+
+// On a tab with a colour of its own a face in the colour of its mood may not show -
+// an error on a red tab -, so there every face takes the text colour.
+.has-color .busy-indicator {
+  --status-indicator-color: currentColor;
 }
 
 .busy-count {

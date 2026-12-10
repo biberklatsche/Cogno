@@ -46,6 +46,10 @@ export const defaultSettings = {
     bright_white: "eeeeee",
     bright_yellow: "fede55",
     highlight: "34bbfe",
+    error: "red",
+    warning: "yellow",
+    success: "green",
+    info: "blue",
   },
   scrollbar: {
     overview_ruler_border_color: "0e192500",
