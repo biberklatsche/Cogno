@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { landingSide, paneLanding, paneZone } from "./drop-target";
+import { paneLanding, paneZone } from "./drop-target";
 
 /** A 200 x 100 pane at (100, 50). */
 const pane = { left: 100, top: 50, width: 200, height: 100 };
@@ -49,16 +49,5 @@ describe("paneLanding", () => {
     expect(paneLanding({ kind: "pane", terminalId: "a1" }, "a1", tabOf)).toBeUndefined();
     expect(paneLanding({ kind: "tab", tabId: "A" }, "a1", tabOf)).toBeUndefined();
     expect(paneLanding({ kind: "stack", stackId: "S" }, "a1", tabOf)).toBeUndefined();
-  });
-});
-
-describe("landingSide", () => {
-  it("is the side for the pane the target names, nothing for others", () => {
-    const target = { kind: "pane", terminalId: "a1", side: "top" } as const;
-
-    expect(landingSide(target, "a1")).toBe("top");
-    expect(landingSide(target, "a2")).toBeUndefined();
-    expect(landingSide({ kind: "gap" }, "a1")).toBeUndefined();
-    expect(landingSide(undefined, "a1")).toBeUndefined();
   });
 });

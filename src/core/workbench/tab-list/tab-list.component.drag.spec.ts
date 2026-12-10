@@ -343,15 +343,49 @@ describe("TabListComponent drag interaction", () => {
         kind: "gap",
         place: { kind: "slot", id: "t2", side: "before" },
       });
-      expect(component.gapOn("t2", "before")).toBe(true);
+      expect(component.gapsIn("bar")).toEqual([{ key: "t2", order: 2 }]);
 
-      component.dragOver(moveOver(0.9), segment("t3", "s1"));
+      component.dragOver(moveOver(0.1), segment("t3", "s1"));
       expect(dragDrop.target()).toEqual({
         kind: "gap",
-        place: { kind: "segment", id: "t3", stackId: "s1", side: "after" },
+        place: { kind: "segment", id: "t3", stackId: "s1", side: "before" },
       });
       expect(tabListService.placeSlot).not.toHaveBeenCalled();
       expect(tabListService.placeTabInStack).not.toHaveBeenCalled();
+    });
+
+    it("names the gap between two tabs by what follows it, from either side", () => {
+      dragPane();
+
+      component.dragOver(moveOver(0.9), slot("t1"));
+      expect(dragDrop.target()).toEqual({
+        kind: "gap",
+        place: { kind: "slot", id: "t2", side: "before" },
+      });
+      component.dragOver(moveOver(0.9), segment("t3", "s1"));
+      expect(dragDrop.target()).toEqual({
+        kind: "gap",
+        place: { kind: "segment", id: "t4", stackId: "s1", side: "before" },
+      });
+      component.dragOver(moveOver(0.9), segment("t4", "s1"));
+      expect(dragDrop.target()).toEqual({
+        kind: "gap",
+        place: { kind: "segment", id: "t4", stackId: "s1", side: "after" },
+      });
+      component.dragOver(moveOver(0.9), slot("s1"));
+      expect(dragDrop.target()).toEqual({ kind: "gap" });
+    });
+
+    it("keeps the gap while the pointer moves from a tab onto it", () => {
+      dragPane();
+      component.dragOver(moveOver(0.1), slot("t2"));
+      const gap = document.createElement("span");
+      gap.className = "gap";
+
+      component.clearStackTarget({ relatedTarget: gap } as unknown as MouseEvent);
+      component.dragOverStrip({ buttons: 1, target: gap } as unknown as MouseEvent);
+
+      expect(component.gap()).toEqual({ kind: "slot", id: "t2", side: "before" });
     });
 
     it("goes into the slot over its middle and shows that tab after resting there", () => {
@@ -400,7 +434,7 @@ describe("TabListComponent drag interaction", () => {
       component.dragOverStrip({ buttons: 1, target: bar } as unknown as MouseEvent);
 
       expect(dragDrop.target()).toEqual({ kind: "gap" });
-      expect(component.gap()).toBe("end");
+      expect(component.gapsIn("bar")).toEqual([{ key: "end", order: 6 }]);
     });
   });
 

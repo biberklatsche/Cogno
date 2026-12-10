@@ -1,5 +1,4 @@
 <nav class="tab-list" data-tauri-drag-region
-     [class.gap-at-end]="gap() === 'end'"
      (mousemove)="dragOverStrip($event)">
     @for (slot of slots(); track slot.id) {
         @if (isStack(slot)) {
@@ -11,22 +10,22 @@
                     [class.is-active]="!isExpanded && containsActiveTab(slot)"
                     [class.is-dragging]="dragged()?.id === slot.id"
                     [class.is-stack-target]="stackTarget() === slot.id"
-                    [class.gap-before]="gapOn(slot.id, 'before')"
-                    [class.gap-after]="gapOn(slot.id, 'after')"
                     [class.has-color]="!!slot.color"
                     [style.--tab-color]="colorVariable(slot.color)"
                     [attr.data-stack-id]="slot.id"
+                    [style.order]="$index * 2 + 1"
             >
                 <button
                         type="button"
                         class="tab stack-head"
                         [class.is-busy]="!!busyTabId"
+                        [class.is-resting]="resting() === slot.id"
                         [appTooltip]="slot.name"
                         [appTooltipSecondary]="getTabShortcutActionName($index) | actionkeybinding"
                         [attr.data-slot-id]="slot.id"
                         (mousedown)="startSlotDrag($event, slot.id, 'stack')"
                         (mousemove)="dragOver($event, { kind: 'slot', id: slot.id })"
-                        (mouseleave)="clearStackTarget()"
+                        (mouseleave)="clearStackTarget($event)"
                         (contextmenu)="buildStackContextMenu($event, slot.id)"
                 >
                     @if (busyTabId) {
@@ -59,25 +58,31 @@
                 @if (isExpanded) {
                     @for (tab of slot.tabs; track tab.id) {
                         <ng-container
-                                *ngTemplateOutlet="tabButton; context: { $implicit: tab, stackId: slot.id }"
+                                *ngTemplateOutlet="tabButton; context: { $implicit: tab, stackId: slot.id, order: $index * 2 + 2 }"
                         ></ng-container>
                     }
+                }
+                @for (gap of gapsIn(slot.id); track gap.key) {
+            <span class="gap" [style.order]="gap.order" [animate.enter]="'opening'" (animate.leave)="animateGapLeave($event)"><span class="ghost-tab">{{ gapTitle() }}</span></span>
                 }
             </div>
         } @else {
             <ng-container
-                    *ngTemplateOutlet="tabButton; context: { $implicit: slot, slotIndex: $index }"
+                    *ngTemplateOutlet="tabButton; context: { $implicit: slot, slotIndex: $index, order: $index * 2 + 1 }"
             ></ng-container>
         }
     }
-    <div class="tab-list-btns">
+    @for (gap of gapsIn('bar'); track gap.key) {
+            <span class="gap" [style.order]="gap.order" [animate.enter]="'opening'" (animate.leave)="animateGapLeave($event)"><span class="ghost-tab">{{ gapTitle() }}</span></span>
+        }
+    <div class="tab-list-btns" [style.order]="slots().length * 2 + 1">
         <button class="button icon-button" (click)="$event.stopPropagation(); addTab()" appTooltip="New Tab" [appTooltipSecondary]="'new_tab' | actionkeybinding"><app-icon name="mdiPlus"></app-icon></button>
         <app-menu-button></app-menu-button>
     </div>
 </nav>
 
 <!-- A tab as a slot of its own (`slotIndex` set) or as a segment of an expanded stack (`stackId` set). -->
-<ng-template #tabButton let-tab let-slotIndex="slotIndex" let-stackId="stackId">
+<ng-template #tabButton let-tab let-slotIndex="slotIndex" let-stackId="stackId" let-order="order">
     @let tabAnimationCount = (getTabAnimationCount$(tab.id) | async) ?? 0;
     @let shownElsewhere = getTabShownElsewhere$(tab.id) | async;
     <button
@@ -89,8 +94,8 @@
             [class.is-away]="shownElsewhere?.all"
             [class.is-dragging]="dragged()?.id === tab.id"
             [class.is-stack-target]="stackTarget() === tab.id"
-            [class.gap-before]="gapOn(tab.id, 'before')"
-            [class.gap-after]="gapOn(tab.id, 'after')"
+            [class.is-resting]="resting() === tab.id"
+            [style.order]="order"
             [class.has-color]="!!tab.color"
             [style.--tab-color]="colorVariable(tab.color)"
             [appTooltip]="tooltipOf(tab, shownElsewhere)"
@@ -100,7 +105,7 @@
             [attr.data-tab-id]="tab.id"
             (mousedown)="startSlotDrag($event, tab.id, 'tab')"
             (mousemove)="dragOver($event, stackId ? { kind: 'segment', id: tab.id, stackId } : { kind: 'slot', id: tab.id })"
-            (mouseleave)="clearStackTarget()"
+            (mouseleave)="clearStackTarget($event)"
             (mouseup)="closeTabMiddle($event, tab.id);"
             (contextmenu)="buildContextMenu($event, tab.id)"
     >

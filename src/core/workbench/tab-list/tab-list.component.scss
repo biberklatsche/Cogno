@@ -398,22 +398,88 @@ app-machine-badge + app-machine-badge {
   box-shadow: inset 0 0 0 1px var(--highlight-color);
 }
 
-// Where a dragged pane becomes a new tab: the slots on both sides of the spot
-// move apart and leave room for it.
-.tab,
-.stack,
-.tab-list-btns {
-  --drop-gap: 96px;
-  transition: margin 150ms ease-out;
+// A dragged pane resting on a tab: a line fills along its bottom edge, and the
+// tab is shown when it is full (SHOW_TAB_DELAY_MS).
+.tab.is-resting::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--highlight-color);
+  transform-origin: left;
+  animation: resting 500ms linear forwards;
 }
 
-.tab.gap-before,
-.stack.gap-before,
-.tab-list.gap-at-end .tab-list-btns {
-  margin-left: var(--drop-gap);
+@keyframes resting {
+  from {
+    transform: scaleX(0);
+  }
 }
 
-.tab.gap-after,
-.stack.gap-after {
-  margin-right: var(--drop-gap);
+// Where a dragged pane becomes a new tab: the gap grows and the tabs after it
+// slide along; it holds a tab drawn in outline. The bar's gap between items is
+// taken back, so a closed gap takes no room.
+.gap {
+  --gap-between: 6px;
+  --gap-width: 166px;
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--gap-width);
+  height: 26px;
+  margin-left: calc(-1 * var(--gap-between));
+  &.opening {
+    animation: gap-open 150ms ease-out;
+  }
+  &.closing {
+    animation: gap-open 150ms ease-out reverse forwards;
+  }
+}
+
+.stack .gap {
+  --gap-between: 3px;
+  --gap-width: 96px;
+  height: 20px;
+}
+
+@keyframes gap-open {
+  from {
+    width: 0;
+  }
+}
+
+.ghost-tab {
+  position: absolute;
+  inset: 0 0 0 var(--gap-between);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  border: 1px dashed var(--highlight-color);
+  border-radius: var(--button-border-radius);
+  background: color-mix(in srgb, var(--highlight-color) 12%, transparent);
+  color: var(--highlight-color);
+  font-size: 0.85rem;
+  animation: ghost-in 150ms ease-out;
+}
+
+@keyframes ghost-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab.is-resting::after {
+    animation: none;
+  }
+  .gap.opening,
+  .gap.closing,
+  .ghost-tab {
+    animation: none;
+  }
 }

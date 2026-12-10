@@ -81,20 +81,19 @@ describe("PaneComponent as a drop target", () => {
 
     component.aimAt(moveTo(10, 50));
     expect(dragDrop.target()).toEqual({ kind: "pane", terminalId: "p2", side: "left" });
-    expect(component.dropSide()).toBe("left");
 
     component.aimAt(moveTo(100, 50));
-    expect(component.dropSide()).toBe("swap");
+    expect(dragDrop.target()).toEqual({ kind: "pane", terminalId: "p2", side: "swap" });
   });
 
   it("only splits for a pane from another grid and for a tab", () => {
     startDrag({ kind: "pane", terminalId: "p3" });
     component.aimAt(moveTo(100, 40));
-    expect(component.dropSide()).toBe("top");
+    expect(dragDrop.target()).toEqual({ kind: "pane", terminalId: "p2", side: "top" });
 
     startDrag({ kind: "tab", tabId: "B" });
     component.aimAt(moveTo(100, 60));
-    expect(component.dropSide()).toBe("bottom");
+    expect(dragDrop.target()).toEqual({ kind: "pane", terminalId: "p2", side: "bottom" });
   });
 
   it("takes nothing of itself or of its own tab", () => {

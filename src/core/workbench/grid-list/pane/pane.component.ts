@@ -10,12 +10,7 @@ import {
 } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
-import {
-  Dragged,
-  landingSide,
-  paneLanding,
-  paneZone,
-} from "@cogno/core/workbench/drag-drop/drop-target";
+import { Dragged, paneLanding, paneZone } from "@cogno/core/workbench/drag-drop/drop-target";
 import { PaneSessionManager } from "@cogno/core/workbench/grid-list/+state/pane-session-manager";
 import { TerminalId } from "@cogno/shared/domain";
 import { Pane } from "../+model/model";
@@ -37,7 +32,6 @@ type Visit = {
     class: "pane-frame",
     "(mousemove)": "aimAt($event)",
     "(mouseleave)": "leave()",
-    "[attr.data-drop]": "dropSide()",
     "[class.is-maximized]": "isMaximizedPane()",
     "[class.is-hidden-during-maximize]": "isHiddenDuringMaximize()",
   },
@@ -49,7 +43,6 @@ type Visit = {
   `,
   styles: [
     `:host{
-      position: relative;
       display: flex;
       flex-direction: column;
       height: 100%;
@@ -72,36 +65,6 @@ type Visit = {
   :host.is-hidden-during-maximize {
       visibility: hidden;
       pointer-events: none;
-  }
-
-  /* Where a dragged pane or tab lands when released: the part of this pane it
-     will take, laid over the pane. Only the overlay moves; the terminal keeps
-     its size until the drop. */
-  :host::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      z-index: 30;
-      pointer-events: none;
-      border-radius: inherit;
-      background: color-mix(in srgb, var(--highlight-color) 22%, transparent);
-      box-shadow: inset 0 0 0 1px var(--highlight-color);
-      opacity: 0;
-  }
-  :host[data-drop]::after {
-      opacity: 1;
-  }
-  :host[data-drop="left"]::after {
-      right: 50%;
-  }
-  :host[data-drop="right"]::after {
-      left: 50%;
-  }
-  :host[data-drop="top"]::after {
-      bottom: 50%;
-  }
-  :host[data-drop="bottom"]::after {
-      top: 50%;
   }
 
   .dock {
@@ -128,9 +91,6 @@ export class PaneComponent implements AfterViewInit {
     const maximizedTerminalId = this.maximizedTerminalId();
     return !!maximizedTerminalId && maximizedTerminalId !== this.pane().terminalId;
   });
-
-  /** The side of this pane a drop lands on now, if it lands here. */
-  readonly dropSide = computed(() => landingSide(this.dragDrop.target(), this.pane().terminalId));
 
   /** This pane's box and what may land on it, read once per drag and visit. */
   private visit: Visit | undefined;
@@ -193,6 +153,9 @@ export class PaneComponent implements AfterViewInit {
 
   leave(): void {
     this.visit = undefined;
-    if (this.dropSide()) this.dragDrop.aim(undefined);
+    const target = this.dragDrop.target();
+    if (target?.kind === "pane" && target.terminalId === this.pane().terminalId) {
+      this.dragDrop.aim(undefined);
+    }
   }
 }

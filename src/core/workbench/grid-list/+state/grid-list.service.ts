@@ -108,6 +108,12 @@ export class GridListService implements PaneLayoutLookup {
     });
   }
 
+  /** What the terminal's pane is called: its program's title, else its directory. */
+  findTitleByTerminalId(terminalId: TerminalId): string | undefined {
+    const pane = this.locate(terminalId)?.node.data;
+    return pane ? this.resolvePaneTitle(pane) : undefined;
+  }
+
   /** The shell the terminal's pane was opened with; undefined for the default one. */
   findShellNameByTerminalId(terminalId: TerminalId): string | undefined {
     return this.locate(terminalId)?.node.data?.shellName;

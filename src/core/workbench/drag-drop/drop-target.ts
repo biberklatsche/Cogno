@@ -73,15 +73,6 @@ export function paneLanding(
   return { canSwap: tabOf(dragged.terminalId) === tabOf(terminalId) };
 }
 
-/** The side of the pane of `terminalId` that `target` lands on, if it lands there. */
-export function landingSide(
-  target: DropTarget | undefined,
-  terminalId: TerminalId | undefined,
-): PaneSide | "swap" | undefined {
-  if (target?.kind !== "pane" || target.terminalId !== terminalId) return undefined;
-  return target.side;
-}
-
 export function sameDropTarget(a: DropTarget | undefined, b: DropTarget | undefined): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
