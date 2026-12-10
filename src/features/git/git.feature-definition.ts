@@ -9,6 +9,7 @@ const gitFeatureId = "git";
 const gitSideMenuFeatureDefinition = {
   id: gitFeatureId,
   title: "Git",
+  description: "Your changes, history and branches.",
   icon: "mdiGit",
   order: 30,
   actionName: "open_git",

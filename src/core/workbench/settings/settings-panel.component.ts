@@ -12,10 +12,13 @@ import { ConfigService } from "@cogno/core/infrastructure/config/config.service"
 import {
   describeSettings,
   SettingDescriptor,
+  valueAt,
 } from "@cogno/core/infrastructure/config/config-schema-walker";
 import { platformSettingOverrides } from "@cogno/core/infrastructure/config/models/default-config-values";
+import { Theme, themeById, themeSettings } from "@cogno/core/infrastructure/config/themes";
 import { ActionFired } from "@cogno/core/workbench/bus/action.models";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
+import { ThemePickerComponent } from "@cogno/core/workbench/theme/theme-picker.component";
 import { OsPlatform } from "@cogno/platform/os";
 import {
   ColorFieldComponent,
@@ -56,6 +59,7 @@ const descriptorsBySchema = new WeakMap<object, ReadonlyArray<SettingDescriptor>
     IconComponent,
     MarkedTextComponent,
     SideMenuSearchInputComponent,
+    ThemePickerComponent,
     ToggleSwitchComponent,
     TooltipDirective,
   ],
@@ -99,6 +103,9 @@ const descriptorsBySchema = new WeakMap<object, ReadonlyArray<SettingDescriptor>
       <div class="rows" #rowsElement>
         @if (!view().searching) {
           <h2 class="title">{{ activeSection() }}</h2>
+          @if (activeSection() === colorSection) {
+            <app-theme-picker class="themes" [selected]="theme()" (picked)="pickTheme($event)" />
+          }
         }
         @if (view().blocks.length === 0) {
           <p class="empty">No setting matches.</p>
@@ -149,7 +156,8 @@ const descriptorsBySchema = new WeakMap<object, ReadonlyArray<SettingDescriptor>
               <p class="description">@for (part of row.descriptionParts; track $index) {@if (part.code) {<code><app-marked-text [text]="part.text" [terms]="view().terms" /></code>} @else {<app-marked-text [text]="part.text" [terms]="view().terms" />}}</p>
               @if (errors()[row.key]; as error) {
                 <p class="error">{{ error }}</p>
-              } @else if (row.modified && row.default !== undefined) {
+              } @else if (row.default !== undefined) {
+                <!-- Always there, so a row keeps its height when its value changes. -->
                 <p class="default">Default: <code>{{ row.default === "" ? "(empty)" : row.default }}</code></p>
               }
             </div>
@@ -440,6 +448,9 @@ const descriptorsBySchema = new WeakMap<object, ReadonlyArray<SettingDescriptor>
         font-weight: 500;
         overflow-wrap: anywhere;
       }
+      .themes {
+        margin-bottom: 1rem;
+      }
       .description code {
         font-family: var(--terminal-font-family, monospace);
         font-size: 0.95em;
@@ -496,6 +507,10 @@ export class SettingsPanelComponent {
   /** Why the last write of a key was refused; cleared by the next successful one. */
   readonly errors = signal<Readonly<Record<string, string>>>({});
   readonly view: Signal<SettingsView>;
+  /** The section the themes head: the one of the colours they set. */
+  readonly colorSection: string | undefined;
+  /** The theme chosen with `color.theme`. */
+  readonly theme: Signal<Theme>;
 
   private readonly configuration = signal<Readonly<Record<string, unknown>> | undefined>(undefined);
   private readonly userKeys = signal<ReadonlySet<string>>(new Set());
@@ -509,8 +524,11 @@ export class SettingsPanelComponent {
     navigation: SettingsNavigation,
   ) {
     const platform = os.platform();
-    this.descriptors = descriptorsFor(config);
+    // The theme is chosen with the tiles that head its section, not in a row of its own.
+    this.descriptors = descriptorsFor(config).filter((descriptor) => descriptor.key !== THEME_KEY);
     this.activeSection.set(this.descriptors[0]?.section ?? "");
+    this.colorSection = sectionOfKey(this.descriptors, "color");
+    this.theme = computed(() => themeById(valueAt(this.configuration(), THEME_KEY)));
     // Asked for by key, on open or while already open: show that section.
     effect(() => {
       const key = navigation.requestedKey();
@@ -534,6 +552,7 @@ export class SettingsPanelComponent {
         configuration: this.configuration(),
         userKeys: this.userKeys(),
         platform,
+        themeDefaults: themeSettings(this.theme()),
       }),
     );
     this.view = computed(() =>
@@ -576,6 +595,11 @@ export class SettingsPanelComponent {
     return kind !== "boolean" && kind !== "enum" && kind !== "number" && kind !== "file-only";
   }
 
+  /** The theme's colours become the defaults; a colour the user set himself stays. */
+  pickTheme(theme: Theme): void {
+    void this.config.update({ [THEME_KEY]: theme.id });
+  }
+
   /** Takes the key out of the file; the default applies again. */
   reset(row: SettingRow): void {
     void this.config.update({ [row.key]: undefined });
@@ -585,6 +609,8 @@ export class SettingsPanelComponent {
     this.bus.publish(ActionFired.create("open_config"));
   }
 }
+
+const THEME_KEY = "color.theme";
 
 function descriptorsFor(config: ConfigService): ReadonlyArray<SettingDescriptor> {
   let descriptors = descriptorsBySchema.get(config.schema);

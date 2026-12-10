@@ -11,6 +11,8 @@ import { SelectedWorkspaceHeaderComponent } from "@cogno/core/workbench/header/s
 import { AppNotificationToastComponent } from "@cogno/core/workbench/notification/app-notification-toast.component";
 import { TabListComponent } from "@cogno/core/workbench/tab-list/tab-list.component";
 import { TerminalBusyIndicatorAdapterService } from "@cogno/core/workbench/terminal/terminal-busy-indicator-adapter.service";
+import { WelcomeComponent } from "@cogno/core/workbench/welcome/welcome.component";
+import { WelcomeService } from "@cogno/core/workbench/welcome/welcome.service";
 import { DatabaseOpenReport, DatabaseRecoveryReport } from "@cogno/platform/database";
 import { OsPlatform, OsType } from "@cogno/platform/os";
 
@@ -22,15 +24,25 @@ import { OsPlatform, OsType } from "@cogno/platform/os";
     TabListComponent,
     AppNotificationToastComponent,
     SelectedWorkspaceHeaderComponent,
+    WelcomeComponent,
   ],
   template: `
+    <!-- The welcome of the first start fills the window below the title bar.
+         Tabs and panes are hidden, not removed: they live from the start. -->
+    @let welcomeRequest = welcome.request();
     <header [class.space-left-window-buttons]="os === 'macos'">
-        <app-tab-list></app-tab-list>
-        <app-selected-workspace-header></app-selected-workspace-header>
+        @if (welcomeRequest) {
+            <div class="drag-region" data-tauri-drag-region></div>
+        }
+        <app-tab-list [class.hidden]="welcomeRequest"></app-tab-list>
+        <app-selected-workspace-header [class.hidden]="welcomeRequest"></app-selected-workspace-header>
         <app-window-buttons></app-window-buttons>
     </header>
     <main>
-        <app-grid-list></app-grid-list>
+        @if (welcomeRequest) {
+            <app-welcome [request]="welcomeRequest"></app-welcome>
+        }
+        <app-grid-list [class.hidden]="welcomeRequest"></app-grid-list>
     </main>
     <app-notification-toast></app-notification-toast>
   `,
@@ -60,6 +72,15 @@ import { OsPlatform, OsType } from "@cogno/platform/os";
                 padding-right: 6px;
             }
 
+            .drag-region {
+                flex: 1;
+                height: 100%;
+            }
+
+            .hidden {
+                display: none !important;
+            }
+
             main {
                 width: 100vw;
                 height: calc(100vh - var(--header-height));
@@ -79,6 +100,7 @@ export class AppComponent {
     private readonly databaseMigrationService: DatabaseMigrationService,
     _busyIndicatorService: BusyIndicatorService,
     _terminalBusyIndicatorAdapter: TerminalBusyIndicatorAdapterService,
+    protected readonly welcome: WelcomeService,
   ) {
     this.os = os.platform();
     window.addEventListener("contextmenu", (event) => {

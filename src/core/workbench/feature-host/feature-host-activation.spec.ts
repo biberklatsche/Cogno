@@ -20,6 +20,7 @@ function sideMenuFeature(id: string, configPath: string): FeatureDefinition<Acti
       {
         id,
         title: id,
+        description: `What ${id} does.`,
         icon: "mdiCog",
         order: 1,
         actionName: `open_${id}` as ActionName,

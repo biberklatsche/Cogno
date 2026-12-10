@@ -264,7 +264,7 @@ app-machine-badge + app-machine-badge {
   height: 26px;
   padding: 0 2px;
   border-radius: var(--button-border-radius);
-  border: 1px solid color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-3)), var(--background-color));
+  border: 1px solid var(--selected-border-color);
   background: var(--unselected-background);
 
   &.is-active {
@@ -481,5 +481,14 @@ app-machine-badge + app-machine-badge {
   .gap.closing,
   .ghost-tab {
     animation: none;
+  }
+}
+
+// Over a background image a tab shows the image as a pane does (.pane-frame in
+// theme.css). A tab in a stack lies on the stack, which has done that already.
+:host-context(body.has-background) {
+  .stack,
+  .tab:not(.stack .tab) {
+    backdrop-filter: var(--window-image-backdrop);
   }
 }

@@ -26,7 +26,7 @@ const featureOrderSchema = z
   .number()
   .int()
   .optional()
-  .describe("Position in the side menu; lower numbers come first.");
+  .describe("Position in the side menu. Lower numbers come first.");
 
 export const FeatureCommandPaletteSchema = z.strictObject({
   mode: featureModeSchema.optional().describe(featureModeDescription),

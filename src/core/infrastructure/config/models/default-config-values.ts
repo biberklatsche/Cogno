@@ -5,6 +5,7 @@
 export const defaultSettings = {
   general: {
     enable_watch_config: "true",
+    update_check: "false",
     update_install: "background",
     session_restore: {
       enabled: "true",
@@ -27,6 +28,7 @@ export const defaultSettings = {
     },
   },
   color: {
+    theme: "cogno",
     background: "0e1925",
     foreground: "ffffff",
     black: "32465c",

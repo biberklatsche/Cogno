@@ -1084,7 +1084,9 @@ Entscheidungen:
    Config-Änderung und Update-Zustand → Broadcast (die Fälle, in denen
    Broadcast richtig ist: prozessweiter Zustand, den jedes Fenster zeigt).
    Der Updater (`core/workbench/updater/`, Workbench und kein Feature: die
-   Anwendung aktuell zu halten hat keinen Modus) fragt aus jedem Fenster nach Prüfungen; Rust
+   Anwendung aktuell zu halten hat keinen Modus) fragt aus jedem Fenster nach Prüfungen,
+   von sich aus nur solange `general.update_check` an ist (Default aus; die
+   Antwort kommt aus dem Willkommensbildschirm, 5); Rust
    beantwortet dicht aufeinanderfolgende aus dem letzten Ergebnis und lädt
    nie doppelt. Die Ankündigung einer neuen Version ist eine globale Aktion
    ohne Ziel: einmal je App und Version, an das fokussierte Fenster.
@@ -2381,6 +2383,37 @@ Defaults an, statt sie zu ersetzen, ohne den Schlüssel beim Namen zu
 kennen. Die Werte kommen aus `config$`,
 „geändert" aus den Schlüsseln der Nutzerdatei (`userKeys$`), Reset nimmt
 die Zeile wieder heraus.
+
+**Der erste Start** (`core/workbench/welcome/`): Fehlt die Config-Datei,
+füllt der Willkommensbildschirm die Kopie der Defaults, bevor sie
+geschrieben wird. `ConfigService` kennt dafür nur den Haken `firstStart`
+in seinen Ladeoptionen und schreibt nichts, solange er läuft;
+`ConfigBootstrapAdapter` füllt ihn mit dem `WelcomeService`, nur beim
+ersten Laden des Fensters (eine zur Laufzeit gelöschte Datei wird wie
+bisher mit den Defaults neu geschrieben). Gefragt werden Theme (siehe
+unten), Shells (`ShellConfigurator.detect`, nur die
+gewählten werden Profile, die Default-Shell zuerst), Features (je eines
+aus mit `feature.<name>.mode = off`; Titel und `description` ihres
+Seitenmenü-Eintrags) und `general.update_check`. Der Bildschirm füllt das
+Fenster unter der Titelleiste und hat keinen Ausweg: Jeder Schritt beginnt
+mit der Antwort, die am wenigsten ändert (Cogno-Look, alle Shells, alle
+Features, keine Update-Prüfung). Bis er fertig ist, gibt es kein
+`ConfigLoaded`, also keine Datenbank, keine Sitzung und kein Terminal.
+Bestehende Installationen sehen ihn nie.
+
+**Themes**: Ein Theme ist ein Satz Defaults, gewählt mit `color.theme`
+(Default `cogno`). `core/infrastructure/config/themes.ts` ist die eine Liste;
+`themeSettings` macht aus einem Theme die Zeilen, die es vorgibt (`color.*`
+und die Farben von Cursor, Auswahl und Scrollbar). Das erste Theme ist Cognos
+eigener Look und liest seine Farben aus den Default-Settings (5.1), statt sie
+zu wiederholen. Beim Laden legt der `ConfigService` die Zeilen des gewählten
+Themes über die Defaults und darüber die Datei des Nutzers: Eine eigene
+Farbzeile ersetzt die des Themes, und ohne sie gilt das Theme. In der Datei
+steht also nur `color.theme = paper`, nicht die Farben, und eine geänderte
+Palette erreicht jeden, der das Theme gewählt hat. Das Settings-Panel zeigt
+als Default einer solchen Zeile den Wert des Themes, „Reset" führt dorthin
+zurück. `ThemePickerComponent` (`core/workbench/theme/`) zeigt die Kacheln,
+im Willkommensbildschirm und oben im Abschnitt „Color" des Settings-Panels.
 
 ### 5.1 Die Default-Konfiguration
 

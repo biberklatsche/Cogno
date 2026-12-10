@@ -28,21 +28,65 @@ html {
        out of 255). Background/shadow have their own brightness-dependent unit, set
        reactively from style.service.ts as --background-mix-unit/--shadow-mix-unit. */
     --color-mix-unit: 0.392%;
+    /* What lies behind the tabs and the panes: darker than a pane without the
+       keyboard (.without-keyboard), which is darker than the one that has it,
+       in every theme. How much darker each is depends on the theme's
+       brightness (style.service.ts). */
+    --inactive-overlay-opacity: 0.3;
+    --app-background-dimming: 0.6;
+    --app-background: color-mix(in srgb, black calc(var(--app-background-dimming) * 100%), var(--background-color));
+    /* The frames of what stands on it: of the pane that has the keyboard and
+       the open tab, and of the others. */
+    --window-selected-border-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-3)), var(--app-background));
+    --window-frame-border-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--app-background));
+    /* What the frames and surfaces below are mixed from: the colour they lie on. */
+    --surface-color: var(--background-color);
+}
+
+/* These are mixed from the surface they lie on, so they are defined again
+   wherever that surface is another one (.on-window-background). */
+:root,
+.on-window-background {
     /* The one look for "this is the current one" (the open tab, the selected
        workspace, the tile of the focused terminal) and for what the pointer is
        over. Everything that marks a current item uses these, nothing else. */
-    --selected-border-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-3)), var(--background-color));
-    --selected-background: color-mix(in srgb, color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--background-color)) var(--menu-opacity-ct), transparent);
-    --hover-border-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-4)), var(--background-color));
-    --hover-background: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-3)), var(--background-color));
-    /* The look of what is not the current one: a tab that is not open, and
-       the border of a pane without the keyboard. */
-    --unselected-background: color-mix(in srgb, color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-1)), var(--background-color)) var(--menu-opacity-ct2), transparent);
+    --selected-border-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-3)), var(--surface-color));
+    --selected-background: color-mix(in srgb, color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--surface-color)) var(--menu-opacity-ct), transparent);
+    --hover-border-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-4)), var(--surface-color));
+    --hover-background: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-3)), var(--surface-color));
+    /* The look of what is not the current one. */
+    --unselected-background: color-mix(in srgb, color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-1)), var(--surface-color)) var(--menu-opacity-ct2), transparent);
     --unselected-border-color: var(--unselected-background);
-    /* What lies behind the tabs and the panes: the colour of a pane without
-       the keyboard (.without-keyboard), so the one that has it stands out. */
-    --app-background: color-mix(in srgb, black calc(var(--inactive-overlay-opacity, 0.3) * 100%), var(--background-color));
-    --frame-border-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--background-color));
+    --frame-border-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--surface-color));
+}
+
+/* What lies directly on the window background: the tabs. They look like the
+   panes (.pane-frame): the open tab like the pane that has the keyboard, the
+   others like a pane without it, in colour and in frame. */
+.on-window-background {
+    --surface-color: var(--app-background);
+    --selected-background: var(--background-color);
+    --unselected-background: color-mix(in srgb, black calc(var(--inactive-overlay-opacity) * 100%), var(--background-color));
+    --selected-border-color: var(--window-selected-border-color);
+    --unselected-border-color: var(--window-frame-border-color);
+}
+
+/* Over a background image the tabs have no surface either, like the panes:
+   the open one shows the image, the others the image under the dimming of a
+   pane without the keyboard. What takes the window's dimming off the image
+   behind them is in tab-list.component.scss. */
+body.has-background {
+    /* What shows the image as a pane does: blurred as far as
+       background_image.blur says, and without the dimming that lies on it
+       between the panes (styles.css). Mixing in d of black multiplies a colour
+       by 1 - d, and this takes it off again. style.service.ts keeps d low
+       enough for the image to come back whole. */
+    --window-image-backdrop: blur(var(--background-blur, 0px)) brightness(calc(1 / (1 - var(--app-background-dimming))));
+}
+
+body.has-background .on-window-background {
+    --selected-background: transparent;
+    --unselected-background: rgb(0 0 0 / var(--inactive-overlay-opacity));
 }
 
 h1, h2, h3, h4, h5, h6, p {
@@ -116,30 +160,30 @@ button, a {
         z-index: 100;
         /* The pane's frame is rounded, and the dimming ends where it does. */
         border-radius: inherit;
-        background: rgb(0 0 0 / var(--inactive-overlay-opacity, 0.3));
+        background: rgb(0 0 0 / var(--inactive-overlay-opacity));
         pointer-events: none;
     }
 }
 
 /* The frame every pane of a tab has: a terminal, and a pinned side panel. Its
-   border is the one the tabs have: the open tab's on the pane that has the
-   keyboard, a closed tab's on the others. */
+   border is mixed from the window background it stands on, not from the
+   pane's own colour: the open tab's border on the pane that has the keyboard,
+   a closed tab's on the others. */
 .pane-frame {
-    border: 1px solid var(--selected-border-color);
+    border: 1px solid var(--window-selected-border-color);
     border-radius: var(--frame-border-radius);
     background: var(--background-color);
 
-    /* The border can be seen through, and what shows is what lies behind the
-       panes, as behind a tab: not the pane's own surface, which is brighter
-       than the dimmed pane and would frame it in light. */
     &.without-keyboard {
-        border-color: var(--unselected-border-color);
+        border-color: var(--window-frame-border-color);
+        /* The pane's own surface, brighter than the dimmed pane, stays inside the border. */
         background-clip: padding-box;
     }
 }
 
 /* Over a background image a pane has no surface: it shows the image, blurred
-   as far as background_image.blur says. Between the panes the image is sharp. */
+   as far as background_image.blur says, and without the dimming that lies on
+   the image between the panes (styles.css). Between the panes the image is sharp. */
 body.has-background .pane-frame {
     background: none;
 
@@ -153,7 +197,7 @@ body.has-background .pane-frame {
         inset: 0;
         z-index: -1;
         border-radius: inherit;
-        backdrop-filter: blur(var(--background-blur, 0px));
+        backdrop-filter: var(--window-image-backdrop);
         pointer-events: none;
     }
 }

@@ -134,6 +134,48 @@ describe("StyleService", () => {
       );
     });
 
+    it("dims a background of middle brightness in between, without a step", () => {
+      _styleService = new StyleService(configService, destroyRef, pathsStub, fs);
+      // Brightness 0.6: half the way from 30 % to 90 %, so 1 - 0.875 / 2 of the setting.
+      configService.setConfig({
+        ...baseConfig,
+        color: { ...baseConfig.color, background: "999999" },
+        terminal: { inactive_overlay_opacity: 40 },
+      });
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith(
+        "--inactive-overlay-opacity",
+        `${0.4 * (1 - 0.875 / 2)}`,
+      );
+    });
+
+    it("dims what lies behind the panes twice as much as a pane without the keyboard, and a light theme more gently", () => {
+      _styleService = new StyleService(configService, destroyRef, pathsStub, fs);
+      const terminal = { inactive_overlay_opacity: 40 };
+      configService.setConfig({ ...baseConfig, terminal });
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith(
+        "--inactive-overlay-opacity",
+        "0.4",
+      );
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith(
+        "--app-background-dimming",
+        "0.8",
+      );
+
+      configService.setConfig({
+        ...baseConfig,
+        terminal,
+        color: { ...baseConfig.color, background: "f5f1e8" },
+      });
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith(
+        "--inactive-overlay-opacity",
+        "0.05",
+      );
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith(
+        "--app-background-dimming",
+        "0.1",
+      );
+    });
+
     it("should handle light theme background factor", () => {
       const lightConfig = {
         ...baseConfig,
@@ -235,6 +277,25 @@ describe("StyleService", () => {
       );
       expect(document.body.style.setProperty).toHaveBeenCalledWith("--background-blur", "5px");
       expect(document.body.classList.add).toHaveBeenCalledWith("has-background");
+    });
+
+    it("dims a background image between the panes only as far as a pane can take off again", async () => {
+      _styleService = new StyleService(configService, destroyRef, pathsStub, fs);
+      configService.setConfig({
+        ...baseConfig,
+        terminal: { allow_transparency: true, inactive_overlay_opacity: 80 },
+        background_image: { path: "/path/to/image.png", opacity: 50, blur: 0 },
+      });
+      await waitForAsyncEffects();
+
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith(
+        "--inactive-overlay-opacity",
+        "0.8",
+      );
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith(
+        "--app-background-dimming",
+        "0.6",
+      );
     });
 
     it("should resolve ~/ paths for background images", async () => {

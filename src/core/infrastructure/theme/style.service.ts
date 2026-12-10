@@ -14,6 +14,25 @@ import { Logger } from "@cogno/platform/logger";
 import { Paths } from "@cogno/platform/path";
 import { Color } from "@cogno/shared/support";
 
+/**
+ * How much of `terminal.inactive_overlay_opacity` a pane without the keyboard
+ * takes. Black over a light background shows far more than over a dark one,
+ * so the share falls with the background's brightness: all of it up to 30 %,
+ * an eighth from 90 % on, and no step in between.
+ */
+function paneDimmingShare(brightness: number): number {
+  const lightness = Math.min(1, Math.max(0, (brightness - 0.3) / 0.6));
+  return 1 - 0.875 * lightness;
+}
+/** What lies behind the panes is dimmed this many times as much, so such a pane still stands out from it. */
+const BACKGROUND_DIMMING = 2;
+/**
+ * The most a background image is dimmed between the panes. A pane takes the
+ * dimming off the image again by brightening it, and beyond this the image
+ * would come back in steps of colour, or not at all.
+ */
+const MAX_IMAGE_DIMMING = 0.6;
+
 @Injectable({
   providedIn: "root",
 })
@@ -27,10 +46,15 @@ export class StyleService {
     Logger.info("StyleService constructor");
     configService.config$
       .pipe(takeUntilDestroyed(destroyRef))
-      .subscribe((config) => void this.setStyle(config));
+      .subscribe((config) => void this.apply(config));
   }
 
-  private async setStyle(config: Config): Promise<void> {
+  /**
+   * Sets the theme's CSS variables from a config. Every load does it; the
+   * welcome screen of the first start does it for the theme the user tries,
+   * before any config is loaded.
+   */
+  async apply(config: Config): Promise<void> {
     Logger.info("Set Css-Variables...");
     const isLightTheme = Color.isLight(`#${config.color?.background}`);
     const backgroundFactor = this.getBackgroundFactor(config, isLightTheme);
@@ -39,7 +63,15 @@ export class StyleService {
     // the user file and replaces invalid values with them.
     const menuOpacity = config.menu?.opacity as number;
     const menuOpacity2 = menuOpacity === 100 ? 100 : menuOpacity / 2;
-    const inactiveOpacity = (config.terminal?.inactive_overlay_opacity as number) / 100;
+    const dimming = (config.terminal?.inactive_overlay_opacity as number) / 100;
+    const inactiveOpacity =
+      dimming * paneDimmingShare(Color.getBrightness(`#${config.color?.background}`));
+    const hasBackgroundImage =
+      !!config.terminal?.allow_transparency && !!config.background_image?.path;
+    const appBackgroundDimming = Math.min(
+      hasBackgroundImage ? MAX_IMAGE_DIMMING : 1,
+      inactiveOpacity * BACKGROUND_DIMMING,
+    );
 
     document.documentElement.style.setProperty(
       "--theme-lighten-color",
@@ -116,7 +148,11 @@ export class StyleService {
       `${config.padding?.top}rem ${config.padding?.right}rem ${config.padding?.bottom}rem ${config.padding?.left}rem`,
     );
     document.documentElement.style.setProperty("--inactive-overlay-opacity", `${inactiveOpacity}`);
-    if (config.terminal?.allow_transparency && config.background_image?.path) {
+    document.documentElement.style.setProperty(
+      "--app-background-dimming",
+      `${appBackgroundDimming}`,
+    );
+    if (hasBackgroundImage && config.background_image?.path) {
       const resolvedBackgroundImagePath = await this.resolveBackgroundImagePath(
         config.background_image.path,
       );
@@ -139,8 +175,6 @@ export class StyleService {
       document.body.style.removeProperty("--background-image");
       document.body.style.removeProperty("--background-gradient");
       document.body.style.removeProperty("--background-blur");
-      // if you want a plain color surface:
-      document.body.style.setProperty("--background-color", `#${config.color?.background}`);
     }
   }
 

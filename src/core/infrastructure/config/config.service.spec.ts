@@ -339,3 +339,123 @@ describe("RealConfigService hot reload", () => {
     });
   });
 });
+
+describe("RealConfigService first start", () => {
+  function setup() {
+    const defaults = readFileSync(
+      join(process.cwd(), "src-tauri", "src", "default_windows.config"),
+      "utf-8",
+    );
+    const file: { text?: string } = {};
+    const fs = {
+      exists: vi.fn(async (path: string) => path !== "/config/cogno.config" || !!file.text),
+      mkdir: vi.fn(),
+      readTextFile: vi.fn(async () => file.text ?? ""),
+      writeTextFile: vi.fn(async (_path: string, text: string) => {
+        file.text = text;
+      }),
+      watchChanges$: vi.fn(() => new Subject<void>().asObservable()),
+    } as unknown as Fs;
+    const service = new RealConfigService(
+      { read: async () => defaults } as unknown as DefaultConfig,
+      { getSerializedOverrides: async () => "" } as unknown as CliConfigOverrides,
+      { onDestroy: vi.fn() } as unknown as DestroyRef,
+      { platform: () => "linux" } as unknown as OsPlatform,
+      { dirname: async () => "/config" } as unknown as Paths,
+      {
+        configDir: () => "/config",
+        configFilePath: () => "/config/cogno.config",
+      } as unknown as Environment,
+      fs,
+    );
+    return { service, fs, file };
+  }
+
+  it("writes nothing until the first-start answers are in, then writes them", async () => {
+    const { service, fs, file } = setup();
+    let answer: (() => void) | undefined;
+    const loaded = service.load({
+      settingsExtensions: [],
+      notificationSources: [],
+      firstStart: (config) =>
+        new Promise<void>((resolve) => {
+          answer = () => {
+            config.general = { ...config.general, update_check: true };
+            resolve();
+          };
+        }),
+    });
+
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    expect(fs.writeTextFile).not.toHaveBeenCalled();
+
+    answer?.();
+    await loaded;
+
+    expect(file.text).toBe("general.update_check = true\n");
+    expect(service.config.general?.update_check).toBe(true);
+  });
+
+  it("takes the colours of the theme the file names as defaults, under what the user set himself", async () => {
+    const { service, file } = setup();
+    await service.load({
+      settingsExtensions: [],
+      notificationSources: [],
+      firstStart: async (config) => {
+        config.color = { ...config.color, theme: "paper" };
+      },
+    });
+
+    // The theme is one line, not its colours.
+    expect(file.text?.trim()).toBe("color.theme = paper");
+    expect(service.config.color?.background).toBe("f5f1e8");
+    expect(service.config.cursor?.color).toBe("1d63c9cc");
+
+    await service.update({ "color.red": "ff0000" });
+
+    expect(service.config.color?.red).toBe("ff0000");
+    expect(service.config.color?.background).toBe("f5f1e8");
+
+    await service.update({ "color.theme": "cogno", "color.red": undefined });
+
+    expect(service.config.color?.background).toBe("0e1925");
+  });
+
+  it("asks once when a second read comes in while the first start is being answered", async () => {
+    const { service, file } = setup();
+    let answer: (() => void) | undefined;
+    const firstStart = vi.fn(
+      (config: Config) =>
+        new Promise<void>((resolve) => {
+          answer = () => {
+            config.general = { ...config.general, update_check: true };
+            resolve();
+          };
+        }),
+    );
+    const loaded = service.load({ settingsExtensions: [], notificationSources: [], firstStart });
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    const reloaded = service.reload();
+    await Promise.resolve();
+
+    answer?.();
+    await Promise.all([loaded, reloaded]);
+
+    expect(firstStart).toHaveBeenCalledTimes(1);
+    expect(file.text).toContain("general.update_check = true");
+  });
+
+  it("keeps the file another window wrote while this one was asking", async () => {
+    const { service, file } = setup();
+    await service.load({
+      settingsExtensions: [],
+      notificationSources: [],
+      firstStart: async () => {
+        file.text = "color.theme = moss\n";
+      },
+    });
+
+    expect(file.text).toBe("color.theme = moss\n");
+    expect(service.config.color?.theme).toBe("moss");
+  });
+});

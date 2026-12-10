@@ -1,5 +1,6 @@
 import { hexColorSchema } from "@cogno/core/api/contributions";
 import { z } from "zod";
+import { themeIds } from "../themes";
 import { ThemeColorSchema } from "./shared";
 
 /**
@@ -10,6 +11,12 @@ export const semanticColorNames = ["error", "warning", "success", "info"] as con
 
 /** Descriptions feed the generated settings reference (`pnpm generate:config-docs`). */
 export const ColorSchema = z.strictObject({
+  theme: z
+    .enum(themeIds)
+    .optional()
+    .describe(
+      "The colors Cogno starts from. A color you set yourself replaces the one of the theme.",
+    ),
   foreground: hexColorSchema.optional().describe("Default text color of the terminal."),
   background: hexColorSchema.optional().describe("Terminal background color."),
   highlight: hexColorSchema

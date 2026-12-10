@@ -10,7 +10,7 @@ const channelSchema = z
         duration_seconds: limitSchema
           .optional()
           .describe(
-            "Seconds an in-app notification stays before it fades. `unlimited` keeps it until you dismiss it; 0 shows none.",
+            "Seconds an in-app notification stays before it fades. `unlimited` keeps it until you dismiss it. 0 shows none.",
           ),
       })
       .meta({ title: "In-app" })

@@ -12,10 +12,12 @@ import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { Hash } from "@cogno/core/workbench/config-bootstrap/hash";
 import { FeatureHost } from "@cogno/core/workbench/feature-host/feature-host";
 import { CORE_NOTIFICATION_SOURCES } from "@cogno/core/workbench/notification/+state/core-notification-sources";
+import { WelcomeService } from "@cogno/core/workbench/welcome/welcome.service";
 
 /**
  * Orchestrates config bootstrap: on `InitConfigCommand` it loads the config -
- * applying shell defaults and writing the shell integration through
+ * asking the welcome questions when there is no config file yet, applying
+ * shell defaults and writing the shell integration through
  * `core/session/shells` - then announces `ConfigLoaded` on the bus and turns the
  * config's diagnostics into notifications. `ConfigService` itself only reads,
  * validates and watches (ARCHITECTURE.md 2.1); this ties that to the shells,
@@ -38,6 +40,7 @@ export class ConfigBootstrapAdapter {
     private readonly featureHost: FeatureHost,
     private readonly shellIntegration: ShellIntegrationWriter,
     private readonly featureActionNames: ActionNameRegistry,
+    private readonly welcome: WelcomeService,
     destroyRef: DestroyRef,
   ) {
     this.appBus
@@ -73,6 +76,13 @@ export class ConfigBootstrapAdapter {
         ...CORE_NOTIFICATION_SOURCES,
         ...this.featureHost.getNotificationSources(),
       ],
+      // Only the start of the window: a file deleted while Cogno runs is
+      // written again with the defaults, as before.
+      firstStart: async (config: Config) => {
+        if (this.isFirstLoad) {
+          await this.welcome.ask(config, shellSupportDefinitions);
+        }
+      },
       completeDefaults: async (config: Config) => {
         if (Object.keys(config.shell?.profiles ?? {}).length > 0) {
           return false;

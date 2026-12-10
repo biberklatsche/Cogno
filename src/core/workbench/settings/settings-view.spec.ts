@@ -50,6 +50,7 @@ const input = {
   configuration: { terminal: { webgl: true }, font: { size: 14 } },
   userKeys: new Set(["terminal.webgl"]),
   platform: "linux",
+  themeDefaults: {},
   section: "Terminal",
   query: "",
 };
@@ -136,6 +137,7 @@ describe("blocks", () => {
       configuration: {},
       userKeys: new Set(),
       platform: "linux",
+      themeDefaults: {},
       section: "Notifications",
       query,
     }).blocks.map((block) => ({ ...block, rows: block.rows.map((row) => row.key) }));

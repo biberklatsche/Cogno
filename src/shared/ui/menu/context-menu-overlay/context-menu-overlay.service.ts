@@ -5,7 +5,7 @@ import {
   EnvironmentInjector,
   Injectable,
 } from "@angular/core";
-import { ContextMenuComponent } from "./context-menu.component";
+import { ContextMenuComponent, MENU_WINDOW_MARGIN } from "./context-menu.component";
 
 type Point = { x: number; y: number };
 type ContextMenuHorizontalAlign = "left" | "right";
@@ -183,7 +183,7 @@ export class ContextMenuOverlayService {
   private repositionWithinViewport(host: HTMLDivElement) {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const padding = 8;
+    const padding = MENU_WINDOW_MARGIN;
 
     let rect = host.getBoundingClientRect();
     let left = rect.left;
@@ -192,15 +192,11 @@ export class ContextMenuOverlayService {
     let h = rect.height;
 
     const maxW = Math.max(0, vw - padding * 2);
-    const maxH = Math.max(0, vh - padding * 2);
 
+    // The menu caps its own height and scrolls its items; only its width is capped here.
     if (w > maxW) {
       host.style.maxWidth = `${maxW}px`;
       host.style.overflowX = "auto";
-    }
-    if (h > maxH) {
-      host.style.maxHeight = `${maxH}px`;
-      host.style.overflowY = "auto";
     }
 
     rect = host.getBoundingClientRect();

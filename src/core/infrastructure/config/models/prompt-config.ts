@@ -122,7 +122,7 @@ const PromptProfileSchema = z
     order: z
       .array(z.string().min(1))
       .min(1)
-      .describe("Segment names to render, in order; each must exist under `prompt.segment`."),
+      .describe("Segment names to render, in order. Each must exist under `prompt.segment`."),
     default_separator: z.string().optional().describe("Text inserted between segments."),
   })
   .strict();
@@ -134,7 +134,7 @@ export const PromptConfigSchema = z
     active: z.string().min(1).describe("Name of the prompt profile in use."),
     profile: z
       .record(z.string().min(1), PromptProfileSchema)
-      .describe("Named prompt profiles; each lists the segments it renders."),
+      .describe("Named prompt profiles. Each lists the segments it renders."),
     segment: z
       .record(z.string().min(1), PromptSegmentSchema)
       .describe("Named segments a profile can reference."),
