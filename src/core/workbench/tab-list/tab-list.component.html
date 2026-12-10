@@ -1,4 +1,6 @@
-<nav class="tab-list" data-tauri-drag-region>
+<nav class="tab-list" data-tauri-drag-region
+     [class.gap-at-end]="gap() === 'end'"
+     (mousemove)="dragOverStrip($event)">
     @for (slot of slots(); track slot.id) {
         @if (isStack(slot)) {
             @let isExpanded = slot.isExpanded;
@@ -9,6 +11,8 @@
                     [class.is-active]="!isExpanded && containsActiveTab(slot)"
                     [class.is-dragging]="dragged()?.id === slot.id"
                     [class.is-stack-target]="stackTarget() === slot.id"
+                    [class.gap-before]="gapOn(slot.id, 'before')"
+                    [class.gap-after]="gapOn(slot.id, 'after')"
                     [class.has-color]="!!slot.color"
                     [style.--tab-color]="colorVariable(slot.color)"
                     [attr.data-stack-id]="slot.id"
@@ -85,6 +89,8 @@
             [class.is-away]="shownElsewhere?.all"
             [class.is-dragging]="dragged()?.id === tab.id"
             [class.is-stack-target]="stackTarget() === tab.id"
+            [class.gap-before]="gapOn(tab.id, 'before')"
+            [class.gap-after]="gapOn(tab.id, 'after')"
             [class.has-color]="!!tab.color"
             [style.--tab-color]="colorVariable(tab.color)"
             [appTooltip]="tooltipOf(tab, shownElsewhere)"

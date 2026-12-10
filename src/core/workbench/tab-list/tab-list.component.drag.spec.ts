@@ -2,7 +2,9 @@ import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
-import { DragPreviewService } from "@cogno/core/workbench/drag-preview/drag-preview.service";
+import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
+import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview.service";
+import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import type { Tab, TabList } from "@cogno/core/workbench/tab-list/+model/tab";
 import { TabListService } from "@cogno/core/workbench/tab-list/+state/tab-list.service";
 import { ContextMenuOverlayService } from "@cogno/shared/ui";
@@ -120,7 +122,10 @@ describe("TabListComponent drag interaction", () => {
     placeTabInStack: ReturnType<typeof vi.fn>;
     stackTabs: ReturnType<typeof vi.fn>;
     stackOfTab: ReturnType<typeof vi.fn>;
+    currentTabOfSlot: ReturnType<typeof vi.fn>;
   };
+  let gridListService: { moveTab: ReturnType<typeof vi.fn> };
+  let dragDrop: DragDropService;
   let dragPreview: {
     startDragPreview: ReturnType<typeof vi.fn>;
     updateDragPreviewPosition: ReturnType<typeof vi.fn>;
@@ -144,22 +149,26 @@ describe("TabListComponent drag interaction", () => {
       placeSlot: vi.fn(),
       placeTabInStack: vi.fn(),
       stackTabs: vi.fn(),
+      currentTabOfSlot: vi.fn((id: string) => (id === "s1" ? "t3" : id)),
       stackOfTab: vi.fn((id: string) =>
         slots.filter((s) => "tabs" in s).find((s) => s.tabs.some((t) => t.id === id)),
       ),
     };
+    gridListService = { moveTab: vi.fn() };
     dragPreview = {
       startDragPreview: vi.fn(),
       updateDragPreviewPosition: vi.fn(),
       stopDragPreview: vi.fn(),
     };
+    dragDrop = new DragDropService(dragPreview as unknown as DragPreviewService);
     TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
     component = TestBed.runInInjectionContext(
       () =>
         new TabListComponent(
           tabListService as unknown as TabListService,
           { openAtElement: vi.fn() } as unknown as ContextMenuOverlayService,
-          dragPreview as unknown as DragPreviewService,
+          dragDrop,
+          gridListService as unknown as GridListService,
           { forTab$: vi.fn() } as unknown as BusyIndicatorService,
           { forTab$: vi.fn() } as never,
         ),
@@ -300,6 +309,99 @@ describe("TabListComponent drag interaction", () => {
     windowMouse("mouseup", 100, 100);
 
     expect(tabListService.selectTab).not.toHaveBeenCalled();
+  });
+
+  it("brings a dragged tab into the pane it is released over", () => {
+    drag("t2");
+    dragDrop.aim({ kind: "pane", terminalId: "p1", side: "top" });
+
+    windowMouse("mouseup", 110, 100);
+
+    expect(gridListService.moveTab).toHaveBeenCalledExactlyOnceWith("t2", {
+      terminalId: "p1",
+      side: "top",
+    });
+  });
+
+  describe("a dragged pane", () => {
+    /** Starts dragging a pane, as its header does. */
+    function dragPane(): void {
+      const header = document.createElement("div");
+      dragDrop.start(
+        { button: 0, clientX: 100, clientY: 100, currentTarget: header } as unknown as MouseEvent,
+        { kind: "pane", terminalId: "p1" },
+        () => {},
+      );
+      windowMouse("mousemove", 110, 100);
+    }
+
+    it("opens a gap at the outer quarters of a slot and moves no slot", () => {
+      dragPane();
+
+      component.dragOver(moveOver(0.1), slot("t2"));
+      expect(dragDrop.target()).toEqual({
+        kind: "gap",
+        place: { kind: "slot", id: "t2", side: "before" },
+      });
+      expect(component.gapOn("t2", "before")).toBe(true);
+
+      component.dragOver(moveOver(0.9), segment("t3", "s1"));
+      expect(dragDrop.target()).toEqual({
+        kind: "gap",
+        place: { kind: "segment", id: "t3", stackId: "s1", side: "after" },
+      });
+      expect(tabListService.placeSlot).not.toHaveBeenCalled();
+      expect(tabListService.placeTabInStack).not.toHaveBeenCalled();
+    });
+
+    it("goes into the slot over its middle and shows that tab after resting there", () => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      dragPane();
+
+      component.dragOver(moveOver(0.5), slot("s1"));
+      expect(dragDrop.target()).toEqual({ kind: "slot", id: "s1" });
+      TestBed.tick();
+      vi.advanceTimersByTime(499);
+      expect(tabListService.selectTab).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+
+      expect(tabListService.selectTab).toHaveBeenCalledExactlyOnceWith("t3");
+    });
+
+    it("does not show a tab the pointer left before, nor the shown one", () => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      dragPane();
+
+      component.dragOver(moveOver(0.5), slot("t2"));
+      TestBed.tick();
+      component.clearStackTarget();
+      TestBed.tick();
+      component.dragOver(moveOver(0.5), slot("t1"));
+      TestBed.tick();
+      vi.advanceTimersByTime(1000);
+
+      expect(tabListService.selectTab).not.toHaveBeenCalled();
+    });
+
+    it("opens the gap at the end over the bar but not over a tab", () => {
+      dragPane();
+      const bar = document.createElement("nav");
+      const tab = bar.appendChild(document.createElement("button"));
+      tab.className = "tab";
+
+      component.dragOverStrip({ buttons: 1, target: tab } as unknown as MouseEvent);
+      expect(dragDrop.target()).toBeUndefined();
+      component.dragOverStrip({ buttons: 1, target: bar } as unknown as MouseEvent);
+
+      expect(dragDrop.target()).toEqual({ kind: "gap" });
+      expect(component.gap()).toBe("end");
+    });
   });
 
   describe("dragOver", () => {

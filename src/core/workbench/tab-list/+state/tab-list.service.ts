@@ -646,6 +646,13 @@ export class TabListService {
     return this.stackOf(this.activeSlots(), tabId);
   }
 
+  /** The tab of a slot of the shown workspace: the tab itself, or the stack's current member. */
+  currentTabOfSlot(slotId: TabId | StackId): TabId | undefined {
+    const slot = this.activeSlots().find((each) => each.id === slotId);
+    if (slot) return isStack(slot) ? slot.currentTabId : slot.id;
+    return flatTabs(this.activeSlots()).find((tab) => tab.id === slotId)?.id;
+  }
+
   private stackOf(slots: TabList, tabId: TabId): TabStack | undefined {
     return slots.filter(isStack).find((stack) => stack.tabs.some((tab) => tab.id === tabId));
   }

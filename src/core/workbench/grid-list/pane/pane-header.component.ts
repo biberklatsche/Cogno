@@ -1,12 +1,12 @@
-import { DOCUMENT } from "@angular/common";
-import { Component, computed, Inject, input, OnDestroy } from "@angular/core";
+import { Component, computed, input } from "@angular/core";
 import { toObservable, toSignal } from "@angular/core/rxjs-interop";
 import { ActionKeybindingPipe } from "@cogno/core/infrastructure/keybindings/pipe/action-keybinding.pipe";
 import { BusyIndicatorComponent } from "@cogno/core/workbench/busy-indicator/busy-indicator.component";
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
-import { DragPreviewService } from "@cogno/core/workbench/drag-preview/drag-preview.service";
-import { trackPointerDrag } from "@cogno/core/workbench/drag-preview/pointer-drag";
+import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
+import { DropTarget } from "@cogno/core/workbench/drag-drop/drop-target";
 import { MachineNames } from "@cogno/core/workbench/hosts/machine-names.service";
+import { TabListService } from "@cogno/core/workbench/tab-list/+state/tab-list.service";
 import { IconComponent, MachineBadgeComponent, TooltipDirective } from "@cogno/shared/ui";
 import { switchMap } from "rxjs";
 import { GridListService } from "../+state/grid-list.service";
@@ -23,7 +23,7 @@ import { GridListService } from "../+state/grid-list.service";
   ],
   template: `
     @if (shouldShow()) {
-      <div class="pane-header" (mousedown)="startPaneSwapDrag($event)">
+      <div class="pane-header" (mousedown)="startPaneDrag($event)">
         @if (hasBusyRegistrations()) {
           <span class="busy-indicator">
             <app-busy-indicator targetKind="terminal" [targetId]="terminalId()"></app-busy-indicator>
@@ -118,9 +118,7 @@ import { GridListService } from "../+state/grid-list.service";
     }
   `,
 })
-export class PaneHeaderComponent implements OnDestroy {
-  private stopPointerDrag: (() => void) | undefined;
-
+export class PaneHeaderComponent {
   title = input.required<string>();
   terminalId = input.required<string>();
 
@@ -150,30 +148,26 @@ export class PaneHeaderComponent implements OnDestroy {
 
   constructor(
     private gridListService: GridListService,
-    private dragPreviewService: DragPreviewService,
+    private readonly tabListService: TabListService,
+    private readonly dragDrop: DragDropService,
     private readonly busyIndicatorService: BusyIndicatorService,
     private readonly machineNames: MachineNames,
-    @Inject(DOCUMENT) private readonly document: Document,
   ) {}
 
-  ngOnDestroy(): void {
-    this.stopPointerDrag?.();
-    this.gridListService.cancelPaneSwapDrag();
-    this.dragPreviewService.stopDragPreview();
-  }
-
-  startPaneSwapDrag(event: MouseEvent): void {
+  /**
+   * A press on the header drags the pane. The drag belongs to the window, not
+   * to this header: it goes on when the pane leaves the screen on the way, as
+   * when the pointer rests on another tab and that tab is shown.
+   */
+  startPaneDrag(event: MouseEvent): void {
     if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
-    this.gridListService.startPaneSwapDrag(this.terminalId());
     this.gridListService.focusActiveTerminal();
-    this.stopPointerDrag?.();
-    this.stopPointerDrag = trackPointerDrag(event, this.dragPreviewService, {
-      // Another pane closing mid-drag cancels the swap; the pointer is then ignored.
-      isActive: () => this.gridListService.isPaneSwapDragActive(),
-      onRelease: (releaseEvent) => this.dropPane(releaseEvent),
-      onCancel: () => this.gridListService.cancelPaneSwapDrag(),
+    const terminalId = this.terminalId();
+    this.dragDrop.start(event, { kind: "pane", terminalId }, (target) => {
+      if (target) this.drop(terminalId, target);
+      this.gridListService.focusActiveTerminal();
     });
   }
 
@@ -187,22 +181,29 @@ export class PaneHeaderComponent implements OnDestroy {
     this.gridListService.removePane(this.terminalId());
   }
 
-  private dropPane(event: MouseEvent): void {
-    if (!this.gridListService.isPaneSwapDragActive()) {
-      this.gridListService.cancelPaneSwapDrag();
-      return;
+  /** Services only: by the release this header may be gone. */
+  private drop(terminalId: string, target: DropTarget): void {
+    const grid = this.gridListService;
+    const tabs = this.tabListService;
+    switch (target.kind) {
+      case "pane":
+        if (target.side === "swap") grid.swapPanes(terminalId, target.terminalId);
+        else grid.movePane(terminalId, { terminalId: target.terminalId, side: target.side });
+        return;
+      case "slot": {
+        const tabId = tabs.currentTabOfSlot(target.id);
+        if (!tabId) return;
+        grid.movePane(terminalId, { tabId });
+        tabs.selectTab(tabId);
+        return;
+      }
+      case "gap": {
+        const tabId = grid.movePaneToNewTab(terminalId);
+        const place = target.place;
+        if (!tabId || !place) return;
+        if (place.kind === "slot") tabs.placeSlot(tabId, place.id, place.side);
+        else tabs.placeTabInStack(tabId, place.stackId, place.id, place.side);
+      }
     }
-    if (this.isPointerOverTabList(event.clientX, event.clientY)) {
-      this.gridListService.movePaneSwapSourceToNewTab();
-    } else {
-      this.gridListService.finishPaneSwapDrag();
-    }
-    this.gridListService.focusActiveTerminal();
-  }
-
-  private isPointerOverTabList(pointerClientX: number, pointerClientY: number): boolean {
-    const elementUnderPointer = this.document.elementFromPoint(pointerClientX, pointerClientY);
-    if (!(elementUnderPointer instanceof HTMLElement)) return false;
-    return !!elementUnderPointer.closest(".tab-list, app-tab-list");
   }
 }

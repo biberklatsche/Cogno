@@ -1,0 +1,61 @@
+import { Injectable, signal } from "@angular/core";
+import { DragPreviewService } from "./drag-preview.service";
+import { Dragged, DropTarget, sameDropTarget } from "./drop-target";
+import { trackPointerDrag } from "./pointer-drag";
+
+/**
+ * The one drag of the window, from the press until the release: what is
+ * dragged and where it would land. The tab bar and the panes read both to show
+ * what a drop will do and set the target as the pointer moves over them. The
+ * drag outlives the element it started on - a pane dragged onto another tab
+ * leaves the screen while the pointer is still down.
+ */
+@Injectable({ providedIn: "root" })
+export class DragDropService {
+  private readonly draggedSignal = signal<Dragged | undefined>(undefined);
+  private readonly targetSignal = signal<DropTarget | undefined>(undefined);
+  private stopTracking: (() => void) | undefined;
+
+  /** Set once the press turned into a drag, until the release. */
+  readonly dragged = this.draggedSignal.asReadonly();
+  readonly target = this.targetSignal.asReadonly();
+
+  constructor(private readonly dragPreview: DragPreviewService) {}
+
+  /**
+   * Follows a press on `dragged`. Released, `onRelease` gets the target, or
+   * none when the pointer is over no target; `wasDragged` tells a drop from a
+   * click. Another button released abandons the drag.
+   */
+  start(
+    pressEvent: MouseEvent,
+    dragged: Dragged,
+    onRelease: (target: DropTarget | undefined, wasDragged: boolean) => void,
+  ): void {
+    this.end();
+    this.stopTracking = trackPointerDrag(pressEvent, this.dragPreview, {
+      onDragStart: () => this.draggedSignal.set(dragged),
+      onRelease: (_event, wasDragged) => {
+        const target = this.targetSignal();
+        this.end();
+        onRelease(target, wasDragged);
+      },
+      onCancel: () => this.end(),
+    });
+  }
+
+  /** The pointer is over `target`, or over none; ignored while nothing is dragged. */
+  aim(target: DropTarget | undefined): void {
+    if (!this.draggedSignal()) return;
+    if (sameDropTarget(this.targetSignal(), target)) return;
+    this.targetSignal.set(target);
+  }
+
+  /** Ends the drag without a drop. */
+  end(): void {
+    this.stopTracking?.();
+    this.stopTracking = undefined;
+    this.draggedSignal.set(undefined);
+    this.targetSignal.set(undefined);
+  }
+}

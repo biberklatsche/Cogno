@@ -6,6 +6,7 @@ import {
   TabRemovedEvent,
   TabSelectedEvent,
 } from "@cogno/core/workbench/bus/tab-list/events";
+import type { PaneSide } from "@cogno/core/workbench/drag-drop/drop-target";
 import {
   asNewLocalPane,
   GridConfig,
@@ -47,8 +48,6 @@ export class GridListService implements PaneLayoutLookup {
   private readonly changed = new BehaviorSubject<void>(undefined);
   /** Counts the writes that touched the shown workspace's grids; `grids$` tells them apart by it. */
   private gridsVersion = 0;
-  private paneSwapDragSourceTerminalId: TerminalId | undefined;
-  private paneSwapDragTargetTerminalId: TerminalId | undefined;
   private activeWorkspaceIdentifier: string | undefined = defaultWorkspaceIdContract;
   get grids$(): Observable<Grid[]> {
     return this.changed.pipe(
@@ -266,72 +265,104 @@ export class GridListService implements PaneLayoutLookup {
     this.storeWorkspaceGridList(workspaceIdentifier, state.grids);
   }
 
-  startPaneSwapDrag(sourceTerminalId: TerminalId): void {
-    this.paneSwapDragSourceTerminalId = sourceTerminalId;
-    this.paneSwapDragTargetTerminalId = sourceTerminalId;
-  }
-
-  updatePaneSwapTarget(targetTerminalId: TerminalId): void {
-    if (!this.paneSwapDragSourceTerminalId) return;
-    this.paneSwapDragTargetTerminalId = targetTerminalId;
-  }
-
-  finishPaneSwapDrag(): void {
-    if (!this.paneSwapDragSourceTerminalId || !this.paneSwapDragTargetTerminalId) {
-      this.cancelPaneSwapDrag();
-      return;
-    }
-    this.swapPanes(this.paneSwapDragSourceTerminalId, this.paneSwapDragTargetTerminalId);
-    this.cancelPaneSwapDrag();
-  }
-
-  cancelPaneSwapDrag(): void {
-    this.paneSwapDragSourceTerminalId = undefined;
-    this.paneSwapDragTargetTerminalId = undefined;
-  }
-
-  isPaneSwapDragActive(): boolean {
-    return this.paneSwapDragSourceTerminalId !== undefined;
-  }
-
-  movePaneSwapSourceToNewTab(): void {
-    if (!this.paneSwapDragSourceTerminalId) {
-      this.cancelPaneSwapDrag();
-      return;
-    }
-
-    const sourceTerminalId = this.paneSwapDragSourceTerminalId;
+  /**
+   * Takes the pane of `terminalId` out of its grid into a new tab of its own,
+   * appended to the bar and shown. The pane keeps its session. Returns the new
+   * tab, or nothing for a pane that is its tab's only one.
+   */
+  movePaneToNewTab(terminalId: TerminalId): TabId | undefined {
+    const source = this.locateInActiveWorkspace(terminalId);
+    if (!source?.node.data || source.node.isRoot) return undefined;
+    if (this.maximizedTerminalId === terminalId) this.minimizePane();
     const gridList = this.getActiveWorkspaceGridList();
-    if (this.maximizedTerminalId === sourceTerminalId) {
-      this.minimizePane();
-    }
-    const sourceGridAndNode = this.locateInActiveWorkspace(sourceTerminalId);
-    if (!sourceGridAndNode || sourceGridAndNode.node.isRoot || !sourceGridAndNode.node.data) {
-      this.cancelPaneSwapDrag();
-      return;
-    }
-
-    const sourcePaneData: Pane = { ...sourceGridAndNode.node.data, isFocused: true };
-    const promotedNode = sourceGridAndNode.grid.tree.remove(sourceGridAndNode.node.key);
-    if (promotedNode?.data) {
-      promotedNode.data = { ...promotedNode.data, isFocused: false };
-    }
-
-    const newTabId = IdCreator.newTabId();
-    const movedPaneRootNode = new BinaryNode<Pane>({ ...sourcePaneData });
-    gridList[newTabId] = { tabId: newTabId, tree: new BinaryTree<Pane>(movedPaneRootNode) };
+    const pane: Pane = { ...source.node.data, isFocused: true };
+    this.takeOut(source);
+    const tabId = IdCreator.newTabId();
+    gridList[tabId] = { tabId, tree: new BinaryTree<Pane>(new BinaryNode<Pane>(pane)) };
     this.setActiveWorkspaceGridList(gridList);
-
     this.bus.publish({
       type: "CreateTab",
-      payload: {
-        tabId: newTabId,
-        systemTitle: this.resolvePaneTitle(sourcePaneData),
-        isActive: true,
-      },
+      payload: { tabId, systemTitle: this.resolvePaneTitle(pane), isActive: true },
     });
+    return tabId;
+  }
 
-    this.cancelPaneSwapDrag();
+  /**
+   * Splits the pane of `target.terminalId` on `target.side` and puts the pane of
+   * `terminalId` there; a pane that is its tab's only one brings the tab along
+   * (`moveTab`). With `target.tabId` the pane goes beside that tab's whole grid,
+   * on the right. Every pane keeps its session; the moved one gets the keyboard.
+   */
+  movePane(
+    terminalId: TerminalId,
+    target: { terminalId: TerminalId; side: PaneSide } | { tabId: TabId },
+  ): void {
+    const source = this.locateInActiveWorkspace(terminalId);
+    if (!source?.node.data) return;
+    if (source.node.isRoot) {
+      if ("terminalId" in target) this.moveTab(source.tabId, target);
+      return;
+    }
+    const at = this.dropPlace(target);
+    if (!at || at.node === source.node) return;
+    if (this.maximizedTerminalId === terminalId) this.minimizePane();
+    this.takeOut(source);
+    this.putBeside(at, source.node);
+    this.deferFocusTo(terminalId);
+  }
+
+  /**
+   * Splits the pane of `target.terminalId` on `target.side` and puts the whole
+   * grid of `tabId` there; the tab leaves the bar, its panes keep their sessions.
+   */
+  moveTab(tabId: TabId, target: { terminalId: TerminalId; side: PaneSide }): void {
+    const gridList = this.getActiveWorkspaceGridList();
+    const grid = gridList[tabId];
+    const at = this.dropPlace(target);
+    if (!grid || !at || at.grid === grid) return;
+    if (this.maximizedTerminalId) this.minimizePane();
+    const focused = grid.tree.first((node) => node.isLeaf && !!node.data?.isFocused);
+    const terminalId = focused?.data?.terminalId ?? this.getFirstTerminalId(grid.tree.root);
+    // The grid goes first: the tab's removal then finds nothing to end.
+    delete gridList[tabId];
+    this.putBeside(at, grid.tree.root);
+    this.bus.publish({ type: "RemoveTab", payload: tabId });
+    this.deferFocusTo(terminalId);
+  }
+
+  /** The node a drop splits, with its grid: a pane, or a tab's whole grid. */
+  private dropPlace(
+    target: { terminalId: TerminalId; side: PaneSide } | { tabId: TabId },
+  ): { grid: Grid; node: BinaryNode<Pane>; side: PaneSide } | undefined {
+    if ("tabId" in target) {
+      const grid = this.getActiveWorkspaceGridList()[target.tabId];
+      return grid ? { grid, node: grid.tree.root, side: "right" } : undefined;
+    }
+    const location = this.locateInActiveWorkspace(target.terminalId);
+    return location ? { grid: location.grid, node: location.node, side: target.side } : undefined;
+  }
+
+  /** Takes a pane out of its grid; its sibling takes the split's place and nothing has the keyboard there. */
+  private takeOut(location: PaneLocation): void {
+    const promoted = location.grid.tree.remove(location.node.key);
+    if (promoted?.data) promoted.data = { ...promoted.data, isFocused: false };
+  }
+
+  /** Splits `at.node` and puts `node` on `at.side`; the moved panes come without the keyboard. */
+  private putBeside(
+    at: { grid: Grid; node: BinaryNode<Pane>; side: PaneSide },
+    node: BinaryNode<Pane>,
+  ): void {
+    for (const leaf of node.find((each) => each.isLeaf)) {
+      if (leaf.data) leaf.data = { ...leaf.data, isFocused: false };
+    }
+    const vertical = at.side === "left" || at.side === "right";
+    const first = at.side === "left" || at.side === "top";
+    at.grid.tree.insert(at.node.key, first ? "l" : "r", node, {
+      splitDirection: vertical ? "vertical" : "horizontal",
+      ratio: 0.5,
+    });
+    this.setActiveWorkspaceGridList(this.getActiveWorkspaceGridList());
   }
 
   swapPanes(sourceTerminalId: TerminalId, targetTerminalId: TerminalId): void {

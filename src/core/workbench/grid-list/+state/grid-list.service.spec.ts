@@ -387,13 +387,11 @@ describe("GridListService", () => {
       expect(root.right?.data?.terminalId).toBe(initialTerminalId);
     });
 
-    it("should swap panes when pane swap drag is finished", () => {
+    it("swaps two panes of one grid", () => {
       vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-2");
       service.split(initialTerminalId, "vertical", "r");
 
-      service.startPaneSwapDrag(initialTerminalId);
-      service.updatePaneSwapTarget("term-2");
-      service.finishPaneSwapDrag();
+      service.swapPanes(initialTerminalId, "term-2");
 
       let grids: Grid[] = [];
       service.grids$.subscribe((g) => (grids = g));
@@ -402,13 +400,13 @@ describe("GridListService", () => {
       expect(root.right?.data?.terminalId).toBe(initialTerminalId);
     });
 
-    it("should move pane swap source into a new tab", () => {
+    it("takes a pane out into a new tab of its own, keeping its session", () => {
       vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-2");
       vi.spyOn(IdCreator, "newTabId").mockReturnValue("tab-moved");
       service.split(initialTerminalId, "vertical", "r");
+      const publishSpy = vi.spyOn(bus, "publish");
 
-      service.startPaneSwapDrag("term-2");
-      service.movePaneSwapSourceToNewTab();
+      expect(service.movePaneToNewTab("term-2")).toBe("tab-moved");
 
       let grids: Grid[] = [];
       service.grids$.subscribe((g) => (grids = g));
@@ -418,8 +416,18 @@ describe("GridListService", () => {
       expect(sourceGrid.tree.root.isLeaf).toBe(true);
       expect(sourceGrid.tree.root.data?.terminalId).toBe(initialTerminalId);
       expect(movedGrid.tree.root.data?.terminalId).toBe("term-2");
+      expect(publishSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "CreateTab",
+          payload: expect.objectContaining({ tabId: "tab-moved", isActive: true }),
+        }),
+      );
+      expect(paneSessionManager.destroy).not.toHaveBeenCalled();
     });
 
+    it("leaves a tab's only pane where it is instead of making a new tab of it", () => {
+      expect(service.movePaneToNewTab(initialTerminalId)).toBeUndefined();
+    });
     it("should handle titleChanged fact", () => {
       const publishSpy = vi.spyOn(bus, "publish");
       emitSessionFact(initialTerminalId, { type: "focusChanged", focused: true });
@@ -661,6 +669,117 @@ describe("GridListService", () => {
           payload: "term-1",
         }),
       );
+    });
+  });
+
+  describe("moving panes and tabs", () => {
+    const leaf = (terminalId: string) => ({ terminalId });
+    const split = (
+      splitDirection: "vertical" | "horizontal",
+      leftChild: object,
+      rightChild: object,
+    ) => ({ splitDirection, ratio: 0.5, leftChild, rightChild });
+
+    /** `tab-1` (shown): t1 | t2. `tab-2`: t3 over t4. */
+    beforeEach(() => {
+      bus.publish({
+        type: "TabAdded",
+        payload: {
+          tabId: "tab-2",
+          isActive: false,
+          pane: split("horizontal", leaf("t3"), leaf("t4")),
+        },
+      } as TabAddedEvent);
+      bus.publish({
+        type: "TabAdded",
+        payload: {
+          tabId: "tab-1",
+          isActive: true,
+          pane: split("vertical", leaf("t1"), leaf("t2")),
+        },
+      } as TabAddedEvent);
+    });
+
+    function grid(tabId: string): Grid | undefined {
+      let grids: Grid[] = [];
+      service.grids$.subscribe((g) => (grids = g));
+      return grids.find((g) => g.tabId === tabId);
+    }
+
+    /** The grid as nested arrays: `[direction, first, second]` per split, the terminal per pane. */
+    function shape(node: Grid["tree"]["root"] | undefined): unknown {
+      if (!node) return undefined;
+      if (node.isLeaf) return node.data?.terminalId;
+      return [node.data?.splitDirection, shape(node.left), shape(node.right)];
+    }
+
+    it.each([
+      ["left", ["vertical", "t1", "t2"]],
+      ["right", ["vertical", "t2", "t1"]],
+      ["top", ["horizontal", "t1", "t2"]],
+      ["bottom", ["horizontal", "t2", "t1"]],
+    ] as const)("splits the target pane on the %s and puts the pane there", (side, expected) => {
+      service.movePane("t1", { terminalId: "t2", side });
+
+      expect(shape(grid("tab-1")?.tree.root)).toEqual(expected);
+    });
+
+    it("moves a pane into a pane of another tab's grid, keeping its session", () => {
+      service.movePane("t2", { terminalId: "t4", side: "right" });
+
+      expect(shape(grid("tab-1")?.tree.root)).toBe("t1");
+      expect(shape(grid("tab-2")?.tree.root)).toEqual([
+        "horizontal",
+        "t3",
+        ["vertical", "t4", "t2"],
+      ]);
+      expect(paneSessionManager.destroy).not.toHaveBeenCalled();
+    });
+
+    it("puts a pane beside another tab's whole grid, on the right", () => {
+      service.movePane("t2", { tabId: "tab-2" });
+
+      expect(shape(grid("tab-2")?.tree.root)).toEqual([
+        "vertical",
+        ["horizontal", "t3", "t4"],
+        "t2",
+      ]);
+    });
+
+    it("brings a whole tab into a pane's split and takes the tab out of the bar", () => {
+      const publishSpy = vi.spyOn(bus, "publish");
+
+      service.moveTab("tab-2", { terminalId: "t1", side: "left" });
+
+      expect(grid("tab-2")).toBeUndefined();
+      expect(shape(grid("tab-1")?.tree.root)).toEqual([
+        "vertical",
+        ["vertical", ["horizontal", "t3", "t4"], "t1"],
+        "t2",
+      ]);
+      expect(publishSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "RemoveTab", payload: "tab-2" }),
+      );
+      expect(paneSessionManager.destroy).not.toHaveBeenCalled();
+    });
+
+    it("brings the tab along when its only pane is moved", () => {
+      service.movePane("t2", { terminalId: "t4", side: "top" });
+      service.movePane("t1", { terminalId: "t3", side: "bottom" });
+
+      expect(grid("tab-1")).toBeUndefined();
+      expect(shape(grid("tab-2")?.tree.root)).toEqual([
+        "horizontal",
+        ["horizontal", "t3", "t1"],
+        ["horizontal", "t2", "t4"],
+      ]);
+    });
+
+    it("does not move a pane onto itself, nor a tab into its own grid", () => {
+      service.movePane("t1", { terminalId: "t1", side: "left" });
+      service.moveTab("tab-1", { terminalId: "t2", side: "left" });
+
+      expect(shape(grid("tab-1")?.tree.root)).toEqual(["vertical", "t1", "t2"]);
     });
   });
 });

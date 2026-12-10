@@ -10,8 +10,8 @@ import {
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
 import { ActionKeybindingPort } from "@cogno/core/infrastructure/keybindings/action-keybinding-port";
-import { DragPreviewService } from "@cogno/core/workbench/drag-preview/drag-preview.service";
-import { trackPointerDrag } from "@cogno/core/workbench/drag-preview/pointer-drag";
+import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview.service";
+import { trackPointerDrag } from "@cogno/core/workbench/drag-drop/pointer-drag";
 import {
   CopyEditDeleteComponent,
   IconComponent,
