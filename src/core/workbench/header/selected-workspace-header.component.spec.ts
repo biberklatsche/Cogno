@@ -60,7 +60,14 @@ describe("SelectedWorkspaceHeaderComponent", () => {
     );
   });
 
-  it("enables the dropdown only when multiple workspaces are open", () => {
+  it("enables the dropdown as soon as there is more than one workspace", () => {
+    expect((component as any).hasWorkspaceMenu()).toBe(true);
+
+    workspaceEntries.set([
+      { id: "WS-1", name: "Workspace One", isActive: true, isOpen: true },
+      { id: "WS-2", name: "Workspace Two", isActive: false, isOpen: false },
+    ]);
+
     expect((component as any).hasWorkspaceMenu()).toBe(true);
 
     workspaceEntries.set([{ id: "WS-1", name: "Workspace One", isActive: true, isOpen: true }]);
@@ -68,7 +75,7 @@ describe("SelectedWorkspaceHeaderComponent", () => {
     expect((component as any).hasWorkspaceMenu()).toBe(false);
   });
 
-  it("opens a menu with open workspaces and restores the selected one", () => {
+  it("opens a capped menu with the open workspaces first and the closed ones below", () => {
     const button = document.createElement("button");
     const preventDefault = vi.fn();
     const stopPropagation = vi.fn();
@@ -84,13 +91,37 @@ describe("SelectedWorkspaceHeaderComponent", () => {
     expect(openAtElementMock).toHaveBeenCalledTimes(1);
 
     const menuConfig = openAtElementMock.mock.calls[0][1] as {
-      items: Array<{ label: string; action: () => void }>;
+      items: Array<{ label?: string; separator?: boolean; dimmed?: boolean; action?: () => void }>;
+      maxHeight?: string;
     };
-    expect(menuConfig.items.map((item) => item.label)).toEqual(["Workspace One", "Workspace Two"]);
+    // Closed workspaces are dimmed: "(name)".
+    expect(
+      menuConfig.items.map((item) =>
+        item.separator ? "---" : item.dimmed ? `(${item.label})` : item.label,
+      ),
+    ).toEqual(["Workspace One", "Workspace Two", "---", "(Workspace Three)"]);
+    expect(menuConfig.maxHeight).toBe("20rem");
 
-    menuConfig.items[1].action();
-
+    menuConfig.items[1].action?.();
     expect(restoreWorkspaceMock).toHaveBeenCalledWith("WS-2");
+
+    menuConfig.items[3].action?.();
+    expect(restoreWorkspaceMock).toHaveBeenCalledWith("WS-3");
+
+    menuConfig.items[0].action?.();
+    expect(restoreWorkspaceMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the default workspace with a menu when other workspaces exist, even closed ones", () => {
+    workspaceEntries.set([
+      { id: "WS-DEFAULT", name: "Default Workspace", isActive: true, isOpen: true },
+      { id: "WS-1", name: "Workspace One", isActive: false, isOpen: false },
+    ]);
+
+    expect((component as unknown as SelectedWorkspaceHeaderInternals).activeWorkspace()?.name).toBe(
+      "Default Workspace",
+    );
+    expect((component as any).hasWorkspaceMenu()).toBe(true);
   });
 
   it("hides the header when only the default workspace is active", () => {
@@ -112,7 +143,6 @@ describe("SelectedWorkspaceHeaderComponent", () => {
     expect((component as unknown as SelectedWorkspaceHeaderInternals).activeWorkspace()?.name).toBe(
       "Default Workspace",
     );
-    expect((component as any).hasWorkspaceMenu()).toBe(true);
   });
 
   it("keeps the dirty marker state on the active workspace", () => {
