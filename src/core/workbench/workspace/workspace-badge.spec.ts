@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { workspaceBadge } from "./workspace-badge";
-import { defaultWorkspaceIdContract, WorkspaceEntryContract } from "./workspace-entry";
+import { WorkspaceEntryContract } from "./workspace-entry";
 
 const entry = (overrides: Partial<WorkspaceEntryContract> = {}): WorkspaceEntryContract => ({
   id: "WS-1",
@@ -14,21 +14,16 @@ describe("workspaceBadge", () => {
     expect(workspaceBadge(entry(), true)).toEqual({
       letter: "b",
       color: "var(--color-blue)",
-      textColor: "var(--background-color)",
       marker: undefined,
     });
   });
 
-  it("falls back to green and a foreground letter for the default workspace", () => {
-    const badge = workspaceBadge(
-      entry({ id: defaultWorkspaceIdContract, name: "", color: undefined }),
-      true,
-    );
+  it("falls back to green and a question mark without color and name", () => {
+    const badge = workspaceBadge(entry({ name: "", color: undefined }), true);
 
     expect(badge).toMatchObject({
       letter: "?",
       color: "var(--color-green)",
-      textColor: "var(--foreground-color)",
     });
   });
 

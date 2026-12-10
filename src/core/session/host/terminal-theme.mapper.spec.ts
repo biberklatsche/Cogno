@@ -12,14 +12,14 @@ describe("toTerminalTheme", () => {
     expect(theme.brightWhite).toBe("#ffffff");
   });
 
-  it("keeps the background's colour when the terminal is seen through, so contrast is measured against it", () => {
+  it("is seen through to a background image, keeping its colour so contrast is measured against it", () => {
     const color = { background: "f5f1e8" };
 
     expect(
-      toTerminalTheme({ color, terminal: { allow_transparency: true } } as Config).background,
+      toTerminalTheme({ color, background_image: { path: "/image.png" } } as Config).background,
     ).toBe("#f5f1e800");
-    expect(
-      toTerminalTheme({ color, terminal: { allow_transparency: false } } as Config).background,
-    ).toBe("#f5f1e8");
+    expect(toTerminalTheme({ color, background_image: { path: "" } } as Config).background).toBe(
+      "#f5f1e8",
+    );
   });
 });

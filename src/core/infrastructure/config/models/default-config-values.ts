@@ -168,7 +168,6 @@ export const defaultSettings = {
     ignore_bracketed_paste_mode: "false",
     minimum_contrast_ratio: "4",
     screen_reader_mode: "false",
-    allow_transparency: "true",
     tab_stop_width: "8",
     word_separator: '"()[]{}\'\\"\\\\,;:/&<>*+=$^!~` "',
     progress_bar: {

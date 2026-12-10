@@ -78,19 +78,19 @@ describe("StatusBeatService", () => {
     show(WORKING_AGENT);
     expect(classes()).toEqual([]);
 
-    vi.advanceTimersByTime(700);
-    expect(classes()).toEqual(["beat-tick"]);
+    vi.advanceTimersByTime(450);
+    expect(classes()).toEqual(["beat-read"]);
 
-    vi.advanceTimersByTime(700);
+    vi.advanceTimersByTime(1400);
     expect(classes()).toEqual([]);
   });
 
   it("keeps each beat for itself and goes on with one while another comes and goes", () => {
     show(WORKING_AGENT);
-    vi.advanceTimersByTime(700);
+    vi.advanceTimersByTime(450);
 
     show(WORKING_AGENT, ASKING_AGENT);
-    expect(classes()).toEqual(["beat-tick"]);
+    expect(classes()).toEqual(["beat-read"]);
     expect(vi.getTimerCount()).toBe(2);
 
     show(ASKING_AGENT);
@@ -112,7 +112,7 @@ describe("StatusBeatService", () => {
 
   it("rests while nobody sees the window and goes on when it shows again", () => {
     show(WORKING_AGENT);
-    vi.advanceTimersByTime(700);
+    vi.advanceTimersByTime(450);
 
     hidden = true;
     document.dispatchEvent(new Event("visibilitychange"));
@@ -121,8 +121,8 @@ describe("StatusBeatService", () => {
 
     hidden = false;
     document.dispatchEvent(new Event("visibilitychange"));
-    vi.advanceTimersByTime(700);
-    expect(classes()).toEqual(["beat-tick"]);
+    vi.advanceTimersByTime(450);
+    expect(classes()).toEqual(["beat-read"]);
   });
 
   it("rests while the user wants less motion", () => {
@@ -132,13 +132,13 @@ describe("StatusBeatService", () => {
 
     lessMotion.matches = false;
     lessMotion.changed?.();
-    vi.advanceTimersByTime(700);
-    expect(classes()).toEqual(["beat-tick"]);
+    vi.advanceTimersByTime(450);
+    expect(classes()).toEqual(["beat-read"]);
   });
 
   it("leaves no timer and no class behind", () => {
     show(WORKING_AGENT);
-    vi.advanceTimersByTime(700);
+    vi.advanceTimersByTime(450);
 
     destroy();
 

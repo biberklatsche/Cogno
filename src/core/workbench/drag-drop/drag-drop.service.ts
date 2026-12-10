@@ -2,7 +2,7 @@ import { Injectable, signal } from "@angular/core";
 import { DragPreviewService } from "./drag-preview.service";
 import { DropService } from "./drop.service";
 import { Dragged, DropTarget, sameDropTarget } from "./drop-target";
-import { trackPointerDrag } from "./pointer-drag";
+import { DragFollower, trackPointerDrag } from "./pointer-drag";
 
 /**
  * The one drag of the window, from the press until the release: what is
@@ -16,6 +16,7 @@ export class DragDropService {
   private readonly draggedSignal = signal<Dragged | undefined>(undefined);
   private readonly targetSignal = signal<DropTarget | undefined>(undefined);
   private stopTracking: (() => void) | undefined;
+  private follower: DragFollower | undefined;
 
   /** Set once the press turned into a drag, until the release. */
   readonly dragged = this.draggedSignal.asReadonly();
@@ -29,12 +30,20 @@ export class DragDropService {
   /**
    * Follows a press on `dragged`. Released over a target, the drop is done
    * (`DropService`); then `onRelease` hears whether the press became a drag or
-   * stayed a click. Another button released abandons the drag.
+   * stayed a click. Another button released abandons the drag. A `follower`
+   * shows the dragged item itself where it can, and is settled when it ends.
    */
-  start(pressEvent: MouseEvent, dragged: Dragged, onRelease: (wasDragged: boolean) => void): void {
+  start(
+    pressEvent: MouseEvent,
+    dragged: Dragged,
+    onRelease: (wasDragged: boolean) => void,
+    follower?: DragFollower,
+  ): void {
     this.end();
+    this.follower = follower;
     this.stopTracking = trackPointerDrag(pressEvent, this.dragPreview, {
       onDragStart: () => this.draggedSignal.set(dragged),
+      onMove: (event) => follower?.follow(event) ?? false,
       onRelease: (_event, wasDragged) => {
         const target = this.targetSignal();
         this.end();
@@ -56,6 +65,8 @@ export class DragDropService {
   end(): void {
     this.stopTracking?.();
     this.stopTracking = undefined;
+    this.follower?.settle();
+    this.follower = undefined;
     this.draggedSignal.set(undefined);
     this.targetSignal.set(undefined);
   }

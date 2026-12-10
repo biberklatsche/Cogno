@@ -330,6 +330,7 @@ describe("Renderer", () => {
         cursorWidth: 2,
         cursorBlink: true,
         cursorStyle: "bar",
+        allowTransparency: true,
         theme: { background: "#0e1925", cursor: "#ffffff" },
       });
 
@@ -339,6 +340,7 @@ describe("Renderer", () => {
       expect(terminal.options.cursorWidth).toBe(2);
       expect(terminal.options.cursorBlink).toBe(true);
       expect(terminal.options.cursorStyle).toBe("bar");
+      expect(terminal.options.allowTransparency).toBe(true);
       expect(terminal.options.theme).toEqual({ background: "#0e1925", cursor: "#ffffff" });
     });
 

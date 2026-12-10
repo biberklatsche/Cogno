@@ -1,10 +1,12 @@
 import { CommonModule } from "@angular/common";
 import {
   AnimationCallbackEvent,
+  afterNextRender,
   Component,
   computed,
   ElementRef,
   effect,
+  Injector,
   OnDestroy,
   Signal,
   signal,
@@ -43,12 +45,13 @@ import {
   TooltipDirective,
 } from "@cogno/shared/ui";
 import { combineLatest, map, Observable } from "rxjs";
+import { drawnPlaces, findShown, LiftedTab, layoutPlaceOf, slideFrom } from "./tab-slide";
 
 /** The share of a slot's width on each side that reorders; the middle stacks. */
 const REORDER_EDGE_SHARE = 0.25;
 
 /** How long a dragged pane rests on a tab before the tab is shown. */
-const SHOW_TAB_DELAY_MS = 500;
+export const SHOW_TAB_DELAY_MS = 1200;
 
 @Component({
   selector: "app-tab-list",
@@ -86,6 +89,8 @@ export class TabListComponent implements OnDestroy {
   readonly gapTitle: Signal<string>;
   /** The slot or member a dragged pane rests on, until its tab is shown. */
   readonly resting: Signal<TabId | StackId | undefined>;
+  /** The fill under a resting tab takes as long as the wait, so it is full when the tab is shown. */
+  readonly showTabDelay = `${SHOW_TAB_DELAY_MS}ms`;
   readonly isStack = isStack;
 
   /** Shows the tab a dragged pane rests on, once it rested long enough. */
@@ -93,7 +98,9 @@ export class TabListComponent implements OnDestroy {
   /** The last placement asked of the service in this drag; the same one is not asked again. */
   private lastPlacement: string | undefined;
   /** Each target's box, read once per drag and placement: a layout flush per pointer move is too dear. */
-  private readonly targetRectangles = new Map<string, DOMRect>();
+  private readonly targetRectangles = new Map<string, { left: number; width: number }>();
+  /** The dragged tab or stack, riding along with the pointer over the bar. */
+  private lifted: LiftedTab | undefined;
   @ViewChild("renameInput") inputRef!: ElementRef<HTMLInputElement>;
   @ViewChild("colorPickerItem") colorPickerItemTpl!: TemplateRef<{ $implicit: ContextMenuItem }>;
 
@@ -109,7 +116,8 @@ export class TabListComponent implements OnDestroy {
     private readonly dragDrop: DragDropService,
     readonly busyIndicatorService: BusyIndicatorService,
     private readonly machineNames: MachineNames,
-    host: ElementRef<HTMLElement>,
+    private readonly host: ElementRef<HTMLElement>,
+    private readonly injector: Injector,
   ) {
     // Listened to only while a pane is dragged: a listener of the template
     // would run change detection on every move over the bar.
@@ -327,13 +335,28 @@ export class TabListComponent implements OnDestroy {
     this.forgetPlacement();
     this.tabListService.focusActiveTerminal();
     const dragged = kind === "stack" ? { kind, stackId: id } : { kind, tabId: id };
-    this.dragDrop.start(event, dragged, (wasDragged) => {
-      if (!wasDragged) {
-        if (kind === "stack") this.tabListService.selectStack(id);
-        else this.tabListService.selectTab(id);
-      }
-      this.tabListService.focusActiveTerminal();
-    });
+    this.lifted = this.liftable(id, kind, event.clientX);
+    this.dragDrop.start(
+      event,
+      dragged,
+      (wasDragged) => {
+        if (!wasDragged) {
+          if (kind === "stack") this.tabListService.selectStack(id);
+          else this.tabListService.selectTab(id);
+        }
+        this.tabListService.focusActiveTerminal();
+      },
+      this.lifted,
+    );
+  }
+
+  /** The pressed tab or stack, to ride along with the pointer once it is dragged. */
+  private liftable(id: TabId | StackId, kind: "tab" | "stack", pressClientX: number) {
+    const bar = this.bar();
+    const selector =
+      kind === "stack" ? `.stack[data-stack-id="${id}"]` : `.tab[data-tab-id="${id}"]`;
+    const pressed = bar && findShown(bar, selector);
+    return bar && pressed ? new LiftedTab(bar, selector, pressed, pressClientX) : undefined;
   }
 
   /**
@@ -485,35 +508,61 @@ export class TabListComponent implements OnDestroy {
 
   /**
    * Asks the service once per crossing: pointer moves within the same zone are
-   * skipped. A placement moves the slots, so the boxes are read anew after it.
+   * skipped. A placement moves the slots, so the boxes are read anew after it;
+   * the slots slide from where they were to their new places.
    */
-
   private place(target: TabBarItem, side: PlacementSide, ask: () => void): void {
     const placement = `${target.kind}:${target.id}:${side}`;
     if (this.lastPlacement === placement) return;
     this.lastPlacement = placement;
     this.targetRectangles.clear();
+    const bar = this.bar();
+    if (!bar) {
+      ask();
+      return;
+    }
+    const before = drawnPlaces(bar);
     ask();
+    afterNextRender(
+      () => {
+        slideFrom(before, bar);
+        this.lifted?.relayout();
+      },
+      { injector: this.injector },
+    );
   }
 
-  private rectangleOf(target: TabBarItem, element: HTMLElement): DOMRect {
+  /** Read where it stands, not where it is drawn: slots slide while the pointer moves. */
+  private rectangleOf(target: TabBarItem, element: HTMLElement): { left: number; width: number } {
     const key = `${target.kind}:${target.id}`;
     let rectangle = this.targetRectangles.get(key);
     if (!rectangle) {
-      rectangle = element.getBoundingClientRect();
+      const bar = this.bar();
+      rectangle = bar ? layoutPlaceOf(element, bar) : element.getBoundingClientRect();
       this.targetRectangles.set(key, rectangle);
     }
     return rectangle;
   }
 
+  private bar(): HTMLElement | undefined {
+    return this.host.nativeElement.querySelector<HTMLElement>("nav.tab-list") ?? undefined;
+  }
+
   /**
    * The pointer left a slot or member; the bar's own handler takes over
-   * between them. Onto the gap a dragged pane opened, the gap stays.
+   * between them. Onto the gap a dragged pane opened, the gap stays; a gap
+   * that is closing is no target any more, the slot is left.
    */
   clearStackTarget(event: MouseEvent): void {
     const onto = event.relatedTarget;
-    if (onto instanceof Element && onto.closest(".gap")) return;
+    if (onto instanceof Element && onto.closest(".gap:not(.closing)")) return;
     this.dragDrop.aim(undefined);
+  }
+
+  /** The pointer left the bar: what it aimed at in the bar is aimed at no more. */
+  leaveBar(): void {
+    const kind = this.dragDrop.target()?.kind;
+    if (kind === "slot" || kind === "gap") this.dragDrop.aim(undefined);
   }
 
   closeTabMiddle(event: MouseEvent, tabId: TabId) {

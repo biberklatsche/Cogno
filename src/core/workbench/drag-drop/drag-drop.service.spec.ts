@@ -16,15 +16,17 @@ describe("DragDropService", () => {
   let service: DragDropService;
   let onRelease: Mock<(wasDragged: boolean) => void>;
   let drops: { drop: Mock<DropService["drop"]> };
+  let preview: Record<"startDragPreview" | "updateDragPreviewPosition" | "stopDragPreview", Mock>;
 
   beforeEach(() => {
     drops = { drop: vi.fn<DropService["drop"]>() };
+    preview = {
+      startDragPreview: vi.fn(),
+      updateDragPreviewPosition: vi.fn(),
+      stopDragPreview: vi.fn(),
+    };
     service = new DragDropService(
-      {
-        startDragPreview: vi.fn(),
-        updateDragPreviewPosition: vi.fn(),
-        stopDragPreview: vi.fn(),
-      } as unknown as DragPreviewService,
+      preview as unknown as DragPreviewService,
       drops as unknown as DropService,
     );
     onRelease = vi.fn<(wasDragged: boolean) => void>();
@@ -39,6 +41,35 @@ describe("DragDropService", () => {
     windowMouse("mousemove", 110);
 
     expect(service.dragged()).toEqual({ kind: "tab", tabId: "t1" });
+  });
+
+  it("shows no preview while the dragged item shows itself, and the preview when it does not", () => {
+    const follower = { follow: vi.fn(() => true), settle: vi.fn() };
+    service.start(press(), { kind: "tab", tabId: "t1" }, onRelease, follower);
+
+    windowMouse("mousemove", 110);
+    expect(follower.follow).toHaveBeenCalledTimes(1);
+    expect(preview.startDragPreview).not.toHaveBeenCalled();
+
+    follower.follow.mockReturnValue(false);
+    windowMouse("mousemove", 120);
+    expect(preview.startDragPreview).toHaveBeenCalledTimes(1);
+
+    follower.follow.mockReturnValue(true);
+    windowMouse("mousemove", 130);
+    expect(preview.stopDragPreview).toHaveBeenCalled();
+  });
+
+  it("settles the item that showed itself when the drag ends, released or not", () => {
+    const follower = { follow: vi.fn(() => true), settle: vi.fn() };
+    service.start(press(), { kind: "tab", tabId: "t1" }, onRelease, follower);
+    windowMouse("mousemove", 110);
+
+    windowMouse("mouseup", 110);
+
+    expect(follower.settle).toHaveBeenCalledTimes(1);
+    service.end();
+    expect(follower.settle).toHaveBeenCalledTimes(1);
   });
 
   it("takes a target only during a drag", () => {

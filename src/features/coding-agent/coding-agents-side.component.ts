@@ -312,7 +312,7 @@ function summaryLabel(state: ProgramState, count: number): string {
       display: flex;
       align-items: center;
       gap: 0.45rem;
-      font-size: 0.85rem;
+      font-size: 1rem;
       color: var(--agent-state-color);
     }
 

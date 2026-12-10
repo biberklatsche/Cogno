@@ -6,7 +6,9 @@
   min-width: 0;
 }
 
+// The offset parent of its slots: their places are read from offsets (tab-slide.ts).
 .tab-list {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -90,7 +92,9 @@
     }
   }
 
-  &.is-dragging {
+  // Dragged off the bar: its place, drawn in outline. Over the bar it rides
+  // along with the pointer instead (is-lifted).
+  &.is-dragging:not(.is-lifted) {
     border-style: dashed;
   }
 
@@ -283,7 +287,7 @@ app-machine-badge + app-machine-badge {
     }
   }
 
-  &.is-dragging {
+  &.is-dragging:not(.is-lifted) {
     border-style: dashed;
   }
 
@@ -391,6 +395,15 @@ app-machine-badge + app-machine-badge {
   }
 }
 
+// A dragged tab or stack riding along with the pointer over the bar: drawn
+// above the others, which slide away beneath it. The pointer reaches the
+// tabs under it.
+.tab.is-lifted,
+.stack.is-lifted {
+  z-index: 1;
+  pointer-events: none;
+}
+
 // The tab or stack a dragged tab joins when released over it.
 .tab.is-stack-target,
 .stack.is-stack-target {
@@ -399,7 +412,7 @@ app-machine-badge + app-machine-badge {
 }
 
 // A dragged pane resting on a tab: a line fills along its bottom edge, and the
-// tab is shown when it is full (SHOW_TAB_DELAY_MS).
+// tab is shown when it is full (--show-tab-delay, set from SHOW_TAB_DELAY_MS).
 .tab.is-resting::after {
   content: "";
   position: absolute;
@@ -410,7 +423,7 @@ app-machine-badge + app-machine-badge {
   border-radius: 1px;
   background: var(--highlight-color);
   transform-origin: left;
-  animation: resting 500ms linear forwards;
+  animation: resting var(--show-tab-delay) linear forwards;
 }
 
 @keyframes resting {

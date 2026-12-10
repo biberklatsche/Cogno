@@ -2,7 +2,7 @@ import { DestroyRef, Injectable } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
 import { semanticColorNames } from "@cogno/core/infrastructure/config/models/color-config";
-import { Config } from "@cogno/core/infrastructure/config/models/config";
+import { Config, hasBackgroundImage } from "@cogno/core/infrastructure/config/models/config";
 import {
   terminalColorConfigKey,
   terminalColorCssVariable,
@@ -66,10 +66,8 @@ export class StyleService {
     const dimming = (config.terminal?.inactive_overlay_opacity as number) / 100;
     const inactiveOpacity =
       dimming * paneDimmingShare(Color.getBrightness(`#${config.color?.background}`));
-    const hasBackgroundImage =
-      !!config.terminal?.allow_transparency && !!config.background_image?.path;
     const appBackgroundDimming = Math.min(
-      hasBackgroundImage ? MAX_IMAGE_DIMMING : 1,
+      hasBackgroundImage(config) ? MAX_IMAGE_DIMMING : 1,
       inactiveOpacity * BACKGROUND_DIMMING,
     );
 
@@ -118,7 +116,12 @@ export class StyleService {
         `#${colors[terminalColorConfigKey(name)]}`,
       );
     }
-    document.documentElement.style.setProperty("--color-grey", `#555555`);
+    // Grey sits between the theme's own colors, so the background-colored letter
+    // of a grey workspace badge reads in light and dark themes alike.
+    document.documentElement.style.setProperty(
+      "--color-grey",
+      "color-mix(in srgb, var(--foreground-color) 65%, var(--background-color))",
+    );
     document.documentElement.style.setProperty("--cursor-color", `#${config.cursor?.color}`);
     const shadow1 =
       "color-mix(in srgb, var(--theme-darken-color) calc(var(--shadow-mix-unit) * var(--mix-step-1)), var(--background-color))";
@@ -152,12 +155,11 @@ export class StyleService {
       "--app-background-dimming",
       `${appBackgroundDimming}`,
     );
-    if (hasBackgroundImage && config.background_image?.path) {
-      const resolvedBackgroundImagePath = await this.resolveBackgroundImagePath(
-        config.background_image.path,
-      );
+    const image = config.background_image;
+    if (image?.path) {
+      const resolvedBackgroundImagePath = await this.resolveBackgroundImagePath(image.path);
       const url = this.fs.convertFileSrc(resolvedBackgroundImagePath);
-      const color = `#${config.color?.background}${Color.getHexOpacity(config.background_image.opacity)}`;
+      const color = `#${config.color?.background}${Color.getHexOpacity(image.opacity)}`;
 
       // separate variables, no shorthand "fixed" tokens in the CSS variable
       document.body.style.setProperty("--background-image", `url("${url}")`);
@@ -165,7 +167,7 @@ export class StyleService {
         "--background-gradient",
         `linear-gradient(to bottom, ${color}, ${color})`,
       );
-      document.body.style.setProperty("--background-blur", `${config.background_image.blur}px`);
+      document.body.style.setProperty("--background-blur", `${image.blur}px`);
 
       // set switch -> activates the ::before
       document.body.classList.add("has-background");
