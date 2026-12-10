@@ -45,7 +45,7 @@ import {
   TooltipDirective,
 } from "@cogno/shared/ui";
 import { combineLatest, map, Observable } from "rxjs";
-import { drawnPlaces, LiftedTab, layoutRectangleOf, slideFrom } from "./tab-slide";
+import { drawnPlaces, LiftedTab, layoutPlaceOf, slideFrom } from "./tab-slide";
 
 /** The share of a slot's width on each side that reorders; the middle stacks. */
 const REORDER_EDGE_SHARE = 0.25;
@@ -96,9 +96,7 @@ export class TabListComponent implements OnDestroy {
   /** The last placement asked of the service in this drag; the same one is not asked again. */
   private lastPlacement: string | undefined;
   /** Each target's box, read once per drag and placement: a layout flush per pointer move is too dear. */
-  private readonly targetRectangles = new Map<string, DOMRect>();
-  /** Where the press that started the current drag was. */
-  private pressClientX = 0;
+  private readonly targetRectangles = new Map<string, { left: number; width: number }>();
   /** The dragged tab or stack, riding along with the pointer over the bar. */
   private lifted: LiftedTab | undefined;
   @ViewChild("renameInput") inputRef!: ElementRef<HTMLInputElement>;
@@ -134,27 +132,6 @@ export class TabListComponent implements OnDestroy {
       if (dragged?.kind === "tab") return { id: dragged.tabId, isStack: false };
       if (dragged?.kind === "stack") return { id: dragged.stackId, isStack: true };
       return undefined;
-    });
-    // A dragged tab or stack follows the pointer over the bar, and slides to
-    // its place on the release. Listened to only while one is dragged.
-    effect((onCleanup) => {
-      const dragged = this.dragged();
-      const bar = this.bar();
-      if (!dragged || !bar) return;
-      const selector = dragged.isStack
-        ? `.stack[data-stack-id="${dragged.id}"]`
-        : `.tab[data-tab-id="${dragged.id}"]`;
-      const lifted = new LiftedTab(bar, selector, this.pressClientX, (shown) =>
-        this.dragDrop.showPreview(shown),
-      );
-      this.lifted = lifted;
-      const move = (event: MouseEvent) => lifted.move(event.clientX, event.clientY);
-      window.addEventListener("mousemove", move, true);
-      onCleanup(() => {
-        window.removeEventListener("mousemove", move, true);
-        lifted.settle();
-        this.lifted = undefined;
-      });
     });
     this.stackTarget = computed(() => {
       const target = this.dragDrop.target();
@@ -354,16 +331,30 @@ export class TabListComponent implements OnDestroy {
     // Keep terminal focus while pressing and dragging a tab.
     event.preventDefault();
     this.forgetPlacement();
-    this.pressClientX = event.clientX;
     this.tabListService.focusActiveTerminal();
     const dragged = kind === "stack" ? { kind, stackId: id } : { kind, tabId: id };
-    this.dragDrop.start(event, dragged, (wasDragged) => {
-      if (!wasDragged) {
-        if (kind === "stack") this.tabListService.selectStack(id);
-        else this.tabListService.selectTab(id);
-      }
-      this.tabListService.focusActiveTerminal();
-    });
+    this.lifted = this.liftable(id, kind, event.clientX);
+    this.dragDrop.start(
+      event,
+      dragged,
+      (wasDragged) => {
+        if (!wasDragged) {
+          if (kind === "stack") this.tabListService.selectStack(id);
+          else this.tabListService.selectTab(id);
+        }
+        this.tabListService.focusActiveTerminal();
+      },
+      this.lifted,
+    );
+  }
+
+  /** The pressed tab or stack, to ride along with the pointer once it is dragged. */
+  private liftable(id: TabId | StackId, kind: "tab" | "stack", pressClientX: number) {
+    const bar = this.bar();
+    const selector =
+      kind === "stack" ? `.stack[data-stack-id="${id}"]` : `.tab[data-tab-id="${id}"]`;
+    const pressed = bar?.querySelector<HTMLElement>(selector);
+    return bar && pressed ? new LiftedTab(bar, selector, pressed, pressClientX) : undefined;
   }
 
   /**
@@ -524,9 +515,12 @@ export class TabListComponent implements OnDestroy {
     this.lastPlacement = placement;
     this.targetRectangles.clear();
     const bar = this.bar();
-    const before = bar ? drawnPlaces(bar) : undefined;
+    if (!bar) {
+      ask();
+      return;
+    }
+    const before = drawnPlaces(bar);
     ask();
-    if (!bar || !before) return;
     afterNextRender(
       () => {
         slideFrom(before, bar);
@@ -537,11 +531,12 @@ export class TabListComponent implements OnDestroy {
   }
 
   /** Read where it stands, not where it is drawn: slots slide while the pointer moves. */
-  private rectangleOf(target: TabBarItem, element: HTMLElement): DOMRect {
+  private rectangleOf(target: TabBarItem, element: HTMLElement): { left: number; width: number } {
     const key = `${target.kind}:${target.id}`;
     let rectangle = this.targetRectangles.get(key);
     if (!rectangle) {
-      rectangle = layoutRectangleOf(element);
+      const bar = this.bar();
+      rectangle = bar ? layoutPlaceOf(element, bar) : element.getBoundingClientRect();
       this.targetRectangles.set(key, rectangle);
     }
     return rectangle;

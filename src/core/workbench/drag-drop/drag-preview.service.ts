@@ -32,11 +32,6 @@ export class DragPreviewService {
     this.previewElement.style.transform = `translate3d(${centeredLeftInPixels}px, ${centeredTopInPixels}px, 0)`;
   }
 
-  /** Hidden while the dragged item itself shows where it goes. */
-  showDragPreview(shown: boolean): void {
-    if (this.previewElement) this.previewElement.style.visibility = shown ? "" : "hidden";
-  }
-
   stopDragPreview(): void {
     if (!this.previewElement) {
       return;

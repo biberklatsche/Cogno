@@ -1,22 +1,16 @@
+import { DragFollower } from "@cogno/core/workbench/drag-drop/pointer-drag";
+
 /** How long a tab takes to slide to its new place while a tab is dragged. */
 export const TAB_SLIDE_MS = 80;
 
 /** The tabs and stacks of the bar, and the members inside an expanded stack. */
 const ITEMS = ".stack, .tab";
 
-let reducedMotionQuery: MediaQueryList | undefined;
+/** The slide each item plays now; a new one replaces it. */
+const slides = new WeakMap<Element, Animation>();
 
-function prefersReducedMotion(): boolean {
-  reducedMotionQuery ??= window.matchMedia("(prefers-reduced-motion: reduce)");
-  return reducedMotionQuery.matches;
-}
-
-/** How far `element` is drawn off its place, by a slide or by following the pointer. */
-function shiftOf(element: Element): number {
-  const transform = getComputedStyle(element).transform;
-  const matrix = /^matrix\(([^)]*)\)$/.exec(transform);
-  return matrix ? Number(matrix[1].split(",")[4]) || 0 : 0;
-}
+type Place = { left: number; width: number };
+type RowOfTabs = { left: number; right: number };
 
 /** The stack a member lies in; the stack itself and a slot of its own lie in none. */
 function stackAround(element: Element): Element | undefined {
@@ -24,20 +18,24 @@ function stackAround(element: Element): Element | undefined {
 }
 
 /**
- * Where `element` stands in the layout, not where it is drawn: a sliding or
- * lifted tab, and a member of a sliding stack, are drawn off their place.
+ * Where `element` stands in the layout of `bar`, in window coordinates, not
+ * where it is drawn: offsets leave out the transforms of sliding and lifted
+ * items. The bar is the offset parent of its slots, a stack that of its members.
  */
-export function layoutRectangleOf(element: Element): DOMRect {
-  const drawn = element.getBoundingClientRect();
-  const stack = stackAround(element);
-  const shift = shiftOf(element) + (stack ? shiftOf(stack) : 0);
-  return new DOMRect(drawn.left - shift, drawn.top, drawn.width, drawn.height);
+export function layoutPlaceOf(element: HTMLElement, bar: HTMLElement): Place {
+  let left = 0;
+  for (let node: HTMLElement | null = element; node && node !== bar; ) {
+    left += node.offsetLeft;
+    node = node.offsetParent as HTMLElement | null;
+  }
+  const origin = bar.getBoundingClientRect().left + bar.clientLeft - bar.scrollLeft;
+  return { left: origin + left, width: element.offsetWidth };
 }
 
 /** Where each item of `bar` is drawn now; read before the order changes. */
-export function drawnPlaces(bar: Element): Map<Element, number> {
-  const places = new Map<Element, number>();
-  for (const item of bar.querySelectorAll(ITEMS)) {
+export function drawnPlaces(bar: HTMLElement): Map<HTMLElement, number> {
+  const places = new Map<HTMLElement, number>();
+  for (const item of bar.querySelectorAll<HTMLElement>(ITEMS)) {
     places.set(item, item.getBoundingClientRect().left);
   }
   return places;
@@ -48,12 +46,12 @@ export function drawnPlaces(bar: Element): Map<Element, number> {
  * slides there from where it was drawn. A member slides only by what its stack
  * does not. The lifted item follows the pointer and slides not.
  */
-export function slideFrom(before: Map<Element, number>, bar: Element): void {
-  if (prefersReducedMotion()) return;
+export function slideFrom(before: Map<HTMLElement, number>, bar: HTMLElement): void {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const offsets = new Map<Element, number>();
-  for (const item of bar.querySelectorAll(ITEMS)) {
+  for (const item of bar.querySelectorAll<HTMLElement>(ITEMS)) {
     const was = before.get(item);
-    if (was !== undefined) offsets.set(item, was - layoutRectangleOf(item).left);
+    if (was !== undefined) offsets.set(item, was - layoutPlaceOf(item, bar).left);
   }
   for (const [item, offset] of offsets) {
     const stack = stackAround(item);
@@ -65,14 +63,14 @@ export function slideFrom(before: Map<Element, number>, bar: Element): void {
 
 /** Plays `item` from `offset` pixels off its place back onto it. */
 function slide(item: Element, offset: number): void {
-  for (const running of item.getAnimations()) {
-    if (running.id === "tab-slide") running.cancel();
-  }
-  const animation = item.animate(
-    [{ transform: `translateX(${offset}px)` }, { transform: "translateX(0)" }],
-    { duration: TAB_SLIDE_MS, easing: "ease-out" },
+  slides.get(item)?.cancel();
+  slides.set(
+    item,
+    item.animate([{ transform: `translateX(${offset}px)` }, { transform: "translateX(0)" }], {
+      duration: TAB_SLIDE_MS,
+      easing: "ease-out",
+    }),
   );
-  animation.id = "tab-slide";
 }
 
 /**
@@ -80,34 +78,43 @@ function slide(item: Element, offset: number): void {
  * the row of tabs, while the others make room. Off the bar it slides back to
  * its place and the drag preview takes over.
  */
-export class LiftedTab {
+export class LiftedTab implements DragFollower {
   private element: HTMLElement | undefined;
-  /** Where the pointer holds the item, from its left edge; kept when the item moves into or out of a stack. */
-  private grip: number | undefined;
+  /** How far it is drawn off its place. */
+  private shift = 0;
   private lastClientX = 0;
   /** The item's place and the row's ends, read once per order: a pointer move only draws. */
-  private measured: { place: DOMRect; row: { left: number; right: number } } | undefined;
+  private measured: { place: Place; row: RowOfTabs } | undefined;
+  /** Where the pointer holds the item, from its left edge; kept when it moves into or out of a stack. */
+  private readonly grip: number;
+  /** The bar's top and bottom: the bar does not move while a tab is dragged. */
+  private readonly top: number;
+  private readonly bottom: number;
 
   constructor(
     private readonly bar: HTMLElement,
     private readonly selector: string,
-    private readonly pressClientX: number,
-    private readonly showPreview: (shown: boolean) => void,
-  ) {}
+    pressed: HTMLElement,
+    pressClientX: number,
+  ) {
+    this.grip = pressClientX - layoutPlaceOf(pressed, bar).left;
+    const { top, bottom } = bar.getBoundingClientRect();
+    this.top = top;
+    this.bottom = bottom;
+  }
 
-  move(clientX: number, clientY: number): void {
-    this.lastClientX = clientX;
-    const bar = this.bar.getBoundingClientRect();
-    const overBar = clientY >= bar.top && clientY <= bar.bottom;
-    this.showPreview(!overBar);
-    if (overBar) this.follow();
+  follow(event: MouseEvent): boolean {
+    this.lastClientX = event.clientX;
+    const overBar = event.clientY >= this.top && event.clientY <= this.bottom;
+    if (overBar) this.ride();
     else this.settle();
+    return overBar;
   }
 
   /** The order changed: the item stands somewhere else now, under the same pointer. */
   relayout(): void {
     this.measured = undefined;
-    if (this.element) this.follow();
+    if (this.element) this.ride();
   }
 
   /** Slides the item back onto its place. */
@@ -116,36 +123,40 @@ export class LiftedTab {
     this.element = undefined;
     this.measured = undefined;
     if (!element) return;
-    const shift = shiftOf(element);
     element.style.transform = "";
     element.classList.remove("is-lifted");
-    if (shift && element.isConnected) slide(element, shift);
+    if (this.shift && element.isConnected) slide(element, this.shift);
+    this.shift = 0;
   }
 
-  private follow(): void {
-    const element = this.bar.querySelector<HTMLElement>(this.selector) ?? undefined;
-    if (element !== this.element) this.settle();
-    if (!element) return;
-    this.element = element;
-    this.measured ??= { place: layoutRectangleOf(element), row: this.rowOfTabs() };
+  private ride(): void {
+    let element = this.element;
+    // A member that leaves its stack, or joins one, is drawn anew.
+    if (!element?.isConnected) {
+      this.settle();
+      element = this.bar.querySelector<HTMLElement>(this.selector) ?? undefined;
+      if (!element) return;
+      this.element = element;
+      element.classList.add("is-lifted");
+    }
+    this.measured ??= { place: layoutPlaceOf(element, this.bar), row: this.rowOfTabs() };
     const { place, row } = this.measured;
-    this.grip ??= this.pressClientX - place.left;
     const left = Math.min(
       Math.max(this.lastClientX - this.grip, row.left),
       row.right - place.width,
     );
-    element.classList.add("is-lifted");
-    element.style.transform = `translateX(${left - place.left}px)`;
+    this.shift = left - place.left;
+    element.style.transform = `translateX(${this.shift}px)`;
   }
 
   /** From the left edge of the first tab to the right edge of the last. */
-  private rowOfTabs(): { left: number; right: number } {
+  private rowOfTabs(): RowOfTabs {
     let left = Infinity;
     let right = -Infinity;
-    for (const item of this.bar.querySelectorAll(":scope > .stack, :scope > .tab")) {
-      const place = layoutRectangleOf(item);
+    for (const item of this.bar.querySelectorAll<HTMLElement>(":scope > .stack, :scope > .tab")) {
+      const place = layoutPlaceOf(item, this.bar);
       left = Math.min(left, place.left);
-      right = Math.max(right, place.right);
+      right = Math.max(right, place.left + place.width);
     }
     return { left, right };
   }
