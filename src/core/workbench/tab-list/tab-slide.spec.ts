@@ -169,5 +169,39 @@ describe("tab slide", () => {
 
       expect(tabs[1].style.transform).toBe("translateX(-12px)");
     });
+
+    it("rides on the tab that stays when its old one fades out", () => {
+      const { nav, tabs, lifted } = liftSecond();
+      lifted.follow(moveTo(186, 20));
+      tabs[1].classList.add("animate-tab-leave");
+      const anew = item("tab", "t2", 106);
+      nav.append(anew);
+      stand(anew, nav, 106);
+
+      lifted.relayout();
+
+      expect(anew.classList.contains("is-lifted")).toBe(true);
+      expect(anew.style.transform).toBe("translateX(50px)");
+      expect(tabs[1].classList.contains("is-lifted")).toBe(false);
+    });
+
+    it("leaves it to the preview when the tab is gone", () => {
+      const { tabs, lifted } = liftSecond();
+      tabs[1].remove();
+
+      expect(lifted.follow(moveTo(186, 20))).toBe(false);
+    });
+
+    it("follows the pointer at once when it comes back while still sliding home", () => {
+      const { tabs, lifted } = liftSecond();
+      lifted.follow(moveTo(186, 20));
+      lifted.follow(moveTo(186, 200));
+      const slidingHome = vi.mocked(tabs[1].animate).mock.results[0].value as Animation;
+
+      lifted.follow(moveTo(196, 20));
+
+      expect(slidingHome.cancel).toHaveBeenCalled();
+      expect(tabs[1].style.transform).toBe("translateX(60px)");
+    });
   });
 });

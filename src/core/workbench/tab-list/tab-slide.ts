@@ -6,6 +6,9 @@ export const TAB_SLIDE_MS = 80;
 /** The tabs and stacks of the bar, and the members inside an expanded stack. */
 const ITEMS = ".stack, .tab";
 
+/** A tab on its way out (`animateTabLeave`): it still stands in the bar while it fades. */
+const LEAVING = "animate-tab-leave";
+
 /** The slide each item plays now; a new one replaces it. */
 const slides = new WeakMap<Element, Animation>();
 
@@ -30,6 +33,11 @@ export function layoutPlaceOf(element: HTMLElement, bar: HTMLElement): Place {
   }
   const origin = bar.getBoundingClientRect().left + bar.clientLeft - bar.scrollLeft;
   return { left: origin + left, width: element.offsetWidth };
+}
+
+/** The item `selector` names in `bar`, leaving out one that fades out. */
+export function findShown(bar: HTMLElement, selector: string): HTMLElement | undefined {
+  return bar.querySelector<HTMLElement>(`${selector}:not(.${LEAVING})`) ?? undefined;
 }
 
 /** Where each item of `bar` is drawn now; read before the order changes. */
@@ -103,12 +111,13 @@ export class LiftedTab implements DragFollower {
     this.bottom = bottom;
   }
 
+  /** True while the item shows itself over the bar; off the bar, or not found, the preview shows. */
   follow(event: MouseEvent): boolean {
     this.lastClientX = event.clientX;
     const overBar = event.clientY >= this.top && event.clientY <= this.bottom;
     if (overBar) this.ride();
     else this.settle();
-    return overBar;
+    return overBar && this.element !== undefined;
   }
 
   /** The order changed: the item stands somewhere else now, under the same pointer. */
@@ -131,10 +140,10 @@ export class LiftedTab implements DragFollower {
 
   private ride(): void {
     let element = this.element;
-    // A member that leaves its stack, or joins one, is drawn anew.
-    if (!element?.isConnected) {
+    // A member that leaves its stack, or joins one, is drawn anew; the old one fades out.
+    if (!element?.isConnected || element.classList.contains(LEAVING)) {
       this.settle();
-      element = this.bar.querySelector<HTMLElement>(this.selector) ?? undefined;
+      element = findShown(this.bar, this.selector);
       if (!element) return;
       this.element = element;
       element.classList.add("is-lifted");
@@ -146,6 +155,8 @@ export class LiftedTab implements DragFollower {
       row.right - place.width,
     );
     this.shift = left - place.left;
+    // A slide still running would hold it where it slides to.
+    slides.get(element)?.cancel();
     element.style.transform = `translateX(${this.shift}px)`;
   }
 

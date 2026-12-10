@@ -45,7 +45,7 @@ import {
   TooltipDirective,
 } from "@cogno/shared/ui";
 import { combineLatest, map, Observable } from "rxjs";
-import { drawnPlaces, LiftedTab, layoutPlaceOf, slideFrom } from "./tab-slide";
+import { drawnPlaces, findShown, LiftedTab, layoutPlaceOf, slideFrom } from "./tab-slide";
 
 /** The share of a slot's width on each side that reorders; the middle stacks. */
 const REORDER_EDGE_SHARE = 0.25;
@@ -353,7 +353,7 @@ export class TabListComponent implements OnDestroy {
     const bar = this.bar();
     const selector =
       kind === "stack" ? `.stack[data-stack-id="${id}"]` : `.tab[data-tab-id="${id}"]`;
-    const pressed = bar?.querySelector<HTMLElement>(selector);
+    const pressed = bar && findShown(bar, selector);
     return bar && pressed ? new LiftedTab(bar, selector, pressed, pressClientX) : undefined;
   }
 

@@ -204,6 +204,7 @@ export class Renderer implements IRenderer, IDisposable, WebglPoolMember {
     target.cursorBlink = options.cursorBlink;
     target.cursorStyle = options.cursorStyle;
     target.cursorInactiveStyle = options.cursorInactiveStyle;
+    target.allowTransparency = options.allowTransparency;
     if (options.theme) {
       target.theme = options.theme;
     }
