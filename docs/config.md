@@ -345,7 +345,7 @@ Optional terminal background image.
 
 ### `background_image.path`
 
-Path to a background image. Leave it empty for none.
+Path to a background image. Leave it empty for none. It shows only with `terminal.allow_transparency` on.
 
 **Type:** string · **Default:** *(empty)*
 
@@ -765,7 +765,7 @@ Let screen readers read the terminal output.
 
 ### `terminal.allow_transparency`
 
-Allow transparent background colors. This costs some rendering performance.
+Allow transparent background colors. A background image needs it. This costs some rendering performance.
 
 **Type:** boolean · **Default:** `false`
 
