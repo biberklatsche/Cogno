@@ -129,8 +129,12 @@ button, a {
     border-radius: var(--frame-border-radius);
     background: var(--background-color);
 
+    /* The border can be seen through, and what shows is what lies behind the
+       panes, as behind a tab: not the pane's own surface, which is brighter
+       than the dimmed pane and would frame it in light. */
     &.without-keyboard {
         border-color: var(--unselected-border-color);
+        background-clip: padding-box;
     }
 }
 
