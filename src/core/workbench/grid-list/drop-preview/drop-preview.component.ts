@@ -10,7 +10,7 @@ import {
 import { toSignal } from "@angular/core/rxjs-interop";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
 import type { Dragged, PaneDropTarget } from "@cogno/core/workbench/drag-drop/drop-target";
-import { terminalIdsOf } from "@cogno/core/workbench/grid-layout";
+import { type PaneConfig, terminalIdsOf } from "@cogno/core/workbench/grid-layout";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { afterDrop, Box, boxesOf, edgeOf, leafOf } from "./drop-layout";
 
@@ -130,6 +130,7 @@ export class DropPreviewComponent implements OnDestroy {
   readonly on = signal(false);
 
   private readonly activeTabId;
+  private readonly maximizedTerminalId;
   /** The grid's box and the gap between its panes, read once per drag. */
   private measured: { box: Box; gap: number } | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -141,6 +142,7 @@ export class DropPreviewComponent implements OnDestroy {
     private readonly host: ElementRef<HTMLElement>,
   ) {
     this.activeTabId = toSignal(gridListService.activeTabId$);
+    this.maximizedTerminalId = toSignal(gridListService.maximizedTerminalId$);
     effect(() => {
       const dragged = this.dragDrop.dragged();
       const target = this.dragDrop.target();
@@ -171,7 +173,7 @@ export class DropPreviewComponent implements OnDestroy {
         : grids.find((grid) => dragged.kind === "tab" && grid.tabId === dragged.tabId)?.pane;
     if (!shown || !incoming) return undefined;
     const { box, gap } = this.measure();
-    const now = boxesOf(shown, box, gap);
+    const now = this.boxesNow(shown, box, gap);
     const target = now.get(drop.terminalId);
     if (!target) return undefined;
     const next = boxesOf(afterDrop(shown, incoming, drop), box, gap);
@@ -179,10 +181,19 @@ export class DropPreviewComponent implements OnDestroy {
     return [...next].map(([key, to]) => ({
       key,
       label: this.gridListService.findTitleByTerminalId(key) ?? "",
-      home: now.get(key) ?? edgeOf(target, drop.side),
+      // What comes in grows from the edge it lands on; a pane a maximized one hid, in its place.
+      home: now.get(key) ?? (coming.has(key) ? edgeOf(target, drop.side) : { ...to, w: 0 }),
       to,
       land: coming.has(key),
     }));
+  }
+
+  /** Where the panes stand now: a maximized one fills the grid alone, the drop restores the others. */
+  private boxesNow(shown: PaneConfig, box: Box, gap: number): Map<string, Box> {
+    const maximized = this.maximizedTerminalId();
+    return maximized && leafOf(shown, maximized)
+      ? new Map([[maximized, box]])
+      : boxesOf(shown, box, gap);
   }
 
   private measure(): { box: Box; gap: number } {

@@ -5,7 +5,6 @@ import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
 import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview.service";
-import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { flatTabs } from "@cogno/core/workbench/tab-list/+model/tab";
 import { TabListService } from "@cogno/core/workbench/tab-list/+state/tab-list.service";
 import { ContextMenuOverlayService } from "@cogno/shared/ui";
@@ -40,8 +39,7 @@ describe("TabListComponent", () => {
         new TabListComponent(
           TestBed.inject(TabListService),
           TestBed.inject(ContextMenuOverlayService),
-          new DragDropService(TestBed.inject(DragPreviewService)),
-          {} as GridListService,
+          new DragDropService(TestBed.inject(DragPreviewService), {} as never),
           TestBed.inject(BusyIndicatorService),
           { forTab$: vi.fn() } as never,
           new ElementRef(document.createElement("app-tab-list")),

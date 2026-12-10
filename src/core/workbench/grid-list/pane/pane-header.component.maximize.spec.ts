@@ -6,7 +6,6 @@ import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
 import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview.service";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
-import { TabListService } from "@cogno/core/workbench/tab-list/+state/tab-list.service";
 import { BehaviorSubject, Observable, of } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PaneHeaderComponent } from "./pane-header.component";
@@ -41,8 +40,7 @@ describe("PaneHeaderComponent maximize button", () => {
     component = TestBed.runInInjectionContext(() => {
       const created = new PaneHeaderComponent(
         gridListService as unknown as GridListService,
-        {} as TabListService,
-        new DragDropService({} as DragPreviewService),
+        new DragDropService({} as DragPreviewService, {} as never),
         { forTerminal$: () => of([]) } as unknown as BusyIndicatorService,
         { forTerminal$: () => of("") } as never,
       );

@@ -35,8 +35,10 @@ describe("paneLanding", () => {
   const tabOf = (terminalId: string) => ({ a1: "A", a2: "A", b1: "B" })[terminalId];
 
   it("lets a pane land on another pane, swapping only within its grid", () => {
-    expect(paneLanding({ kind: "pane", terminalId: "a1" }, "a2", tabOf)).toEqual({ canSwap: true });
-    expect(paneLanding({ kind: "pane", terminalId: "a1" }, "b1", tabOf)).toEqual({
+    expect(paneLanding({ kind: "pane", terminalId: "a1", title: "" }, "a2", tabOf)).toEqual({
+      canSwap: true,
+    });
+    expect(paneLanding({ kind: "pane", terminalId: "a1", title: "" }, "b1", tabOf)).toEqual({
       canSwap: false,
     });
   });
@@ -46,7 +48,7 @@ describe("paneLanding", () => {
   });
 
   it("lands nothing on itself, a tab on its own grid, or a stack anywhere", () => {
-    expect(paneLanding({ kind: "pane", terminalId: "a1" }, "a1", tabOf)).toBeUndefined();
+    expect(paneLanding({ kind: "pane", terminalId: "a1", title: "" }, "a1", tabOf)).toBeUndefined();
     expect(paneLanding({ kind: "tab", tabId: "A" }, "a1", tabOf)).toBeUndefined();
     expect(paneLanding({ kind: "stack", stackId: "S" }, "a1", tabOf)).toBeUndefined();
   });

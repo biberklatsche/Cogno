@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { DragDropService } from "./drag-drop.service";
 import { DragPreviewService } from "./drag-preview.service";
-import type { DropTarget } from "./drop-target";
+import type { DropService } from "./drop.service";
 
 function press(): MouseEvent {
   const currentTarget = document.createElement("div");
@@ -14,18 +14,20 @@ function windowMouse(type: "mousemove" | "mouseup", clientX: number, button = 0)
 
 describe("DragDropService", () => {
   let service: DragDropService;
-  let onRelease: Mock<
-    (target: DropTarget | undefined, wasDragged: boolean, ...rest: unknown[]) => void
-  >;
+  let onRelease: Mock<(wasDragged: boolean) => void>;
+  let drops: { drop: Mock<DropService["drop"]> };
 
   beforeEach(() => {
-    service = new DragDropService({
-      startDragPreview: vi.fn(),
-      updateDragPreviewPosition: vi.fn(),
-      stopDragPreview: vi.fn(),
-    } as unknown as DragPreviewService);
-    onRelease =
-      vi.fn<(target: DropTarget | undefined, wasDragged: boolean, ...rest: unknown[]) => void>();
+    drops = { drop: vi.fn<DropService["drop"]>() };
+    service = new DragDropService(
+      {
+        startDragPreview: vi.fn(),
+        updateDragPreviewPosition: vi.fn(),
+        stopDragPreview: vi.fn(),
+      } as unknown as DragPreviewService,
+      drops as unknown as DropService,
+    );
+    onRelease = vi.fn<(wasDragged: boolean) => void>();
   });
 
   afterEach(() => service.end());
@@ -50,29 +52,33 @@ describe("DragDropService", () => {
     expect(service.target()).toEqual({ kind: "gap" });
   });
 
-  it("hands the target to the release and forgets the drag before", () => {
-    service.start(press(), { kind: "tab", tabId: "t1" }, (target, wasDragged) => {
-      onRelease(target, wasDragged, service.dragged(), service.target());
+  it("drops what was dragged on the target, the drag forgotten before, then tells the release", () => {
+    drops.drop.mockImplementation(() => {
+      expect(service.dragged()).toBeUndefined();
+      expect(onRelease).not.toHaveBeenCalled();
     });
+    service.start(press(), { kind: "tab", tabId: "t1" }, onRelease);
     windowMouse("mousemove", 110);
     service.aim({ kind: "slot", id: "t2" });
 
     windowMouse("mouseup", 110);
 
-    expect(onRelease).toHaveBeenCalledExactlyOnceWith(
+    expect(drops.drop).toHaveBeenCalledExactlyOnceWith(
+      { kind: "tab", tabId: "t1" },
       { kind: "slot", id: "t2" },
-      true,
-      undefined,
-      undefined,
     );
+    expect(onRelease).toHaveBeenCalledExactlyOnceWith(true);
   });
 
-  it("tells a click from a drop", () => {
+  it("drops nothing released over no target, and tells a click from a drag", () => {
     service.start(press(), { kind: "tab", tabId: "t1" }, onRelease);
-
+    windowMouse("mousemove", 110);
+    windowMouse("mouseup", 110);
+    service.start(press(), { kind: "tab", tabId: "t1" }, onRelease);
     windowMouse("mouseup", 100);
 
-    expect(onRelease).toHaveBeenCalledExactlyOnceWith(undefined, false);
+    expect(drops.drop).not.toHaveBeenCalled();
+    expect(onRelease.mock.calls).toEqual([[true], [false]]);
   });
 
   it("drops nothing when another button is released", () => {
@@ -82,13 +88,14 @@ describe("DragDropService", () => {
     windowMouse("mouseup", 110, 2);
 
     expect(onRelease).not.toHaveBeenCalled();
+    expect(drops.drop).not.toHaveBeenCalled();
     expect(service.dragged()).toBeUndefined();
   });
 
   it("ends the drag before it starts the next", () => {
     service.start(press(), { kind: "tab", tabId: "t1" }, onRelease);
     windowMouse("mousemove", 110);
-    service.start(press(), { kind: "pane", terminalId: "p1" }, onRelease);
+    service.start(press(), { kind: "pane", terminalId: "p1", title: "" }, onRelease);
 
     expect(service.dragged()).toBeUndefined();
     windowMouse("mouseup", 100);

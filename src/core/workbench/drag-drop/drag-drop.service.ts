@@ -1,5 +1,6 @@
 import { Injectable, signal } from "@angular/core";
 import { DragPreviewService } from "./drag-preview.service";
+import { DropService } from "./drop.service";
 import { Dragged, DropTarget, sameDropTarget } from "./drop-target";
 import { trackPointerDrag } from "./pointer-drag";
 
@@ -20,25 +21,25 @@ export class DragDropService {
   readonly dragged = this.draggedSignal.asReadonly();
   readonly target = this.targetSignal.asReadonly();
 
-  constructor(private readonly dragPreview: DragPreviewService) {}
+  constructor(
+    private readonly dragPreview: DragPreviewService,
+    private readonly drops: DropService,
+  ) {}
 
   /**
-   * Follows a press on `dragged`. Released, `onRelease` gets the target, or
-   * none when the pointer is over no target; `wasDragged` tells a drop from a
-   * click. Another button released abandons the drag.
+   * Follows a press on `dragged`. Released over a target, the drop is done
+   * (`DropService`); then `onRelease` hears whether the press became a drag or
+   * stayed a click. Another button released abandons the drag.
    */
-  start(
-    pressEvent: MouseEvent,
-    dragged: Dragged,
-    onRelease: (target: DropTarget | undefined, wasDragged: boolean) => void,
-  ): void {
+  start(pressEvent: MouseEvent, dragged: Dragged, onRelease: (wasDragged: boolean) => void): void {
     this.end();
     this.stopTracking = trackPointerDrag(pressEvent, this.dragPreview, {
       onDragStart: () => this.draggedSignal.set(dragged),
       onRelease: (_event, wasDragged) => {
         const target = this.targetSignal();
         this.end();
-        onRelease(target, wasDragged);
+        if (wasDragged && target) this.drops.drop(dragged, target);
+        onRelease(wasDragged);
       },
       onCancel: () => this.end(),
     });

@@ -54,11 +54,14 @@ describe("PaneComponent as a drop target", () => {
   }
 
   beforeEach(() => {
-    dragDrop = new DragDropService({
-      startDragPreview: vi.fn(),
-      updateDragPreviewPosition: vi.fn(),
-      stopDragPreview: vi.fn(),
-    } as unknown as DragPreviewService);
+    dragDrop = new DragDropService(
+      {
+        startDragPreview: vi.fn(),
+        updateDragPreviewPosition: vi.fn(),
+        stopDragPreview: vi.fn(),
+      } as unknown as DragPreviewService,
+      {} as never,
+    );
     TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
     component = TestBed.runInInjectionContext(() => {
       const created = new PaneComponent(
@@ -78,7 +81,7 @@ describe("PaneComponent as a drop target", () => {
   afterEach(() => dragDrop.end());
 
   it("splits on the edge of a pane of its own grid and swaps over the middle", () => {
-    startDrag({ kind: "pane", terminalId: "p1" });
+    startDrag({ kind: "pane", terminalId: "p1", title: "" });
 
     component.aimAt(moveTo(10, 50));
     expect(dragDrop.target()).toEqual({ kind: "pane", terminalId: "p2", side: "left" });
@@ -88,7 +91,7 @@ describe("PaneComponent as a drop target", () => {
   });
 
   it("only splits for a pane from another grid and for a tab", () => {
-    startDrag({ kind: "pane", terminalId: "p3" });
+    startDrag({ kind: "pane", terminalId: "p3", title: "" });
     component.aimAt(moveTo(100, 40));
     expect(dragDrop.target()).toEqual({ kind: "pane", terminalId: "p2", side: "top" });
 
@@ -98,7 +101,7 @@ describe("PaneComponent as a drop target", () => {
   });
 
   it("takes nothing of itself or of its own tab", () => {
-    startDrag({ kind: "pane", terminalId: "p2" });
+    startDrag({ kind: "pane", terminalId: "p2", title: "" });
     component.aimAt(moveTo(10, 50));
     expect(dragDrop.target()).toBeUndefined();
 
@@ -114,7 +117,7 @@ describe("PaneComponent as a drop target", () => {
   });
 
   it("gives up its target when the pointer leaves", () => {
-    startDrag({ kind: "pane", terminalId: "p1" });
+    startDrag({ kind: "pane", terminalId: "p1", title: "" });
     component.aimAt(moveTo(10, 50));
 
     component.leave();

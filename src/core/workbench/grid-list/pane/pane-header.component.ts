@@ -4,9 +4,7 @@ import { ActionKeybindingPipe } from "@cogno/core/infrastructure/keybindings/pip
 import { BusyIndicatorComponent } from "@cogno/core/workbench/busy-indicator/busy-indicator.component";
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
-import { DropTarget } from "@cogno/core/workbench/drag-drop/drop-target";
 import { MachineNames } from "@cogno/core/workbench/hosts/machine-names.service";
-import { TabListService } from "@cogno/core/workbench/tab-list/+state/tab-list.service";
 import { IconComponent, MachineBadgeComponent, TooltipDirective } from "@cogno/shared/ui";
 import { switchMap } from "rxjs";
 import { GridListService } from "../+state/grid-list.service";
@@ -148,7 +146,6 @@ export class PaneHeaderComponent {
 
   constructor(
     private gridListService: GridListService,
-    private readonly tabListService: TabListService,
     private readonly dragDrop: DragDropService,
     private readonly busyIndicatorService: BusyIndicatorService,
     private readonly machineNames: MachineNames,
@@ -164,11 +161,9 @@ export class PaneHeaderComponent {
     event.preventDefault();
     event.stopPropagation();
     this.gridListService.focusActiveTerminal();
-    const terminalId = this.terminalId();
-    this.dragDrop.start(event, { kind: "pane", terminalId }, (target) => {
-      if (target) this.drop(terminalId, target);
-      this.gridListService.focusActiveTerminal();
-    });
+    // The service, not this header: by the release the header may be gone.
+    const dragged = { kind: "pane", terminalId: this.terminalId(), title: this.title() } as const;
+    this.dragDrop.start(event, dragged, () => this.gridListService.focusActiveTerminal());
   }
 
   /** Maximizes this pane or restores it, and gives it the keyboard either way. */
@@ -179,31 +174,5 @@ export class PaneHeaderComponent {
 
   closePane() {
     this.gridListService.removePane(this.terminalId());
-  }
-
-  /** Services only: by the release this header may be gone. */
-  private drop(terminalId: string, target: DropTarget): void {
-    const grid = this.gridListService;
-    const tabs = this.tabListService;
-    switch (target.kind) {
-      case "pane":
-        if (target.side === "swap") grid.swapPanes(terminalId, target.terminalId);
-        else grid.movePane(terminalId, { terminalId: target.terminalId, side: target.side });
-        return;
-      case "slot": {
-        const tabId = tabs.currentTabOfSlot(target.id);
-        if (!tabId) return;
-        grid.movePane(terminalId, { tabId });
-        tabs.selectTab(tabId);
-        return;
-      }
-      case "gap": {
-        const tabId = grid.movePaneToNewTab(terminalId);
-        const place = target.place;
-        if (!tabId || !place) return;
-        if (place.kind === "slot") tabs.placeSlot(tabId, place.id, place.side);
-        else tabs.placeTabInStack(tabId, place.stackId, place.id, place.side);
-      }
-    }
   }
 }

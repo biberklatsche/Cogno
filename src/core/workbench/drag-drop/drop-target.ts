@@ -3,7 +3,7 @@ import type { TerminalId } from "@cogno/shared/domain";
 
 /** What is being dragged: a pane by its header, a tab or a stack by its slot. */
 export type Dragged =
-  | { readonly kind: "pane"; readonly terminalId: TerminalId }
+  | { readonly kind: "pane"; readonly terminalId: TerminalId; readonly title: string }
   | { readonly kind: "tab"; readonly tabId: TabId }
   | { readonly kind: "stack"; readonly stackId: StackId };
 
@@ -22,12 +22,12 @@ export function splitOn(side: PaneSide): {
 }
 
 /** What the pointer is over in the tab bar: a slot, or a member of an expanded stack. */
-export type DragTarget =
+export type TabBarItem =
   | { readonly kind: "slot"; readonly id: TabId | StackId }
   | { readonly kind: "segment"; readonly id: TabId; readonly stackId: StackId };
 
 /** A place in the tab bar: before or after a slot or a member of an expanded stack. */
-export type TabBarPlace = DragTarget & { readonly side: "before" | "after" };
+export type TabBarPlace = TabBarItem & { readonly side: "before" | "after" };
 
 /**
  * Where the dragged thing lands when released now.

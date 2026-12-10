@@ -6,7 +6,7 @@ import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview
 import type { Dragged } from "@cogno/core/workbench/drag-drop/drop-target";
 import type { GridConfig } from "@cogno/core/workbench/grid-layout";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
-import { of } from "rxjs";
+import { BehaviorSubject, of } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DropPreviewComponent } from "./drop-preview.component";
 
@@ -30,6 +30,7 @@ const grids: GridConfig[] = [
 describe("DropPreviewComponent", () => {
   let component: DropPreviewComponent;
   let dragDrop: DragDropService;
+  let maximizedTerminalId: BehaviorSubject<string | undefined>;
 
   function startDrag(dragged: Dragged): void {
     dragDrop.start(
@@ -57,11 +58,15 @@ describe("DropPreviewComponent", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    dragDrop = new DragDropService({
-      startDragPreview: vi.fn(),
-      updateDragPreviewPosition: vi.fn(),
-      stopDragPreview: vi.fn(),
-    } as unknown as DragPreviewService);
+    maximizedTerminalId = new BehaviorSubject<string | undefined>(undefined);
+    dragDrop = new DragDropService(
+      {
+        startDragPreview: vi.fn(),
+        updateDragPreviewPosition: vi.fn(),
+        stopDragPreview: vi.fn(),
+      } as unknown as DragPreviewService,
+      {} as never,
+    );
     const host = document.createElement("app-drop-preview");
     host.style.setProperty("--pane-gap", "6px");
     document.body.replaceChildren(host);
@@ -73,6 +78,7 @@ describe("DropPreviewComponent", () => {
         new DropPreviewComponent(
           {
             activeTabId$: of("A"),
+            maximizedTerminalId$: maximizedTerminalId,
             getGridConfigs: () => grids,
             findTitleByTerminalId: (id: string) => `title ${id}`,
           } as unknown as GridListService,
@@ -88,14 +94,14 @@ describe("DropPreviewComponent", () => {
   });
 
   it("shows nothing while nothing is dragged over a pane", () => {
-    startDrag({ kind: "pane", terminalId: "t1" });
+    startDrag({ kind: "pane", terminalId: "t1", title: "" });
 
     expect(component.on()).toBe(false);
     expect(component.items()).toEqual([]);
   });
 
   it("starts every box where its pane stands and moves it to its place after the drop", () => {
-    startDrag({ kind: "pane", terminalId: "t1" });
+    startDrag({ kind: "pane", terminalId: "t1", title: "" });
     dragDrop.aim({ kind: "pane", terminalId: "t2", side: "bottom" });
     TestBed.tick();
 
@@ -123,6 +129,25 @@ describe("DropPreviewComponent", () => {
     expect(boxOf("t3")).toEqual({ x: 0, y: 0, w: 0, h: 100, land: true, gone: false });
   });
 
+  it("starts from a maximized pane filling the grid, and lets the panes it hid grow back", () => {
+    maximizedTerminalId.next("t1");
+    TestBed.tick();
+    startDrag({ kind: "tab", tabId: "B" });
+    dragDrop.aim({ kind: "pane", terminalId: "t1", side: "right" });
+    TestBed.tick();
+
+    expect(boxOf("t1")).toMatchObject({ x: 0, y: 0, w: 206, h: 100 });
+    expect(boxOf("t2")).toMatchObject({ x: 106, w: 0 });
+    expect(boxOf("t3")).toMatchObject({ x: 206, w: 0, land: true });
+
+    vi.advanceTimersToNextFrame();
+    vi.advanceTimersToNextFrame();
+
+    expect(boxOf("t1")).toMatchObject({ x: 0, w: 47 });
+    expect(boxOf("t3")).toMatchObject({ x: 53, w: 47 });
+    expect(boxOf("t2")).toMatchObject({ x: 106, w: 100 });
+  });
+
   it("sends the boxes back and fades when the pointer leaves the panes", () => {
     startDrag({ kind: "tab", tabId: "B" });
     dragDrop.aim({ kind: "pane", terminalId: "t1", side: "left" });
@@ -141,7 +166,7 @@ describe("DropPreviewComponent", () => {
   });
 
   it("is gone at once when the drag ends: the grid shows the drop itself", () => {
-    startDrag({ kind: "pane", terminalId: "t1" });
+    startDrag({ kind: "pane", terminalId: "t1", title: "" });
     dragDrop.aim({ kind: "pane", terminalId: "t2", side: "swap" });
     TestBed.tick();
 

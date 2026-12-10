@@ -5,9 +5,9 @@ import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
 import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview.service";
+import { DropService } from "@cogno/core/workbench/drag-drop/drop.service";
 import type { DropTarget } from "@cogno/core/workbench/drag-drop/drop-target";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
-import { TabListService } from "@cogno/core/workbench/tab-list/+state/tab-list.service";
 import { Observable, of } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { PaneHeaderComponent } from "./pane-header.component";
@@ -88,17 +88,9 @@ describe("PaneHeaderComponent drag interaction", () => {
   let gridListService: {
     activeGridIsSplit$: Observable<boolean>;
     maximizedTerminalId$: Observable<string | undefined>;
-    swapPanes: ReturnType<typeof vi.fn>;
-    movePane: ReturnType<typeof vi.fn>;
-    movePaneToNewTab: ReturnType<typeof vi.fn>;
     focusActiveTerminal: ReturnType<typeof vi.fn>;
   };
-  let tabListService: {
-    currentTabOfSlot: ReturnType<typeof vi.fn>;
-    selectTab: ReturnType<typeof vi.fn>;
-    placeSlot: ReturnType<typeof vi.fn>;
-    placeTabInStack: ReturnType<typeof vi.fn>;
-  };
+  let drops: { drop: ReturnType<typeof vi.fn> };
   let dragPreview: {
     startDragPreview: ReturnType<typeof vi.fn>;
     updateDragPreviewPosition: ReturnType<typeof vi.fn>;
@@ -117,29 +109,23 @@ describe("PaneHeaderComponent drag interaction", () => {
     gridListService = {
       activeGridIsSplit$: of(false),
       maximizedTerminalId$: of(undefined),
-      swapPanes: vi.fn(),
-      movePane: vi.fn(),
-      movePaneToNewTab: vi.fn(() => "new-tab"),
       focusActiveTerminal: vi.fn(),
     };
-    tabListService = {
-      currentTabOfSlot: vi.fn((id: string) => (id === "stack-1" ? "tab-3" : id)),
-      selectTab: vi.fn(),
-      placeSlot: vi.fn(),
-      placeTabInStack: vi.fn(),
-    };
+    drops = { drop: vi.fn() };
     dragPreview = {
       startDragPreview: vi.fn(),
       updateDragPreviewPosition: vi.fn(),
       stopDragPreview: vi.fn(),
     };
-    dragDrop = new DragDropService(dragPreview as unknown as DragPreviewService);
+    dragDrop = new DragDropService(
+      dragPreview as unknown as DragPreviewService,
+      drops as unknown as DropService,
+    );
 
     TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
     component = TestBed.runInInjectionContext(() => {
       const created = new PaneHeaderComponent(
         gridListService as unknown as GridListService,
-        tabListService as unknown as TabListService,
         dragDrop,
         { forTerminal$: () => of([]) } as unknown as BusyIndicatorService,
         { forTerminal$: () => of("") } as never,
@@ -180,7 +166,7 @@ describe("PaneHeaderComponent drag interaction", () => {
     component.startPaneDrag(mouseDown());
     windowMouse("mousemove", clientX, clientY);
 
-    expect(dragDrop.dragged()).toEqual({ kind: "pane", terminalId: "term-1" });
+    expect(dragDrop.dragged()).toEqual({ kind: "pane", terminalId: "term-1", title: "zsh" });
     expect(dragPreview.startDragPreview).toHaveBeenCalledExactlyOnceWith(
       headerRectangle,
       clientX,
@@ -188,55 +174,13 @@ describe("PaneHeaderComponent drag interaction", () => {
     );
   });
 
-  it("swaps with the pane whose middle it is released over", () => {
-    dropOn({ kind: "pane", terminalId: "term-2", side: "swap" });
-
-    expect(gridListService.swapPanes).toHaveBeenCalledExactlyOnceWith("term-1", "term-2");
-    expect(gridListService.movePane).not.toHaveBeenCalled();
-  });
-
-  it("splits the pane whose edge it is released over", () => {
+  it("drops the pane, with its title, on what it is released over", () => {
     dropOn({ kind: "pane", terminalId: "term-2", side: "bottom" });
 
-    expect(gridListService.movePane).toHaveBeenCalledExactlyOnceWith("term-1", {
-      terminalId: "term-2",
-      side: "bottom",
-    });
-  });
-
-  it("goes into the tab, or the stack's current tab, it is released over, and shows it", () => {
-    dropOn({ kind: "slot", id: "stack-1" });
-
-    expect(gridListService.movePane).toHaveBeenCalledExactlyOnceWith("term-1", { tabId: "tab-3" });
-    expect(tabListService.selectTab).toHaveBeenCalledExactlyOnceWith("tab-3");
-  });
-
-  it("becomes a new tab at the gap it is released over", () => {
-    dropOn({ kind: "gap", place: { kind: "slot", id: "tab-2", side: "before" } });
-
-    expect(gridListService.movePaneToNewTab).toHaveBeenCalledExactlyOnceWith("term-1");
-    expect(tabListService.placeSlot).toHaveBeenCalledExactlyOnceWith("new-tab", "tab-2", "before");
-  });
-
-  it("becomes a member of an expanded stack at a gap between its members", () => {
-    dropOn({
-      kind: "gap",
-      place: { kind: "segment", id: "tab-4", stackId: "stack-1", side: "after" },
-    });
-
-    expect(tabListService.placeTabInStack).toHaveBeenCalledExactlyOnceWith(
-      "new-tab",
-      "stack-1",
-      "tab-4",
-      "after",
+    expect(drops.drop).toHaveBeenCalledExactlyOnceWith(
+      { kind: "pane", terminalId: "term-1", title: "zsh" },
+      { kind: "pane", terminalId: "term-2", side: "bottom" },
     );
-  });
-
-  it("becomes the last tab at the gap at the end of the bar", () => {
-    dropOn({ kind: "gap" });
-
-    expect(gridListService.movePaneToNewTab).toHaveBeenCalledExactlyOnceWith("term-1");
-    expect(tabListService.placeSlot).not.toHaveBeenCalled();
   });
 
   it("changes nothing when released over no target, or without having moved", () => {
@@ -244,9 +188,7 @@ describe("PaneHeaderComponent drag interaction", () => {
     component.startPaneDrag(mouseDown());
     windowMouse("mouseup", 100, 100);
 
-    expect(gridListService.swapPanes).not.toHaveBeenCalled();
-    expect(gridListService.movePane).not.toHaveBeenCalled();
-    expect(gridListService.movePaneToNewTab).not.toHaveBeenCalled();
+    expect(drops.drop).not.toHaveBeenCalled();
     expect(gridListService.focusActiveTerminal).toHaveBeenCalled();
   });
 
@@ -257,7 +199,7 @@ describe("PaneHeaderComponent drag interaction", () => {
     windowMouse("mouseup", 110, 100, 2);
 
     expect(dragDrop.dragged()).toBeUndefined();
-    expect(gridListService.movePaneToNewTab).not.toHaveBeenCalled();
+    expect(drops.drop).not.toHaveBeenCalled();
     expect(dragPreview.stopDragPreview).toHaveBeenCalled();
   });
 
