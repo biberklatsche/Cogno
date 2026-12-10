@@ -96,7 +96,7 @@ export class WorkspaceService {
       title: "Delete restore data",
       data: {
         message:
-          "Delete the saved session? The terminals that are open now stay as they are; the next launch starts fresh.",
+          "Delete the saved session? The terminals that are open now stay as they are. The next launch starts fresh.",
         confirmLabel: "Delete",
         cancelLabel: "Cancel",
       },

@@ -50,7 +50,7 @@ export const TerminalConfigSchema = z.strictObject({
     .number()
     .optional()
     .describe(
-      "Adjust text colors until they stand out from their background by at least this ratio; 1 changes nothing.",
+      "Adjust text colors until they stand out from their background by at least this ratio. 1 changes nothing.",
     ),
   screen_reader_mode: z
     .boolean()
@@ -59,7 +59,7 @@ export const TerminalConfigSchema = z.strictObject({
   allow_transparency: z
     .boolean()
     .optional()
-    .describe("Allow transparent background colors; costs some rendering performance."),
+    .describe("Allow transparent background colors. This costs some rendering performance."),
   tab_stop_width: z.number().optional().describe("Width of a tab character in columns."),
   word_separator: z
     .string()
@@ -88,7 +88,7 @@ export const TerminalConfigSchema = z.strictObject({
         .max(1000)
         .optional()
         .describe(
-          "Megabytes of images each terminal keeps; when it is full the oldest images are replaced by a placeholder.",
+          "Megabytes of images each terminal keeps. When it is full the oldest images are replaced by a placeholder.",
         ),
     })
     .optional()
@@ -98,7 +98,7 @@ export const TerminalConfigSchema = z.strictObject({
       max_entries: limitSchema
         .optional()
         .describe(
-          "How many commands the history keeps per shell, or `unlimited`; the oldest go first. 0 keeps none.",
+          "How many commands the history keeps per shell, or `unlimited`. The oldest go first. 0 keeps none.",
         ),
       ignore_commands_with_leading_space: z
         .boolean()

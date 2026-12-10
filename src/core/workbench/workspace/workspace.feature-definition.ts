@@ -10,6 +10,7 @@ const workspaceFeatureId = "workspace";
 const workspaceSideMenuFeatureDefinition = {
   id: workspaceFeatureId,
   title: "Workspace",
+  description: "Keep your tabs for each project.",
   icon: "mdiViewDashboard",
   order: 10,
   actionName: "open_workspace",

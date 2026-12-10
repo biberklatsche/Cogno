@@ -142,7 +142,7 @@ const GITHUB_HOST: GitHostDefinition = {
     scopes: ["repo", "workflow"],
   }),
   token:
-    "GitHub does not accept your account password; create a personal access token with the repo scope",
+    "GitHub does not accept your account password. Create a personal access token with the repo scope",
   sshKeyRegistration: () => ({
     title: "Register the key",
     detail: "With gh signed in; or paste the public key in the account settings.",

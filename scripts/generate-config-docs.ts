@@ -84,7 +84,7 @@ function renderBody(): string {
 
 const INTRO = [
   "Every Cogno setting with its type, default and meaning. Settings are written as",
-  "`key = value` lines in `~/.cogno/cogno.config`; only the values you override need to be",
+  "`key = value` lines in `~/.cogno/cogno.config`. Only the values you override need to be",
   "present. Where a default differs per operating system, the platform is named in",
   "brackets.",
 ].join("\n");

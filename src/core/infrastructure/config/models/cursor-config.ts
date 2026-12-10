@@ -8,7 +8,7 @@ export const CursorSchema = z.strictObject({
     .min(0, "Cursor-With must be at least 0")
     .max(10, "Cursor-With must be at most 10")
     .optional()
-    .describe("Cursor width in pixels; applies to the bar style."),
+    .describe("Cursor width in pixels, for the bar style."),
   blink: z.boolean().optional().describe("Let the cursor blink."),
   style: z
     .enum(["bar", "underline", "block"])

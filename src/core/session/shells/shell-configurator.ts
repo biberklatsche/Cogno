@@ -12,27 +12,37 @@ export class ShellConfigurator {
     private readonly os: OsPlatform,
   ) {}
 
+  /** The installed shells Cogno supports, the one that suits this OS best first. */
+  async detect(
+    shellSupportDefinitions: ReadonlyArray<ShellSupportDefinitionContract>,
+  ): Promise<Shell[]> {
+    const installedShells = await this.shells.load();
+    const platform = this.os.platform();
+    const definitionsByShellType = this.createDefinitionsByShellType(shellSupportDefinitions);
+    return installedShells
+      .filter((shell) => definitionsByShellType.has(shell.shell_type))
+      .sort((leftShell, rightShell) => {
+        const leftWeight =
+          definitionsByShellType.get(leftShell.shell_type)?.sortWeightByOs[platform] ?? 99;
+        const rightWeight =
+          definitionsByShellType.get(rightShell.shell_type)?.sortWeightByOs[platform] ?? 99;
+        return leftWeight - rightWeight;
+      });
+  }
+
   /**
-   * Detects available shells and writes them into config.shell.profiles
-   * and sets config.shell.default + (optional) config.shell.order.
+   * Writes a profile for each shell into config.shell.profiles, in the given
+   * order, and makes the first one the default - unless the config already
+   * has profiles. Without shells it takes every detected one.
    */
   async apply(
     config: Config,
     shellSupportDefinitions: ReadonlyArray<ShellSupportDefinitionContract>,
+    shells?: ReadonlyArray<Shell>,
   ): Promise<void> {
-    const installedShells = await this.shells.load();
+    const sortedShells = shells ?? (await this.detect(shellSupportDefinitions));
     const platform = this.os.platform();
     const definitionsByShellType = this.createDefinitionsByShellType(shellSupportDefinitions);
-    const supportedInstalledShells = installedShells.filter((shell) =>
-      definitionsByShellType.has(shell.shell_type),
-    );
-    const sortedShells = supportedInstalledShells.sort((leftShell, rightShell) => {
-      const leftDefinition = definitionsByShellType.get(leftShell.shell_type);
-      const rightDefinition = definitionsByShellType.get(rightShell.shell_type);
-      const leftWeight = leftDefinition?.sortWeightByOs[platform] ?? 99;
-      const rightWeight = rightDefinition?.sortWeightByOs[platform] ?? 99;
-      return leftWeight - rightWeight;
-    });
 
     // Ensure new structure exists
     if (!config.shell) {

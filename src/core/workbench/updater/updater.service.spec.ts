@@ -3,7 +3,7 @@ import type { ConfigService } from "@cogno/core/infrastructure/config/config.ser
 import type { Opener } from "@cogno/platform/opener";
 import type { OsPlatform } from "@cogno/platform/os";
 import type { Updater, UpdaterState } from "@cogno/platform/updater";
-import { Subject } from "rxjs";
+import { BehaviorSubject, Subject } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHECK_INTERVAL_MS, UpdaterService } from "./updater.service";
 
@@ -31,7 +31,10 @@ describe("UpdaterService", () => {
   };
   let dispatch: ReturnType<typeof vi.fn>;
   let openUrl: ReturnType<typeof vi.fn>;
-  let configuration: { general?: { update_install?: "background" | "ask" } } | undefined;
+  type Configuration = {
+    general?: { update_check?: boolean; update_install?: "background" | "ask" };
+  };
+  let config$: BehaviorSubject<Configuration>;
   let service: UpdaterService;
 
   beforeEach(() => {
@@ -41,13 +44,14 @@ describe("UpdaterService", () => {
     updater = { state$, announcement$, check: vi.fn().mockResolvedValue(undefined) };
     dispatch = vi.fn();
     openUrl = vi.fn().mockResolvedValue(undefined);
-    configuration = {};
+    config$ = new BehaviorSubject<Configuration>({ general: { update_check: true } });
     service = new UpdaterService(
       updater as unknown as Updater,
       {
         get config() {
-          return configuration;
+          return config$.value;
         },
+        config$,
       } as unknown as ConfigService,
       { dispatch } as unknown as NotificationCenterPort,
       { openUrl } as unknown as Opener,
@@ -68,16 +72,41 @@ describe("UpdaterService", () => {
     expect(updater.check).toHaveBeenCalledTimes(2);
   });
 
-  it("downloads in the background while the configuration is not loaded yet", () => {
-    configuration = undefined;
+  it("does not check on its own while update checks are off", () => {
+    config$.next({ general: { update_check: false } });
     service.start();
-    expect(updater.check).toHaveBeenLastCalledWith({ force: false, download: true });
+    vi.advanceTimersByTime(CHECK_INTERVAL_MS * 2);
+    expect(updater.check).not.toHaveBeenCalled();
+  });
+
+  it("starts checking when update checks are switched on, and stops when they are switched off", () => {
+    config$.next({ general: { update_check: false } });
+    service.start();
+
+    config$.next({ general: { update_check: true } });
+    expect(updater.check).toHaveBeenCalledOnce();
+
+    config$.next({ general: { update_check: false } });
+    vi.advanceTimersByTime(CHECK_INTERVAL_MS * 2);
+    expect(updater.check).toHaveBeenCalledOnce();
+  });
+
+  it("does not check again when a reload leaves update checks on", () => {
+    service.start();
+    config$.next({ general: { update_check: true, update_install: "ask" } });
+    expect(updater.check).toHaveBeenCalledOnce();
   });
 
   it("does not download on its own when set to ask", () => {
-    configuration = { general: { update_install: "ask" } };
+    config$.next({ general: { update_check: true, update_install: "ask" } });
     service.start();
     expect(updater.check).toHaveBeenLastCalledWith({ force: false, download: false });
+  });
+
+  it("checks when the user asks, also while update checks are off", async () => {
+    config$.next({ general: { update_check: false } });
+    await service.checkNow();
+    expect(updater.check).toHaveBeenLastCalledWith({ force: true, download: true });
   });
 
   it("forces the check the user asks for", async () => {

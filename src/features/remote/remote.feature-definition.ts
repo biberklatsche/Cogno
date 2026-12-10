@@ -9,6 +9,7 @@ const remoteFeatureId = "remote";
 const remoteSideMenuFeatureDefinition = {
   id: remoteFeatureId,
   title: "Remote Machines",
+  description: "Open shells on your other computers.",
   icon: "mdiConnection",
   order: 90,
   actionName: "open_remote",

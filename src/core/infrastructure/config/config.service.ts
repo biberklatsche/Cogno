@@ -22,6 +22,7 @@ import { InitialConfigOverridesWriter } from "./initial-config-overrides.writer"
 import { Config } from "./models/config";
 import { PromptSegment } from "./models/prompt-config";
 import { ShellProfile } from "./models/shell-config";
+import { defaultTheme, themeById, themeSettings } from "./themes";
 
 export interface ShellProfileEntry {
   readonly name: string;
@@ -43,8 +44,14 @@ export interface ConfigLoadOptions {
   /** The notification sources, core's and the features'; `notification.source` is built from them. */
   readonly notificationSources: ReadonlyArray<NotificationSourceContract>;
   /**
+   * Runs when there is no config file yet, on a copy of the defaults, before
+   * the file is written: the user's first-start answers go into it. Until it
+   * resolves, nothing is written.
+   */
+  readonly firstStart?: (config: Config) => Promise<void>;
+  /**
    * Fills in values that have to exist before the file is written - today the
-   * shell profiles of the first start. Returns true when it changed the
+   * shell profiles, when there are none. Returns true when it changed the
    * config; then the file is written and read again.
    */
   readonly completeDefaults?: (config: Config) => Promise<boolean>;
@@ -98,6 +105,7 @@ export class RealConfigService extends ConfigService {
   private _options: ConfigLoadOptions | undefined;
   private _schema: z.ZodObject<z.ZodRawShape> | undefined;
   private _defaultSettings: DefaultTree | undefined;
+  private _firstStart: Promise<void> | undefined;
   private readonly _userKeys = new BehaviorSubject<ReadonlySet<string>>(new Set());
 
   constructor(
@@ -332,32 +340,53 @@ export class RealConfigService extends ConfigService {
       "",
       schema,
     ).config;
-    const writeConfig = (config: Config) =>
-      this.fs.writeTextFile(path, InitialConfigOverridesWriter.toDotString(config, defaultConfig));
+    const parse = (defaults: string, user: string) =>
+      ConfigMapper.fromStringToConfig(this.os.platform(), defaults, user, schema);
+    const writeConfig = (config: Config, defaults: Config) =>
+      this.fs.writeTextFile(path, InitialConfigOverridesWriter.toDotString(config, defaults));
+    // The theme the file names (`color.theme`) lays its colours over the
+    // defaults, so they are read first with the plain ones to learn it.
     const readConfig = async () => {
       let userConfigString = await this.fs.readTextFile(path);
       this.publishUserKeys(ConfigLineEditor.keys(userConfigString));
       userConfigString = await this.applyCliSetOverrides(userConfigString);
-      return ConfigMapper.fromStringToConfig(
-        this.os.platform(),
+      const plain = parse(defaultConfigString, userConfigString);
+      const theme = themeById(plain.config.color?.theme);
+      if (theme === defaultTheme) {
+        return { ...plain, defaults: defaultConfig };
+      }
+      const themedDefaults = [
         defaultConfigString,
-        userConfigString,
-        schema,
-      );
+        ...Object.entries(themeSettings(theme)).map(([key, value]) => `${key} = ${value}`),
+      ].join("\n");
+      return {
+        ...parse(themedDefaults, userConfigString),
+        defaults: parse(themedDefaults, "").config,
+      };
     };
 
     if (!(await this.fs.exists(path))) {
-      // A copy: `completeDefaults` fills it in place, and the write compares it
-      // against the untouched defaults.
-      const userConfig: Config = structuredClone(defaultConfig);
-      await options.completeDefaults?.(userConfig);
-      await writeConfig(userConfig);
+      // A copy: `firstStart` and `completeDefaults` fill it in place, and the
+      // write compares it against the untouched defaults.
+      // Once at a time: a read that comes in while the first start is being
+      // answered waits for it instead of asking again.
+      this._firstStart ??= (async () => {
+        const userConfig: Config = structuredClone(defaultConfig);
+        await options.firstStart?.(userConfig);
+        // Another window may have answered in the meantime: its file stands.
+        if (await this.fs.exists(path)) return;
+        await options.completeDefaults?.(userConfig);
+        await writeConfig(userConfig, defaultConfig);
+      })().finally(() => {
+        this._firstStart = undefined;
+      });
+      await this._firstStart;
     }
 
-    let { config, diagnostics } = await readConfig();
+    let { config, diagnostics, defaults } = await readConfig();
     if (await options.completeDefaults?.(config)) {
-      await writeConfig(config);
-      ({ config, diagnostics } = await readConfig());
+      await writeConfig(config, defaults);
+      ({ config, diagnostics, defaults } = await readConfig());
     }
 
     await options.beforeWatch?.(config);

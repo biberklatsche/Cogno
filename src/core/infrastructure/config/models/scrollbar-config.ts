@@ -7,7 +7,7 @@ export const ScrollbarSchema = z.strictObject({
     .int()
     .min(0, "Cursor-With must be at least 0")
     .optional()
-    .describe("Scrollbar width in pixels; 0 hides it."),
+    .describe("Scrollbar width in pixels. 0 hides it."),
   overview_ruler_border_color: hexColorSchema
     .optional()
     .describe("Border color of the strip beside the scrollbar that marks search matches."),
@@ -31,7 +31,7 @@ export const ScrollbarSchema = z.strictObject({
     .int()
     .min(0, "Scrollbar smooth scroll duration must be at least 0")
     .optional()
-    .describe("Duration of smooth scrolling in milliseconds; 0 disables it."),
+    .describe("Duration of smooth scrolling in milliseconds. 0 disables it."),
   fast_scroll_sensitivity: z
     .number()
     .int()

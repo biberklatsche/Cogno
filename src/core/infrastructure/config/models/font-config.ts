@@ -36,7 +36,7 @@ export const FontSchema = z.strictObject({
   family: z
     .string()
     .optional()
-    .describe("Font of the terminal; when empty, Cogno picks one for your system."),
+    .describe("Font of the terminal. When empty, Cogno picks one for your system."),
   size: z
     .number()
     .int()

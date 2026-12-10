@@ -9,6 +9,7 @@ import type { ShellConfigurator } from "@cogno/core/session/shells/shell-configu
 import { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import type { FeatureHost } from "@cogno/core/workbench/feature-host/feature-host";
+import type { WelcomeService } from "@cogno/core/workbench/welcome/welcome.service";
 import { BehaviorSubject, Subject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigBootstrapAdapter } from "./config-bootstrap.adapter";
@@ -49,6 +50,7 @@ function setup() {
 
   const featureActionNames = new ActionNameRegistry();
   featureActionNames.register(["open_git"]);
+  const welcome = { ask: vi.fn(async () => {}) } as unknown as WelcomeService;
 
   new ConfigBootstrapAdapter(
     bus,
@@ -57,6 +59,7 @@ function setup() {
     wiring,
     shellIntegrationStub,
     featureActionNames,
+    welcome,
     destroyRef,
   );
 
@@ -64,6 +67,7 @@ function setup() {
     bus,
     config,
     shells,
+    welcome,
     loaded,
     diagnostics,
     notifications,
@@ -195,5 +199,27 @@ describe("ConfigBootstrapAdapter", () => {
     const withoutProfiles = { shell: { profiles: {} } } as unknown as Config;
     expect(await completeDefaults?.(withoutProfiles)).toBe(true);
     expect(shells.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the welcome questions when the window starts without a config file", async () => {
+    const { bus, welcome, loadOptions } = setup();
+
+    bus.publish({ type: "InitConfigCommand" });
+    await Promise.resolve();
+
+    const config = {} as Config;
+    await loadOptions()?.firstStart?.(config);
+    expect(welcome.ask).toHaveBeenCalledWith(config, []);
+  });
+
+  it("does not ask again when the file is deleted while Cogno runs", async () => {
+    const { bus, welcome, loaded, loadOptions } = setup();
+
+    bus.publish({ type: "InitConfigCommand" });
+    await Promise.resolve();
+    loaded.next({} as Config);
+
+    await loadOptions()?.firstStart?.({} as Config);
+    expect(welcome.ask).not.toHaveBeenCalled();
   });
 });

@@ -59,10 +59,16 @@ body.has-background::before {
     position: fixed;
     inset: 0;
     z-index: -1;              /* hinter dem Inhalt */
-    background-image: var(--background-gradient), var(--background-image);
-    background-position: center center, center center;
-    background-size: cover, cover;
-    background-repeat: no-repeat, no-repeat;
+    /* On top the dimming of the window background (--app-background in
+       theme.css): between the panes the image is as much darker as a plain
+       background would be. A pane takes it off again (.pane-frame). */
+    background-image:
+        linear-gradient(rgb(0 0 0 / var(--app-background-dimming)), rgb(0 0 0 / var(--app-background-dimming))),
+        var(--background-gradient),
+        var(--background-image);
+    background-position: center center;
+    background-size: cover;
+    background-repeat: no-repeat;
     /* The image itself is sharp: only the panes blur what lies behind them
        (.pane-frame in theme.css). */
     /* WebKit-Repaint-Stabilizer */

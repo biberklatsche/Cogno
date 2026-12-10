@@ -75,6 +75,8 @@ export type SettingRowsInput = {
   readonly configuration: Readonly<Record<string, unknown>> | undefined;
   readonly userKeys: ReadonlySet<string>;
   readonly platform: string;
+  /** What the chosen theme sets, by key: the default of those settings instead of Cogno's own. */
+  readonly themeDefaults: Readonly<Record<string, string>>;
 };
 
 export type SettingsViewFilter = {
@@ -165,7 +167,7 @@ function collapseRecords(descriptors: ReadonlyArray<SettingDescriptor>): Setting
 
 function toRow(descriptor: SettingDescriptor, input: SettingRowsInput): SettingRow {
   const value = renderValue(valueAt(input.configuration, descriptor.key));
-  const fallback = defaultOn(descriptor, input.platform);
+  const fallback = input.themeDefaults[descriptor.key] ?? defaultOn(descriptor, input.platform);
   return {
     key: descriptor.key,
     section: descriptor.section,

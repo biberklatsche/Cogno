@@ -3,7 +3,7 @@
 # Settings reference
 
 Every Cogno setting with its type, default and meaning. Settings are written as
-`key = value` lines in `~/.cogno/cogno.config`; only the values you override need to be
+`key = value` lines in `~/.cogno/cogno.config`. Only the values you override need to be
 present. Where a default differs per operating system, the platform is named in
 brackets.
 
@@ -17,15 +17,21 @@ Apply changes to the settings file as soon as it is saved.
 
 **Type:** boolean · **Default:** `true`
 
+### `general.update_check`
+
+Look for a new version when Cogno starts and about every six hours. Cogno only goes online for this if you turn it on. Under About Cogno you can always look by hand.
+
+**Type:** boolean · **Default:** `false`
+
 ### `general.update_install`
 
-How Cogno keeps itself up to date: `background` downloads a new version as soon as it is found and offers a restart; `ask` only announces it and downloads when you choose to update.
+How Cogno keeps itself up to date. `background` downloads a new version as soon as it is found and offers a restart. `ask` only announces it and downloads when you choose to update.
 
 **Type:** `background` | `ask` · **Default:** `background`
 
 ### `general.session_restore.enabled`
 
-Bring back your workspaces, tabs, panes and terminal output when Cogno starts. Off starts fresh each time; you save workspaces by hand instead.
+Bring back your workspaces, tabs, panes and terminal output when Cogno starts. Off starts fresh each time, and you save workspaces by hand instead.
 
 **Type:** boolean · **Default:** `true`
 
@@ -37,7 +43,7 @@ Bring back what the terminals showed, above a separator line. Off restores the l
 
 ### `general.session_restore.max_lines`
 
-How many lines of output are kept per terminal for the next start; 0 keeps none.
+How many lines of output are kept per terminal for the next start. 0 keeps none.
 
 **Type:** integer ≥ 0 · **Default:** `1000`
 
@@ -47,7 +53,7 @@ Terminal and app fonts.
 
 ### `font.family`
 
-Font of the terminal; when empty, Cogno picks one for your system.
+Font of the terminal. When empty, Cogno picks one for your system.
 
 **Type:** string · **Default:** `monospace`
 
@@ -107,7 +113,13 @@ Font size of the app UI in pixels.
 
 ## Color
 
-Terminal color palette. Colors are hex without `#`; 8 digits add alpha.
+Terminal color palette. Colors are hex without `#`. 8 digits add alpha.
+
+### `color.theme`
+
+The colors Cogno starts from. A color you set yourself replaces the one of the theme.
+
+**Type:** `cogno` | `graphite` | `moss` | `ember` | `paper` | `fog` · **Default:** `cogno`
 
 ### `color.foreground`
 
@@ -253,7 +265,7 @@ Cursor shape, color and behaviour.
 
 ### `cursor.width`
 
-Cursor width in pixels; applies to the bar style.
+Cursor width in pixels, for the bar style.
 
 **Type:** integer 0-10 · **Default:** `4`
 
@@ -333,7 +345,7 @@ Optional terminal background image.
 
 ### `background_image.path`
 
-Path to a background image; empty means no background image.
+Path to a background image. Leave it empty for none.
 
 **Type:** string · **Default:** *(empty)*
 
@@ -365,7 +377,7 @@ Scrollbar appearance and scrolling behaviour.
 
 ### `scrollbar.width`
 
-Scrollbar width in pixels; 0 hides it.
+Scrollbar width in pixels. 0 hides it.
 
 **Type:** integer ≥ 0 · **Default:** `6`
 
@@ -407,7 +419,7 @@ Jump to the bottom when you start typing.
 
 ### `scrollbar.smooth_scroll_duration`
 
-Duration of smooth scrolling in milliseconds; 0 disables it.
+Duration of smooth scrolling in milliseconds. 0 disables it.
 
 **Type:** integer ≥ 0 · **Default:** `0`
 
@@ -475,11 +487,11 @@ Strip trailing spaces from copied lines.
 
 ## Shell
 
-Shell profiles and which one starts by default. `<name>` is a profile name you choose. At most 9 profiles; `shell.default` must name one of them.
+Shell profiles and which one starts by default. `<name>` is a profile name you choose. At most 9 profiles. `shell.default` must name one of them.
 
 ### `shell.default`
 
-Name of the profile new terminals start with; must exist in `shell.profiles`.
+Name of the profile new terminals start with. It must exist in `shell.profiles`.
 
 **Type:** string
 
@@ -549,7 +561,7 @@ Name of the prompt profile in use.
 
 ### `prompt.profile.<name>.order`
 
-Segment names to render, in order; each must exist under `prompt.segment`.
+Segment names to render, in order. Each must exist under `prompt.segment`.
 
 **Type:** string[]
 
@@ -671,7 +683,7 @@ Static text to display, instead of a `field`.
 
 ### `keybind`
 
-A key for an action, one per line, e.g. `keybind = Command+T=new_tab`. Your lines add to the defaults; the last line for an action wins.
+A key for an action, one per line, e.g. `keybind = Command+T=new_tab`. Your lines add to the defaults. The last line for an action wins.
 
 **Type:** lines
 
@@ -741,7 +753,7 @@ Paste text as if you had typed it. A line break in pasted text then runs the com
 
 ### `terminal.minimum_contrast_ratio`
 
-Adjust text colors until they stand out from their background by at least this ratio; 1 changes nothing.
+Adjust text colors until they stand out from their background by at least this ratio. 1 changes nothing.
 
 **Type:** number · **Default:** `4`
 
@@ -753,7 +765,7 @@ Let screen readers read the terminal output.
 
 ### `terminal.allow_transparency`
 
-Allow transparent background colors; costs some rendering performance.
+Allow transparent background colors. This costs some rendering performance.
 
 **Type:** boolean · **Default:** `true`
 
@@ -783,13 +795,13 @@ Show images that programs print into the terminal (sixel and iTerm2's OSC 1337).
 
 ### `terminal.images.storage_limit_mb`
 
-Megabytes of images each terminal keeps; when it is full the oldest images are replaced by a placeholder.
+Megabytes of images each terminal keeps. When it is full the oldest images are replaced by a placeholder.
 
 **Type:** number 1-1000 · **Default:** `32`
 
 ### `terminal.history.max_entries`
 
-How many commands the history keeps per shell, or `unlimited`; the oldest go first. 0 keeps none.
+How many commands the history keeps per shell, or `unlimited`. The oldest go first. 0 keeps none.
 
 **Type:** `unlimited` | integer ≥ 0 · **Default:** `unlimited`
 
@@ -823,13 +835,13 @@ How long autocomplete waits, in milliseconds, for suggestions it has to look up 
 
 ### `autocomplete.allowed_return_codes`
 
-Suggest only commands from your history that ended with one of these exit codes. `[0]` suggests only successful commands; empty suggests all.
+Suggest only commands from your history that ended with one of these exit codes. `[0]` suggests only successful commands. Empty suggests all.
 
 **Type:** integer[] · **Default:** `[]`
 
 ### `autocomplete.allowed_return_codes_by_command.<name>`
 
-Exit codes for one command, named by its first word, instead of `allowed_return_codes`; e.g. `allowed_return_codes_by_command.grep = [0,1]`.
+Exit codes for one command, named by its first word, instead of `allowed_return_codes`, e.g. `allowed_return_codes_by_command.grep = [0,1]`.
 
 **Type:** integer[]
 
@@ -845,7 +857,7 @@ Show notifications inside Cogno.
 
 ### `notification.channel.app.duration_seconds`
 
-Seconds an in-app notification stays before it fades. `unlimited` keeps it until you dismiss it; 0 shows none.
+Seconds an in-app notification stays before it fades. `unlimited` keeps it until you dismiss it. 0 shows none.
 
 **Type:** `unlimited` | integer ≥ 0 · **Default:** `5`
 
@@ -937,7 +949,7 @@ Turn the feature on or off. Off removes it entirely, including its side-menu ent
 
 ### `feature.workspace.order`
 
-Position in the side menu; lower numbers come first.
+Position in the side menu. Lower numbers come first.
 
 **Type:** integer · **Default:** `10`
 
@@ -949,7 +961,7 @@ Turn the feature on or off. Off removes it entirely, including its side-menu ent
 
 ### `feature.notification_overview.order`
 
-Position in the side menu; lower numbers come first.
+Position in the side menu. Lower numbers come first.
 
 **Type:** integer · **Default:** `70`
 
@@ -967,7 +979,7 @@ Turn the feature on or off. Off removes it entirely, including its side-menu ent
 
 ### `feature.command_palette.order`
 
-Position in the side menu; lower numbers come first.
+Position in the side menu. Lower numbers come first.
 
 **Type:** integer · **Default:** `60`
 
@@ -979,7 +991,7 @@ Turn the feature on or off. Off removes it entirely, including its side-menu ent
 
 ### `feature.search.order`
 
-Position in the side menu; lower numbers come first.
+Position in the side menu. Lower numbers come first.
 
 **Type:** integer · **Default:** `40`
 
@@ -991,7 +1003,7 @@ Turn the feature on or off. Off removes it entirely, including its side-menu ent
 
 ### `feature.git.order`
 
-Position in the side menu; lower numbers come first.
+Position in the side menu. Lower numbers come first.
 
 **Type:** integer · **Default:** `30`
 
@@ -1003,7 +1015,7 @@ Turn the feature on or off. Off removes it entirely, including its side-menu ent
 
 ### `feature.process_info.order`
 
-Position in the side menu; lower numbers come first.
+Position in the side menu. Lower numbers come first.
 
 **Type:** integer · **Default:** `50`
 
@@ -1015,7 +1027,7 @@ Turn the feature on or off. Off removes it entirely, including its side-menu ent
 
 ### `feature.remote.order`
 
-Position in the side menu; lower numbers come first.
+Position in the side menu. Lower numbers come first.
 
 **Type:** integer · **Default:** `90`
 
@@ -1027,7 +1039,7 @@ Turn the feature on or off. Off removes it entirely, including its side-menu ent
 
 ### `feature.coding_agents.order`
 
-Position in the side menu; lower numbers come first.
+Position in the side menu. Lower numbers come first.
 
 **Type:** integer · **Default:** `20`
 

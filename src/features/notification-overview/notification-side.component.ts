@@ -153,8 +153,8 @@ import { NotificationCenterStateService } from "./notification-center-state.serv
         padding: 0 6px;
         min-width: 18px;
         border-radius: 9px;
-        background-color: var(--color-black);
-        color: var(--color-white);
+        background-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-3)), var(--background-color));
+        color: color-mix(in srgb, var(--foreground-color) 70%, transparent);
       }
 
       /* Trims the text to cap height and baseline, so capitals and digits sit in the optical centre whatever the font. */
