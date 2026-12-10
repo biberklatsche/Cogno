@@ -268,23 +268,39 @@ function minutesAndSeconds(ms: number): string {
       color: color-mix(in srgb, var(--foreground-color) 55%, transparent);
     }
 
-    /* In the colour of the text it stands before: a ring goes out from it. */
+    /* In the colour of the text it stands before: a ring goes out from it. The ring is a disc
+       under the dot that grows and fades by transform and opacity alone, so no frame of it is
+       painted anew. */
     .pulse {
+      position: relative;
       flex: none;
       width: 6px;
       height: 6px;
-      border-radius: 50%;
-      background: currentColor;
       margin: 0 8px;
+    }
+    .pulse::before,
+    .pulse::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+    }
+    .pulse::before {
+      background: var(--foreground-color);
       animation: pulse 1.4s ease-out infinite;
+    }
+    .pulse::after {
+      background: currentColor;
     }
 
     @keyframes pulse {
       from {
-        box-shadow: 0 0 0 0 var(--foreground-color);
+        transform: scale(1);
+        opacity: 1;
       }
       to {
-        box-shadow: 0 0 0 8px transparent;
+        transform: scale(3.667);
+        opacity: 0;
       }
     }
 
