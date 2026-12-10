@@ -20,7 +20,7 @@ export type ActiveAgent = {
   readonly name: string;
   /** What the agent itself reports: its state, and its own words. */
   readonly report: ProgramRecord;
-  /** What else is reported in its terminal, by id: its subagents, its tasks. */
+  /** What else is reported in its terminal: its subagents, its tasks. What needs the user most comes first. */
   readonly others: ReadonlyArray<ProgramRecord>;
   /** Unix milliseconds since when it is in its state. */
   readonly since: number;
@@ -109,7 +109,12 @@ export class CodingAgentStatusService {
     const reporting = agentOf(status);
     if (!reporting) return undefined;
     const { name, report } = reporting;
-    const others = status.records.filter((record) => record !== report);
+    const others = status.records
+      .filter((record) => record !== report)
+      .sort(
+        (one, other) =>
+          AGENT_STATUS_SPECS[other.state].priority - AGENT_STATUS_SPECS[one.state].priority,
+      );
     const changed = known?.report.state !== report.state;
     const agent: ActiveAgent = {
       terminalId: status.terminalId,
