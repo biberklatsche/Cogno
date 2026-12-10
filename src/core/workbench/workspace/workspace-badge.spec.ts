@@ -20,10 +20,7 @@ describe("workspaceBadge", () => {
   });
 
   it("falls back to green and a question mark without color and name", () => {
-    const badge = workspaceBadge(
-      entry({ name: "", color: undefined }),
-      true,
-    );
+    const badge = workspaceBadge(entry({ name: "", color: undefined }), true);
 
     expect(badge).toMatchObject({
       letter: "?",
