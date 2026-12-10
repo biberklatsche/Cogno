@@ -2122,7 +2122,9 @@ Deshalb gilt:
    **Bewegung, für alle Indikatoren auf dieselbe Weise:** Kein Indikator
    lässt eine Animation laufen, die nicht endet - eine Daueranimation lässt den
    Compositor jeden Frame zeichnen, solange sie zu sehen ist. Ein Indikator
-   hält eine Pose und springt im Takt in eine zweite; das kostet einen Frame.
+   hält eine Pose und gleitet im Takt in eine zweite - ein Übergang auf
+   `transform`, kürzer als der Takt, sodass er vor dem nächsten wieder
+   steht. Gezeichnet wird nur, solange er gleitet.
    Ein Takt ist eine Klasse am Wurzelelement. Die Takte und welche Stimmung
    sich zu welchem bewegt, stehen an einer Stelle:
    `shared/ui/status-indicator/status-beats.ts` (`STATUS_BEATS`, dort auch,

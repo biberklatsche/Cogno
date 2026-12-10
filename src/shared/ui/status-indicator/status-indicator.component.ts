@@ -215,7 +215,7 @@ function nextLayers(
       transform-origin: 57.241% 22.581%;
     }
     /* Each mood is told apart three ways: by its colour, by a pose of its own that holds as a
-       still, and by whether it moves. What moves has a second pose it jumps to on a beat
+       still, and by whether it moves. What moves has a second pose it glides into on a beat
        (status-beats.ts); nothing here runs an animation while it stands. Where the colours
        of the moods would not show - on a surface that has one of them -, the consumer sets
        --status-indicator-color and every mood takes that. */
@@ -235,6 +235,7 @@ function nextLayers(
     /* Busy: looks down at its work, antenna to the left. */
     .face.busy .eyes {
       transform: translate(-6%, 4%);
+      transition: transform 180ms ease-in-out;
     }
     .face.busy .antenna {
       transform: rotate(-58deg);
@@ -268,19 +269,20 @@ function nextLayers(
       opacity: 0;
     }
 
-    /* What moves: busy looks to the other side and its antenna goes along, asking waves its
-       antenna. */
-    :host-context(.beat-tick) .face.busy .eyes {
+    /* What moves: busy reads - only its eyes go, slowly along the line to the right and
+       quickly back to its start; asking waves its antenna. */
+    :host-context(.beat-read) .face.busy .eyes {
       transform: translate(6%, 4%);
+      transition: transform 750ms ease-in-out;
     }
-    :host-context(.beat-tick) .face.busy .antenna {
-      transform: rotate(0);
+    .face.asking .antenna {
+      transition: transform 220ms ease-in-out;
     }
     :host-context(.beat-nudge) .face.asking .antenna {
       transform: rotate(-72deg);
     }
 
-    /* Equalizer: five bars. Busy, they stand high and jump on two beats, so the figure does
+    /* Equalizer: five bars. Busy, they stand high and glide on two beats, so the figure does
        not look like a loop; calm - the command runs but has been quiet for a while - they
        stand low and the wave turns over slowly. */
     .equalizer {
@@ -297,28 +299,35 @@ function nextLayers(
       background: currentColor;
       transform-origin: center bottom;
     }
+    .equalizer.busy .bar {
+      transition: transform 320ms ease-in-out;
+    }
+    .equalizer.calm .bar {
+      transition: transform 1400ms ease-in-out;
+    }
     .equalizer.busy .bar:nth-child(1) { transform: scaleY(0.35); }
     .equalizer.busy .bar:nth-child(2) { transform: scaleY(0.9); }
     .equalizer.busy .bar:nth-child(3) { transform: scaleY(0.5); }
     .equalizer.busy .bar:nth-child(4) { transform: scaleY(1); }
     .equalizer.busy .bar:nth-child(5) { transform: scaleY(0.45); }
-    :host-context(.beat-quick) .equalizer.busy .bar:nth-child(1) { transform: scaleY(0.85); }
-    :host-context(.beat-brisk) .equalizer.busy .bar:nth-child(2) { transform: scaleY(0.4); }
-    :host-context(.beat-quick) .equalizer.busy .bar:nth-child(3) { transform: scaleY(0.2); }
-    :host-context(.beat-brisk) .equalizer.busy .bar:nth-child(4) { transform: scaleY(0.55); }
-    :host-context(.beat-quick) .equalizer.busy .bar:nth-child(5) { transform: scaleY(0.95); }
+    :host-context(.beat-steady) .equalizer.busy .bar:nth-child(1) { transform: scaleY(0.85); }
+    :host-context(.beat-amble) .equalizer.busy .bar:nth-child(2) { transform: scaleY(0.4); }
+    :host-context(.beat-steady) .equalizer.busy .bar:nth-child(3) { transform: scaleY(0.2); }
+    :host-context(.beat-amble) .equalizer.busy .bar:nth-child(4) { transform: scaleY(0.55); }
+    :host-context(.beat-steady) .equalizer.busy .bar:nth-child(5) { transform: scaleY(0.95); }
 
     .equalizer.calm .bar:nth-child(odd) { transform: scaleY(0.14); }
     .equalizer.calm .bar:nth-child(even) { transform: scaleY(0.34); }
-    :host-context(.beat-tick) .equalizer.calm .bar:nth-child(odd) { transform: scaleY(0.34); }
-    :host-context(.beat-tick) .equalizer.calm .bar:nth-child(even) { transform: scaleY(0.14); }
+    :host-context(.beat-drift) .equalizer.calm .bar:nth-child(odd) { transform: scaleY(0.34); }
+    :host-context(.beat-drift) .equalizer.calm .bar:nth-child(even) { transform: scaleY(0.14); }
 
     /* Less motion: the beats rest, so every mood stands in its pose; what is left to stop is
-       the fade of a layer. */
+       the fade of a layer and the glide back into the pose. */
     @media (prefers-reduced-motion: reduce) {
       .layer,
       .layer * {
         animation: none !important;
+        transition: none !important;
       }
     }
   `,
