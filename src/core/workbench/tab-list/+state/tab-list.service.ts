@@ -353,6 +353,17 @@ export class TabListService {
     );
   }
 
+  /** A tab dropped on the middle of a slot: stacked with a tab, appended to a stack. */
+  joinSlot(tabId: TabId, slotId: TabId | StackId) {
+    const slot = this.activeSlots().find((each) => each.id === slotId);
+    if (!slot) return;
+    if (isStack(slot)) {
+      this.placeTabInStack(tabId, slot.id, slot.tabs[slot.tabs.length - 1].id, "after");
+    } else {
+      this.stackTabs(tabId, slot.id);
+    }
+  }
+
   selectTab(tabId: TabId) {
     if (this._showRename()) return;
     const workspaceIdentifier = this.getRequiredActiveWorkspaceIdentifier();
@@ -644,6 +655,13 @@ export class TabListService {
   /** The shown workspace's stack holding `tabId`, if it is a member of one. */
   stackOfTab(tabId: TabId): TabStack | undefined {
     return this.stackOf(this.activeSlots(), tabId);
+  }
+
+  /** The tab of a slot of the shown workspace: the tab itself, or the stack's current member. */
+  currentTabOfSlot(slotId: TabId | StackId): TabId | undefined {
+    const slot = this.activeSlots().find((each) => each.id === slotId);
+    if (slot) return isStack(slot) ? slot.currentTabId : slot.id;
+    return flatTabs(this.activeSlots()).find((tab) => tab.id === slotId)?.id;
   }
 
   private stackOf(slots: TabList, tabId: TabId): TabStack | undefined {

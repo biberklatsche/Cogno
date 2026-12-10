@@ -77,28 +77,6 @@ describe("trackPointerDrag", () => {
     expect(dragPreview.startDragPreview).not.toHaveBeenCalled();
   });
 
-  it("ignores pointer moves while isActive answers false", () => {
-    let active = false;
-    const onDragStart = vi.fn();
-
-    trackPointerDrag(press(), preview(), {
-      isActive: () => active,
-      onDragStart,
-      onRelease: vi.fn(),
-    });
-    windowMouse("mousemove", 150, 150);
-    expect(onDragStart).not.toHaveBeenCalled();
-
-    active = true;
-    windowMouse("mousemove", 150, 150);
-    expect(onDragStart).toHaveBeenCalledTimes(1);
-
-    active = false;
-    dragPreview.updateDragPreviewPosition.mockClear();
-    windowMouse("mousemove", 160, 160);
-    expect(dragPreview.updateDragPreviewPosition).not.toHaveBeenCalled();
-  });
-
   it("cancels instead of releasing when another button goes up", () => {
     const onRelease = vi.fn();
     const onCancel = vi.fn();

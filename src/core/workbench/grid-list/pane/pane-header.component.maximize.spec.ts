@@ -3,7 +3,8 @@ import { SIGNAL } from "@angular/core/primitives/signals";
 import { TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
-import { DragPreviewService } from "@cogno/core/workbench/drag-preview/drag-preview.service";
+import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
+import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview.service";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { BehaviorSubject, Observable, of } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,7 +26,6 @@ describe("PaneHeaderComponent maximize button", () => {
     maximizedTerminalId$: BehaviorSubject<string | undefined>;
     togglePaneMaximize: ReturnType<typeof vi.fn>;
     deferFocusTo: ReturnType<typeof vi.fn>;
-    cancelPaneSwapDrag: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(() => {
@@ -35,16 +35,14 @@ describe("PaneHeaderComponent maximize button", () => {
       maximizedTerminalId$: maximizedTerminalId,
       togglePaneMaximize: vi.fn(),
       deferFocusTo: vi.fn(),
-      cancelPaneSwapDrag: vi.fn(),
     };
     TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
     component = TestBed.runInInjectionContext(() => {
       const created = new PaneHeaderComponent(
         gridListService as unknown as GridListService,
-        { stopDragPreview: vi.fn() } as unknown as DragPreviewService,
+        new DragDropService({} as DragPreviewService, {} as never),
         { forTerminal$: () => of([]) } as unknown as BusyIndicatorService,
         { forTerminal$: () => of("") } as never,
-        document,
       );
       setInput(created.title, "zsh");
       setInput(created.terminalId, "term-1");

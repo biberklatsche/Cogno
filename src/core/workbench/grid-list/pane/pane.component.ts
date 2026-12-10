@@ -9,18 +9,25 @@ import {
   ViewChild,
 } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
+import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
+import { paneLanding, paneZone } from "@cogno/core/workbench/drag-drop/drop-target";
 import { PaneSessionManager } from "@cogno/core/workbench/grid-list/+state/pane-session-manager";
 import { TerminalId } from "@cogno/shared/domain";
 import { Pane } from "../+model/model";
 import { GridListService } from "../+state/grid-list.service";
 import { PaneHeaderComponent } from "./pane-header.component";
 
+/** One stay of the pointer on a pane during a drag. */
+type Visit = {
+  readonly rectangle: DOMRect;
+  readonly landing: { canSwap: boolean } | undefined;
+};
+
 @Component({
   selector: "app-pane",
   imports: [PaneHeaderComponent],
   host: {
     class: "pane-frame",
-    "(mouseenter)": "updatePaneSwapTarget()",
     "[class.is-maximized]": "isMaximizedPane()",
     "[class.is-hidden-during-maximize]": "isHiddenDuringMaximize()",
   },
@@ -81,10 +88,30 @@ export class PaneComponent implements AfterViewInit {
     return !!maximizedTerminalId && maximizedTerminalId !== this.pane().terminalId;
   });
 
+  /** This pane's box and what may land on it, read once per drag and visit. */
+  private visit: Visit | undefined;
+
   constructor(
     private paneSessionManager: PaneSessionManager,
     private gridListService: GridListService,
+    private readonly dragDrop: DragDropService,
+    host: ElementRef<HTMLElement>,
   ) {
+    // Listened to only while something is dragged: a listener of the template
+    // would run change detection on every move over the terminal.
+    effect((onCleanup) => {
+      if (!this.dragDrop.dragged()) return;
+      const element = host.nativeElement;
+      const aim = (event: MouseEvent) => this.aimAt(event);
+      const leave = () => this.leave();
+      element.addEventListener("mousemove", aim);
+      element.addEventListener("mouseleave", leave);
+      onCleanup(() => {
+        element.removeEventListener("mousemove", aim);
+        element.removeEventListener("mouseleave", leave);
+        this.visit = undefined;
+      });
+    });
     // Create the effect within an injection context (constructor)
     effect(() => {
       if (!this._viewReady()) return;
@@ -104,10 +131,40 @@ export class PaneComponent implements AfterViewInit {
     this._viewReady.set(true);
   }
 
-  updatePaneSwapTarget(): void {
-    if (!this.gridListService.isPaneSwapDragActive()) return;
+  /**
+   * The pointer moves over this pane during a drag: what may land here
+   * (`paneLanding`) lands on the zone under the pointer (`paneZone`).
+   */
+  aimAt(event: MouseEvent): void {
     const terminalId = this.pane().terminalId;
-    if (!terminalId) return;
-    this.gridListService.updatePaneSwapTarget(terminalId);
+    const visit = this.visitDuring(event);
+    if (!terminalId || !visit?.landing) {
+      this.dragDrop.aim(undefined);
+      return;
+    }
+    const side = paneZone(visit.rectangle, event.clientX, event.clientY, visit.landing.canSwap);
+    this.dragDrop.aim({ kind: "pane", terminalId, side });
+  }
+
+  /** This visit of the current drag, read when the pointer came in; none without a drag. */
+  private visitDuring(event: MouseEvent): Visit | undefined {
+    const dragged = this.dragDrop.dragged();
+    const terminalId = this.pane().terminalId;
+    if (!dragged || !terminalId) return undefined;
+    this.visit ??= {
+      rectangle: (event.currentTarget as HTMLElement).getBoundingClientRect(),
+      landing: paneLanding(dragged, terminalId, (id) =>
+        this.gridListService.findTabIdByTerminalId(id),
+      ),
+    };
+    return this.visit;
+  }
+
+  leave(): void {
+    this.visit = undefined;
+    const target = this.dragDrop.target();
+    if (target?.kind === "pane" && target.terminalId === this.pane().terminalId) {
+      this.dragDrop.aim(undefined);
+    }
   }
 }

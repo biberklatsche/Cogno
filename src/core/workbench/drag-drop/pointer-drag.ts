@@ -4,8 +4,6 @@ import { DragPreviewService } from "./drag-preview.service";
 const DRAG_START_DISTANCE_IN_PIXELS = 4;
 
 interface PointerDragHandlers {
-  /** Asked on every pointer move; while it answers false the move is ignored. */
-  isActive?(): boolean;
   /** The pointer crossed the threshold: the press turned into a drag. */
   onDragStart?(): void;
   /** The left button was released. `dragged` tells a drop from a plain click. */
@@ -33,7 +31,6 @@ export function trackPointerDrag(
   let dragged = false;
 
   const onMouseMove = (event: MouseEvent): void => {
-    if (handlers.isActive && !handlers.isActive()) return;
     if (!dragged) {
       if (
         Math.abs(event.clientX - pressClientX) < DRAG_START_DISTANCE_IN_PIXELS &&

@@ -4,6 +4,11 @@ export type WorkspaceIdentifierContract = string;
 
 type SplitDirection = "horizontal" | "vertical";
 
+/** A split's ratio as the grid lays it out: neither side below a twentieth. */
+export function clampSplitRatio(ratio: number): number {
+  return Math.max(0.05, Math.min(0.95, ratio));
+}
+
 export interface PersistedPaneConfigurationContract {
   splitDirection?: SplitDirection;
   ratio?: number;

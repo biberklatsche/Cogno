@@ -33,15 +33,28 @@ export class BinaryTree<Data> {
     dataParent: Data | undefined = undefined,
     dataChild: Data | undefined = undefined,
   ) {
-    const node = BinaryTree.getNode(this._root, leafKey);
-    if (!node) return;
-    const newNode = new BinaryNode<Data>(dataChild);
-    const newParent = node.add(newNode, position);
+    return this.insert(leafKey, position, new BinaryNode<Data>(dataChild), dataParent);
+  }
+
+  /**
+   * Splits the node at `key` - a leaf, or the root to go beside the whole
+   * tree - and puts `node`, a leaf or a whole subtree taken out of its own
+   * tree, on `position` of the split.
+   */
+  insert(
+    key: string | undefined,
+    position: "l" | "r",
+    node: BinaryNode<Data>,
+    dataParent: Data | undefined = undefined,
+  ) {
+    const leaf = BinaryTree.getNode(this._root, key);
+    if (!leaf) return;
+    const newParent = leaf.add(node, position);
     newParent.data = dataParent;
-    if (node === this._root) {
+    if (leaf === this._root) {
       this._root = newParent;
     }
-    return newNode.key;
+    return node.key;
   }
 
   remove(key: string): BinaryNode<Data> | undefined {
@@ -138,10 +151,8 @@ export class BinaryNode<Data> {
     return BinaryNode.createKey(node._parent) + current;
   }
 
+  /** Puts a new split in this node's place, holding this node and `node` on `position`. */
   add(node: BinaryNode<Data>, position: "l" | "r"): BinaryNode<Data> {
-    if (!this.isLeaf) {
-      throw new Error("Add a node on a branch is not allowed.");
-    }
     const newParent = new BinaryNode<Data>();
     if (this._parent !== undefined) {
       if (this._parent._left === this) {
