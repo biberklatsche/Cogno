@@ -1,4 +1,4 @@
-import { ElementRef, provideZonelessChangeDetection } from "@angular/core";
+import { ElementRef, Injector, provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
@@ -173,6 +173,7 @@ describe("TabListComponent drag interaction", () => {
           { forTab$: vi.fn() } as unknown as BusyIndicatorService,
           { forTab$: vi.fn() } as never,
           new ElementRef(document.createElement("app-tab-list")),
+          TestBed.inject(Injector),
         ),
     );
   });

@@ -1,4 +1,4 @@
-import { ElementRef, provideZonelessChangeDetection } from "@angular/core";
+import { ElementRef, Injector, provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
@@ -43,6 +43,7 @@ describe("TabListComponent", () => {
           TestBed.inject(BusyIndicatorService),
           { forTab$: vi.fn() } as never,
           new ElementRef(document.createElement("app-tab-list")),
+          TestBed.inject(Injector),
         ),
     );
   }

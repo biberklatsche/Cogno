@@ -391,6 +391,16 @@ app-machine-badge + app-machine-badge {
   }
 }
 
+// A dragged tab or stack riding along with the pointer over the bar: drawn
+// above the others, which slide away beneath it, and solid, not dashed: it
+// shows itself where it goes. The pointer reaches the tabs under it.
+.tab.is-lifted,
+.stack.is-lifted {
+  z-index: 1;
+  pointer-events: none;
+  border-style: solid;
+}
+
 // The tab or stack a dragged tab joins when released over it.
 .tab.is-stack-target,
 .stack.is-stack-target {

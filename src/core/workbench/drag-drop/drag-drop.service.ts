@@ -52,6 +52,11 @@ export class DragDropService {
     return true;
   }
 
+  /** Shows or hides the preview that follows the pointer; it is shown from the start of a drag. */
+  showPreview(shown: boolean): void {
+    this.dragPreview.showDragPreview(shown);
+  }
+
   /** Ends the drag without a drop. */
   end(): void {
     this.stopTracking?.();
