@@ -66,6 +66,25 @@ describe("CodingAgentStatusService", () => {
     });
   });
 
+  it("lists what else is reported with what needs the user most first", () => {
+    reported(
+      status("t1", [
+        codex("working"),
+        { id: "a", state: "done" },
+        { id: "b", state: "working" },
+        { id: "c", state: "blocked" },
+        { id: "d", state: "idle" },
+        { id: "e", state: "error" },
+        { id: "f", state: "working" },
+      ]),
+    );
+
+    const others = service.activeAgents()[0].others.map((other) => other.id);
+
+    // An error before a question, then who works; the rest as reported.
+    expect(others).toEqual(["e", "c", "b", "f", "a", "d"]);
+  });
+
   it("shows no program it does not know as an agent, and none that is gone", () => {
     reported(
       status("t1", [{ id: "", state: "working", app: "cargo" }]),

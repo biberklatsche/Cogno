@@ -1,3 +1,4 @@
+import { SlicePipe } from "@angular/common";
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { SessionApi } from "@cogno/core/api/session-api";
@@ -34,6 +35,9 @@ const BLOCKED_LABELS = {
   auth: "Needs a login",
 } as const;
 
+/** How many of the others in a terminal a card shows each; the rest it counts. */
+const MAX_SHOWN_OTHERS = 5;
+
 /** The states in the order the summary names them. */
 const SUMMARY_ORDER: ReadonlyArray<ProgramState> = ["working", "blocked", "error", "done", "idle"];
 
@@ -53,6 +57,7 @@ function summaryLabel(state: ProgramState, count: number): string {
   selector: "app-coding-agents-side",
   standalone: true,
   imports: [
+    SlicePipe,
     TooltipDirective,
     StatusIndicatorComponent,
     TileComponent,
@@ -85,45 +90,39 @@ function summaryLabel(state: ProgramState, count: number): string {
               appTile
               class="agent-card"
               [class]="agent.report.state"
+              [class.untitled]="!agent.report.title"
               [focused]="agent.terminalId === focusedTerminalId()"
               [tint]="needsYou(agent) ? 'var(--agent-state-color)' : undefined"
               (click)="navigateTo(agent)"
             >
               <div class="agent-state">
-                <app-status-indicator [indicator]="statusIndicator(agent)" />
-                <span class="state-label">
-                  {{ stateLabel(agent.report) }}
-                  @if (agent.report.state === "working") {
-                    · {{ elapsed(agent) }}
-                  }
-                </span>
+                <app-status-indicator class="agent-face" [indicator]="face(agent.report.state)" />
+                <span class="state-label">{{ stateLabel(agent.report) }}</span>
                 @if (agent.report.progress !== undefined) {
                   <span class="agent-progress">{{ agent.report.progress }}%</span>
                 }
-                <span class="agent-badge"><span>{{ agent.name }}</span></span>
-              </div>
-              @if (agent.report.title; as title) {
-                <span class="agent-task" [appTooltip]="title">{{ title }}</span>
-              }
-              @if (agent.report.msg; as msg) {
-                <span class="agent-detail" [appTooltip]="msg">{{ msg }}</span>
-              }
-              @if (agent.others.length > 0) {
-                <div class="agent-others">
-                  @for (other of agent.others; track other.id) {
-                    <span class="agent-other" [class]="other.state" [appTooltip]="stateLabel(other)">
-                      <span>{{ other.title ?? other.id }}</span>
-                      @if (other.progress !== undefined) {
-                        <span class="agent-progress">{{ other.progress }}%</span>
-                      }
-                      @if (other.msg) {
-                        <span class="other-msg">{{ other.msg }}</span>
-                      }
-                    </span>
+                <span class="agent-others">
+                  @for (other of agent.others | slice: 0 : maxShownOthers; track other.id) {
+                    <app-status-indicator
+                      class="agent-other"
+                      [class]="other.state"
+                      [indicator]="face(other.state)"
+                      [appTooltip]="otherLabel(other)"
+                      [appTooltipSecondary]="other.msg"
+                    />
                   }
-                </div>
-              }
+                  @if (agent.others.length > maxShownOthers) {
+                    <span class="agent-others-more">+{{ agent.others.length - maxShownOthers }}</span>
+                  }
+                </span>
+                <span class="agent-name">{{ agent.name }}</span>
+              </div>
+              <span class="agent-task" [appTooltip]="agent.report.title ?? ''">{{ agent.report.title }}</span>
+              <span class="agent-detail" [appTooltip]="agent.report.msg ?? ''">{{ agent.report.msg }}</span>
               <div class="agent-footer">
+                @if (agent.report.state === "working") {
+                  <span class="agent-elapsed">{{ elapsed(agent) }}</span>
+                }
                 <app-tab-chip
                   class="agent-tab"
                   [title]="agent.placement?.tabTitle ?? agent.cwd ?? ''"
@@ -183,8 +182,7 @@ function summaryLabel(state: ProgramState, count: number): string {
     }
 
     /* Trims the text to cap height and baseline, so capitals and digits sit in the optical centre whatever the font. */
-    .summary-chip > span,
-    .agent-badge > span {
+    .summary-chip > span {
       text-box: trim-both cap alphabetic;
     }
 
@@ -213,14 +211,25 @@ function summaryLabel(state: ProgramState, count: number): string {
       text-align: center;
     }
 
-    /* One card = fixed slots: state, task, detail, then the tab. */
+    /* One card = fixed slots: state, task, detail, then the tab. Each keeps
+       its place when it has nothing to say, so every card is as high as the
+       others and none moves when an agent reports. What it says stands at
+       the top: a task it did not name leaves its place below the detail. */
     .agent-card {
       flex: 1 1 400px;
       min-width: 265px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "state" "task" "detail" "footer";
     }
 
-    /* The tab on the right, the machine beside it. */
+    .agent-card.untitled {
+      grid-template-areas: "state" "detail" "task" "footer";
+    }
+
+    /* How long it works on the left, the tab on the right, the machine beside it. */
     .agent-footer {
+      grid-area: footer;
       display: flex;
       align-items: center;
       justify-content: flex-end;
@@ -229,71 +238,64 @@ function summaryLabel(state: ProgramState, count: number): string {
       line-height: 1.4;
     }
 
+    .agent-elapsed {
+      margin-right: auto;
+    }
+
     .agent-tab {
       flex-shrink: 0;
       max-width: 70%;
     }
 
     .agent-progress {
-      font-variant-numeric: tabular-nums;
       opacity: 0.75;
     }
 
-    /* What else is reported in the terminal: one line each, its state as a dot. */
+    .agent-progress,
+    .agent-elapsed,
+    .agent-others-more {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* What is said quietly: the state is what counts. */
+    .agent-name,
+    .agent-elapsed,
+    .agent-others-more {
+      font-size: 0.75rem;
+      color: var(--foreground-color);
+      opacity: 0.65;
+    }
+
+    /* What else is reported in the terminal: the agent's face each, small
+       and in its state's colour; what it says is its tooltip. Beyond the
+       first few they are counted. On a card too narrow for them they are
+       cut off, not laid over the agent's name. */
     .agent-others {
       display: flex;
-      flex-direction: column;
-      gap: 0.15rem;
-      font-size: 0.75rem;
-      line-height: 1.4;
+      align-items: center;
+      gap: 0.3rem;
+      flex: 1 1 0;
+      min-width: 0;
+      overflow: hidden;
     }
 
     .agent-other {
-      display: flex;
-      align-items: baseline;
-      gap: 0.4rem;
-      min-width: 0;
+      width: 15px;
+      height: 15px;
+      color: var(--agent-state-color);
     }
 
-    .agent-other::before {
-      content: "";
-      width: 0.45rem;
-      height: 0.45rem;
-      border-radius: 50%;
-      flex-shrink: 0;
-      background: var(--agent-state-color);
-    }
-
-    .agent-other > span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .other-msg {
-      opacity: 0.6;
-    }
-
-    .agent-badge {
-      margin-left: auto;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      height: 18px;
-      font-size: 0.7rem;
-      padding: 0 6px;
-      min-width: 18px;
-      border-radius: 9px;
-      background-color: var(--color-black);
-      color: var(--color-white);
+    .agent-name {
       white-space: nowrap;
       flex-shrink: 0;
     }
 
     .agent-task {
+      grid-area: task;
       font-size: 0.9rem;
       font-weight: 500;
       line-height: 1.35;
+      min-height: 1.35em;
       /* One line, always: cards stay the same height, the tooltip carries the full prompt. */
       white-space: nowrap;
       overflow: hidden;
@@ -304,20 +306,20 @@ function summaryLabel(state: ProgramState, count: number): string {
       opacity: 0.75;
     }
 
-    /* The row is in the state's colour, which is the one the face has for its mood; an idle face has none and takes the row's. */
+    /* The row is in the state's colour: the label, and the face, which stands free as it does in the tab header. */
     .agent-state {
+      grid-area: state;
       display: flex;
       align-items: center;
       gap: 0.45rem;
-      height: 1.5rem;
       font-size: 0.85rem;
       color: var(--agent-state-color);
     }
 
     /* A little larger than the text beside it. */
-    .agent-state app-status-indicator {
-      width: 18px;
-      height: 18px;
+    .agent-face {
+      width: 22px;
+      height: 22px;
     }
 
     .state-label {
@@ -326,8 +328,10 @@ function summaryLabel(state: ProgramState, count: number): string {
     }
 
     .agent-detail {
+      grid-area: detail;
       font-size: 0.75rem;
       line-height: 1.4;
+      min-height: 1.4em;
       font-family: monospace;
       opacity: 0.65;
       white-space: nowrap;
@@ -404,13 +408,21 @@ export class CodingAgentsSideComponent {
 
   readonly stateLabel = stateLabel;
 
+  /** "Explore: Working 40%". */
+  otherLabel(other: ProgramRecord): string {
+    const progress = other.progress === undefined ? "" : ` ${other.progress}%`;
+    return `${other.title ?? other.id}: ${stateLabel(other)}${progress}`;
+  }
+
   /** A card that needs the user is tinted as a whole, not just marked. */
   needsYou(agent: ActiveAgent): boolean {
     return agent.report.state === "blocked" || agent.report.state === "error";
   }
 
   /** The card shows the same face as the agent's tab. */
-  statusIndicator(agent: ActiveAgent): StatusIndicator {
-    return AGENT_STATUS_SPECS[agent.report.state].indicator;
+  face(state: ProgramState): StatusIndicator {
+    return AGENT_STATUS_SPECS[state].indicator;
   }
+
+  readonly maxShownOthers = MAX_SHOWN_OTHERS;
 }

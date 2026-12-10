@@ -35,6 +35,10 @@ html {
     --selected-background: color-mix(in srgb, color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--background-color)) var(--menu-opacity-ct), transparent);
     --hover-border-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-4)), var(--background-color));
     --hover-background: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-3)), var(--background-color));
+    /* The look of what is not the current one: a tab that is not open, and
+       the border of a pane without the keyboard. */
+    --unselected-background: color-mix(in srgb, color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-1)), var(--background-color)) var(--menu-opacity-ct2), transparent);
+    --unselected-border-color: var(--unselected-background);
     /* What lies behind the tabs and the panes: the colour of a pane without
        the keyboard (.without-keyboard), so the one that has it stands out. */
     --app-background: color-mix(in srgb, black calc(var(--inactive-overlay-opacity, 0.3) * 100%), var(--background-color));
@@ -117,11 +121,21 @@ button, a {
     }
 }
 
-/* The frame every pane of a tab has: a terminal, and a pinned side panel. */
+/* The frame every pane of a tab has: a terminal, and a pinned side panel. Its
+   border is the one the tabs have: the open tab's on the pane that has the
+   keyboard, a closed tab's on the others. */
 .pane-frame {
-    border: 1px solid var(--frame-border-color);
+    border: 1px solid var(--selected-border-color);
     border-radius: var(--frame-border-radius);
     background: var(--background-color);
+
+    /* The border can be seen through, and what shows is what lies behind the
+       panes, as behind a tab: not the pane's own surface, which is brighter
+       than the dimmed pane and would frame it in light. */
+    &.without-keyboard {
+        border-color: var(--unselected-border-color);
+        background-clip: padding-box;
+    }
 }
 
 /* Over a background image a pane has no surface: it shows the image, blurred
