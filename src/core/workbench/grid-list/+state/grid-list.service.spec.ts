@@ -775,6 +775,17 @@ describe("GridListService", () => {
       ]);
     });
 
+    it("ends the sessions of a removed tab, a pane moved into it included, and no others", () => {
+      service.movePane("t2", { terminalId: "t4", side: "left" });
+
+      bus.publish({ type: "TabRemoved", payload: "tab-2" } as TabRemovedEvent);
+
+      expect(paneSessionManager.destroy).toHaveBeenCalledWith("t3");
+      expect(paneSessionManager.destroy).toHaveBeenCalledWith("t4");
+      expect(paneSessionManager.destroy).toHaveBeenCalledWith("t2");
+      expect(paneSessionManager.destroy).not.toHaveBeenCalledWith("t1");
+    });
+
     it("does not move a pane onto itself, nor a tab into its own grid", () => {
       service.movePane("t1", { terminalId: "t1", side: "left" });
       service.moveTab("tab-1", { terminalId: "t2", side: "left" });

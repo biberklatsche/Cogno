@@ -19,6 +19,7 @@ import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-
 import { ColorSelectComponent } from "@cogno/core/workbench/color/color-select.component";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
 import {
+  DragTarget,
   DropTarget,
   sameDropTarget,
   TabBarPlace,
@@ -48,11 +49,6 @@ import {
   TooltipDirective,
 } from "@cogno/shared/ui";
 import { combineLatest, map, Observable } from "rxjs";
-
-/** What the pointer is over while a slot or a member is dragged. */
-export type DragTarget =
-  | { kind: "slot"; id: TabId | StackId }
-  | { kind: "segment"; id: TabId; stackId: StackId };
 
 /** The share of a slot's width on each side that reorders; the middle stacks. */
 const REORDER_EDGE_SHARE = 0.25;
@@ -92,8 +88,6 @@ export class TabListComponent implements OnDestroy {
   readonly dragged: Signal<{ id: TabId | StackId; isStack: boolean } | undefined>;
   /** The tab or stack whose middle the pointer is over: a dragged tab joins it, a dragged pane goes into it. */
   readonly stackTarget: Signal<TabId | StackId | undefined>;
-  /** Where a dragged pane becomes a new tab: before a slot or member, after a stack's last member, or at the end. */
-  readonly gap: Signal<TabBarPlace | "end" | undefined>;
   /** What the new tab of a dragged pane is called, shown in its gap. */
   readonly gapTitle: Signal<string>;
   /** The slot or member a dragged pane rests on, until its tab is shown. */
@@ -133,10 +127,6 @@ export class TabListComponent implements OnDestroy {
     this.stackTarget = computed(() => {
       const target = this.dragDrop.target();
       return target?.kind === "slot" ? target.id : undefined;
-    });
-    this.gap = computed(() => {
-      const target = this.dragDrop.target();
-      return target?.kind === "gap" ? (target.place ?? "end") : undefined;
     });
 
     this.gapTitle = computed(() => {
@@ -328,13 +318,11 @@ export class TabListComponent implements OnDestroy {
     if (this.isInsideNonDraggableTabControl(event.target)) return;
     // Keep terminal focus while pressing and dragging a tab.
     event.preventDefault();
-    this.lastPlacement = undefined;
-    this.targetRectangles.clear();
+    this.forgetPlacement();
     this.tabListService.focusActiveTerminal();
     const dragged = kind === "stack" ? { kind, stackId: id } : { kind, tabId: id };
     this.dragDrop.start(event, dragged, (target, wasDragged) => {
-      this.lastPlacement = undefined;
-      this.targetRectangles.clear();
+      this.forgetPlacement();
       if (!wasDragged) {
         if (kind === "stack") this.tabListService.selectStack(id);
         else this.tabListService.selectTab(id);
@@ -466,18 +454,19 @@ export class TabListComponent implements OnDestroy {
    * (the template); a stack's head comes first.
    */
   gapsIn(container: "bar" | StackId): { key: string; order: number }[] {
-    const gap = this.gap();
-    const place = gap && this.gapPlace(gap);
+    const target = this.dragDrop.target();
+    const place = target?.kind === "gap" ? this.gapPlace(target.place) : undefined;
     return place?.container === container ? [{ key: place.key, order: place.order }] : [];
   }
 
-  private gapPlace(gap: TabBarPlace | "end"): {
+  /** Where the gap at `gap` stands; none given, at the end of the bar. */
+  private gapPlace(gap: TabBarPlace | undefined): {
     container: "bar" | StackId;
     key: string;
     order: number;
   } {
     const slots = this.slots();
-    if (gap === "end") return { container: "bar", key: "end", order: slots.length * 2 };
+    if (!gap) return { container: "bar", key: "end", order: slots.length * 2 };
     if (gap.kind === "slot") {
       const index = slots.findIndex((slot) => slot.id === gap.id);
       return { container: "bar", key: gap.id, order: index * 2 };
@@ -493,6 +482,12 @@ export class TabListComponent implements OnDestroy {
    * Asks the service once per crossing: pointer moves within the same zone are
    * skipped. A placement moves the slots, so the boxes are read anew after it.
    */
+  /** A new drag asks anew and reads the boxes anew. */
+  private forgetPlacement(): void {
+    this.lastPlacement = undefined;
+    this.targetRectangles.clear();
+  }
+
   private place(target: DragTarget, side: PlacementSide, ask: () => void): void {
     const placement = `${target.kind}:${target.id}:${side}`;
     if (this.lastPlacement === placement) return;
@@ -515,8 +510,8 @@ export class TabListComponent implements OnDestroy {
    * The pointer left a slot or member; the bar's own handler takes over
    * between them. Onto the gap a dragged pane opened, the gap stays.
    */
-  clearStackTarget(event?: MouseEvent): void {
-    const onto = event?.relatedTarget;
+  clearStackTarget(event: MouseEvent): void {
+    const onto = event.relatedTarget;
     if (onto instanceof Element && onto.closest(".gap")) return;
     this.dragDrop.aim(undefined);
   }

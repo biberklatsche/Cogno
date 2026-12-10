@@ -10,15 +10,24 @@ export type Dragged =
 /** The edge of a pane a dropped pane is split onto. */
 export type PaneSide = "left" | "right" | "top" | "bottom";
 
-/** A place in the tab bar: before or after a slot, or a member of an expanded stack. */
-export type TabBarPlace =
-  | { readonly kind: "slot"; readonly id: TabId | StackId; readonly side: "before" | "after" }
-  | {
-      readonly kind: "segment";
-      readonly id: TabId;
-      readonly stackId: StackId;
-      readonly side: "before" | "after";
-    };
+/** The split a drop on `side` makes: its direction, and whether what comes in is its first part. */
+export function splitOn(side: PaneSide): {
+  splitDirection: "vertical" | "horizontal";
+  first: boolean;
+} {
+  return {
+    splitDirection: side === "left" || side === "right" ? "vertical" : "horizontal",
+    first: side === "left" || side === "top",
+  };
+}
+
+/** What the pointer is over in the tab bar: a slot, or a member of an expanded stack. */
+export type DragTarget =
+  | { readonly kind: "slot"; readonly id: TabId | StackId }
+  | { readonly kind: "segment"; readonly id: TabId; readonly stackId: StackId };
+
+/** A place in the tab bar: before or after a slot or a member of an expanded stack. */
+export type TabBarPlace = DragTarget & { readonly side: "before" | "after" };
 
 /**
  * Where the dragged thing lands when released now.

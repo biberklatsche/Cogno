@@ -4,13 +4,14 @@ import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
 import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview.service";
+import type { DragTarget } from "@cogno/core/workbench/drag-drop/drop-target";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import type { Tab, TabList } from "@cogno/core/workbench/tab-list/+model/tab";
 import { TabListService } from "@cogno/core/workbench/tab-list/+state/tab-list.service";
 import { ContextMenuOverlayService } from "@cogno/shared/ui";
 import { Observable, of } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { type DragTarget, TabListComponent } from "./tab-list.component";
+import { TabListComponent } from "./tab-list.component";
 
 TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 
@@ -385,7 +386,7 @@ describe("TabListComponent drag interaction", () => {
       component.clearStackTarget({ relatedTarget: gap } as unknown as MouseEvent);
       component.dragOverStrip({ buttons: 1, target: gap } as unknown as MouseEvent);
 
-      expect(component.gap()).toEqual({ kind: "slot", id: "t2", side: "before" });
+      expect(component.gapsIn("bar")).toEqual([{ key: "t2", order: 2 }]);
     });
 
     it("goes into the slot over its middle and shows that tab after resting there", () => {
@@ -414,7 +415,7 @@ describe("TabListComponent drag interaction", () => {
 
       component.dragOver(moveOver(0.5), slot("t2"));
       TestBed.tick();
-      component.clearStackTarget();
+      component.clearStackTarget(new MouseEvent("mouseleave"));
       TestBed.tick();
       component.dragOver(moveOver(0.5), slot("t1"));
       TestBed.tick();
@@ -505,7 +506,7 @@ describe("TabListComponent drag interaction", () => {
       expect(component.stackTarget()).toBeUndefined();
 
       component.dragOver(moveOver(0.5), slot("t2"));
-      component.clearStackTarget();
+      component.clearStackTarget(new MouseEvent("mouseleave"));
       expect(component.stackTarget()).toBeUndefined();
 
       windowMouse("mouseup", 110, 100);

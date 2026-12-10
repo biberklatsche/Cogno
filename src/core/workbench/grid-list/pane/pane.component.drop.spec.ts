@@ -1,4 +1,4 @@
-import { InputSignal, provideZonelessChangeDetection } from "@angular/core";
+import { ElementRef, InputSignal, provideZonelessChangeDetection } from "@angular/core";
 import { SIGNAL } from "@angular/core/primitives/signals";
 import { TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
@@ -68,6 +68,7 @@ describe("PaneComponent as a drop target", () => {
           findTabIdByTerminalId: (id: string) => tabOf[id],
         } as unknown as GridListService,
         dragDrop,
+        new ElementRef(document.createElement("app-pane")),
       );
       setInput(created.pane, { terminalId: "p2" } as Pane);
       return created;

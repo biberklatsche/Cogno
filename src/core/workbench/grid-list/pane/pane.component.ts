@@ -30,8 +30,6 @@ type Visit = {
   imports: [PaneHeaderComponent],
   host: {
     class: "pane-frame",
-    "(mousemove)": "aimAt($event)",
-    "(mouseleave)": "leave()",
     "[class.is-maximized]": "isMaximizedPane()",
     "[class.is-hidden-during-maximize]": "isHiddenDuringMaximize()",
   },
@@ -99,7 +97,23 @@ export class PaneComponent implements AfterViewInit {
     private paneSessionManager: PaneSessionManager,
     private gridListService: GridListService,
     private readonly dragDrop: DragDropService,
+    host: ElementRef<HTMLElement>,
   ) {
+    // Listened to only while something is dragged: a listener of the template
+    // would run change detection on every move over the terminal.
+    effect((onCleanup) => {
+      if (!this.dragDrop.dragged()) return;
+      const element = host.nativeElement;
+      const aim = (event: MouseEvent) => this.aimAt(event);
+      const leave = () => this.leave();
+      element.addEventListener("mousemove", aim);
+      element.addEventListener("mouseleave", leave);
+      onCleanup(() => {
+        element.removeEventListener("mousemove", aim);
+        element.removeEventListener("mouseleave", leave);
+        this.visit = undefined;
+      });
+    });
     // Create the effect within an injection context (constructor)
     effect(() => {
       if (!this._viewReady()) return;

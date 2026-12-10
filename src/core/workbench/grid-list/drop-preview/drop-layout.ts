@@ -1,5 +1,5 @@
-import type { PaneSide } from "@cogno/core/workbench/drag-drop/drop-target";
-import type { PaneConfig } from "@cogno/core/workbench/grid-layout";
+import { type PaneSide, splitOn } from "@cogno/core/workbench/drag-drop/drop-target";
+import { clampSplitRatio, type PaneConfig } from "@cogno/core/workbench/grid-layout";
 
 /** A pane's place in the grid, in pixels from the grid's top left corner. */
 export type Box = {
@@ -17,7 +17,7 @@ export function boxesOf(pane: PaneConfig, box: Box, gap: number): Map<string, Bo
       if (node.terminalId) boxes.set(node.terminalId, at);
       return;
     }
-    const ratio = Math.max(0.05, Math.min(0.95, node.ratio ?? 0.5));
+    const ratio = clampSplitRatio(node.ratio ?? 0.5);
     if (node.splitDirection === "vertical") {
       const first = (at.w - gap) * ratio;
       lay(node.leftChild, { ...at, w: first });
@@ -63,9 +63,9 @@ export function withBeside(
   added: PaneConfig,
 ): PaneConfig {
   if (pane.terminalId === terminalId) {
-    const first = side === "left" || side === "top";
+    const { splitDirection, first } = splitOn(side);
     return {
-      splitDirection: side === "left" || side === "right" ? "vertical" : "horizontal",
+      splitDirection,
       ratio: 0.5,
       leftChild: first ? added : pane,
       rightChild: first ? pane : added,

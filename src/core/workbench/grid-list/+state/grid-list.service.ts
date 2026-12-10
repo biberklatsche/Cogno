@@ -6,7 +6,7 @@ import {
   TabRemovedEvent,
   TabSelectedEvent,
 } from "@cogno/core/workbench/bus/tab-list/events";
-import type { PaneSide } from "@cogno/core/workbench/drag-drop/drop-target";
+import { type PaneSide, splitOn } from "@cogno/core/workbench/drag-drop/drop-target";
 import {
   asNewLocalPane,
   GridConfig,
@@ -31,6 +31,12 @@ type WorkspaceGrids = {
   activeTabId?: TabId;
   maximizedTerminalId?: TerminalId;
 };
+
+/** Where a drop lands: beside a pane, or beside a tab's whole grid. */
+type PaneDrop = { terminalId: TerminalId; side: PaneSide } | { tabId: TabId };
+
+/** The node a drop splits, in its grid, and on which side. */
+type DropPlace = { grid: Grid; node: BinaryNode<Pane>; side: PaneSide };
 
 /** Where a terminal's pane sits. */
 type PaneLocation = {
@@ -299,10 +305,7 @@ export class GridListService implements PaneLayoutLookup {
    * (`moveTab`). With `target.tabId` the pane goes beside that tab's whole grid,
    * on the right. Every pane keeps its session; the moved one gets the keyboard.
    */
-  movePane(
-    terminalId: TerminalId,
-    target: { terminalId: TerminalId; side: PaneSide } | { tabId: TabId },
-  ): void {
+  movePane(terminalId: TerminalId, target: PaneDrop): void {
     const source = this.locateInActiveWorkspace(terminalId);
     if (!source?.node.data) return;
     if (source.node.isRoot) {
@@ -329,7 +332,6 @@ export class GridListService implements PaneLayoutLookup {
     if (this.maximizedTerminalId) this.minimizePane();
     const focused = grid.tree.first((node) => node.isLeaf && !!node.data?.isFocused);
     const terminalId = focused?.data?.terminalId ?? this.getFirstTerminalId(grid.tree.root);
-    // The grid goes first: the tab's removal then finds nothing to end.
     delete gridList[tabId];
     this.putBeside(at, grid.tree.root);
     this.bus.publish({ type: "RemoveTab", payload: tabId });
@@ -337,9 +339,7 @@ export class GridListService implements PaneLayoutLookup {
   }
 
   /** The node a drop splits, with its grid: a pane, or a tab's whole grid. */
-  private dropPlace(
-    target: { terminalId: TerminalId; side: PaneSide } | { tabId: TabId },
-  ): { grid: Grid; node: BinaryNode<Pane>; side: PaneSide } | undefined {
+  private dropPlace(target: PaneDrop): DropPlace | undefined {
     if ("tabId" in target) {
       const grid = this.getActiveWorkspaceGridList()[target.tabId];
       return grid ? { grid, node: grid.tree.root, side: "right" } : undefined;
@@ -355,19 +355,12 @@ export class GridListService implements PaneLayoutLookup {
   }
 
   /** Splits `at.node` and puts `node` on `at.side`; the moved panes come without the keyboard. */
-  private putBeside(
-    at: { grid: Grid; node: BinaryNode<Pane>; side: PaneSide },
-    node: BinaryNode<Pane>,
-  ): void {
+  private putBeside(at: DropPlace, node: BinaryNode<Pane>): void {
     for (const leaf of node.find((each) => each.isLeaf)) {
       if (leaf.data) leaf.data = { ...leaf.data, isFocused: false };
     }
-    const vertical = at.side === "left" || at.side === "right";
-    const first = at.side === "left" || at.side === "top";
-    at.grid.tree.insert(at.node.key, first ? "l" : "r", node, {
-      splitDirection: vertical ? "vertical" : "horizontal",
-      ratio: 0.5,
-    });
+    const { splitDirection, first } = splitOn(at.side);
+    at.grid.tree.insert(at.node.key, first ? "l" : "r", node, { splitDirection, ratio: 0.5 });
     this.setActiveWorkspaceGridList(this.getActiveWorkspaceGridList());
   }
 
@@ -573,13 +566,18 @@ export class GridListService implements PaneLayoutLookup {
     if (!workspaceIdentifier || !state || !grid) return;
     const terminalIds = this.leafTerminalIds(grid);
     delete state.grids[tab];
-    for (const terminalId of terminalIds) {
-      this.paneSessionManager.destroy(terminalId);
-    }
+    this.endSessionsShownNowhere(terminalIds);
     this.storeWorkspaceGridList(workspaceIdentifier, state.grids);
     if (state.activeTabId === tab) {
       state.activeTabId = undefined;
       if (workspaceIdentifier === this.activeWorkspaceIdentifier) this.notify();
+    }
+  }
+
+  /** A session ends with the last pane that shows it; one moved to another grid goes on. */
+  private endSessionsShownNowhere(terminalIds: TerminalId[]): void {
+    for (const terminalId of terminalIds) {
+      if (!this.locate(terminalId)) this.paneSessionManager.destroy(terminalId);
     }
   }
 

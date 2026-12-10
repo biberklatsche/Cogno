@@ -37,17 +37,17 @@ export class BinaryTree<Data> {
   }
 
   /**
-   * Splits the node at `leafKey` - a leaf, or the root to go beside the whole
+   * Splits the node at `key` - a leaf, or the root to go beside the whole
    * tree - and puts `node`, a leaf or a whole subtree taken out of its own
    * tree, on `position` of the split.
    */
   insert(
-    leafKey: string | undefined,
+    key: string | undefined,
     position: "l" | "r",
     node: BinaryNode<Data>,
     dataParent: Data | undefined = undefined,
   ) {
-    const leaf = BinaryTree.getNode(this._root, leafKey);
+    const leaf = BinaryTree.getNode(this._root, key);
     if (!leaf) return;
     const newParent = leaf.add(node, position);
     newParent.data = dataParent;

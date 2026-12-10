@@ -1,5 +1,6 @@
 import { NgStyle } from "@angular/common";
 import { Component, Input } from "@angular/core";
+import { clampSplitRatio } from "@cogno/core/workbench/grid-layout";
 import { BinaryNode } from "@cogno/core/workbench/grid-list/binary-tree";
 import { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
 import { Pane, SplitDirection } from "../+model/model";
@@ -20,7 +21,7 @@ export class GridComponent {
   constructor(private readonly sideMenuService: SideMenuService) {}
 
   styleForSplit(direction: SplitDirection, ratio: number = 0.5) {
-    ratio = Math.max(0.05, Math.min(0.95, ratio));
+    ratio = clampSplitRatio(ratio);
     if (direction === "vertical") {
       // links | divider | rechts
       return {
@@ -68,7 +69,7 @@ export class GridComponent {
     if (!node.data) {
       throw new Error("Split pane node does not contain pane data.");
     }
-    node.data.ratio = Math.max(0.05, Math.min(0.95, r)); // Mutate in place to preserve the existing tree structure.
+    node.data.ratio = clampSplitRatio(r); // Mutate in place to preserve the existing tree structure.
   }
 
   stopDragDivider() {
