@@ -118,7 +118,12 @@ export class StyleService {
         `#${colors[terminalColorConfigKey(name)]}`,
       );
     }
-    document.documentElement.style.setProperty("--color-grey", `#555555`);
+    // Grey sits between the theme's own colors, so the background-colored letter
+    // of a grey workspace badge reads in light and dark themes alike.
+    document.documentElement.style.setProperty(
+      "--color-grey",
+      "color-mix(in srgb, var(--foreground-color) 65%, var(--background-color))",
+    );
     document.documentElement.style.setProperty("--cursor-color", `#${config.cursor?.color}`);
     const shadow1 =
       "color-mix(in srgb, var(--theme-darken-color) calc(var(--shadow-mix-unit) * var(--mix-step-1)), var(--background-color))";

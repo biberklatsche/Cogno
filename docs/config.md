@@ -767,7 +767,7 @@ Let screen readers read the terminal output.
 
 Allow transparent background colors. This costs some rendering performance.
 
-**Type:** boolean · **Default:** `true`
+**Type:** boolean · **Default:** `false`
 
 ### `terminal.tab_stop_width`
 

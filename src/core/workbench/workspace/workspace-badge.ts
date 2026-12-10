@@ -1,6 +1,6 @@
 import { LetterBadge, LetterBadgeMarker } from "@cogno/shared/ui";
 import { DEFAULT_WORKSPACE_COLOR } from "./workspace.model";
-import { defaultWorkspaceIdContract, WorkspaceEntryContract } from "./workspace-entry";
+import { WorkspaceEntryContract } from "./workspace-entry";
 
 /** The letter badge of a workspace, shared by the side panel and the header's quick select. */
 export function workspaceBadge(
@@ -10,10 +10,7 @@ export function workspaceBadge(
   return {
     letter: (entry.name || "")[0] || "?",
     color: `var(--color-${entry.color ?? DEFAULT_WORKSPACE_COLOR})`,
-    textColor:
-      entry.id === defaultWorkspaceIdContract
-        ? "var(--foreground-color)"
-        : "var(--background-color)",
+    textColor: "var(--background-color)",
     marker: workspaceBadgeMarker(entry, restoreEnabled),
   };
 }
