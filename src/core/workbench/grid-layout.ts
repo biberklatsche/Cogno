@@ -55,14 +55,17 @@ export type TabStackConfig = PersistedTabStackConfigurationContract;
 export type GridConfig = PersistedGridConfigurationContract;
 export type PaneConfig = PersistedPaneConfigurationContract;
 
+/** A tab's panes, left to right and top to bottom: the leaves of its splits. */
+export function paneLeavesOf(pane: PaneConfig): PaneConfig[] {
+  if (pane.splitDirection) {
+    return [pane.leftChild, pane.rightChild].flatMap((child) => (child ? paneLeavesOf(child) : []));
+  }
+  return [pane];
+}
+
 /** The shells of a tab's panes, as far as they name one. */
 export function terminalIdsOf(pane: PaneConfig): string[] {
-  if (pane.splitDirection) {
-    return [pane.leftChild, pane.rightChild].flatMap((child) =>
-      child ? terminalIdsOf(child) : [],
-    );
-  }
-  return pane.terminalId ? [pane.terminalId] : [];
+  return paneLeavesOf(pane).flatMap((leaf) => (leaf.terminalId ? [leaf.terminalId] : []));
 }
 
 /**

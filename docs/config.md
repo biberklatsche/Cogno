@@ -15,37 +15,37 @@ Settings that apply to the whole app.
 
 Apply changes to the settings file as soon as it is saved.
 
-**Type:** boolean · **Default:** `true`
+**Type:** boolean, **Default:** `true`
 
 ### `general.update_check`
 
 Look for a new version when Cogno starts and about every six hours. Cogno only goes online for this if you turn it on. Under About Cogno you can always look by hand.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `general.update_install`
 
 How Cogno keeps itself up to date. `background` downloads a new version as soon as it is found and offers a restart. `ask` only announces it and downloads when you choose to update.
 
-**Type:** `background` | `ask` · **Default:** `background`
+**Type:** `background` | `ask`, **Default:** `background`
 
 ### `general.session_restore.enabled`
 
 Bring back your workspaces, tabs, panes and terminal output when Cogno starts. Off starts fresh each time, and you save workspaces by hand instead.
 
-**Type:** boolean · **Default:** `true`
+**Type:** boolean, **Default:** `true`
 
 ### `general.session_restore.scrollback`
 
 Bring back what the terminals showed, above a separator line. Off restores the layout with empty terminals.
 
-**Type:** boolean · **Default:** `true`
+**Type:** boolean, **Default:** `true`
 
 ### `general.session_restore.max_lines`
 
 How many lines of output are kept per terminal for the next start. 0 keeps none.
 
-**Type:** integer ≥ 0 · **Default:** `1000`
+**Type:** integer ≥ 0, **Default:** `1000`
 
 ## Font
 
@@ -53,63 +53,63 @@ Terminal and app fonts.
 
 ### `font.family`
 
-Font of the terminal. When empty, Cogno picks one for your system.
+Font of the terminal. With `monospace` Cogno picks a fitting font for your system.
 
-**Type:** string · **Default:** `monospace`
+**Type:** string, **Default:** `monospace`
 
 ### `font.size`
 
 Terminal font size in pixels.
 
-**Type:** integer ≥ 1 · **Default:** `14`
+**Type:** integer ≥ 1, **Default:** `14`
 
 ### `font.enable_ligatures`
 
 Join character pairs such as `->` and `!=` into one symbol (needs a font with ligatures).
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `font.weight`
 
 Weight of normal terminal text.
 
-**Type:** `normal` | `bold` | `100` | `200` | `300` | `400` | `500` | `600` | `700` | `800` | `900` · **Default:** `normal`
+**Type:** `normal` | `bold` | `100` | `200` | `300` | `400` | `500` | `600` | `700` | `800` | `900`, **Default:** `normal`
 
 ### `font.weight_bold`
 
 Weight of bold terminal text.
 
-**Type:** `normal` | `bold` | `100` | `200` | `300` | `400` | `500` | `600` | `700` | `800` | `900` · **Default:** `bold`
+**Type:** `normal` | `bold` | `100` | `200` | `300` | `400` | `500` | `600` | `700` | `800` | `900`, **Default:** `bold`
 
 ### `font.custom_glyphs`
 
 Draw box-drawing and block characters instead of taking them from the font.
 
-**Type:** boolean · **Default:** `true`
+**Type:** boolean, **Default:** `true`
 
 ### `font.draw_bold_text_in_bright_colors`
 
 Show bold text in the bright variant of its color.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `font.rescale_overlapping_glyphs`
 
 Shrink glyphs that are wider than their cell so they stop overlapping.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `font.app.family`
 
-Font family of the app UI (tabs, menus, panels) - not the terminal.
+Font of tabs, menus and panels. The terminal has its own font.
 
-**Type:** string · **Default:** `sans-serif`
+**Type:** string, **Default:** `sans-serif`
 
 ### `font.app.size`
 
-Font size of the app UI in pixels.
+Font size of tabs, menus and panels in pixels.
 
-**Type:** integer ≥ 1 · **Default:** `14`
+**Type:** integer ≥ 1, **Default:** `14`
 
 ## Color
 
@@ -119,145 +119,145 @@ Terminal color palette. Colors are hex without `#`. 8 digits add alpha.
 
 The colors Cogno starts from. A color you set yourself replaces the one of the theme.
 
-**Type:** `cogno` | `graphite` | `moss` | `ember` | `paper` | `fog` · **Default:** `cogno`
+**Type:** `cogno` | `graphite` | `moss` | `ember` | `paper` | `fog`, **Default:** `cogno`
 
 ### `color.foreground`
 
 Default text color of the terminal.
 
-**Type:** hex color · **Default:** `ffffff`
+**Type:** hex color, **Default:** `ffffff`
 
 ### `color.background`
 
 Terminal background color.
 
-**Type:** hex color · **Default:** `0e1925`
+**Type:** hex color, **Default:** `0e1925`
 
 ### `color.highlight`
 
 Accent color for highlighted UI elements, e.g. the active tab.
 
-**Type:** hex color · **Default:** `34bbfe`
+**Type:** hex color, **Default:** `34bbfe`
 
 ### `color.error`
 
 Color of what failed: an error notification, an agent with an error. A terminal color name or hex.
 
-**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color · **Default:** `red`
+**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color, **Default:** `red`
 
 ### `color.warning`
 
 Color of what needs you: a warning, an agent that waits for an answer. A terminal color name or hex.
 
-**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color · **Default:** `yellow`
+**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color, **Default:** `yellow`
 
 ### `color.success`
 
 Color of what went well: a success notification, an agent that is done. A terminal color name or hex.
 
-**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color · **Default:** `green`
+**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color, **Default:** `green`
 
 ### `color.info`
 
 Color of what is going on: an info notification, a working agent. A terminal color name or hex.
 
-**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color · **Default:** `blue`
+**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color, **Default:** `blue`
 
 ### `color.black`
 
 ANSI color 0 (black).
 
-**Type:** hex color · **Default:** `32465c`
+**Type:** hex color, **Default:** `32465c`
 
 ### `color.red`
 
 ANSI color 1 (red).
 
-**Type:** hex color · **Default:** `fd1155`
+**Type:** hex color, **Default:** `fd1155`
 
 ### `color.green`
 
 ANSI color 2 (green).
 
-**Type:** hex color · **Default:** `11d894`
+**Type:** hex color, **Default:** `11d894`
 
 ### `color.yellow`
 
 ANSI color 3 (yellow).
 
-**Type:** hex color · **Default:** `fede55`
+**Type:** hex color, **Default:** `fede55`
 
 ### `color.blue`
 
 ANSI color 4 (blue).
 
-**Type:** hex color · **Default:** `34bbfe`
+**Type:** hex color, **Default:** `34bbfe`
 
 ### `color.magenta`
 
 ANSI color 5 (magenta).
 
-**Type:** hex color · **Default:** `e465d9`
+**Type:** hex color, **Default:** `e465d9`
 
 ### `color.cyan`
 
 ANSI color 6 (cyan).
 
-**Type:** hex color · **Default:** `32d8c1`
+**Type:** hex color, **Default:** `32d8c1`
 
 ### `color.white`
 
 ANSI color 7 (white).
 
-**Type:** hex color · **Default:** `eeeeee`
+**Type:** hex color, **Default:** `eeeeee`
 
 ### `color.bright_black`
 
 ANSI color 8 (bright black / grey).
 
-**Type:** hex color · **Default:** `32465c`
+**Type:** hex color, **Default:** `32465c`
 
 ### `color.bright_red`
 
 ANSI color 9 (bright red).
 
-**Type:** hex color · **Default:** `fd1155`
+**Type:** hex color, **Default:** `fd1155`
 
 ### `color.bright_green`
 
 ANSI color 10 (bright green).
 
-**Type:** hex color · **Default:** `11d894`
+**Type:** hex color, **Default:** `11d894`
 
 ### `color.bright_yellow`
 
 ANSI color 11 (bright yellow).
 
-**Type:** hex color · **Default:** `fede55`
+**Type:** hex color, **Default:** `fede55`
 
 ### `color.bright_blue`
 
 ANSI color 12 (bright blue).
 
-**Type:** hex color · **Default:** `34bbfe`
+**Type:** hex color, **Default:** `34bbfe`
 
 ### `color.bright_magenta`
 
 ANSI color 13 (bright magenta).
 
-**Type:** hex color · **Default:** `e465d9`
+**Type:** hex color, **Default:** `e465d9`
 
 ### `color.bright_cyan`
 
 ANSI color 14 (bright cyan).
 
-**Type:** hex color · **Default:** `32d8c1`
+**Type:** hex color, **Default:** `32d8c1`
 
 ### `color.bright_white`
 
 ANSI color 15 (bright white).
 
-**Type:** hex color · **Default:** `eeeeee`
+**Type:** hex color, **Default:** `eeeeee`
 
 ## Cursor
 
@@ -267,77 +267,77 @@ Cursor shape, color and behaviour.
 
 Cursor width in pixels, for the bar style.
 
-**Type:** integer 0-10 · **Default:** `4`
+**Type:** integer 0-10, **Default:** `4`
 
 ### `cursor.blink`
 
 Let the cursor blink.
 
-**Type:** boolean · **Default:** `true`
+**Type:** boolean, **Default:** `true`
 
 ### `cursor.style`
 
 Cursor shape while the terminal has focus.
 
-**Type:** `bar` | `underline` | `block` · **Default:** `bar`
+**Type:** `bar` | `underline` | `block`, **Default:** `bar`
 
 ### `cursor.inactive_style`
 
 Cursor shape while the terminal does not have focus.
 
-**Type:** `outline` | `block` | `bar` | `underline` | `none` · **Default:** `outline`
+**Type:** `outline` | `block` | `bar` | `underline` | `none`, **Default:** `outline`
 
 ### `cursor.color`
 
 Cursor color.
 
-**Type:** hex color · **Default:** `34bbfecc`
+**Type:** hex color, **Default:** `34bbfecc`
 
 ### `cursor.accent_color`
 
 Color of the character underneath a block cursor.
 
-**Type:** hex color · **Default:** `34bbfe66`
+**Type:** hex color, **Default:** `34bbfe66`
 
 ### `cursor.alt_click_moves_cursor`
 
 Alt+click moves the shell cursor to the clicked position.
 
-**Type:** boolean · **Default:** `true`
+**Type:** boolean, **Default:** `true`
 
 ## Padding
 
-Padding around the terminal content.
+Space around the terminal text.
 
 ### `padding.left`
 
-Padding between terminal content and left edge.
+Space between the terminal text and the left edge, in multiples of the app font size.
 
-**Type:** number ≥ 0 · **Default:** `0.5`
+**Type:** number ≥ 0, **Default:** `0.5`
 
 ### `padding.right`
 
-Padding between terminal content and right edge.
+Space between the terminal text and the right edge, in multiples of the app font size.
 
-**Type:** number ≥ 0 · **Default:** `0.5`
+**Type:** number ≥ 0, **Default:** `0.5`
 
 ### `padding.top`
 
-Padding between terminal content and top edge.
+Space between the terminal text and the top edge, in multiples of the app font size.
 
-**Type:** number ≥ 0 · **Default:** `0`
+**Type:** number ≥ 0, **Default:** `0`
 
 ### `padding.bottom`
 
-Padding between terminal content and bottom edge.
+Space between the terminal text and the bottom edge, in multiples of the app font size.
 
-**Type:** number ≥ 0 · **Default:** `0.5`
+**Type:** number ≥ 0, **Default:** `0.5`
 
 ### `padding.remove_on_full_screen_app`
 
 Remove the padding while a full-screen program such as vim or less is open.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ## Background image
 
@@ -347,19 +347,19 @@ Optional terminal background image.
 
 Path to a background image. Leave it empty for none. With an image the terminal is transparent, which costs some rendering performance.
 
-**Type:** string · **Default:** *(empty)*
+**Type:** string, **Default:** *(empty)*
 
 ### `background_image.opacity`
 
 Opacity of the background image, 0-100.
 
-**Type:** integer 0-100 · **Default:** `80`
+**Type:** integer 0-100, **Default:** `80`
 
 ### `background_image.blur`
 
 Blur radius of the background image behind the panes, 0-10. Between them it stays sharp.
 
-**Type:** integer 0-10 · **Default:** `0`
+**Type:** integer 0-10, **Default:** `0`
 
 ## Menu
 
@@ -369,7 +369,7 @@ Appearance of menus and panels.
 
 Opacity of menus and panels, 0-100.
 
-**Type:** integer 0-100 · **Default:** `80`
+**Type:** integer 0-100, **Default:** `80`
 
 ## Scrollbar
 
@@ -379,55 +379,55 @@ Scrollbar appearance and scrolling behaviour.
 
 Scrollbar width in pixels. 0 hides it.
 
-**Type:** integer ≥ 0 · **Default:** `6`
+**Type:** integer ≥ 0, **Default:** `6`
 
 ### `scrollbar.overview_ruler_border_color`
 
 Border color of the strip beside the scrollbar that marks search matches.
 
-**Type:** hex color · **Default:** `0e192500`
+**Type:** hex color, **Default:** `0e192500`
 
 ### `scrollbar.slider_color`
 
 Scrollbar slider color.
 
-**Type:** hex color · **Default:** `32465c66`
+**Type:** hex color, **Default:** `32465c66`
 
 ### `scrollbar.slider_hover_color`
 
 Scrollbar slider color while hovered.
 
-**Type:** hex color · **Default:** `32465c`
+**Type:** hex color, **Default:** `32465c`
 
 ### `scrollbar.slider_active_color`
 
 Scrollbar slider color while being dragged.
 
-**Type:** hex color · **Default:** `32465c`
+**Type:** hex color, **Default:** `32465c`
 
 ### `scrollbar.sensitivity`
 
 Lines scrolled per mouse-wheel notch.
 
-**Type:** integer ≥ 0 · **Default:** `1`
+**Type:** integer ≥ 0, **Default:** `1`
 
 ### `scrollbar.scroll_on_user_input`
 
 Jump to the bottom when you start typing.
 
-**Type:** boolean · **Default:** `true`
+**Type:** boolean, **Default:** `true`
 
 ### `scrollbar.smooth_scroll_duration`
 
 Duration of smooth scrolling in milliseconds. 0 disables it.
 
-**Type:** integer ≥ 0 · **Default:** `0`
+**Type:** integer ≥ 0, **Default:** `0`
 
 ### `scrollbar.fast_scroll_sensitivity`
 
 How many times faster the terminal scrolls while you hold Alt.
 
-**Type:** integer ≥ 0 · **Default:** `2`
+**Type:** integer ≥ 0, **Default:** `2`
 
 ## Selection
 
@@ -437,31 +437,31 @@ Text selection colors and behaviour.
 
 Clear the selection right after copying.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `selection.copy_on_select`
 
 Copy text to the clipboard as soon as you select it with the mouse. The selection stays.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `selection.background_color`
 
 Background color of selected text in the focused terminal.
 
-**Type:** hex color · **Default:** `34bbfecc`
+**Type:** hex color, **Default:** `34bbfecc`
 
 ### `selection.inactive_background_color`
 
 Background color of selected text in an unfocused terminal.
 
-**Type:** hex color · **Default:** `34bbfe66`
+**Type:** hex color, **Default:** `34bbfe66`
 
 ### `selection.right_click_selects_word`
 
 Right-click selects the word under the pointer.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ## Clipboard
 
@@ -471,19 +471,19 @@ Clipboard access and copy behaviour.
 
 Whether programs in the terminal may read your clipboard (OSC 52). `ask` asks you each time.
 
-**Type:** `ask` | `allow` | `deny` · **Default:** `ask`
+**Type:** `ask` | `allow` | `deny`, **Default:** `ask`
 
 ### `clipboard.write`
 
 Whether programs in the terminal may put text on your clipboard (OSC 52).
 
-**Type:** `allow` | `deny` · **Default:** `allow`
+**Type:** `allow` | `deny`, **Default:** `allow`
 
 ### `clipboard.trim_trailing_spaces`
 
 Strip trailing spaces from copied lines.
 
-**Type:** boolean · **Default:** `true`
+**Type:** boolean, **Default:** `true`
 
 ## Shell
 
@@ -551,13 +551,13 @@ Also load your own shell startup files (`.zshrc`, `.bashrc`, the PowerShell prof
 
 ## Prompt
 
-The configurable prompt rendered by Cogno. `<name>` is a profile or segment name you choose. A segment sets exactly one of `field` or `text`.
+The prompt Cogno draws. `<name>` is a profile or segment name you choose. A segment sets exactly one of `field` or `text`.
 
 ### `prompt.active`
 
 Name of the prompt profile in use.
 
-**Type:** string · **Default:** `default`
+**Type:** string, **Default:** `default`
 
 ### `prompt.profile.<name>.order`
 
@@ -695,127 +695,127 @@ Terminal rendering and behaviour.
 
 Draw the terminal with the graphics card, which is faster. Turn it off if text looks broken.
 
-**Type:** boolean · **Default:** `true` (linux: `false`)
+**Type:** boolean, **Default:** `true` (linux: `false`)
 
 ### `terminal.scrollback_lines`
 
 How many lines of earlier output a terminal keeps for scrolling back.
 
-**Type:** integer ≥ 100 · **Default:** `100000`
+**Type:** integer ≥ 100, **Default:** `100000`
 
 ### `terminal.decoration.color.background`
 
 Fill color of a match.
 
-**Type:** hex color · **Default:** `2f8fda55`
+**Type:** hex color, **Default:** `2f8fda55`
 
 ### `terminal.decoration.color.border`
 
 Border color of a match.
 
-**Type:** hex color · **Default:** `2f8fda`
+**Type:** hex color, **Default:** `2f8fda`
 
 ### `terminal.decoration.color.overview_ruler`
 
 Color of the mark a match gets in the strip beside the scrollbar.
 
-**Type:** hex color · **Default:** `2f8fda`
+**Type:** hex color, **Default:** `2f8fda`
 
 ### `terminal.decoration.active_color.background`
 
-Fill color of a match.
+Fill color of the current match.
 
-**Type:** hex color · **Default:** `f5e66399`
+**Type:** hex color, **Default:** `f5e66399`
 
 ### `terminal.decoration.active_color.border`
 
-Border color of a match.
+Border color of the current match.
 
-**Type:** hex color · **Default:** `f5e663`
+**Type:** hex color, **Default:** `f5e663`
 
 ### `terminal.decoration.active_color.overview_ruler`
 
-Color of the mark a match gets in the strip beside the scrollbar.
+Color of the mark the current match gets in the strip beside the scrollbar.
 
-**Type:** hex color · **Default:** `f5e663`
+**Type:** hex color, **Default:** `f5e663`
 
 ### `terminal.inactive_overlay_opacity`
 
 How strongly panes that are not focused are dimmed, 0-100.
 
-**Type:** integer 0-100 · **Default:** `30`
+**Type:** integer 0-100, **Default:** `30`
 
 ### `terminal.ignore_bracketed_paste_mode`
 
 Paste text as if you had typed it. A line break in pasted text then runs the command at once.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `terminal.minimum_contrast_ratio`
 
 Adjust text colors until they stand out from their background by at least this ratio. 1 changes nothing.
 
-**Type:** number · **Default:** `4`
+**Type:** number, **Default:** `4`
 
 ### `terminal.screen_reader_mode`
 
 Let screen readers read the terminal output.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `terminal.tab_stop_width`
 
 Width of a tab character in columns.
 
-**Type:** number · **Default:** `8`
+**Type:** number, **Default:** `8`
 
 ### `terminal.word_separator`
 
 Characters that end a word when you double-click to select it.
 
-**Type:** string · **Default:** `` "()[]{}'\"\\,;:/&<>*+=$^!~` " ``
+**Type:** string, **Default:** `` "()[]{}'\"\\,;:/&<>*+=$^!~` " ``
 
 ### `terminal.progress_bar.enabled`
 
 Show a progress bar in the terminal header while a program reports progress.
 
-**Type:** boolean · **Default:** `true`
+**Type:** boolean, **Default:** `true`
 
 ### `terminal.images.enabled`
 
 Show images that programs print into the terminal (sixel and iTerm2's OSC 1337).
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `terminal.images.storage_limit_mb`
 
 Megabytes of images each terminal keeps. When it is full the oldest images are replaced by a placeholder.
 
-**Type:** number 1-1000 · **Default:** `32`
+**Type:** number 1-1000, **Default:** `32`
 
 ### `terminal.history.max_entries`
 
 How many commands the history keeps per shell, or `unlimited`. The oldest go first. 0 keeps none.
 
-**Type:** `unlimited` | integer ≥ 0 · **Default:** `unlimited`
+**Type:** `unlimited` | integer ≥ 0, **Default:** `unlimited`
 
 ### `terminal.history.ignore_commands_with_leading_space`
 
 Keep a command out of the history when you type a space in front of it, as bash and zsh do.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `terminal.history.import_shell_history`
 
 When the history is empty, fill it from your shell's own history file (bash, zsh, PowerShell).
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `terminal.history.auto_execute`
 
 Run a command as soon as you pick it from the history. Off puts it on the input line and waits for Enter.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ## Autocomplete
 
@@ -825,13 +825,13 @@ Command autocomplete behaviour.
 
 How long autocomplete waits, in milliseconds, for suggestions it has to look up (branches, containers) before it shows the rest.
 
-**Type:** integer ≥ 1 · **Default:** `160`
+**Type:** integer ≥ 1, **Default:** `160`
 
 ### `autocomplete.allowed_return_codes`
 
 Suggest only commands from your history that ended with one of these exit codes. `[0]` suggests only successful commands. Empty suggests all.
 
-**Type:** integer[] · **Default:** `[]`
+**Type:** integer[], **Default:** `[]`
 
 ### `autocomplete.allowed_return_codes_by_command.<name>`
 
@@ -847,73 +847,73 @@ Which events notify you, and how.
 
 Show notifications inside Cogno.
 
-**Type:** boolean · **Default:** `true`
+**Type:** boolean, **Default:** `true`
 
 ### `notification.channel.app.duration_seconds`
 
 Seconds an in-app notification stays before it fades. `unlimited` keeps it until you dismiss it. 0 shows none.
 
-**Type:** `unlimited` | integer ≥ 0 · **Default:** `5`
+**Type:** `unlimited` | integer ≥ 0, **Default:** `5`
 
 ### `notification.channel.os.enabled`
 
 Send notifications to the operating system.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `notification.channel.badge.enabled`
 
 Mark the tab of the terminal a notification belongs to while that terminal isn't focused.
 
-**Type:** boolean · **Default:** `true`
+**Type:** boolean, **Default:** `true`
 
 ### `notification.source.terminal.osc9.enabled`
 
 Notify when a program in the terminal sends a message (OSC 9 or OSC 777).
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `notification.source.terminal.long_running_command.enabled`
 
 Notify when a command that ran for a while has finished.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `notification.source.terminal.long_running_command.minimum_duration_seconds`
 
 Notify only when a command ran for at least this many seconds.
 
-**Type:** integer ≥ 0 · **Default:** `10`
+**Type:** integer ≥ 0, **Default:** `10`
 
 ### `notification.source.errors.handled.enabled`
 
 Notify about errors Cogno could recover from.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `notification.source.errors.unhandled.enabled`
 
 Notify when Cogno ran into an unexpected error.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `notification.source.coding_agents.question.enabled`
 
 Notify when an agent waits for a permission, an answer or a login.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `notification.source.coding_agents.ready.enabled`
 
 Notify when an agent has finished and waits for you.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ### `notification.source.coding_agents.error.enabled`
 
 Notify when an agent reports an error.
 
-**Type:** boolean · **Default:** `false`
+**Type:** boolean, **Default:** `false`
 
 ## Remote
 
@@ -923,13 +923,13 @@ How paired machines reach each other.
 
 Whether paired machines may open new shells on this one, by its shell profiles, whenever Cogno runs here.
 
-**Type:** `on` | `off` · **Default:** `off`
+**Type:** `on` | `off`, **Default:** `off`
 
 ### `remote.relay`
 
 The relay server through which paired machines in other networks find and reach each other. It only passes on encrypted data. `off` reaches paired machines in your local network only.
 
-**Type:** `off` | string · **Default:** `https://relay.cogno.rocks`
+**Type:** `off` | string, **Default:** `https://relay.cogno.rocks`
 
 ## Feature
 
@@ -939,106 +939,106 @@ Each feature can be switched off entirely and ordered in the side menu.
 
 Turn the feature on or off. Off removes it entirely, including its side-menu entry and actions.
 
-**Type:** `off` | `on` · **Default:** `on`
+**Type:** `off` | `on`, **Default:** `on`
 
 ### `feature.workspace.order`
 
 Position in the side menu. Lower numbers come first.
 
-**Type:** integer · **Default:** `10`
+**Type:** integer, **Default:** `10`
 
 ### `feature.notification_overview.mode`
 
 Turn the feature on or off. Off removes it entirely, including its side-menu entry and actions.
 
-**Type:** `off` | `on` · **Default:** `on`
+**Type:** `off` | `on`, **Default:** `on`
 
 ### `feature.notification_overview.order`
 
 Position in the side menu. Lower numbers come first.
 
-**Type:** integer · **Default:** `70`
+**Type:** integer, **Default:** `70`
 
 ### `feature.notification_overview.max_items`
 
 How many notifications the overview keeps, or `unlimited`.
 
-**Type:** `unlimited` | integer ≥ 0 · **Default:** `30`
+**Type:** `unlimited` | integer ≥ 0, **Default:** `30`
 
 ### `feature.command_palette.mode`
 
 Turn the feature on or off. Off removes it entirely, including its side-menu entry and actions.
 
-**Type:** `off` | `on` · **Default:** `on`
+**Type:** `off` | `on`, **Default:** `on`
 
 ### `feature.command_palette.order`
 
 Position in the side menu. Lower numbers come first.
 
-**Type:** integer · **Default:** `60`
+**Type:** integer, **Default:** `60`
 
 ### `feature.search.mode`
 
 Turn the feature on or off. Off removes it entirely, including its side-menu entry and actions.
 
-**Type:** `off` | `on` · **Default:** `on`
+**Type:** `off` | `on`, **Default:** `on`
 
 ### `feature.search.order`
 
 Position in the side menu. Lower numbers come first.
 
-**Type:** integer · **Default:** `40`
+**Type:** integer, **Default:** `40`
 
 ### `feature.git.mode`
 
 Turn the feature on or off. Off removes it entirely, including its side-menu entry and actions.
 
-**Type:** `off` | `on` · **Default:** `on`
+**Type:** `off` | `on`, **Default:** `on`
 
 ### `feature.git.order`
 
 Position in the side menu. Lower numbers come first.
 
-**Type:** integer · **Default:** `30`
+**Type:** integer, **Default:** `30`
 
 ### `feature.process_info.mode`
 
 Turn the feature on or off. Off removes it entirely, including its side-menu entry and actions.
 
-**Type:** `off` | `on` · **Default:** `on`
+**Type:** `off` | `on`, **Default:** `on`
 
 ### `feature.process_info.order`
 
 Position in the side menu. Lower numbers come first.
 
-**Type:** integer · **Default:** `50`
+**Type:** integer, **Default:** `50`
 
 ### `feature.remote.mode`
 
 Turn the feature on or off. Off removes it entirely, including its side-menu entry and actions.
 
-**Type:** `off` | `on` · **Default:** `on`
+**Type:** `off` | `on`, **Default:** `on`
 
 ### `feature.remote.order`
 
 Position in the side menu. Lower numbers come first.
 
-**Type:** integer · **Default:** `90`
+**Type:** integer, **Default:** `90`
 
 ### `feature.coding_agents.mode`
 
 Turn the feature on or off. Off removes it entirely, including its side-menu entry and actions.
 
-**Type:** `off` | `on` · **Default:** `on`
+**Type:** `off` | `on`, **Default:** `on`
 
 ### `feature.coding_agents.order`
 
 Position in the side menu. Lower numbers come first.
 
-**Type:** integer · **Default:** `20`
+**Type:** integer, **Default:** `20`
 
 ### `feature.coding_agents.share`
 
-Whether paired machines see the coding agents that run on this one, with their prompts and answers, while they are connected.
+Whether paired machines see the coding agents that run on this one and their messages, while they are connected.
 
-**Type:** `on` | `off` · **Default:** `off`
+**Type:** `on` | `off`, **Default:** `off`

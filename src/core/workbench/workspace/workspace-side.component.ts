@@ -21,6 +21,7 @@ import {
 import { WorkspaceEntryViewModel, WorkspaceService } from "./workspace.service";
 import { workspaceBadge } from "./workspace-badge";
 import { defaultWorkspaceIdContract } from "./workspace-entry";
+import { workspaceShortcutAction } from "./workspace-shortcut-action.service";
 
 @Component({
   selector: "app-workspace-side",
@@ -383,15 +384,8 @@ export class WorkspaceSideComponent implements OnDestroy {
   }
 
   getWorkspaceShortcutLabel(index: number): string {
-    return this.actionKeybinding.getKeybindingLabel(this.getWorkspaceShortcutActionName(index));
-  }
-
-  private getWorkspaceShortcutActionName(index: number): string {
-    if (index === 0) {
-      return "select_workspace_default";
-    }
-
-    return `select_workspace_${index}`;
+    const action = workspaceShortcutAction(index);
+    return action ? this.actionKeybinding.getKeybindingLabel(action) : "";
   }
 
   reorderWhileDragging(targetWorkspaceIdentifier: string, event: MouseEvent): void {

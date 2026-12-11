@@ -3,6 +3,7 @@ import {
   SideMenuFeatureDefinitionContract,
 } from "@cogno/core/api/contributions";
 import { GitSideMenuLifecycle } from "./git-side-menu.lifecycle";
+import { GitSignInSettingsComponent } from "./ui/git-sign-in-settings.component";
 
 const gitFeatureId = "git";
 
@@ -24,4 +25,5 @@ export const gitFeature: FeatureDefinition = {
   target: "session",
   id: gitSideMenuFeatureDefinition.id,
   sideMenu: [gitSideMenuFeatureDefinition],
+  settingsBlocks: [GitSignInSettingsComponent],
 };

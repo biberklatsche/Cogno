@@ -48,6 +48,7 @@ import { TerminalStatusAdapterService } from "@cogno/core/workbench/api-adapters
 import { StatusBeatService } from "@cogno/core/workbench/busy-indicator/status-beat.service";
 import { ConfigBootstrapAdapter } from "@cogno/core/workbench/config-bootstrap/config-bootstrap.adapter";
 import { ErrorReportingRuntimeService } from "@cogno/core/workbench/error/error-reporting-runtime.service";
+import { AgentQuestionsService } from "@cogno/core/workbench/external/agent-questions.service";
 import { CliActionService } from "@cogno/core/workbench/external/cli-action.service";
 import { RunnableActionsPublisher } from "@cogno/core/workbench/external/runnable-actions-publisher.service";
 import { FEATURE_DEFINITIONS } from "@cogno/core/workbench/feature-host/feature-definitions.token";
@@ -152,6 +153,7 @@ export const appConfig: ApplicationConfig = {
         eager(WorkspaceHostApplicationService);
         eager(KeybindService);
         eager(CliActionService);
+        eager(AgentQuestionsService);
         eager(RunnableActionsPublisher);
         eager(NativeMenuService);
         eager(SettingsPanelService);

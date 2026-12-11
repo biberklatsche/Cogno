@@ -297,13 +297,16 @@ fn version_error(mismatch: VersionMismatch, host: Option<&str>) -> CommandError 
     match mismatch {
         VersionMismatch::ThisIsOlder => CommandError::new(
             AppErrorCode::ThisCognoTooOld,
-            "The Cogno host is newer than this Cogno can talk to: update this Cogno",
+            format!(
+                "Cogno on {} is too new for this Cogno. Update this Cogno.",
+                host.unwrap_or("the other machine")
+            ),
         ),
         // The app runs this machine's host itself, so that one is never older.
         VersionMismatch::TheyAreOlder => CommandError::new(
             AppErrorCode::HostTooOld,
             format!(
-                "The Cogno on {} is older than this Cogno can talk to: update it there",
+                "Cogno on {} is too old for this Cogno. Update it there.",
                 host.unwrap_or("this machine")
             ),
         ),

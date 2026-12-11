@@ -25,7 +25,7 @@ export const coreActionCatalog = [
     label: "Paste",
     description: "Paste from the clipboard",
     defaultKeys: {
-      default: [{ combo: "Control+V", always: true }],
+      default: [{ combo: "Ctrl+V", always: true }],
       macos: [{ combo: "Command+V", always: true }],
     },
   }),
@@ -159,7 +159,7 @@ export const coreActionCatalog = [
     name: "clear_buffer",
     label: "Clear Buffer",
     description: "Clear the terminal output, including the scrollback",
-    defaultKeys: { default: [{ combo: "Ctrl+Alt+C" }], macos: [{ combo: "Command+Alt+C" }] },
+    defaultKeys: { default: [{ combo: "Ctrl+Alt+C" }], macos: [{ combo: "Command+Option+C" }] },
   }),
   defineAction({
     name: "send_text",
@@ -403,7 +403,7 @@ export const coreActionCatalog = [
       description: `Switch to workspace ${slot}`,
       defaultKeys: {
         default: [{ combo: `Ctrl+Alt+${slot}`, always: true }],
-        macos: [{ combo: `Command+Alt+${slot}`, always: true }],
+        macos: [{ combo: `Command+Option+${slot}`, always: true }],
       },
     }),
   ),
@@ -413,7 +413,7 @@ export const coreActionCatalog = [
     description: "Switch to the default workspace",
     defaultKeys: {
       default: [{ combo: "Ctrl+Alt+0", always: true }],
-      macos: [{ combo: "Command+Alt+0", always: true }],
+      macos: [{ combo: "Command+Option+0", always: true }],
     },
   }),
   defineAction({

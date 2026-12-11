@@ -100,16 +100,28 @@ export function buildSettingRows(input: SettingRowsInput): SettingRow[] {
   return collapseRecords(input.descriptors).map((descriptor) => toRow(descriptor, input));
 }
 
+/** The query's words, lowercased. */
+function queryTerms(query: string): string[] {
+  return query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/** The rows whose key, description or groups hold every word of `query`; all of them for none. */
+export function rowsMatching(
+  rows: ReadonlyArray<SettingRow>,
+  query: string,
+): ReadonlyArray<SettingRow> {
+  const terms = queryTerms(query);
+  return rows.filter((row) => terms.every((term) => row.searchText.includes(term)));
+}
+
 /** What the panel shows for a section or a query, headings included. */
 export function buildSettingsView(
   rows: ReadonlyArray<SettingRow>,
   filter: SettingsViewFilter,
 ): SettingsView {
-  const terms = filter.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const terms = queryTerms(filter.query);
   const searching = terms.length > 0;
-  const matching = searching
-    ? rows.filter((row) => terms.every((term) => row.searchText.includes(term)))
-    : rows;
+  const matching = rowsMatching(rows, filter.query);
   // Sections in the order the rows come in, which is the schema's.
   const counts = new Map<string, number>();
   for (const row of matching) counts.set(row.section, (counts.get(row.section) ?? 0) + 1);
@@ -296,7 +308,8 @@ export function parseInput(
   const trimmed = text.trim();
   switch (control.kind) {
     case "boolean":
-      return { value: trimmed === "true" };
+      if (trimmed === "true" || trimmed === "false") return { value: trimmed === "true" };
+      return { error: "true or false" };
     case "enum":
       return control.values.includes(trimmed)
         ? { value: trimmed }
@@ -329,4 +342,25 @@ export function parseInput(
     case "file-only":
       return { error: "Edit this in the settings file" };
   }
+}
+
+/**
+ * Where a feature's settings block stands: below the last block of the view
+ * that shows one of its settings, keyed by that block's key. A feature none
+ * of whose settings is in view is left out, as its settings are.
+ */
+export function placeSettingsBlocks<T extends { readonly configPath: string }>(
+  blocks: ReadonlyArray<SettingBlock>,
+  settingsBlocks: ReadonlyArray<T>,
+): ReadonlyMap<string, ReadonlyArray<T>> {
+  const placed = new Map<string, T[]>();
+  for (const extra of settingsBlocks) {
+    const prefix = `${extra.configPath}.`;
+    const last = blocks
+      .filter((block) => block.rows.some((row) => row.key.startsWith(prefix)))
+      .at(-1);
+    if (!last) continue;
+    placed.set(last.key, [...(placed.get(last.key) ?? []), extra]);
+  }
+  return placed;
 }

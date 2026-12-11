@@ -65,7 +65,7 @@ function renderSetting(setting: SettingDescriptor): string {
   if (def !== "—") facts.push(`**Default:** ${def}`);
   const lines = [`### \`${setting.key}\``, ""];
   if (setting.description) lines.push(setting.description, "");
-  lines.push(facts.join(" · "), "");
+  lines.push(facts.join(", "), "");
   return lines.join("\n");
 }
 

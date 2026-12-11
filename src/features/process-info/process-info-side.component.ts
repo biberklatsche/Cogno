@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, signal } from "@angular/core";
 import { ProcessDetails, ProcessStatusContract, ProcessTreeSnapshot } from "@cogno/platform/pty";
 import {
+  CopyEditDeleteComponent,
   IconComponent,
   SideMenuSearchInputComponent,
   TooltipDirective,
@@ -19,6 +20,7 @@ export type ProcessTreeNode = {
   selector: "app-process-info-side",
   standalone: true,
   imports: [
+    CopyEditDeleteComponent,
     IconComponent,
     SideMenuSearchInputComponent,
     TooltipDirective,
@@ -68,7 +70,8 @@ export type ProcessTreeNode = {
             <span class="memory" appTooltip="Memory of the shell and everything it started">
               {{ formatBytes(totalMemoryBytes()) }}
             </span>
-            <span class="terminate-slot"></span>
+            <!-- Never ended from here: the slot only keeps the memory column in line. -->
+            <app-copy-edit-delete class="terminate-slot" [enableEdit]="false" aria-hidden="true"></app-copy-edit-delete>
           </div>
           @if (shellDetailsShown()) {
             <dl class="details">
@@ -117,15 +120,17 @@ export type ProcessTreeNode = {
                   <span class="status-flag">{{ status }}</span>
                 }
                 <span class="memory">{{ formatBytes(processTreeNode.processDetails.memoryBytes) }}</span>
-                <button
-                  type="button"
-                  class="button icon-button terminate"
-                  appTooltip="Terminate process and its children"
-                  [disabled]="terminating().has(processTreeNode.processDetails.processId)"
-                  (click)="terminate(processTreeNode)"
-                >
-                  <app-icon name="mdiClose"></app-icon>
-                </button>
+                @if (terminating().has(processTreeNode.processDetails.processId)) {
+                  <app-copy-edit-delete class="terminate-slot" [enableEdit]="false" aria-hidden="true"></app-copy-edit-delete>
+                } @else {
+                  <!-- Ending asks once more, in place, as every delete does. -->
+                  <app-copy-edit-delete
+                    class="terminate"
+                    [enableEdit]="false"
+                    deleteTooltip="End the process and what it started"
+                    (onEvent)="terminate(processTreeNode)"
+                  ></app-copy-edit-delete>
+                }
               </div>
             </ng-template>
             <ng-template appTreeDetail [appTreeDetailOf]="rootChildProcessNodes()" let-processTreeNode>
@@ -241,27 +246,15 @@ export type ProcessTreeNode = {
     }
 
     /* The shell's line keeps the slot free, so the memory column lines up. */
-    .button.terminate,
+    .terminate,
     .terminate-slot {
       flex: none;
-      width: 18px;
-      height: 18px;
-    }
-
-    .button.terminate {
-      padding: 2px;
       visibility: hidden;
     }
 
     .process-row:hover > .terminate,
-    .process-row:focus-within > .terminate,
-    .terminate:disabled {
+    .process-row:focus-within > .terminate {
       visibility: visible;
-    }
-
-    .terminate app-icon {
-      width: 14px;
-      height: 14px;
     }
 
     /* The error colour only under the pointer, like the git panel's discard. */

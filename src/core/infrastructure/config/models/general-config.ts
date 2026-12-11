@@ -41,5 +41,5 @@ export const GeneralConfigSchema = z.strictObject({
         ),
     })
     .optional()
-    .describe("Session restore: bring workspaces, tabs and scrollback back on the next launch."),
+    .describe("Bring workspaces, tabs and terminal output back on the next launch."),
 });

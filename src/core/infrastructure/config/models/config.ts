@@ -31,7 +31,7 @@ export const baseConfigSchemaShape = {
     "Terminal color palette. Colors are hex without `#`. 8 digits add alpha.",
   ),
   cursor: CursorSchema.optional().describe("Cursor shape, color and behaviour."),
-  padding: PaddingSchema.optional().describe("Padding around the terminal content."),
+  padding: PaddingSchema.optional().describe("Space around the terminal text."),
   background_image: ImageSchema.optional().describe("Optional terminal background image."),
   menu: MenuSchema.optional().describe("Appearance of menus and panels."),
   scrollbar: ScrollbarSchema.optional().describe("Scrollbar appearance and scrolling behaviour."),
@@ -41,7 +41,7 @@ export const baseConfigSchemaShape = {
     "Shell profiles and which one starts by default. `<name>` is a profile name you choose. At most 9 profiles. `shell.default` must name one of them.",
   ),
   prompt: PromptConfigSchema.optional().describe(
-    "The configurable prompt rendered by Cogno. `<name>` is a profile or segment name you choose. A segment sets exactly one of `field` or `text`.",
+    "The prompt Cogno draws. `<name>` is a profile or segment name you choose. A segment sets exactly one of `field` or `text`.",
   ),
   keybind: KeybindsSchema.optional().describe(
     "A key for an action, one per line, e.g. `keybind = Command+T=new_tab`. Your lines add to the defaults. The last line for an action wins.",

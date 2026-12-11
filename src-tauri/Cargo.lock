@@ -947,6 +947,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "uuid",
+ "which",
  "winapi",
 ]
 

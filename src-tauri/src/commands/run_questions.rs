@@ -16,12 +16,12 @@
 //! environment (hooks in a repository, remote helpers): with the token such
 //! a process can at most ask its own run's window.
 
+use crate::window_asks::WindowAsks;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
-use tokio::sync::oneshot;
 
 /// Names the runner session to the helpers a command starts.
 pub const SESSION_ENV: &str = "COGNO_RUN_SESSION";
@@ -53,12 +53,6 @@ struct Closed {
     request_id: String,
 }
 
-struct Pending {
-    session_id: String,
-    window: String,
-    answer: oneshot::Sender<Option<Value>>,
-}
-
 struct Session {
     /// The window that started the command.
     window: String,
@@ -71,7 +65,8 @@ struct Session {
 #[derive(Default)]
 pub struct RunQuestions {
     sessions: Mutex<HashMap<String, Session>>,
-    pending: Mutex<HashMap<String, Pending>>,
+    /// Each open question, noted with the runner session it belongs to.
+    pending: WindowAsks<String>,
 }
 
 impl RunQuestions {
@@ -107,30 +102,16 @@ impl RunQuestions {
     /// The command ended: questions still open get no answer and the window closes their dialog.
     pub fn close_session(&self, app: &AppHandle, session_id: &str) {
         self.sessions.lock().unwrap().remove(session_id);
-        let closed: Vec<(String, Pending)> = {
-            let mut pending = self.pending.lock().unwrap();
-            let ids: Vec<String> = pending
-                .iter()
-                .filter(|(_, entry)| entry.session_id == session_id)
-                .map(|(id, _)| id.clone())
-                .collect();
-            ids.into_iter()
-                .filter_map(|id| pending.remove(&id).map(|entry| (id, entry)))
-                .collect()
-        };
-        for (request_id, entry) in closed {
-            let _ = entry.answer.send(None);
-            let _ = app.emit_to(entry.window.as_str(), CLOSED_EVENT, Closed { request_id });
+        for (request_id, entry) in self.pending.forget_where(|session| session == session_id) {
+            let window = entry.window.clone();
+            entry.close();
+            let _ = app.emit_to(window.as_str(), CLOSED_EVENT, Closed { request_id });
         }
     }
 
     /// Whether a question of this session waits for the user - the runner's timeout pauses then.
     pub fn has_pending(&self, session_id: &str) -> bool {
-        self.pending
-            .lock()
-            .unwrap()
-            .values()
-            .any(|entry| entry.session_id == session_id)
+        self.pending.any(|session| session == session_id)
     }
 
     /// Asks the session's window a question of `kind` and waits for the
@@ -185,7 +166,7 @@ impl RunQuestions {
         session_id: &str,
         kind: &str,
         payload: Value,
-    ) -> Option<(String, oneshot::Receiver<Option<Value>>)> {
+    ) -> Option<(String, tokio::sync::oneshot::Receiver<Option<Value>>)> {
         // The session stays locked until the question is among the pending
         // ones: the session closing in between would leave a question open
         // that no end of a run closes any more.
@@ -199,16 +180,7 @@ impl RunQuestions {
             log::warn!(target: "run_questions", "question for a closed window {window}; unanswered");
             return None;
         }
-        let request_id = uuid::Uuid::new_v4().simple().to_string();
-        let (sender, receiver) = oneshot::channel();
-        self.pending.lock().unwrap().insert(
-            request_id.clone(),
-            Pending {
-                session_id: session_id.to_string(),
-                window: window.clone(),
-                answer: sender,
-            },
-        );
+        let (request_id, receiver) = self.pending.open(&window, session_id.to_string());
         drop(sessions);
         let _ = app.emit_to(
             window.as_str(),
@@ -226,7 +198,7 @@ impl RunQuestions {
     /// Nobody answered in time: the question is forgotten, so the run's
     /// timeout counts again, and the window drops its dialog.
     fn expire(&self, app: &AppHandle, request_id: &str) {
-        if let Some(entry) = self.forget(request_id) {
+        if let Some(entry) = self.pending.forget(request_id) {
             let _ = app.emit_to(
                 entry.window.as_str(),
                 CLOSED_EVENT,
@@ -235,25 +207,6 @@ impl RunQuestions {
                 },
             );
         }
-    }
-
-    fn forget(&self, request_id: &str) -> Option<Pending> {
-        self.pending.lock().unwrap().remove(request_id)
-    }
-
-    /// The answer of `window` to a question. Only the window that was asked
-    /// answers: from any other one the question stays open.
-    fn answer(&self, request_id: &str, window: &str, answer: Option<Value>) -> bool {
-        let mut pending = self.pending.lock().unwrap();
-        if pending
-            .get(request_id)
-            .is_none_or(|entry| entry.window != window)
-        {
-            return false;
-        }
-        pending
-            .remove(request_id)
-            .is_some_and(|entry| entry.answer.send(answer).is_ok())
     }
 }
 
@@ -275,30 +228,12 @@ pub fn run_question_answer(
     request_id: String,
     answer: Option<Value>,
 ) -> bool {
-    state.answer(&request_id, window.label(), answer)
+    state.pending.answer(&request_id, window.label(), answer)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn pending(state: &RunQuestions, request_id: &str, session_id: &str) {
-        let (sender, _receiver) = oneshot::channel();
-        state.pending.lock().unwrap().insert(
-            request_id.into(),
-            Pending {
-                session_id: session_id.into(),
-                window: "main".into(),
-                answer: sender,
-            },
-        );
-    }
-
-    #[test]
-    fn an_answer_for_an_unknown_request_is_refused() {
-        let state = RunQuestions::new();
-        assert!(!state.answer("nope", "main", Some(Value::from("x"))));
-    }
 
     #[test]
     fn a_session_token_opens_only_its_own_session() {
@@ -314,58 +249,28 @@ mod tests {
     }
 
     #[test]
-    fn an_expired_question_no_longer_counts_as_pending() {
-        let state = RunQuestions::new();
-        state.open_session("s1", "main", vec![]);
-        pending(&state, "r1", "s1");
-
-        assert!(state.forget("r1").is_some());
-
-        assert!(!state.has_pending("s1"));
-        assert!(!state.answer("r1", "main", Some(Value::from("late"))));
-    }
-
-    #[test]
     fn a_session_is_pending_only_while_a_question_is_open() {
         let state = RunQuestions::new();
         state.open_session("s1", "main", vec![]);
         assert!(!state.has_pending("s1"));
         // The receiver must live for the answer to arrive.
-        let (sender, _receiver) = oneshot::channel();
-        state.pending.lock().unwrap().insert(
-            "r1".into(),
-            Pending {
-                session_id: "s1".into(),
-                window: "main".into(),
-                answer: sender,
-            },
-        );
+        let (request_id, _receiver) = state.pending.open("main", "s1".into());
 
         assert!(state.has_pending("s1"));
-        assert!(state.answer("r1", "main", Some(Value::from("secret"))));
+        assert!(state
+            .pending
+            .answer(&request_id, "main", Some(Value::from("secret"))));
         assert!(!state.has_pending("s1"));
     }
 
     #[test]
-    fn only_the_window_that_was_asked_answers() {
+    fn an_expired_question_no_longer_counts_as_pending() {
         let state = RunQuestions::new();
         state.open_session("s1", "main", vec![]);
-        let (sender, mut receiver) = oneshot::channel();
-        state.pending.lock().unwrap().insert(
-            "r1".into(),
-            Pending {
-                session_id: "s1".into(),
-                window: "main".into(),
-                answer: sender,
-            },
-        );
+        let (request_id, _receiver) = state.pending.open("main", "s1".into());
 
-        // Another window refusing it changes nothing.
-        assert!(!state.answer("r1", "second", None));
-        assert!(state.has_pending("s1"));
-        assert!(receiver.try_recv().is_err());
+        assert!(state.pending.forget(&request_id).is_some());
 
-        assert!(state.answer("r1", "main", Some(Value::from("secret"))));
-        assert_eq!(receiver.try_recv(), Ok(Some(Value::from("secret"))));
+        assert!(!state.has_pending("s1"));
     }
 }

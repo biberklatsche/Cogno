@@ -97,6 +97,10 @@ export abstract class ConfigService {
   abstract getPromptSeparator(): string | undefined;
 }
 
+/** Line breaks, tabs and the other control characters: none belongs in a value. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is searched for.
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+
 @Injectable()
 export class RealConfigService extends ConfigService {
   private _config = new BehaviorSubject<Config | undefined>(undefined);
@@ -107,6 +111,8 @@ export class RealConfigService extends ConfigService {
   private _defaultSettings: DefaultTree | undefined;
   private _firstStart: Promise<void> | undefined;
   private readonly _userKeys = new BehaviorSubject<ReadonlySet<string>>(new Set());
+  /** The last write to the file: the next one waits for it. */
+  private writing: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly defaultConfig: DefaultConfig,
@@ -267,7 +273,18 @@ export class RealConfigService extends ConfigService {
     await this.read();
   }
 
-  async update(entries: Readonly<Record<string, unknown>>): Promise<void> {
+  /**
+   * Writes the entries into the file, one change after the other: two at the
+   * same time (the panel and an agent, two agents) would each read the file
+   * before the other wrote it, and one change would be lost.
+   */
+  update(entries: Readonly<Record<string, unknown>>): Promise<void> {
+    const written = this.writing.then(() => this.write(entries));
+    this.writing = written.catch(() => undefined);
+    return written;
+  }
+
+  private async write(entries: Readonly<Record<string, unknown>>): Promise<void> {
     const schema = this.schema;
     const rendered: Record<string, string | null> = {};
     for (const [key, value] of Object.entries(entries)) {
@@ -285,7 +302,12 @@ export class RealConfigService extends ConfigService {
           `Invalid value for ${key}: ${parsed.error.issues[0]?.message ?? "rejected"}`,
         );
       }
-      rendered[key] = InitialConfigOverridesWriter.renderDotValue(value);
+      const line = InitialConfigOverridesWriter.renderDotValue(value);
+      // One key is one line: a line break in a value would write another key.
+      if (CONTROL_CHARACTER.test(line)) {
+        throw new Error(`Invalid value for ${key}: no line breaks or control characters`);
+      }
+      rendered[key] = line;
     }
 
     const path = this.environment.configFilePath();

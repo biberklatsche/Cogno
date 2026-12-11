@@ -33,6 +33,10 @@ fn main() {
         std::process::exit(0);
     }
 
+    if let Some(CliCommand::Mcp) = &cli.command {
+        std::process::exit(cogno_lib::mcp::run());
+    }
+
     if let Err(error_message) = apply_cli_environment(&cli) {
         eprintln!("{}", error_message);
         std::process::exit(1);

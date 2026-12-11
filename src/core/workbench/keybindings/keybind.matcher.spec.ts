@@ -7,12 +7,17 @@ function makeEvent(
     key?: string;
     code?: string;
     payload?: "keydown" | "keyup";
+    /** AltGr is held. happy-dom says so whenever Alt is; a browser only for AltGr. */
+    altGraph?: boolean;
   } = {},
 ): KeyboardEvent {
   const payload = init.payload ?? "keydown";
   const e = new KeyboardEvent(payload, init);
   Object.defineProperty(e, "code", { value: init.code ?? "", configurable: true });
   Object.defineProperty(e, "key", { value: init.key ?? "", configurable: true });
+  Object.defineProperty(e, "getModifierState", {
+    value: (key: string) => key === "AltGraph" && init.altGraph === true,
+  });
   return e as KeyboardEvent;
 }
 
@@ -66,6 +71,24 @@ describe("KeybindingMatcher (linux)", () => {
     const action = matcher.match(event);
 
     expect(action?.event.payload).toBe("openCommandPalette");
+  });
+
+  it("takes AltGr, which reports Ctrl and Alt, as typing and not as Ctrl+Alt", () => {
+    matcher.initKeyCodeMapping({ KeyM: "M" } as unknown as KeyboardMapping);
+    matcher.initBindings(["always:Ctrl+Alt+M=open_remote"]);
+    const press = (altGraph: boolean) =>
+      matcher.match(
+        makeEvent({
+          key: altGraph ? "µ" : "m",
+          code: "KeyM",
+          ctrlKey: true,
+          altKey: true,
+          altGraph,
+        }),
+      );
+
+    expect(press(true)).toBeUndefined();
+    expect(press(false)?.event.payload).toBe("open_remote");
   });
 
   it("should match Alt+Control and Control+Alt as same action", () => {

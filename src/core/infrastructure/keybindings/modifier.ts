@@ -57,9 +57,13 @@ export const Modifier = {
 
   transform: (keyEvent: KeyboardEvent): string[] => {
     const parts: string[] = [];
-    if (keyEvent.altKey) parts.push("Alt");
+    // AltGr types a character (µ, @, ń) and reports Ctrl and Alt with it on
+    // Windows: that is no Ctrl+Alt shortcut, or the character never arrives.
+    const altGraph =
+      keyEvent.ctrlKey && keyEvent.altKey && keyEvent.getModifierState?.("AltGraph") === true;
+    if (keyEvent.altKey && !altGraph) parts.push("Alt");
     if (keyEvent.metaKey) parts.push("Meta");
-    if (keyEvent.ctrlKey) parts.push("Ctrl");
+    if (keyEvent.ctrlKey && !altGraph) parts.push("Ctrl");
     if (keyEvent.shiftKey) parts.push("Shift");
     return parts.sort();
   },

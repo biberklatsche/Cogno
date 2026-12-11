@@ -73,6 +73,6 @@ export const FeatureCodingAgentsSchema = z.strictObject({
     .enum(["on", "off"])
     .optional()
     .describe(
-      "Whether paired machines see the coding agents that run on this one, with their prompts and answers, while they are connected.",
+      "Whether paired machines see the coding agents that run on this one and their messages, while they are connected.",
     ),
 });

@@ -5,8 +5,10 @@ import {
   buildSettingsView,
   markHits,
   parseInput,
+  placeSettingsBlocks,
   renderValue,
   SettingRowsInput,
+  SettingsView,
   SettingsViewFilter,
   sectionOfKey,
   splitAtBackticks,
@@ -261,5 +263,38 @@ describe("splitAtBackticks", () => {
 
   it("leaves an unpaired backtick as text", () => {
     expect(splitAtBackticks("a ` b")).toEqual([{ text: "a ` b", code: false }]);
+  });
+});
+
+describe("placeSettingsBlocks", () => {
+  const block = (key: string, rowKeys: ReadonlyArray<string>) =>
+    ({
+      key,
+      rows: rowKeys.map((rowKey) => ({ key: rowKey })),
+    }) as unknown as SettingsView["blocks"][number];
+
+  it("puts a feature's block below the last block that shows its settings", () => {
+    const blocks = [
+      block("feature.git.mode", ["feature.git.mode"]),
+      block("feature.coding_agents.mode", [
+        "feature.coding_agents.mode",
+        "feature.coding_agents.share",
+      ]),
+      block("font.size", ["font.size"]),
+    ];
+    const placed = placeSettingsBlocks(blocks, [{ configPath: "feature.coding_agents" }]);
+
+    expect([...placed]).toEqual([
+      ["feature.coding_agents.mode", [{ configPath: "feature.coding_agents" }]],
+    ]);
+  });
+
+  it("leaves a feature out whose settings are not in view", () => {
+    const placed = placeSettingsBlocks(
+      [block("font.size", ["font.size"])],
+      [{ configPath: "feature.coding_agents" }],
+    );
+
+    expect(placed.size).toBe(0);
   });
 });
