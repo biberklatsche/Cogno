@@ -689,6 +689,22 @@ export class SessionHost {
     };
   }
 
+  /**
+   * Who reads along the shell this session shows, each by what its machine
+   * is called, when it said; none while it shows nothing.
+   */
+  get readers$(): Observable<readonly (string | undefined)[]> {
+    return new Observable((subscriber) => {
+      const readers = this.pty.onReaders((names) => subscriber.next(names));
+      return () => readers.dispose();
+    });
+  }
+
+  /** Ends everybody reading along the shell this session shows. */
+  stopReadAlong(): void {
+    this.pty.stopReadAlong();
+  }
+
   /** Takes the terminal off screen; the shell and the model carry on. */
   detach(): void {
     if (this.display === "detached") return;

@@ -64,40 +64,91 @@ app-terminal {
         }
     }
 
-    /* In place of the header while the shell is read along: highlighted, and
-       it drags the pane like the pane's header. */
-    .read-along-header {
+    /* The header, and the tag on the pane that says who types and who only
+       reads along. The tag hangs from the pane's top edge. */
+    .header-row {
+        position: relative;
         display: flex;
-        align-items: center;
-        gap: 8px;
+        align-items: flex-start;
         min-height: calc(1.6rem + 6px);
-        padding: 2px 4px 2px 8px;
-        background: color-mix(in srgb, var(--highlight-color) 22%, transparent);
-        border-bottom: 1px solid color-mix(in srgb, var(--highlight-color) 55%, transparent);
-        color: var(--foreground-color);
         cursor: default;
-        user-select: none;
 
-        .read-along-icon {
-            flex: 0 0 auto;
-            width: 1rem;
-            height: 1rem;
-            color: var(--highlight-color);
+        > app-terminal-header {
+            flex: 1;
+            min-width: 0;
         }
 
-        .read-along-text {
+        .header-gap {
             flex: 1;
+        }
+
+        /* Over a full-screen program, whose size it must not change. */
+        &.without-header {
+            min-height: 0;
+
+            .pane-tag {
+                position: absolute;
+                top: 0;
+                right: 12px;
+                z-index: 42;
+            }
+        }
+    }
+
+    .pane-tag {
+        flex: 0 1 auto;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-right: 12px;
+        padding: 2px 6px 3px 8px;
+        border-radius: 0 0 var(--frame-border-radius) var(--frame-border-radius);
+        font-size: 0.8rem;
+        user-select: none;
+
+        app-icon {
+            flex: 0 0 auto;
+            width: 0.95rem;
+            height: 0.95rem;
+        }
+
+        .pane-tag-text {
             min-width: 0;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
+        }
+
+        /* The theme's button: on the strong tag as anywhere else. */
+        .button {
+            flex: 0 0 auto;
+            padding: 0 8px;
+            font-size: 0.8rem;
+        }
+
+        /* Here it is only read: whoever types is named, strong. */
+        &.typing {
+            background: color-mix(in srgb, var(--highlight-color) 85%, var(--background-color));
+            color: var(--background-color);
             font-weight: 600;
         }
 
-        .button {
-            padding: 2px 8px;
-            font-size: 0.85rem;
+        /* Here it is typed into: who reads along is named, quietly. */
+        &.reading {
+            background: color-mix(in srgb, var(--background-color) 70%, var(--highlight-color));
+            color: var(--foreground-color);
         }
+    }
+
+    /* Only read here: the pane's edge says so, over what it shows. */
+    &.reads-along::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 43;
+        pointer-events: none;
+        border: 1px solid color-mix(in srgb, var(--highlight-color) 70%, transparent);
     }
 
     /* Another Cogno shows the shell: it is read along here, in that one's size.

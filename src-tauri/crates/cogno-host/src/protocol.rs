@@ -364,6 +364,20 @@ pub enum Request {
         window: WindowLabel,
         stream: StreamId,
     },
+    /// The caller's `window` reads the session along no more (`PtyWatch`). A
+    /// host before this request refuses it (`UnknownRequest`): it takes the
+    /// window off once it falls behind.
+    PtyUnwatch {
+        terminal_id: TerminalId,
+        window: WindowLabel,
+    },
+    /// Whoever shows the session in `window` ends reading along: each window
+    /// that does hears `PtyReadAlongStopped` and does not start again by
+    /// itself. A host before this request refuses it (`UnknownRequest`).
+    PtyStopReadAlong {
+        terminal_id: TerminalId,
+        window: WindowLabel,
+    },
     /// The profiles a paired machine may start a shell by (`StartShell`); none
     /// switches that off. In place of those offered before, and for as long
     /// as the caller is connected.
@@ -513,6 +527,8 @@ impl Request {
             Request::PtySpawn { options, .. } => Some(&options.terminal_id),
             Request::PtyAttach { terminal_id, .. }
             | Request::PtyWatch { terminal_id, .. }
+            | Request::PtyUnwatch { terminal_id, .. }
+            | Request::PtyStopReadAlong { terminal_id, .. }
             | Request::PtyPlace { terminal_id, .. }
             | Request::PtyWrite { terminal_id, .. }
             | Request::PtyLineEditorAction { terminal_id, .. }
@@ -561,6 +577,8 @@ impl Request {
             | Request::DisownPrompts { .. } => true,
             Request::PtyAttach { .. }
             | Request::PtyWatch { .. }
+            | Request::PtyUnwatch { .. }
+            | Request::PtyStopReadAlong { .. }
             | Request::PtyPlace { .. }
             | Request::FollowStatus
             | Request::Statuses
@@ -601,6 +619,8 @@ impl Request {
             | Request::ListShells
             | Request::InstallShellIntegration { .. } => true,
             Request::PtyWrite { .. }
+            | Request::PtyUnwatch { .. }
+            | Request::PtyStopReadAlong { .. }
             | Request::PtyResize { .. }
             | Request::PtyAck { .. }
             | Request::PtyReplayed { .. }
@@ -773,6 +793,17 @@ pub enum Event {
         stream: StreamId,
         size: TerminalSize,
     },
+    /// Who reads along the session that `window` shows, each by what its
+    /// client is called if it said: told whenever that changes, and to a
+    /// window that comes to show it while somebody does.
+    PtyReadAlongBy {
+        terminal_id: TerminalId,
+        window: WindowLabel,
+        readers: Vec<Option<String>>,
+    },
+    /// Whoever shows the session ended reading along under `stream`: nothing
+    /// more comes under it, and it is not to watch again by itself.
+    PtyReadAlongStopped { stream: StreamId },
     /// Another client attached to the session: it runs on, shown elsewhere.
     PtyTakenOver {
         terminal_id: TerminalId,

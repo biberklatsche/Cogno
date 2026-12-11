@@ -67,6 +67,37 @@ pub async fn pty_watch(
         .await
 }
 
+/// The calling window reads the shell along no more.
+#[tauri::command]
+pub async fn pty_unwatch(
+    window: tauri::WebviewWindow,
+    hosts: State<'_, HostState>,
+    terminal_id: String,
+) -> CommandResult<()> {
+    hosts.unwatch(window.label().to_string(), terminal_id).await
+}
+
+/// The calling window, which shows the shell, ends everybody reading it
+/// along.
+#[tauri::command]
+pub async fn pty_stop_read_along(
+    window: tauri::WebviewWindow,
+    hosts: State<'_, HostState>,
+    terminal_id: String,
+) -> CommandResult<()> {
+    let label = window.label().to_string();
+    hosts
+        .request(
+            label.clone(),
+            Request::PtyStopReadAlong {
+                terminal_id,
+                window: label,
+            },
+        )
+        .await
+        .map(|_| ())
+}
+
 /// Says where the shell sits in this Cogno (workspace, tab, title,
 /// directory), for another Cogno to find it by.
 #[tauri::command]

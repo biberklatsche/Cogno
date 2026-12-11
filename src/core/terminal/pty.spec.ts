@@ -554,6 +554,49 @@ describe("Pty", () => {
       expect(stop).toHaveBeenCalled();
     });
 
+    describe("who reads along", () => {
+      function readersListener(): (readers: readonly (string | undefined)[]) => void {
+        return vi.mocked(transport.onReadAlongBy).mock.calls[0][1] as (
+          readers: readonly (string | undefined)[],
+        ) => void;
+      }
+
+      it("hears who reads along the shell it shows, also afterwards", async () => {
+        await pty.attach(terminalId, noopListener);
+
+        readersListener()(["laptop", undefined]);
+        const heard = vi.fn();
+        pty.onReaders(heard);
+
+        expect(heard).toHaveBeenCalledWith(["laptop", undefined]);
+      });
+
+      it("forgets who read along once another Cogno shows the shell", async () => {
+        await pty.attach(terminalId, noopListener);
+        readersListener()(["laptop"]);
+        const heard = vi.fn();
+        pty.onReaders(heard);
+
+        takenOverListener()("laptop");
+
+        expect(heard).toHaveBeenLastCalledWith([]);
+        // While it shows nothing, it hears nobody.
+        readersListener()(["tablet"]);
+        expect(heard).toHaveBeenLastCalledWith([]);
+      });
+
+      it("ends reading along only for a shell it shows", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        pty.stopReadAlong();
+        expect(transport.stopReadAlong).not.toHaveBeenCalled();
+
+        const shown = ptyWith({});
+        await shown.attach(terminalId, noopListener);
+        shown.stopReadAlong();
+        expect(transport.stopReadAlong).toHaveBeenCalledWith(terminalId);
+      });
+    });
+
     describe("reading along", () => {
       function watchEndedListener(): () => void {
         return vi.mocked(transport.onWatchEnded).mock.calls[0][1] as () => void;
@@ -623,6 +666,34 @@ describe("Pty", () => {
         await other.readAlong(noopListener);
         other.dispose();
         expect(watchHandle(1).closeOutput).toHaveBeenCalled();
+      });
+
+      it("tells the host when it stops reading along, not when it fell behind", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        await pty.readAlong(noopListener);
+
+        // Behind, it reads along again at once: the host still counts it.
+        watchEndedListener()();
+        expect(transport.unwatch).not.toHaveBeenCalled();
+
+        await pty.readAlong(noopListener);
+        pty.stopReadingAlong();
+        expect(transport.unwatch).toHaveBeenCalledWith(terminalId);
+      });
+
+      it("says when whoever shows the shell stopped it reading along, and closes it", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        await pty.readAlong(noopListener);
+        const stopped = vi.fn();
+        const ended = vi.fn();
+        pty.onReadAlongStopped(stopped);
+        pty.onReadAlongEnded(ended);
+
+        (vi.mocked(transport.onReadAlongStopped).mock.calls[0][1] as () => void)();
+
+        expect(stopped).toHaveBeenCalledOnce();
+        expect(ended).not.toHaveBeenCalled();
+        expect(watchHandle().closeOutput).toHaveBeenCalled();
       });
 
       it("gives up what it read along when the host cannot do it", async () => {

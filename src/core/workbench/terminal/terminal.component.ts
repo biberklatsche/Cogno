@@ -40,6 +40,7 @@ import { TerminalFileDropService } from "./terminal-file-drop.service";
  */
 @Component({
   selector: "app-terminal",
+  host: { "[class.reads-along]": "readsAlong()" },
   templateUrl: "./terminal.component.html",
   styleUrls: ["./terminal.component.scss"],
   standalone: true,
@@ -73,6 +74,9 @@ export class TerminalComponent implements AfterViewInit {
     const runtime = this.runtime();
     return runtime.status === "takenOver" ? runtime.takenBy : undefined;
   });
+  /** Who reads along the shell this pane shows, in words; none when nobody does. */
+  readonly readersText = computed(() => readersText(this.readers()));
+  private readonly readers: Signal<readonly (string | undefined)[]>;
   private readonly readAlongScroll = viewChild<ElementRef<HTMLDivElement>>("readAlongScroll");
   private readonly readAlongTerminal = viewChild<ElementRef<HTMLDivElement>>("readAlongTerminal");
   /** Whether the view follows what comes at the bottom: until the user scrolls up. */
@@ -99,6 +103,7 @@ export class TerminalComponent implements AfterViewInit {
     );
     this.isWebglContextLost = toSignal(this.host.isWebglContextLost$, { initialValue: false });
     this.runtime = toSignal(this.host.runtime$, { initialValue: this.host.runtime });
+    this.readers = toSignal(this.host.readers$, { initialValue: [] });
     // The view goes, the session stays: closing is PaneSessionManager's decision.
     destroyRef.onDestroy(() => this.host.detach());
     // Opened while it is shown, closed with it: the shell came back, ended, or the view went.
@@ -117,6 +122,8 @@ export class TerminalComponent implements AfterViewInit {
           });
           this.canReadAlong.set(false);
         },
+        // What is left says who uses the shell, and offers to take it over.
+        onStopped: () => this.canReadAlong.set(false),
       });
       // What grows below is followed, as long as the user stays at the bottom.
       const follow = new ResizeObserver(() => this.followReadAlong());
@@ -126,6 +133,10 @@ export class TerminalComponent implements AfterViewInit {
         readAlong.dispose();
       });
     });
+  }
+
+  stopReadAlong(): void {
+    this.host.stopReadAlong();
   }
 
   onReadAlongScroll(): void {
@@ -195,4 +206,13 @@ export class TerminalComponent implements AfterViewInit {
     if (!terminalId) return;
     this.bus.publish(ActionFired.create("close_terminal", undefined, undefined, terminalId));
   }
+}
+
+/** Who reads along, as the pane says it: by name, an unnamed one as another Cogno. */
+export function readersText(readers: readonly (string | undefined)[]): string | undefined {
+  const names = [...new Set(readers.map((name) => name || "Another Cogno"))];
+  if (names.length === 0) return undefined;
+  if (names.length === 1) return `${names[0]} reads along`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} read along`;
+  return `${names[0]} and ${names.length - 1} others read along`;
 }

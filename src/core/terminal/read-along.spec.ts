@@ -19,6 +19,7 @@ describe("ReadAlong", () => {
   let pty: IPty;
   let receive: (chunk: PtyChunkContract) => void;
   let readAlongEnded: () => void;
+  let readAlongStopped: () => void;
   let listener: ReadAlongListener;
   let renderer: IRenderer;
   let readAlong: ReadAlong;
@@ -35,6 +36,10 @@ describe("ReadAlong", () => {
         readAlongEnded = ended;
         return { dispose: vi.fn() };
       }),
+      onReadAlongStopped: vi.fn((stopped: () => void) => {
+        readAlongStopped = stopped;
+        return { dispose: vi.fn() };
+      }),
       write: vi.fn(),
       resize: vi.fn(),
     } as unknown as IPty;
@@ -45,7 +50,7 @@ describe("ReadAlong", () => {
       setOptions: vi.fn(),
       dispose: vi.fn(),
     } as unknown as IRenderer;
-    listener = { onUnavailable: vi.fn(), onFailed: vi.fn() };
+    listener = { onUnavailable: vi.fn(), onFailed: vi.fn(), onStopped: vi.fn() };
     readAlong = new ReadAlong(pty, renderer, listener, () => false);
     readAlong.open(document.createElement("div"), false);
   });
@@ -114,5 +119,14 @@ describe("ReadAlong", () => {
     expect(pty.stopReadingAlong).toHaveBeenCalled();
     expect(renderer.dispose).toHaveBeenCalled();
     expect(pty.readAlong).toHaveBeenCalledOnce();
+  });
+
+  it("starts not again when whoever shows the shell stopped it, and says so", () => {
+    vi.mocked(pty.readAlong).mockClear();
+
+    readAlongStopped();
+
+    expect(listener.onStopped).toHaveBeenCalledTimes(1);
+    expect(pty.readAlong).not.toHaveBeenCalled();
   });
 });

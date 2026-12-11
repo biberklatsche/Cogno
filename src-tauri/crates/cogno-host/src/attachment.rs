@@ -186,6 +186,24 @@ impl Attachment {
         });
     }
 
+    /// Whoever showed the session ended reading along: nothing more comes,
+    /// and the client is not to watch again by itself.
+    pub fn end_read_along(&self) {
+        self.stop();
+        self.sink.event(Event::PtyReadAlongStopped {
+            stream: self.stream,
+        });
+    }
+
+    /// Tells the client that shows the session who reads it along.
+    pub fn tell_read_along_by(&self, terminal_id: &str, readers: Vec<Option<String>>) {
+        self.sink.event(Event::PtyReadAlongBy {
+            terminal_id: terminal_id.to_string(),
+            window: self.window.clone(),
+            readers,
+        });
+    }
+
     /// What the programs in the session report now.
     pub fn send_status(&self, status: &ProgramStatus) {
         self.sink.program_status(status.clone(), false);

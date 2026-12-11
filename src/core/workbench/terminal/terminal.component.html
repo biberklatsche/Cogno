@@ -1,13 +1,27 @@
+<!-- The tag on the pane says who types and who only reads along. -->
 @if (readsAlong()) {
-    <!-- In place of the header. Like the pane's header it drags the pane: the pane hears the press. -->
-    <div class="read-along-header" data-drags-pane>
-        <app-icon class="read-along-icon" name="mdiMonitorShare"></app-icon>
-        <span class="read-along-text">{{ takenBy() || 'Another Cogno' }} is using this shell.</span>
-        <button type="button" class="button" (click)="reattach()">Take over</button>
-        <button type="button" class="button" (click)="closeAfterFailure()">Close</button>
+    <!-- Like the pane's header the row drags the pane: the pane hears the press. -->
+    <div class="header-row" data-drags-pane>
+        <span class="header-gap"></span>
+        <div class="pane-tag typing">
+            <app-icon name="mdiKeyboard"></app-icon>
+            <span class="pane-tag-text">{{ takenBy() || 'Another Cogno' }} is typing</span>
+            <button type="button" class="button" (click)="reattach()">Take over</button>
+        </div>
     </div>
-} @else if (!isInFullScreenMode()) {
-    <app-terminal-header></app-terminal-header>
+} @else {
+    <div class="header-row" [class.without-header]="isInFullScreenMode()">
+        @if (!isInFullScreenMode()) {
+            <app-terminal-header></app-terminal-header>
+        }
+        @if (readersText(); as readers) {
+            <div class="pane-tag reading">
+                <app-icon name="mdiEyeOutline"></app-icon>
+                <span class="pane-tag-text">{{ readers }}</span>
+                <button type="button" class="button" (click)="stopReadAlong()">Stop</button>
+            </div>
+        }
+    </div>
 }
 <div class="terminal-body">
 <div
@@ -30,8 +44,7 @@
                         {{ runtime.takenBy || 'Another Cogno' }} is using this shell.
                     </div>
                     <div class="start-failed-actions">
-                        <button type="button" class="button" (click)="reattach()">Show it here</button>
-                        <button type="button" class="button" (click)="closeAfterFailure()">Close</button>
+                        <button type="button" class="button" (click)="reattach()">Take over</button>
                     </div>
                 </div>
             }

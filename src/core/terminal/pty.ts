@@ -89,8 +89,21 @@ export interface IPty extends IDisposable {
    * connection ended. It may be started again.
    */
   onReadAlongEnded(listener: () => void): IDisposable;
-  /** Reads the shell along no more. */
+  /**
+   * Whoever shows the shell ended reading along here. It does not start
+   * again by itself.
+   */
+  onReadAlongStopped(listener: () => void): IDisposable;
+  /** Reads the shell along no more; the host is told. */
   stopReadingAlong(): void;
+  /**
+   * Who reads along the shell this terminal shows, each by what its machine
+   * is called, when it said; none while it shows nothing. A listener that
+   * subscribes is told at once.
+   */
+  onReaders(listener: (readers: readonly (string | undefined)[]) => void): IDisposable;
+  /** Ends everybody reading along the shell this terminal shows. */
+  stopReadAlong(): void;
   resize(dimensions: TerminalDimensions): void;
   /** Flow control: the terminal has parsed every chunk up to and including `seq`. */
   ack(seq: number): void;
@@ -148,6 +161,12 @@ export class Pty implements IPty {
   private readonly _takenOverListeners = new Set<(by?: string) => void>();
   private readonly _handedBackListeners = new Set<() => void>();
   private readonly _readAlongEndedListeners = new Set<() => void>();
+  private readonly _readAlongStoppedListeners = new Set<() => void>();
+  private readonly _readersListeners = new Set<
+    (readers: readonly (string | undefined)[]) => void
+  >();
+  /** Who reads along what this terminal shows: only while it is live. */
+  private _readers: readonly (string | undefined)[] = [];
 
   constructor(
     private readonly _transport: PtyTransport,
@@ -280,7 +299,15 @@ export class Pty implements IPty {
       this._transport.onExit(terminalId, (exit) => this.notifyExit(exit)),
       this._transport.onTakenOver(terminalId, (by) => this.notifyTakenOver(terminalId, by)),
       this._transport.onHandedBack(terminalId, () => this.notifyHandedBack(terminalId)),
-      this._transport.onWatchEnded(terminalId, () => this.notifyReadAlongEnded(terminalId)),
+      this._transport.onWatchEnded(terminalId, () =>
+        this.notifyReadAlongClosed(terminalId, this._readAlongEndedListeners),
+      ),
+      this._transport.onReadAlongStopped(terminalId, () =>
+        this.notifyReadAlongClosed(terminalId, this._readAlongStoppedListeners),
+      ),
+      this._transport.onReadAlongBy(terminalId, (readers) =>
+        this.notifyReaders(terminalId, readers),
+      ),
     ]);
     return () => {
       for (const stop of unlistens) stop();
@@ -371,20 +398,74 @@ export class Pty implements IPty {
     return { dispose: () => this._readAlongEndedListeners.delete(listener) };
   }
 
-  stopReadingAlong(): void {
-    const state = this.state;
-    if (state.kind !== "takenOver" || !state.readingAlong) return;
-    state.readingAlong.closeOutput();
-    this.state = { ...state, readingAlong: undefined };
+  onReadAlongStopped(listener: () => void): IDisposable {
+    this._readAlongStoppedListeners.add(listener);
+    return { dispose: () => this._readAlongStoppedListeners.delete(listener) };
   }
 
-  private notifyReadAlongEnded(terminalId: string): void {
+  stopReadingAlong(): void {
+    const terminalId = this.closeReadAlong();
+    if (terminalId === undefined) return;
+    this._transport.unwatch(terminalId).catch((error) => {
+      // A host before this request takes the window off once it falls behind.
+      if (isHostError(error, "unknownRequest")) return;
+      this.reportUnlessRaced({ operation: "unwatch", error, context: { terminalId } });
+    });
+  }
+
+  /** Closes what is read along, if anything is: of which terminal. */
+  private closeReadAlong(): string | undefined {
+    const state = this.state;
+    if (state.kind !== "takenOver" || !state.readingAlong) return undefined;
+    state.readingAlong.closeOutput();
+    this.state = { ...state, readingAlong: undefined };
+    return state.terminalId;
+  }
+
+  onReaders(listener: (readers: readonly (string | undefined)[]) => void): IDisposable {
+    this._readersListeners.add(listener);
+    listener(this._readers);
+    return { dispose: () => this._readersListeners.delete(listener) };
+  }
+
+  stopReadAlong(): void {
+    const state = this.state;
+    if (state.kind !== "live") return;
+    const { terminalId } = state;
+    this._transport
+      .stopReadAlong(terminalId)
+      .catch((error) =>
+        this.reportUnlessRaced({ operation: "stopReadAlong", error, context: { terminalId } }),
+      );
+  }
+
+  /**
+   * Reading along ended without being asked here: it fell behind, and the
+   * host still counts it, as it reads along again at once (`ended`), or
+   * whoever shows the shell stopped it (`stopped`).
+   */
+  private notifyReadAlongClosed(terminalId: string, listeners: ReadonlySet<() => void>): void {
     const state = this.state;
     if (state.kind !== "takenOver" || state.terminalId !== terminalId || !state.readingAlong) {
       return;
     }
-    this.stopReadingAlong();
-    for (const listener of this._readAlongEndedListeners) listener();
+    this.closeReadAlong();
+    for (const listener of listeners) listener();
+  }
+
+  /** Who reads along; heard only while this terminal shows the shell. */
+  private notifyReaders(terminalId: string, readers: readonly (string | undefined)[]): void {
+    const state = this.state;
+    if ((state.kind !== "live" && state.kind !== "opening") || state.terminalId !== terminalId) {
+      return;
+    }
+    this.setReaders(readers);
+  }
+
+  private setReaders(readers: readonly (string | undefined)[]): void {
+    if (readers.length === 0 && this._readers.length === 0) return;
+    this._readers = readers;
+    for (const listener of this._readersListeners) listener(readers);
   }
 
   private reportLostChunks(terminalId: string, fromSeq: number, toSeq: number): void {
@@ -515,6 +596,8 @@ export class Pty implements IPty {
     this.closeOutput();
     this._pendingResize = undefined;
     this.state = { kind: "takenOver", terminalId, by };
+    // Who read along there is no matter of this terminal any more.
+    this.setReaders([]);
     for (const listener of this._takenOverListeners) listener(by);
   }
 
@@ -561,5 +644,8 @@ export class Pty implements IPty {
     this._takenOverListeners.clear();
     this._handedBackListeners.clear();
     this._readAlongEndedListeners.clear();
+    this._readAlongStoppedListeners.clear();
+    this._readers = [];
+    this._readersListeners.clear();
   }
 }

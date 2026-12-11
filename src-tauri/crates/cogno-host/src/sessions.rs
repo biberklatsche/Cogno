@@ -395,7 +395,13 @@ impl Sessions {
             starter,
             attachment,
         } = new;
-        let shared = SharedSession::new(options.profile, owner.clone(), options.size, attachment);
+        let shared = SharedSession::new(
+            terminal_id.clone(),
+            options.profile,
+            owner.clone(),
+            options.size,
+            attachment,
+        );
         let session = Session {
             shared: shared.clone(),
             shell: process,
@@ -719,7 +725,37 @@ impl Sessions {
         self.readers.tell();
     }
 
-    /// `owner` shows the session no more, if it did: it goes on, and whoever it
+    /// `owner` reads the session along no more (`SharedSession::unwatch`).
+    pub fn unwatch(&self, owner: &Owner, terminal_id: &TerminalId) {
+        if let Some(watcher) = self
+            .shared(terminal_id)
+            .and_then(|shared| shared.unwatch(owner))
+        {
+            watcher.stop();
+        }
+    }
+
+    /// Whoever shows the session in `owner` ends reading along
+    /// (`SharedSession::stop_read_along`). Refused from a window that does
+    /// not show it.
+    pub fn stop_read_along(
+        &self,
+        owner: &Owner,
+        terminal_id: &TerminalId,
+    ) -> Result<(), HostError> {
+        let shared = self
+            .shared(terminal_id)
+            .ok_or_else(|| HostError::session_not_found(terminal_id))?;
+        if shared.stop_read_along(owner) {
+            Ok(())
+        } else {
+            Err(HostError::new(
+                HostErrorCode::AttachedElsewhere,
+                format!("The window does not show {terminal_id}"),
+            ))
+        }
+    }
+
     /// was taken from is told that it is free again.
     pub fn let_go(&self, owner: &Owner, terminal_id: &TerminalId) {
         let shared = self
@@ -1214,6 +1250,7 @@ pub(crate) mod test_support {
     /// A session shared with client 1 attached.
     pub fn attached_session(flow: crate::flow_control::FlowControl) -> Arc<SharedSession> {
         SharedSession::new(
+            "t1".to_string(),
             profile(ShellType::Bash),
             SessionOwner::Window(owner("test")),
             SIZE,
@@ -1310,6 +1347,7 @@ pub(crate) mod test_support {
         // As in a spawn: a PTY whose input is closed stops talking (ConPTY).
         input.spawn(|_| {});
         let shared = SharedSession::new(
+            "t1".to_string(),
             profile(ShellType::Bash),
             SessionOwner::Window(owner(window)),
             SIZE,
@@ -1514,6 +1552,7 @@ mod output_tests {
     #[test]
     fn output_nobody_shows_is_kept_without_waiting_for_anyone() {
         let shared = SharedSession::new(
+            "t1".to_string(),
             profile(ShellType::Bash),
             SessionOwner::Window(owner("test")),
             SIZE,

@@ -525,6 +525,27 @@ impl HostState {
         .await
     }
 
+    /// `window` reads `terminal_id` along no more: its stream closes, and
+    /// the host is told, so whoever shows the shell sees that it does not.
+    pub async fn unwatch(&self, window: WindowLabel, terminal_id: TerminalId) -> CommandResult<()> {
+        let hosts = self.0.clone();
+        blocking(move || {
+            let Some(watch) = hosts.routes.watch_of_window(&terminal_id, &window) else {
+                return Ok(());
+            };
+            hosts.routes.end_watch(watch.stream);
+            hosts.events.streams.close(watch.stream);
+            hosts
+                .connections
+                .current(watch.host.as_deref(), watch.connection)?
+                .post(Request::PtyUnwatch {
+                    terminal_id,
+                    window,
+                })
+        })
+        .await
+    }
+
     /// The pane of `window` for a shell on `host` (this machine when `None`)
     /// is gone for good: what becomes of the shell, that host decides. Not
     /// through the terminal's route: a window whose shell another machine

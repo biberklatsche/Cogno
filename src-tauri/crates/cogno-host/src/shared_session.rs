@@ -32,12 +32,23 @@ struct SessionState {
     /// Who reads along while another one shows it: they get its output and
     /// its size, and nothing they do reaches the shell.
     watchers: Vec<Attachment>,
+    /// The windows that read along, as whoever shows the session is told:
+    /// also one that fell behind, which watches again at once. A window is
+    /// taken off when it stops, attaches, leaves, or is stopped.
+    readers: Vec<Reader>,
     owner: SessionOwner,
     /// Whom whoever shows it took it from, while that still matters.
     taken_from: Option<TakenFrom>,
     /// Where it sits in the Cogno it belongs to, as that Cogno last said.
     placement: SessionPlacement,
     size: TerminalSize,
+}
+
+/// A window that reads along, and what its client is called.
+#[derive(Clone, PartialEq, Eq)]
+struct Reader {
+    window: Owner,
+    name: Option<String>,
 }
 
 /// Who leaves: a window that closed, or a client that is gone with all its
@@ -132,6 +143,7 @@ pub(crate) struct Ended {
 }
 
 pub(crate) struct SharedSession {
+    terminal_id: TerminalId,
     /// What it was started with, for a client that attaches later.
     profile: ShellProfile,
     state: Mutex<SessionState>,
@@ -145,18 +157,21 @@ pub(crate) struct SharedSession {
 
 impl SharedSession {
     pub fn new(
+        terminal_id: TerminalId,
         profile: ShellProfile,
         owner: SessionOwner,
         size: TerminalSize,
         attachment: Option<Attachment>,
     ) -> Arc<Self> {
         let shared = Arc::new(Self {
+            terminal_id,
             profile,
             state: Mutex::new(SessionState {
                 kept: KeptOutput::new(size),
                 programs: ProgramRecords::default(),
                 attached: None,
                 watchers: Vec::new(),
+                readers: Vec::new(),
                 owner,
                 taken_from: None,
                 placement: SessionPlacement::default(),
@@ -314,6 +329,7 @@ impl SharedSession {
         // any other Cogno.
         let shower = attachment.owner();
         let watched = take_watcher(&mut state, &shower);
+        state.readers.retain(|reader| reader.window != shower);
         let passed_on = previous
             .as_ref()
             .is_some_and(|previous| previous.owner() != shower);
@@ -342,6 +358,10 @@ impl SharedSession {
         }
         let client = attachment.client;
         let machine = attachment.machine.clone();
+        // It comes to a session that others may read along already.
+        if !state.readers.is_empty() {
+            attachment.tell_read_along_by(&self.terminal_id, names_of(&state.readers));
+        }
         self.put_on(&mut state, attachment);
         Some(AttachedNow {
             info: self.info_of(&state, terminal_id, client, machine.as_ref()),
@@ -377,14 +397,49 @@ impl SharedSession {
             watcher.client,
             watcher.machine.as_ref(),
         );
+        let reader = Reader {
+            window,
+            name: watcher.client_name.clone(),
+        };
         state.watchers.push(watcher);
+        if !state.readers.contains(&reader) {
+            self.change_readers(&mut state, |readers| {
+                readers.retain(|known| known.window != reader.window);
+                readers.push(reader);
+            });
+        }
         Some(Watched::Reading {
             info: Box::new(info),
             before,
         })
     }
 
-    /// Takes off `watcher`, if it still reads along: it fell behind.
+    /// `window` reads along no more: what it read along under is returned.
+    pub fn unwatch(&self, window: &Owner) -> Option<Attachment> {
+        let mut state = self.state();
+        self.change_readers(&mut state, |readers| {
+            readers.retain(|reader| reader.window != *window)
+        });
+        take_watcher(&mut state, window)
+    }
+
+    /// Whoever shows the session in `window` ends reading along: every
+    /// window that does is taken off and told. False when `window` does not
+    /// show it.
+    pub fn stop_read_along(&self, window: &Owner) -> bool {
+        let mut state = self.state();
+        if state.attached.as_ref().map(Attachment::owner).as_ref() != Some(window) {
+            return false;
+        }
+        for watcher in std::mem::take(&mut state.watchers) {
+            watcher.end_read_along();
+        }
+        self.change_readers(&mut state, Vec::clear);
+        true
+    }
+
+    /// Takes off `watcher`, if it still reads along: it fell behind. Its
+    /// window still counts as reading along: it watches again at once.
     pub fn stop_watching(&self, watcher: &Attachment) -> bool {
         let mut state = self.state();
         let before = state.watchers.len();
@@ -399,6 +454,9 @@ impl SharedSession {
         if let Some(watcher) = take_watcher(&mut state, window) {
             watcher.end();
         }
+        self.change_readers(&mut state, |readers| {
+            readers.retain(|reader| reader.window != *window)
+        });
         if state.attached.as_ref()?.owner() != *window {
             return None;
         }
@@ -424,6 +482,9 @@ impl SharedSession {
             .into_iter()
             .partition(|watcher| departure.takes_along(&watcher.owner()));
         state.watchers = staying;
+        self.change_readers(&mut state, |readers| {
+            readers.retain(|reader| !departure.takes_along(&reader.window))
+        });
         let borrowed = state
             .attached
             .as_ref()
@@ -458,6 +519,7 @@ impl SharedSession {
         for watcher in &watchers {
             watcher.stop();
         }
+        state.readers.clear();
         Ended {
             attachment,
             taken_from: state.taken_from.take(),
@@ -505,6 +567,19 @@ impl SharedSession {
             .attached
             .as_ref()
             .filter(|attached| attached.client == client && attached.stream() == stream)
+    }
+
+    /// Changes who reads along; whoever shows the session is told, if that
+    /// changed anything.
+    fn change_readers(&self, state: &mut SessionState, change: impl FnOnce(&mut Vec<Reader>)) {
+        let before = state.readers.clone();
+        change(&mut state.readers);
+        if state.readers == before {
+            return;
+        }
+        if let Some(attached) = &state.attached {
+            attached.tell_read_along_by(&self.terminal_id, names_of(&state.readers));
+        }
     }
 
     /// Notes where the session sits; whether that is elsewhere than before.
@@ -576,6 +651,10 @@ fn status_of(state: &SessionState, terminal_id: &TerminalId) -> ProgramStatus {
 /// tell a client that comes.
 fn said_status(state: &SessionState, terminal_id: &TerminalId) -> Option<ProgramStatus> {
     Some(status_of(state, terminal_id)).filter(|status| !status.records.is_empty())
+}
+
+fn names_of(readers: &[Reader]) -> Vec<Option<String>> {
+    readers.iter().map(|reader| reader.name.clone()).collect()
 }
 
 /// Takes off what `window` reads along under, if anything.

@@ -198,6 +198,32 @@ impl Host {
                 .map(|session| Response::Attached {
                     session: Box::new(session),
                 }),
+            Request::PtyUnwatch {
+                terminal_id,
+                window,
+            } => {
+                self.sessions.unwatch(
+                    &Owner {
+                        client: client.id,
+                        window,
+                    },
+                    &terminal_id,
+                );
+                Ok(Response::Done)
+            }
+            Request::PtyStopReadAlong {
+                terminal_id,
+                window,
+            } => self
+                .sessions
+                .stop_read_along(
+                    &Owner {
+                        client: client.id,
+                        window,
+                    },
+                    &terminal_id,
+                )
+                .map(done),
             Request::OfferProfiles { profiles, default } => {
                 *lock(&self.offer) = Some(Offer {
                     by: client.id,
@@ -660,6 +686,10 @@ mod tests {
         handed_back: Vec<(String, String)>,
         /// Every size told to a stream that reads along.
         resized: Vec<(StreamId, TerminalSize)>,
+        /// Window and readers, each time this client heard who reads along.
+        read_along_by: Vec<(String, Vec<Option<String>>)>,
+        /// Every stream whose reading along was stopped.
+        read_along_stopped: Vec<StreamId>,
         sessions_changed: usize,
         /// Takes no more output: its connection broke.
         deaf: bool,
@@ -714,6 +744,10 @@ mod tests {
                     question,
                 } => recorded.asked.push((relay, to, question)),
                 Event::PtyWatchedResized { stream, size } => recorded.resized.push((stream, size)),
+                Event::PtyReadAlongBy {
+                    window, readers, ..
+                } => recorded.read_along_by.push((window, readers)),
+                Event::PtyReadAlongStopped { stream } => recorded.read_along_stopped.push(stream),
                 Event::SessionsChanged => recorded.sessions_changed += 1,
                 Event::Unknown => {}
             }
@@ -1838,6 +1872,177 @@ mod tests {
             .host
             .handle(&taken.laptop, write_request("typed on the laptop"))
             .unwrap_err();
+        taken.host.shut_down_all();
+    }
+
+    fn read_along_by(sink: &RecordingSink) -> Vec<(String, Vec<Option<String>>)> {
+        sink.0.lock().unwrap().read_along_by.clone()
+    }
+
+    fn stop_read_along_request() -> Request {
+        Request::PtyStopReadAlong {
+            terminal_id: "t1".to_string(),
+            window: WINDOW.to_string(),
+        }
+    }
+
+    #[test]
+    fn whoever_shows_a_session_hears_who_reads_it_along() {
+        let taken = taken_over_by_the_laptop();
+        let (tablet, _) = other_machine(3, Some("tablet"));
+
+        taken
+            .host
+            .handle(&tablet, watch_request_of("t1", WINDOW, 7))
+            .unwrap();
+        taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", WINDOW, 3))
+            .unwrap();
+        // Watching again, as after falling behind, changes nobody.
+        taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", WINDOW, 4))
+            .unwrap();
+
+        assert_eq!(
+            read_along_by(&taken.on_the_laptop),
+            [
+                (WINDOW.to_string(), vec![Some("tablet".to_string())]),
+                (WINDOW.to_string(), vec![Some("tablet".to_string()), None]),
+            ]
+        );
+        taken.host.shut_down_all();
+    }
+
+    #[test]
+    fn whoever_comes_to_show_a_session_hears_who_reads_it_along() {
+        let taken = taken_over_by_the_laptop();
+        let (tablet, on_the_tablet) = other_machine(3, Some("tablet"));
+        taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", WINDOW, 3))
+            .unwrap();
+
+        taken.host.handle(&tablet, attach_request("t1", 7)).unwrap();
+
+        assert_eq!(
+            read_along_by(&on_the_tablet),
+            [(WINDOW.to_string(), vec![None])]
+        );
+        taken.host.shut_down_all();
+    }
+
+    #[test]
+    fn whoever_shows_a_session_ends_reading_along() {
+        let taken = taken_over_by_the_laptop();
+        taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", WINDOW, 3))
+            .unwrap();
+        wait_until("the office reads along", || {
+            taken.at_the_office.output_of(3).contains("ready")
+        });
+
+        taken
+            .host
+            .handle(&taken.laptop, stop_read_along_request())
+            .unwrap();
+        taken
+            .host
+            .handle(&taken.laptop, write_request("typed on the laptop"))
+            .unwrap();
+        wait_until("the laptop sees what it typed", || {
+            taken
+                .on_the_laptop
+                .output_of(5)
+                .contains("typed on the laptop")
+        });
+
+        assert_eq!(
+            taken.at_the_office.0.lock().unwrap().read_along_stopped,
+            [StreamId(3)]
+        );
+        assert!(!taken
+            .at_the_office
+            .output_of(3)
+            .contains("typed on the laptop"));
+        assert_eq!(
+            read_along_by(&taken.on_the_laptop).last(),
+            Some(&(WINDOW.to_string(), vec![]))
+        );
+        taken.host.shut_down_all();
+    }
+
+    #[test]
+    fn only_whoever_shows_a_session_ends_reading_along() {
+        let taken = taken_over_by_the_laptop();
+        taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", WINDOW, 3))
+            .unwrap();
+
+        let stopped = taken.host.handle(&taken.office, stop_read_along_request());
+
+        assert_eq!(stopped.unwrap_err().code, HostErrorCode::AttachedElsewhere);
+        assert!(taken
+            .at_the_office
+            .0
+            .lock()
+            .unwrap()
+            .read_along_stopped
+            .is_empty());
+        taken.host.shut_down_all();
+    }
+
+    #[test]
+    fn a_window_that_stops_reading_along_says_so() {
+        let taken = taken_over_by_the_laptop();
+        taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", WINDOW, 3))
+            .unwrap();
+
+        taken
+            .host
+            .handle(
+                &taken.office,
+                Request::PtyUnwatch {
+                    terminal_id: "t1".to_string(),
+                    window: WINDOW.to_string(),
+                },
+            )
+            .unwrap();
+
+        assert_eq!(
+            read_along_by(&taken.on_the_laptop).last(),
+            Some(&(WINDOW.to_string(), vec![]))
+        );
+        taken.host.shut_down_all();
+    }
+
+    #[test]
+    fn a_window_that_closes_reads_along_no_more() {
+        let taken = taken_over_by_the_laptop();
+        taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", "second", 3))
+            .unwrap();
+
+        taken
+            .host
+            .handle(
+                &taken.office,
+                Request::WindowClosed {
+                    window: "second".to_string(),
+                },
+            )
+            .unwrap();
+
+        assert_eq!(
+            read_along_by(&taken.on_the_laptop).last(),
+            Some(&(WINDOW.to_string(), vec![]))
+        );
         taken.host.shut_down_all();
     }
 

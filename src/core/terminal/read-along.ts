@@ -16,6 +16,8 @@ export type ReadAlongListener = {
   readonly onUnavailable: () => void;
   /** Reading along failed for another reason than the end of the session. */
   readonly onFailed: (error: unknown) => void;
+  /** Whoever shows the shell ended reading along: it does not start again. */
+  readonly onStopped: () => void;
 };
 
 /**
@@ -32,6 +34,7 @@ export class ReadAlong implements IDisposable {
   private _unparsedBytes = 0;
   private readonly _acks: CoalescedAcks;
   private readonly _ended: IDisposable;
+  private readonly _stopped: IDisposable;
 
   constructor(
     private readonly _pty: IPty,
@@ -41,6 +44,9 @@ export class ReadAlong implements IDisposable {
   ) {
     this._acks = new CoalescedAcks((seq) => this._pty.ackReadAlong(seq));
     this._ended = this._pty.onReadAlongEnded(() => this.start());
+    this._stopped = this._pty.onReadAlongStopped(() => {
+      if (!this._disposed) this._listener.onStopped();
+    });
   }
 
   get terminal(): Terminal {
@@ -114,6 +120,7 @@ export class ReadAlong implements IDisposable {
     this._disposed = true;
     this._acks.stop();
     this._ended.dispose();
+    this._stopped.dispose();
     this._pty.stopReadingAlong();
     this._renderer.dispose();
   }

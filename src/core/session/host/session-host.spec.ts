@@ -43,6 +43,7 @@ vi.mock("@cogno/core/terminal/pty", () => {
     readAlong = vi.fn().mockResolvedValue(undefined);
     ackReadAlong = vi.fn();
     onReadAlongEnded = vi.fn().mockReturnValue({ dispose: vi.fn() });
+    onReadAlongStopped = vi.fn().mockReturnValue({ dispose: vi.fn() });
     stopReadingAlong = vi.fn();
     watchShownElsewhere = vi.fn().mockResolvedValue(undefined);
     replayed = vi.fn();
@@ -652,6 +653,7 @@ describe("SessionHost read along", () => {
     const readAlong = host.readAlong(document.createElement("div"), {
       onUnavailable: vi.fn(),
       onFailed: vi.fn(),
+      onStopped: vi.fn(),
     });
     return { host, recorder, facts, readAlong, renderer: lastRenderer() };
   }

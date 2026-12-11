@@ -5,7 +5,7 @@ import type { SessionHost, SessionRuntime } from "@cogno/core/session/host/sessi
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { BehaviorSubject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { TerminalComponent } from "./terminal.component";
+import { readersText, TerminalComponent } from "./terminal.component";
 
 TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 
@@ -23,6 +23,8 @@ function hostStub(runtime$: BehaviorSubject<SessionRuntime>) {
       scrolledLinesFromBottom$: new BehaviorSubject(0),
     },
     isWebglContextLost$: new BehaviorSubject(false),
+    readers$: new BehaviorSubject<readonly (string | undefined)[]>([]),
+    stopReadAlong: vi.fn(),
     attach: vi.fn(),
     detach: vi.fn(),
     retry: vi.fn(),
@@ -102,5 +104,20 @@ describe("TerminalComponent (failed start)", () => {
 
     expect(host.detach).toHaveBeenCalledTimes(1);
     expect(host.attach).not.toHaveBeenCalled();
+  });
+});
+
+describe("readersText", () => {
+  it("says nothing when nobody reads along", () => {
+    expect(readersText([])).toBeUndefined();
+  });
+
+  it("names who reads along, an unnamed one as another Cogno", () => {
+    expect(readersText(["Superpower"])).toBe("Superpower reads along");
+    expect(readersText([undefined])).toBe("Another Cogno reads along");
+    expect(readersText(["Superpower", undefined])).toBe("Superpower and Another Cogno read along");
+    expect(readersText(["Superpower", "laptop", "tablet"])).toBe(
+      "Superpower and 2 others read along",
+    );
   });
 });

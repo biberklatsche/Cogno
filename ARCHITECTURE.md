@@ -1220,6 +1220,7 @@ Sache überall gleich, in Rust wie in TypeScript:
 | Zeigen | Was der Nutzer im Remote-Panel will: zum Pane gehen, zurückholen oder einen Tab öffnen | `RemoteShellsPort.show` |
 | Übernommen, zurückgegeben | Ein anderer Client dockte an; der ließ wieder los | `PtyTakenOver`, `PtyHandedBack`, Fakt `handedBack` |
 | Mitlesen | Ein Fenster sieht eine Sitzung, die ein anderer Client zeigt, in dessen Größe; es tippt nichts und gibt keine Größe | `PtyWatch`, `PtyWatchedResized`, `pty_watch`, `ReadAlong` |
+| Wer liest mit | Wer eine Sitzung zeigt, hört, welche Fenster sie mitlesen, und kann das beenden; ein Fenster, das aufhört, sagt es | `PtyReadAlongBy`, `PtyStopReadAlong`, `PtyReadAlongStopped`, `PtyUnwatch`, `Pty.onReaders` |
 | Zurückholen | Eine übernommene Sitzung hier wieder zeigen | `takeBack`, `ReattachTerminal` |
 | Beenden | Eine Sitzung auf Wunsch enden lassen, vom Remote-Panel aus | `PtyKill`, `host_kill_session` |
 | Pane geschlossen | Ein Pane ist endgültig weg. Seine Shell endet, wenn sie dem Fenster oder dem Rechner gehört und niemand sonst sie zeigt; sonst wird sie losgelassen | `PaneClosed`, `pty_pane_closed` |
@@ -1309,6 +1310,14 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   sind für den Host ein Client) und bekommt nicht, was Programme melden. Er
   hält die Shell nie auf: Wer zu weit zurückliegt, wird abgehängt
   (`PtyStreamEnded`, in der App `pty-watch-ended`) und liest von vorn mit.
+  Wer zeigt, hört mit `PtyReadAlongBy`, wer mitliest, und beim Andocken,
+  wer es schon tut. Der Host führt das neben den Strömen: Ein abgehängter
+  Mitleser zählt weiter, er liest ja gleich wieder mit. Er geht erst, wenn
+  sein Fenster es sagt (`PtyUnwatch`), andockt, sein Pane oder Fenster
+  schließt oder wenn der Zeigende das Mitlesen beendet (`PtyStopReadAlong`).
+  Dann hört jeder Mitleser `PtyReadAlongStopped` (in der App
+  `pty-read-along-stopped`) und liest nicht von selbst wieder mit. Ein Host
+  vor diesen Anfragen lehnt sie ab und meldet niemanden.
   Andocken, Pane und Fenster beenden das Mitlesen; endet die Sitzung, hört
   er `PtyExit`, außer er ist das Fenster, dem sie genommen wurde – das hört
   es als solches. Ein Host vor `PtyWatch` lehnt ab (`UnknownRequest`); das
@@ -1844,7 +1853,10 @@ Zeitfenster.
   zeichnet es wie die eigenen, nach der eigenen Konfiguration, aus einem
   Wegwerf-Modell (`SessionModel` mit `RECORDS_NOTHING`), dem niemand zuhört;
   ohne Menü, denn was das anbietet, wirkt auf die Sitzung. Die Dauer fehlt
-  dort: Sie misst Cogno vom Enter an, und hier wird nichts getippt. Das Andocken
+  dort: Sie misst Cogno vom Enter an, und hier wird nichts getippt. Eine
+  Lasche oben am Pane sagt, wer tippt und wer nur liest, auf beiden Seiten
+  gleich: beim Mitleser kräftig mit „Take over“, bei dem, der zeigt, leise
+  mit „Stop“. Ein gestoppter Mitleser sieht nur noch, wer die Shell benutzt. Das Andocken
   geschieht auch von selbst, wenn der Host meldet, dass die Shell wieder frei
   ist: Die Sitzung, die noch wartet, nennt das als Fakt (`handedBack`), die
   Sitzungsfabrik dockt neu an.

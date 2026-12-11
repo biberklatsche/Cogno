@@ -25,6 +25,8 @@ const PTY_EXIT_EVENT = "pty-exit";
 const PTY_TAKEN_OVER_EVENT = "pty-taken-over";
 const PTY_HANDED_BACK_EVENT = "pty-handed-back";
 const PTY_WATCH_ENDED_EVENT = "pty-watch-ended";
+const PTY_READ_ALONG_STOPPED_EVENT = "pty-read-along-stopped";
+const PTY_READ_ALONG_BY_EVENT = "pty-read-along-by";
 
 function terminalEvent(name: string, terminalId: string): string {
   return `${name}:${terminalId}`;
@@ -376,6 +378,40 @@ export class PtyTransport {
     return listenInThisWindow<void>(terminalEvent(PTY_WATCH_ENDED_EVENT, terminalId), () =>
       listener(),
     );
+  }
+
+  /** This window reads the shell along no more; the host is told. */
+  unwatch(terminalId: string): Promise<void> {
+    return invokeHost("pty_unwatch", { terminalId });
+  }
+
+  /**
+   * Whoever shows the shell here ended this window reading it along. It
+   * does not watch again by itself.
+   */
+  onReadAlongStopped(terminalId: string, listener: () => void): Promise<() => void> {
+    return listenInThisWindow<void>(terminalEvent(PTY_READ_ALONG_STOPPED_EVENT, terminalId), () =>
+      listener(),
+    );
+  }
+
+  /**
+   * Who reads along the shell this window shows, each by what its machine
+   * is called, when it said. Told whenever that changes.
+   */
+  onReadAlongBy(
+    terminalId: string,
+    listener: (readers: readonly (string | undefined)[]) => void,
+  ): Promise<() => void> {
+    return listenInThisWindow<{ readers: (string | null)[] }>(
+      terminalEvent(PTY_READ_ALONG_BY_EVENT, terminalId),
+      (payload) => listener((payload?.readers ?? []).map((name) => name ?? undefined)),
+    );
+  }
+
+  /** Ends everybody reading along the shell this window shows. */
+  stopReadAlong(terminalId: string): Promise<void> {
+    return invokeHost("pty_stop_read_along", { terminalId });
   }
 
   /**

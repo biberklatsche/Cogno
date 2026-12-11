@@ -60,6 +60,11 @@ pub const PTY_TAKEN_OVER_EVENT: &str = "pty-taken-over";
 /// The window reads the terminal along no more: it fell behind, or the
 /// connection ended. It may watch again.
 pub const PTY_WATCH_ENDED_EVENT: &str = "pty-watch-ended";
+/// To the window that shows a terminal: who reads it along.
+pub const PTY_READ_ALONG_BY_EVENT: &str = "pty-read-along-by";
+/// The window reads the terminal along no more: whoever shows it stopped
+/// that. It does not watch again by itself.
+pub const PTY_READ_ALONG_STOPPED_EVENT: &str = "pty-read-along-stopped";
 /// To every window: how far the connection to a machine is changed.
 pub const HOST_CONNECTIONS_CHANGED_EVENT: &str = "host-connections-changed";
 /// To every window: the sessions of a host are others than were read; with
@@ -104,6 +109,11 @@ struct ExitPayload {
 #[derive(Clone, Serialize)]
 struct TakenOverPayload {
     by: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct ReadAlongByPayload {
+    readers: Vec<Option<String>>,
 }
 
 /// A session's output on its way to the webview.
@@ -340,10 +350,12 @@ fn terminal_of(event: &Event) -> Option<&str> {
     match event {
         Event::PtyExit { terminal_id, .. }
         | Event::PtyHandedBack { terminal_id, .. }
-        | Event::PtyTakenOver { terminal_id, .. } => Some(terminal_id),
+        | Event::PtyTakenOver { terminal_id, .. }
+        | Event::PtyReadAlongBy { terminal_id, .. } => Some(terminal_id),
         Event::ProgramStatus { status, .. } => Some(&status.terminal_id),
         // Streams and questions are judged where they are taken.
         Event::PtyStreamEnded { .. }
+        | Event::PtyReadAlongStopped { .. }
         | Event::PtyWatchedResized { .. }
         | Event::SessionsChanged
         | Event::StatusShared { .. }
@@ -400,6 +412,35 @@ impl WebviewEvents {
                 }
             }
             Event::PtyWatchedResized { stream, size } => self.streams.resized(host, stream, size),
+            Event::PtyReadAlongStopped { stream } => {
+                self.streams.ended(host, stream);
+                let watched = self.routes.end_watch(stream);
+                match watched {
+                    Some((terminal_id, watch)) if watch.host.as_deref() == host => {
+                        let _ = self.app.emit_to(
+                            watch.window.as_str(),
+                            &terminal_event(PTY_READ_ALONG_STOPPED_EVENT, &terminal_id),
+                            (),
+                        );
+                    }
+                    // Of another host: not this one's to end.
+                    Some((terminal_id, watch)) => {
+                        self.routes.watch(&terminal_id, watch);
+                    }
+                    None => {}
+                }
+            }
+            Event::PtyReadAlongBy {
+                terminal_id,
+                window,
+                readers,
+            } => {
+                let _ = self.app.emit_to(
+                    window.as_str(),
+                    &terminal_event(PTY_READ_ALONG_BY_EVENT, &terminal_id),
+                    ReadAlongByPayload { readers },
+                );
+            }
             Event::PtyExit {
                 terminal_id,
                 window,
