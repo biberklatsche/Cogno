@@ -188,6 +188,16 @@ impl Host {
                 .map(|session| Response::Attached {
                     session: Box::new(session),
                 }),
+            Request::PtyWatch {
+                terminal_id,
+                window,
+                stream,
+            } => self
+                .sessions
+                .watch(client, &terminal_id, window, stream)
+                .map(|session| Response::Attached {
+                    session: Box::new(session),
+                }),
             Request::OfferProfiles { profiles, default } => {
                 *lock(&self.offer) = Some(Offer {
                     by: client.id,
@@ -648,6 +658,8 @@ mod tests {
         taken_over: Vec<(String, String, Option<String>)>,
         /// Terminal id and window of every session that came free again.
         handed_back: Vec<(String, String)>,
+        /// Every size told to a stream that reads along.
+        resized: Vec<(StreamId, TerminalSize)>,
         sessions_changed: usize,
         /// Takes no more output: its connection broke.
         deaf: bool,
@@ -701,6 +713,7 @@ mod tests {
                     to,
                     question,
                 } => recorded.asked.push((relay, to, question)),
+                Event::PtyWatchedResized { stream, size } => recorded.resized.push((stream, size)),
                 Event::SessionsChanged => recorded.sessions_changed += 1,
                 Event::Unknown => {}
             }
@@ -1656,6 +1669,175 @@ mod tests {
             [ExitReason::KilledByAnotherClient]
         );
         assert!(sessions_of(&taken.host, &taken.laptop).is_empty());
+        taken.host.shut_down_all();
+    }
+
+    fn watch_request_of(terminal_id: &str, window: &str, stream: u64) -> Request {
+        Request::PtyWatch {
+            terminal_id: terminal_id.to_string(),
+            window: window.to_string(),
+            stream: StreamId(stream),
+        }
+    }
+
+    fn write_request(data: &str) -> Request {
+        Request::PtyWrite {
+            terminal_id: "t1".to_string(),
+            data: data.to_string(),
+        }
+    }
+
+    fn size_of_t1(host: &Host, client: &Client) -> TerminalSize {
+        match host.handle(
+            client,
+            Request::GetSession {
+                terminal_id: "t1".to_string(),
+            },
+        ) {
+            Ok(Response::Session { session }) => session.size,
+            _ => panic!("t1 runs"),
+        }
+    }
+
+    #[test]
+    fn whoever_lost_a_session_reads_along_without_typing_into_it() {
+        let taken = taken_over_by_the_laptop();
+
+        taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", WINDOW, 3))
+            .unwrap();
+        taken
+            .host
+            .handle(&taken.laptop, write_request("typed on the laptop"))
+            .unwrap();
+
+        // What was kept, then what the laptop typed, as the terminal echoes it.
+        wait_until("the office reads along", || {
+            let read = taken.at_the_office.output_of(3);
+            read.contains("ready") && read.contains("typed on the laptop")
+        });
+        let typed = taken
+            .host
+            .handle(&taken.office, write_request("typed in the office"));
+        assert_eq!(typed.unwrap_err().code, HostErrorCode::AttachedElsewhere);
+        taken.host.shut_down_all();
+    }
+
+    #[test]
+    fn whoever_reads_along_hears_the_size_and_sets_none() {
+        let taken = taken_over_by_the_laptop();
+        taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", WINDOW, 3))
+            .unwrap();
+        let laptop_size = TerminalSize {
+            cols: 140,
+            rows: 40,
+        };
+
+        taken
+            .host
+            .handle(
+                &taken.laptop,
+                Request::PtyResize {
+                    terminal_id: "t1".to_string(),
+                    size: laptop_size,
+                },
+            )
+            .unwrap();
+
+        assert_eq!(
+            taken.at_the_office.0.lock().unwrap().resized,
+            [(StreamId(3), laptop_size)]
+        );
+        // Neither does the office's replay size it.
+        taken
+            .host
+            .handle(
+                &taken.office,
+                Request::PtyReplayed {
+                    terminal_id: "t1".to_string(),
+                    stream: StreamId(3),
+                    size: Some(TerminalSize { cols: 20, rows: 5 }),
+                },
+            )
+            .unwrap();
+        assert_eq!(size_of_t1(&taken.host, &taken.laptop), laptop_size);
+        taken.host.shut_down_all();
+    }
+
+    #[test]
+    fn another_window_of_the_same_app_that_reads_along_sizes_nothing() {
+        let (me, sink) = client(1);
+        let host = host();
+        host.handle(&me, spawn_request("t1", 1, WAITING)).unwrap();
+        host.handle(&me, attach_request_of("t1", "second", 2))
+            .unwrap();
+        let shown_size = size_of_t1(&host, &me);
+
+        host.handle(&me, watch_request_of("t1", WINDOW, 3)).unwrap();
+        wait_until("the first window reads along", || {
+            sink.output_of(3).contains("ready")
+        });
+        host.handle(
+            &me,
+            Request::PtyReplayed {
+                terminal_id: "t1".to_string(),
+                stream: StreamId(3),
+                size: Some(TerminalSize { cols: 20, rows: 5 }),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(size_of_t1(&host, &me), shown_size);
+        host.shut_down_all();
+    }
+
+    #[test]
+    fn whoever_reads_along_hears_that_the_session_ended_once() {
+        let taken = taken_over_by_the_laptop();
+        let (tablet, on_the_tablet) = other_machine(3, None);
+        taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", WINDOW, 3))
+            .unwrap();
+        taken
+            .host
+            .handle(&tablet, watch_request_of("t1", WINDOW, 7))
+            .unwrap();
+
+        taken
+            .host
+            .handle(&taken.laptop, kill_request("t1"))
+            .unwrap();
+
+        // The office, which it was taken from, hears it once.
+        assert_eq!(exits(&taken.at_the_office), t1_of_window_1());
+        assert_eq!(exits(&on_the_tablet), t1_of_window_1());
+        assert!(taken.at_the_office.ended_streams().contains(&3));
+        assert!(on_the_tablet.ended_streams().contains(&7));
+        taken.host.shut_down_all();
+    }
+
+    #[test]
+    fn a_window_that_takes_the_session_back_reads_along_no_more() {
+        let taken = taken_over_by_the_laptop();
+        taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", WINDOW, 3))
+            .unwrap();
+
+        taken
+            .host
+            .handle(&taken.office, attach_request("t1", 4))
+            .unwrap();
+
+        assert!(taken.at_the_office.ended_streams().contains(&3));
+        taken
+            .host
+            .handle(&taken.laptop, write_request("typed on the laptop"))
+            .unwrap_err();
         taken.host.shut_down_all();
     }
 

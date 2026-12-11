@@ -50,6 +50,23 @@ pub async fn pty_attach(
         .await
 }
 
+/// Lets the calling window read along a shell that another Cogno shows on
+/// `host`: what the host kept of its output comes first, then what the shell
+/// writes, and its size whenever that changes. Nothing is typed or sized
+/// through it.
+#[tauri::command]
+pub async fn pty_watch(
+    window: tauri::WebviewWindow,
+    hosts: State<'_, HostState>,
+    terminal_id: String,
+    host: Option<String>,
+    on_data: Channel<InvokeResponseBody>,
+) -> CommandResult<SessionInfo> {
+    hosts
+        .watch(host, terminal_id, window.label().to_string(), on_data)
+        .await
+}
+
 /// Says where the shell sits in this Cogno (workspace, tab, title,
 /// directory), for another Cogno to find it by.
 #[tauri::command]

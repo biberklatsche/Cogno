@@ -29,6 +29,9 @@ struct SessionState {
     programs: ProgramRecords,
     /// Who shows it now: its owner, or a Cogno on another machine.
     attached: Option<Attachment>,
+    /// Who reads along while another one shows it: they get its output and
+    /// its size, and nothing they do reaches the shell.
+    watchers: Vec<Attachment>,
     owner: SessionOwner,
     /// Whom whoever shows it took it from, while that still matters.
     taken_from: Option<TakenFrom>,
@@ -81,7 +84,10 @@ pub(crate) enum Left {
     LetGo {
         attachment: Attachment,
         taken_from: Option<TakenFrom>,
+        watchers: Vec<Attachment>,
     },
+    /// Only windows that read along leave.
+    StopsWatching(Vec<Attachment>),
 }
 
 /// What attaching did.
@@ -92,12 +98,28 @@ pub(crate) struct AttachedNow {
     pub previous: Option<Attachment>,
     /// Whether it passed to another window; not when a window attaches again.
     pub passed_on: bool,
+    /// The window that read along until it attached now.
+    pub watched: Option<Attachment>,
+}
+
+/// What asking to read along did.
+pub(crate) enum Watched {
+    /// The window reads along now, in place of what it read along under
+    /// before.
+    Reading {
+        info: Box<SessionInfo>,
+        before: Option<Attachment>,
+    },
+    /// The window shows the session itself.
+    ShowsItself,
 }
 
 /// What became of a piece of output.
 pub(crate) struct TakenIn {
     /// Who is to get it now.
     pub attachment: Option<Attachment>,
+    /// Who reads along.
+    pub watchers: Vec<Attachment>,
     /// What it said to the session.
     pub noticed: Vec<Noticed>,
 }
@@ -106,6 +128,7 @@ pub(crate) struct TakenIn {
 pub(crate) struct Ended {
     pub attachment: Option<Attachment>,
     pub taken_from: Option<TakenFrom>,
+    pub watchers: Vec<Attachment>,
 }
 
 pub(crate) struct SharedSession {
@@ -133,6 +156,7 @@ impl SharedSession {
                 kept: KeptOutput::new(size),
                 programs: ProgramRecords::default(),
                 attached: None,
+                watchers: Vec::new(),
                 owner,
                 taken_from: None,
                 placement: SessionPlacement::default(),
@@ -230,6 +254,7 @@ impl SharedSession {
         let noticed = state.kept.push(bytes);
         TakenIn {
             attachment: state.attached.clone(),
+            watchers: state.watchers.clone(),
             noticed,
         }
     }
@@ -288,6 +313,7 @@ impl SharedSession {
         // session to anybody. Another window of the same client takes it like
         // any other Cogno.
         let shower = attachment.owner();
+        let watched = take_watcher(&mut state, &shower);
         let passed_on = previous
             .as_ref()
             .is_some_and(|previous| previous.owner() != shower);
@@ -321,13 +347,58 @@ impl SharedSession {
             info: self.info_of(&state, terminal_id, client, machine.as_ref()),
             previous,
             passed_on,
+            watched,
         })
+    }
+
+    /// Lets `watcher` read along: plays it what was kept of the output, in
+    /// the sizes it had, and from then on gives it what comes. Not what the
+    /// programs report: whoever shows the session follows that. In place of
+    /// what its window watched under before. `None` for a session that has
+    /// ended.
+    pub fn watch(&self, terminal_id: &TerminalId, watcher: Attachment) -> Option<Watched> {
+        let mut state = self.state();
+        if self.is_closed() {
+            return None;
+        }
+        let window = watcher.owner();
+        if state
+            .attached
+            .as_ref()
+            .is_some_and(|attached| attached.owner() == window)
+        {
+            return Some(Watched::ShowsItself);
+        }
+        let before = take_watcher(&mut state, &window);
+        watcher.replay(state.kept.replay());
+        let info = self.info_of(
+            &state,
+            terminal_id,
+            watcher.client,
+            watcher.machine.as_ref(),
+        );
+        state.watchers.push(watcher);
+        Some(Watched::Reading {
+            info: Box::new(info),
+            before,
+        })
+    }
+
+    /// Takes off `watcher`, if it still reads along: it fell behind.
+    pub fn stop_watching(&self, watcher: &Attachment) -> bool {
+        let mut state = self.state();
+        let before = state.watchers.len();
+        state.watchers.retain(|watching| !watching.is_same(watcher));
+        before != state.watchers.len()
     }
 
     /// Detaches `window`, if it is the one that shows the session, and takes
     /// off whom the session was taken from: that one may show it again.
     pub fn detach(&self, window: &Owner) -> Option<(Attachment, Option<TakenFrom>)> {
         let mut state = self.state();
+        if let Some(watcher) = take_watcher(&mut state, window) {
+            watcher.end();
+        }
         if state.attached.as_ref()?.owner() != *window {
             return None;
         }
@@ -349,19 +420,28 @@ impl SharedSession {
         {
             state.taken_from = None;
         }
+        let (leaving, staying) = std::mem::take(&mut state.watchers)
+            .into_iter()
+            .partition(|watcher| departure.takes_along(&watcher.owner()));
+        state.watchers = staying;
         let borrowed = state
             .attached
             .as_ref()
             .is_some_and(|attached| departure.takes_along(&attached.owner()));
         if !borrowed {
-            return Left::Untouched;
+            return if leaving.is_empty() {
+                Left::Untouched
+            } else {
+                Left::StopsWatching(leaving)
+            };
         }
         match self.take_off(&mut state) {
             Some(attachment) => Left::LetGo {
                 attachment,
                 taken_from: state.taken_from.take(),
+                watchers: leaving,
             },
-            None => Left::Untouched,
+            None => Left::StopsWatching(leaving),
         }
     }
 
@@ -374,9 +454,14 @@ impl SharedSession {
         if let Some(attachment) = &attachment {
             attachment.stop();
         }
+        let watchers = std::mem::take(&mut state.watchers);
+        for watcher in &watchers {
+            watcher.stop();
+        }
         Ended {
             attachment,
             taken_from: state.taken_from.take(),
+            watchers,
         }
     }
 
@@ -384,12 +469,15 @@ impl SharedSession {
     /// shows the session paces it: a late ack from one that lost it must not
     /// hand its successor credit.
     pub fn acknowledge(&self, client: ClientId, stream: StreamId, seq: u32) {
-        // A client that does not show the session does not wait for the lock.
-        if self.attached_client() != Some(client) {
-            return;
-        }
-        if let Some(attached) = self.shown_under(&self.state(), client, stream) {
-            attached.acknowledge(seq);
+        let state = self.state();
+        let acknowledged = self.shown_under(&state, client, stream).or_else(|| {
+            state
+                .watchers
+                .iter()
+                .find(|watcher| watcher.client == client && watcher.stream() == stream)
+        });
+        if let Some(acknowledged) = acknowledged {
+            acknowledged.acknowledge(seq);
         }
     }
 
@@ -400,6 +488,11 @@ impl SharedSession {
         let state = self.state();
         let attached = self.shown_under(&state, client, stream)?;
         attached.end_replay().then_some(state.size)
+    }
+
+    /// Whether `client` shows the session under `stream`.
+    pub fn is_shown_under(&self, client: ClientId, stream: StreamId) -> bool {
+        self.shown_under(&self.state(), client, stream).is_some()
     }
 
     fn shown_under<'a>(
@@ -421,10 +514,14 @@ impl SharedSession {
         before != state.placement
     }
 
+    /// The session has `size` now; who reads along hears it.
     pub fn resized(&self, size: TerminalSize) {
         let mut state = self.state();
         state.size = size;
         state.kept.resized(size);
+        for watcher in &state.watchers {
+            watcher.tell_resized(size);
+        }
     }
 
     /// The session as `client` sees it.
@@ -479,4 +576,13 @@ fn status_of(state: &SessionState, terminal_id: &TerminalId) -> ProgramStatus {
 /// tell a client that comes.
 fn said_status(state: &SessionState, terminal_id: &TerminalId) -> Option<ProgramStatus> {
     Some(status_of(state, terminal_id)).filter(|status| !status.records.is_empty())
+}
+
+/// Takes off what `window` reads along under, if anything.
+fn take_watcher(state: &mut SessionState, window: &Owner) -> Option<Attachment> {
+    let index = state
+        .watchers
+        .iter()
+        .position(|watcher| watcher.owner() == *window)?;
+    Some(state.watchers.remove(index))
 }

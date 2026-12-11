@@ -1,0 +1,120 @@
+import { isHostError, PtyChunkContract, TerminalSizeContract } from "@cogno/platform";
+import { IDisposable } from "@cogno/shared/support";
+import { Terminal } from "@xterm/xterm";
+import { CoalescedAcks } from "./coalesced-acks";
+import { HIDDEN_UNPARSED_BUDGET_BYTES } from "./handlers/pty.handler";
+import { IPty } from "./pty";
+import { IRenderer } from "./renderer";
+import { TerminalMachineOptions } from "./terminal-machine.options";
+
+/** Written only for its callback, which runs between two chunks. */
+const NO_OUTPUT = new Uint8Array();
+
+/** What the view that reads along hears. */
+export type ReadAlongListener = {
+  /** The shell's host cannot be read along: the pane only says where the shell is shown. */
+  readonly onUnavailable: () => void;
+  /** Reading along failed for another reason than the end of the session. */
+  readonly onFailed: (error: unknown) => void;
+};
+
+/**
+ * Shows a shell that another Cogno shows, as that one shows it: in its size,
+ * which may be larger or smaller than the pane, with nothing typed or sized
+ * from here. A terminal of its own, apart from the session's: nothing it
+ * shows reaches the session's model, its command log or its notifications.
+ * One that fell behind reads along again, from what the host kept.
+ */
+export class ReadAlong implements IDisposable {
+  private _disposed = false;
+  /** Counts the starts; output of a replaced one counts for nothing. */
+  private _starts = 0;
+  private _unparsedBytes = 0;
+  private readonly _acks: CoalescedAcks;
+  private readonly _ended: IDisposable;
+
+  constructor(
+    private readonly _pty: IPty,
+    private readonly _renderer: IRenderer,
+    private readonly _listener: ReadAlongListener,
+    private readonly _isWindowHidden: () => boolean = () => document.visibilityState === "hidden",
+  ) {
+    this._acks = new CoalescedAcks((seq) => this._pty.ackReadAlong(seq));
+    this._ended = this._pty.onReadAlongEnded(() => this.start());
+  }
+
+  get terminal(): Terminal {
+    return this._renderer.terminal;
+  }
+
+  /** Opens the terminal in `container` and starts reading along. */
+  open(container: HTMLDivElement, enableLigatures: boolean): void {
+    this.terminal.options.disableStdin = true;
+    this._renderer.open(container, enableLigatures);
+    this._renderer.setVisible(true);
+    this.start();
+  }
+
+  /** Font and theme as the session's terminal has them. */
+  setOptions(options: TerminalMachineOptions): void {
+    this._renderer.setOptions(options);
+  }
+
+  private start(): void {
+    if (this._disposed) return;
+    const start = ++this._starts;
+    // A new stream counts its chunks from 0, and plays back what was kept.
+    this._acks.restart();
+    this._unparsedBytes = 0;
+    this.terminal.reset();
+    this._pty
+      .readAlong((chunk) => this.onChunk(chunk, start))
+      .catch((error: unknown) => {
+        if (start !== this._starts || this._disposed) return;
+        if (isHostError(error, "unknownRequest")) {
+          this._listener.onUnavailable();
+          return;
+        }
+        // The session ended or came back meanwhile: the pane hears that itself.
+        if (isHostError(error, "sessionNotFound", "attachedElsewhere")) return;
+        this._listener.onFailed(error);
+      });
+  }
+
+  private onChunk(chunk: PtyChunkContract, start: number): void {
+    if (this._disposed || start !== this._starts) return;
+    const size = chunk.replayed?.size ?? chunk.resized;
+    if (size) this.takeSize(size, start);
+    const bytes = chunk.data.byteLength;
+    this._unparsedBytes += bytes;
+    this.terminal.write(chunk.data, () => {
+      if (start !== this._starts) return;
+      this._unparsedBytes -= bytes;
+      this._acks.parsed(chunk.seq);
+    });
+    // A hidden window parses slowly: what it buffers it acknowledges at once,
+    // so it does not fall behind for that alone.
+    if (this._isWindowHidden() && this._unparsedBytes <= HIDDEN_UNPARSED_BUDGET_BYTES) {
+      this._acks.parsed(chunk.seq);
+    }
+  }
+
+  /** The other Cogno's size, once everything before it is parsed. */
+  private takeSize({ cols, rows }: TerminalSizeContract, start: number): void {
+    this.terminal.write(NO_OUTPUT, () => {
+      if (start !== this._starts || this._disposed) return;
+      if (this.terminal.cols !== cols || this.terminal.rows !== rows) {
+        this.terminal.resize(cols, rows);
+      }
+    });
+  }
+
+  dispose(): void {
+    if (this._disposed) return;
+    this._disposed = true;
+    this._acks.stop();
+    this._ended.dispose();
+    this._pty.stopReadingAlong();
+    this._renderer.dispose();
+  }
+}

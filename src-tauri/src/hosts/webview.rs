@@ -7,7 +7,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use cogno_host::protocol::{Event, ExitReason, StreamId, WindowLabel};
+use cogno_host::protocol::{Event, ExitReason, StreamId, TerminalSize, WindowLabel};
 use cogno_host::sync::lock;
 use cogno_host::wire::{Output, Replayed};
 use serde::Serialize;
@@ -47,6 +47,9 @@ const CHUNK_LIVE: u8 = 0;
 const CHUNK_REPLAYED: u8 = 1;
 /// The last one that is played back.
 const CHUNK_REPLAYED_LAST: u8 = 2;
+/// No output: the session read along has this size now (columns and rows,
+/// u16, little endian).
+const CHUNK_RESIZED: u8 = 3;
 /// Sequence numbers wrap; one is at or before another within this distance.
 const HALF_SEQ_RANGE: u32 = 1 << 31;
 
@@ -54,6 +57,9 @@ const HALF_SEQ_RANGE: u32 = 1 << 31;
 pub const PTY_EXIT_EVENT: &str = "pty-exit";
 pub const PTY_HANDED_BACK_EVENT: &str = "pty-handed-back";
 pub const PTY_TAKEN_OVER_EVENT: &str = "pty-taken-over";
+/// The window reads the terminal along no more: it fell behind, or the
+/// connection ended. It may watch again.
+pub const PTY_WATCH_ENDED_EVENT: &str = "pty-watch-ended";
 /// To every window: how far the connection to a machine is changed.
 pub const HOST_CONNECTIONS_CHANGED_EVENT: &str = "host-connections-changed";
 /// To every window: the sessions of a host are others than were read; with
@@ -137,6 +143,28 @@ impl Streams {
 
     pub fn close(&self, stream: StreamId) {
         lock(&self.open).remove(&stream);
+    }
+
+    /// The session read along under `stream` of `host` has `size` now: said
+    /// in its order with the output.
+    fn resized(&self, host: Option<&str>, stream: StreamId, size: TerminalSize) {
+        let (channel, chunk) = {
+            let mut open = lock(&self.open);
+            let Some(stream) = open
+                .get_mut(&stream)
+                .filter(|stream| stream.host.as_deref() == host)
+            else {
+                return;
+            };
+            let mut chunk = Vec::with_capacity(CHUNK_HEADER_LEN + 5);
+            chunk.extend_from_slice(&stream.next_chunk.to_le_bytes());
+            chunk.push(CHUNK_RESIZED);
+            chunk.extend_from_slice(&size.cols.to_le_bytes());
+            chunk.extend_from_slice(&size.rows.to_le_bytes());
+            stream.next_chunk = stream.next_chunk.wrapping_add(1);
+            (stream.channel.clone(), chunk)
+        };
+        let _ = channel.send(InvokeResponseBody::Raw(chunk));
     }
 
     /// `host` says that its stream ended.
@@ -280,6 +308,15 @@ impl WebviewEvents {
         })
     }
 
+    /// Tells `window` that it reads the terminal along no more.
+    pub fn watch_ended(&self, window: &str, terminal_id: &str) {
+        let _ = self.app.emit_to(
+            window,
+            &terminal_event(PTY_WATCH_ENDED_EVENT, terminal_id),
+            (),
+        );
+    }
+
     /// Tells `window` that its terminal ended.
     pub fn exit(&self, window: &str, terminal_id: &str, reason: TerminalExit) {
         let _ = self.app.emit_to(
@@ -307,6 +344,7 @@ fn terminal_of(event: &Event) -> Option<&str> {
         Event::ProgramStatus { status, .. } => Some(&status.terminal_id),
         // Streams and questions are judged where they are taken.
         Event::PtyStreamEnded { .. }
+        | Event::PtyWatchedResized { .. }
         | Event::SessionsChanged
         | Event::StatusShared { .. }
         | Event::ProfilesOffered { .. }
@@ -347,7 +385,21 @@ impl WebviewEvents {
     /// Takes in what `host` reports.
     fn take(&self, host: Option<&str>, event: Event, answers: &Answers) {
         match event {
-            Event::PtyStreamEnded { stream } => self.streams.ended(host, stream),
+            Event::PtyStreamEnded { stream } => {
+                self.streams.ended(host, stream);
+                let watched = self.routes.end_watch(stream);
+                match watched {
+                    Some((terminal_id, watch)) if watch.host.as_deref() == host => {
+                        self.watch_ended(&watch.window, &terminal_id);
+                    }
+                    // Of another host: not this one's to end.
+                    Some((terminal_id, watch)) => {
+                        self.routes.watch(&terminal_id, watch);
+                    }
+                    None => {}
+                }
+            }
+            Event::PtyWatchedResized { stream, size } => self.streams.resized(host, stream, size),
             Event::PtyExit {
                 terminal_id,
                 window,

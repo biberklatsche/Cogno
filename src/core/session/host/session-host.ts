@@ -15,6 +15,7 @@ import { ScrollStateHandler } from "@cogno/core/terminal/handlers/scroll-state.h
 import { SelectionHandler } from "@cogno/core/terminal/handlers/selection.handler";
 import { MachineState, MachineStateSnapshot } from "@cogno/core/terminal/machine-state";
 import { IPty, Pty } from "@cogno/core/terminal/pty";
+import { ReadAlong, ReadAlongListener } from "@cogno/core/terminal/read-along";
 import { IRenderer, Renderer } from "@cogno/core/terminal/renderer";
 import {
   isHostError,
@@ -616,6 +617,30 @@ export class SessionHost {
       this.focusHandler?.focus();
     }
     this.scheduleRestoreIfPending();
+  }
+
+  /**
+   * While another Cogno shows the shell: shows it in `container` as it is
+   * shown there, read only, in a terminal of its own. Ends with the returned
+   * handle, and by itself when the shell comes back or ends.
+   */
+  readAlong(container: HTMLDivElement, listener: ReadAlongListener): IDisposable {
+    const config = this.configService.config;
+    const readAlong = new ReadAlong(
+      this.pty,
+      new Renderer(toTerminalMachineOptions(config), this.backend.os),
+      listener,
+    );
+    readAlong.open(container, config.font?.enable_ligatures ?? false);
+    const configChanges = this.configService.config$.subscribe((changed) =>
+      readAlong.setOptions(toTerminalMachineOptions(changed)),
+    );
+    return {
+      dispose: () => {
+        configChanges.unsubscribe();
+        readAlong.dispose();
+      },
+    };
   }
 
   /** Takes the terminal off screen; the shell and the model carry on. */

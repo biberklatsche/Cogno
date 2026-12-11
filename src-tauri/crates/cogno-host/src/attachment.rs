@@ -6,7 +6,9 @@ use std::sync::Arc;
 use crate::flow_control::FlowControl;
 use crate::host::{Client, ClientId, EventSink, MachineId};
 use crate::kept_output::ReplayPiece;
-use crate::protocol::{Event, ExitReason, ProgramStatus, StreamId, TerminalId, WindowLabel};
+use crate::protocol::{
+    Event, ExitReason, ProgramStatus, StreamId, TerminalId, TerminalSize, WindowLabel,
+};
 use crate::wire::{Output, Replayed};
 
 /// Whom a session belongs to, and ends with.
@@ -82,6 +84,11 @@ impl Attachment {
         }
     }
 
+    /// Whether `other` is this very attachment, not only of the same window.
+    pub fn is_same(&self, other: &Attachment) -> bool {
+        Arc::ptr_eq(&self.flow, &other.flow)
+    }
+
     /// Whether the session belongs to whom it is shown by.
     pub fn is_of(&self, owner: &SessionOwner) -> bool {
         match owner {
@@ -98,6 +105,22 @@ impl Attachment {
         if self.flow.acquire(seq, bytes.len()) {
             self.deliver(seq, bytes.to_vec(), None);
         }
+    }
+
+    /// Sends what the shell wrote to a client that reads along, without ever
+    /// waiting for it: false once it is behind, or the attachment is over.
+    /// Then it gets nothing more, and is to be taken off.
+    pub fn send_without_waiting(&self, bytes: &[u8]) -> bool {
+        let seq = self.next_seq.load(Ordering::Relaxed);
+        self.flow.try_acquire(seq, bytes.len()) && self.deliver(seq, bytes.to_vec(), None)
+    }
+
+    /// Tells a client that reads along the size the session has now.
+    pub fn tell_resized(&self, size: TerminalSize) {
+        self.sink.event(Event::PtyWatchedResized {
+            stream: self.stream,
+            size,
+        });
     }
 
     /// Plays back what was kept, each piece in its size. Not counted: no more

@@ -169,6 +169,7 @@ pub fn run(cli: Cli) {
             crate::commands::keyboard::get_keyboard_layout,
             crate::commands::pty::pty_spawn,
             crate::commands::pty::pty_attach,
+            crate::commands::pty::pty_watch,
             crate::commands::pty::pty_place,
             crate::commands::pty::pty_write,
             crate::commands::pty::pty_execute_line_editor_action,

@@ -105,6 +105,26 @@ impl Hosts {
         Ok((route, connection))
     }
 
+    /// Like `route`, else what `window` reads the terminal along under: only
+    /// for acknowledging its output.
+    fn route_or_watch(
+        &self,
+        terminal_id: &str,
+        window: &str,
+    ) -> CommandResult<(Route, Arc<HostConnection>)> {
+        let route = match self.routes.of_window(terminal_id, window) {
+            Ok(route) => route,
+            Err(error) => self
+                .routes
+                .watch_of_window(terminal_id, window)
+                .ok_or(error)?,
+        };
+        let connection = self
+            .connections
+            .current(route.host.as_deref(), route.connection)?;
+        Ok((route, connection))
+    }
+
     /// The connection `connection` to a host ended (`None` is this
     /// machine's): the terminals that came through it end with it. A newer
     /// connection to the same host - it was hung up and set up again - and
@@ -118,6 +138,13 @@ impl Hosts {
         for (terminal_id, route) in self.routes.drain_connection(connection) {
             self.events.streams.close(route.stream);
             self.events.exit(&route.window, &terminal_id, exit);
+        }
+        for (terminal_id, watch) in self
+            .routes
+            .drain_watches(|watch| watch.connection == connection)
+        {
+            self.events.streams.close(watch.stream);
+            self.events.watch_ended(&watch.window, &terminal_id);
         }
         if host.is_none() && was_current && ending == Ending::Lost {
             log::error!(target: "host", "the connection to this machine's host was lost");
@@ -334,6 +361,50 @@ impl HostState {
             .await
     }
 
+    /// Lets `window` read along the shell `terminal_id` that another Cogno
+    /// shows on `host` (this machine when `None`). Nothing is typed or sized
+    /// through it.
+    pub async fn watch(
+        &self,
+        host: Option<String>,
+        terminal_id: TerminalId,
+        window: WindowLabel,
+        on_data: Channel<InvokeResponseBody>,
+    ) -> CommandResult<SessionInfo> {
+        let hosts = self.0.clone();
+        let stream = hosts.events.streams.open(host.clone(), on_data);
+        let watched = blocking({
+            let hosts = hosts.clone();
+            move || {
+                let connection = hosts.connection(host.as_deref())?;
+                // Before the request: the replay can overtake the reply.
+                let route = Route {
+                    host,
+                    connection: connection.id(),
+                    window: window.clone(),
+                    stream,
+                };
+                if let Some(before) = hosts.routes.watch(&terminal_id, route) {
+                    hosts.events.streams.close(before.stream);
+                }
+                match connection.request(Request::PtyWatch {
+                    terminal_id,
+                    window,
+                    stream,
+                })? {
+                    Response::Attached { session } => Ok(*session),
+                    _ => Err(CommandError::unexpected_reply()),
+                }
+            }
+        })
+        .await;
+        if watched.is_err() {
+            hosts.routes.end_watch(stream);
+            hosts.events.streams.close(stream);
+        }
+        watched
+    }
+
     /// Asks `host` (this machine when `None`) about itself, not about one
     /// terminal.
     pub async fn request_on(
@@ -410,7 +481,7 @@ impl HostState {
         channel: u32,
         chunk: u32,
     ) -> CommandResult<()> {
-        let (route, connection) = self.0.route(&terminal_id, window)?;
+        let (route, connection) = self.0.route_or_watch(&terminal_id, window)?;
         match self
             .0
             .events
@@ -467,7 +538,9 @@ impl HostState {
         let hosts = self.0.clone();
         // Off the thread of the UI: the connection may have to be set up.
         blocking(move || {
-            hosts.routes.pane_closed(&terminal_id, &window);
+            if let Some(watch) = hosts.routes.pane_closed(&terminal_id, &window) {
+                hosts.events.streams.close(watch.stream);
+            }
             hosts
                 .connection(host.as_deref())?
                 .post(Request::PaneClosed {
@@ -536,6 +609,9 @@ impl HostState {
     pub fn window_closed(&self, window: &str) {
         for route in self.0.routes.drain_window(window) {
             self.0.events.streams.close(route.stream);
+        }
+        for (_, watch) in self.0.routes.drain_watches(|watch| watch.window == window) {
+            self.0.events.streams.close(watch.stream);
         }
         for connection in self.0.connections.all() {
             // Every host is told, also one without a terminal of this

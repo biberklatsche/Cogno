@@ -5,11 +5,15 @@ import {
   computed,
   DestroyRef,
   ElementRef,
+  effect,
   Signal,
+  signal,
   ViewChild,
   ViewEncapsulation,
+  viewChild,
 } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
+import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
 import { TerminalAutocompleteComponent } from "@cogno/core/session/autocomplete/terminal-autocomplete.component";
 import { TerminalAutocompleteService } from "@cogno/core/session/autocomplete/terminal-autocomplete.service";
 import { TerminalComposerComponent } from "@cogno/core/session/composer/terminal-composer.component";
@@ -58,6 +62,13 @@ export class TerminalComponent implements AfterViewInit {
   isWebglContextLost: Signal<boolean>;
   runtime: Signal<SessionRuntime>;
 
+  /** Whether the shell, while another Cogno shows it, can be read along here. */
+  readonly canReadAlong = signal(true);
+  private readonly readAlongScroll = viewChild<ElementRef<HTMLDivElement>>("readAlongScroll");
+  private readonly readAlongTerminal = viewChild<ElementRef<HTMLDivElement>>("readAlongTerminal");
+  /** Whether the view follows what comes at the bottom: until the user scrolls up. */
+  private followsReadAlong = true;
+
   constructor(
     destroyRef: DestroyRef,
     private menu: ContextMenuOverlayService,
@@ -81,6 +92,42 @@ export class TerminalComponent implements AfterViewInit {
     this.runtime = toSignal(this.host.runtime$, { initialValue: this.host.runtime });
     // The view goes, the session stays: closing is PaneSessionManager's decision.
     destroyRef.onDestroy(() => this.host.detach());
+    // Opened while it is shown, closed with it: the shell came back, ended, or the view went.
+    effect((onCleanup) => {
+      const terminal = this.readAlongTerminal()?.nativeElement;
+      if (!terminal) return;
+      this.followsReadAlong = true;
+      const readAlong = this.host.readAlong(terminal, {
+        onUnavailable: () => this.canReadAlong.set(false),
+        onFailed: (error) => {
+          ErrorReporter.reportException({
+            error,
+            handled: true,
+            source: "TerminalComponent",
+            context: { operation: "readAlong", terminalId: this.host.terminalId },
+          });
+          this.canReadAlong.set(false);
+        },
+      });
+      // What grows below is followed, as long as the user stays at the bottom.
+      const follow = new ResizeObserver(() => this.followReadAlong());
+      follow.observe(terminal);
+      onCleanup(() => {
+        follow.disconnect();
+        readAlong.dispose();
+      });
+    });
+  }
+
+  onReadAlongScroll(): void {
+    const scroll = this.readAlongScroll()?.nativeElement;
+    if (!scroll) return;
+    this.followsReadAlong = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 2;
+  }
+
+  private followReadAlong(): void {
+    const scroll = this.readAlongScroll()?.nativeElement;
+    if (scroll && this.followsReadAlong) scroll.scrollTop = scroll.scrollHeight;
   }
 
   ngAfterViewInit(): void {

@@ -24,7 +24,7 @@ use crate::protocol::{
     Event, ExitReason, HostError, HostErrorCode, ProgramStatus, SessionInfo, SessionPlacement,
     SpawnOptions, StreamId, TerminalId, TerminalSize, WindowLabel,
 };
-use crate::shared_session::{Departure, Ended, Left, SharedSession};
+use crate::shared_session::{Departure, Ended, Left, SharedSession, Watched};
 use crate::shell_process::{ShellInput, ShellProcess, StartedShell};
 use crate::shell_spawner::{PreparedSpawn, ShellSpawner};
 use crate::sync::lock;
@@ -321,6 +321,17 @@ fn tell_ended(
         }
         attachment.end();
     }
+    let waiting = ended
+        .taken_from
+        .as_ref()
+        .map(|waiting| waiting.owner.clone());
+    for watcher in ended.watchers {
+        // The window it was taken from hears it as that.
+        if !knows(&watcher.owner()) && waiting.as_ref() != Some(&watcher.owner()) {
+            watcher.tell_exit(terminal_id, reason);
+        }
+        watcher.end();
+    }
     if let Some(taken_from) = ended.taken_from.filter(|waiting| !knows(&waiting.owner)) {
         taken_from.tell_exit(terminal_id, reason);
     }
@@ -501,6 +512,9 @@ impl Sessions {
                 .attach(terminal_id, Attachment::new(client, owner.window, stream))
                 .ok_or_else(|| HostError::session_not_found(terminal_id))?
         };
+        if let Some(watched) = attached.watched {
+            watched.end();
+        }
         if let Some(previous) = attached.previous {
             previous.end();
             if attached.passed_on {
@@ -509,6 +523,48 @@ impl Sessions {
         }
         self.readers.tell();
         Ok(attached.info)
+    }
+
+    /// Lets `client`'s `window` read along while another one shows the
+    /// session (`SharedSession::watch`). Refused while that window shows it
+    /// itself: it has the output already.
+    pub fn watch(
+        &self,
+        client: &Client,
+        terminal_id: &TerminalId,
+        window: WindowLabel,
+        stream: StreamId,
+    ) -> Result<SessionInfo, HostError> {
+        let watched = {
+            let table = self.table();
+            let owner = Owner {
+                client: client.id,
+                window,
+            };
+            if table.is_gone(&owner) {
+                return Err(HostError::new(
+                    HostErrorCode::WindowClosed,
+                    "The window closed meanwhile",
+                ));
+            }
+            table
+                .get(terminal_id)?
+                .shared
+                .watch(terminal_id, Attachment::new(client, owner.window, stream))
+                .ok_or_else(|| HostError::session_not_found(terminal_id))?
+        };
+        match watched {
+            Watched::Reading { info, before } => {
+                if let Some(before) = before {
+                    before.end();
+                }
+                Ok(*info)
+            }
+            Watched::ShowsItself => Err(HostError::new(
+                HostErrorCode::AttachedElsewhere,
+                format!("The window shows {terminal_id} itself"),
+            )),
+        }
     }
 
     /// Notes where the session sits in the Cogno it belongs to. Whom it
@@ -701,14 +757,19 @@ impl Sessions {
         stream: StreamId,
         size: Option<TerminalSize>,
     ) {
+        let Some(shared) = self.shared(terminal_id) else {
+            return;
+        };
+        // Only under the stream it is shown by: a window of the same client
+        // that reads along sizes nothing.
+        if !shared.is_shown_under(client, stream) {
+            return;
+        }
         if let Some(size) = size {
             // Not the client's to size: it learns nothing from it either.
             let _ = self.resize(client, terminal_id, size);
         }
-        let Some(size) = self
-            .shared(terminal_id)
-            .and_then(|shared| shared.replayed(client, stream))
-        else {
+        let Some(size) = shared.replayed(client, stream) else {
             return;
         };
         if let Some(session) = self.table().live.get(terminal_id) {
@@ -735,7 +796,7 @@ impl Sessions {
         if let Departure::Client(client) = &departure {
             self.readers.gone(*client);
         }
-        let (ended, left) = {
+        let (ended, left, stopped) = {
             let mut table = self.table();
             // Gone for good: a spawn or attach of it that has not registered
             // yet never will.
@@ -753,6 +814,7 @@ impl Sessions {
             }
             let mut ended = Vec::new();
             let mut left = Vec::new();
+            let mut stopped = Vec::new();
             let decisions: Vec<(TerminalId, Left)> = table
                 .live
                 .iter()
@@ -771,11 +833,19 @@ impl Sessions {
                     Left::LetGo {
                         attachment,
                         taken_from,
-                    } => left.push((terminal_id, attachment, taken_from)),
+                        watchers,
+                    } => {
+                        stopped.extend(watchers);
+                        left.push((terminal_id, attachment, taken_from));
+                    }
+                    Left::StopsWatching(watchers) => stopped.extend(watchers),
                 }
             }
-            (ended, left)
+            (ended, left, stopped)
         };
+        for watcher in stopped {
+            watcher.end();
+        }
         let changed = !(ended.is_empty() && left.is_empty());
         for (terminal_id, attachment, taken_from) in left {
             attachment.end();
@@ -1061,6 +1131,13 @@ fn pump_output(
             // Before the piece goes out: a client that is behind must not
             // hold up the answer a program waits for.
             take_noticed(taken.noticed);
+        }
+        // Before whoever shows it, who may hold the reader up. One that falls
+        // behind gets nothing more: it watches again, from what is kept.
+        for watcher in taken.watchers {
+            if !watcher.send_without_waiting(&buffer[..read]) && shared.stop_watching(&watcher) {
+                watcher.end();
+            }
         }
         let Some(attachment) = taken.attachment else {
             continue;
@@ -1476,6 +1553,102 @@ mod output_tests {
             |_| {},
         );
         assert_eq!(second.sent_pieces(), 2);
+    }
+
+    fn piece(bytes: &[u8]) -> Box<dyn Read + Send> {
+        Box::new(std::io::Cursor::new(bytes.to_vec()))
+    }
+
+    fn watchers(shared: &SharedSession) -> usize {
+        shared.take_in(b"").watchers.len()
+    }
+
+    #[test]
+    fn a_watcher_gets_what_was_kept_then_what_comes() {
+        let shared = attached_session(FlowControl::new());
+        pump_output(piece(b"before\n"), &shared, |_| {});
+
+        let watcher = Attachment::new(&client(2), "office".to_string(), StreamId(1));
+        assert!(matches!(
+            shared.watch(&"t1".to_string(), watcher.clone()),
+            Some(Watched::Reading { .. })
+        ));
+        assert_eq!(watcher.sent_pieces(), 1);
+        pump_output(piece(b"after\n"), &shared, |_| {});
+
+        assert_eq!(watcher.sent_pieces(), 2);
+    }
+
+    #[test]
+    fn a_watcher_that_falls_behind_is_taken_off_and_holds_nothing_up() {
+        let shared = attached_session(FlowControl::new());
+        let watcher = Attachment::with_flow(
+            &client(2),
+            "office".to_string(),
+            StreamId(1),
+            FlowControl::with_watermarks(10, 5),
+        );
+        shared.watch(&"t1".to_string(), watcher.clone()).unwrap();
+
+        let replayed = watcher.sent_pieces();
+        // It acknowledges nothing: the second piece finds it behind.
+        pump_output(piece(&[b'x'; 20]), &shared, |_| {});
+        assert_eq!(watchers(&shared), 1);
+        pump_output(piece(&[b'y'; 20]), &shared, |_| {});
+
+        assert_eq!(watchers(&shared), 0);
+        assert_eq!(watcher.sent_pieces(), replayed + 1);
+    }
+
+    #[test]
+    fn a_window_reads_along_only_while_it_does_not_show_the_session_itself() {
+        let shared = attached_session(FlowControl::new());
+        let same_window = Attachment::new(&client(1), "test".to_string(), StreamId(1));
+
+        assert!(matches!(
+            shared.watch(&"t1".to_string(), same_window),
+            Some(Watched::ShowsItself)
+        ));
+        assert_eq!(watchers(&shared), 0);
+    }
+
+    #[test]
+    fn a_window_that_watches_again_does_so_under_its_new_stream_only() {
+        let shared = attached_session(FlowControl::new());
+        let first = Attachment::new(&client(2), "office".to_string(), StreamId(1));
+        let second = Attachment::new(&client(2), "office".to_string(), StreamId(2));
+        shared.watch(&"t1".to_string(), first.clone()).unwrap();
+
+        let Some(Watched::Reading { before, .. }) = shared.watch(&"t1".to_string(), second) else {
+            panic!("the window reads along");
+        };
+
+        assert!(before.unwrap().is_same(&first));
+        assert_eq!(watchers(&shared), 1);
+    }
+
+    #[test]
+    fn a_window_that_attaches_reads_along_no_more() {
+        let shared = attached_session(FlowControl::new());
+        let watcher = Attachment::new(&client(2), "office".to_string(), StreamId(1));
+        shared.watch(&"t1".to_string(), watcher.clone()).unwrap();
+
+        let shown = Attachment::new(&client(2), "office".to_string(), StreamId(2));
+        let attached = shared.attach(&"t1".to_string(), shown).unwrap();
+
+        assert!(attached.watched.unwrap().is_same(&watcher));
+        assert_eq!(watchers(&shared), 0);
+    }
+
+    #[test]
+    fn an_ended_session_lets_its_watchers_go_and_takes_no_new_ones() {
+        let shared = attached_session(FlowControl::new());
+        let watcher = Attachment::new(&client(2), "office".to_string(), StreamId(1));
+        shared.watch(&"t1".to_string(), watcher).unwrap();
+
+        assert_eq!(shared.end().watchers.len(), 1);
+        let late = Attachment::new(&client(3), "late".to_string(), StreamId(1));
+        assert!(shared.watch(&"t1".to_string(), late).is_none());
     }
 
     #[test]

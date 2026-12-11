@@ -44,6 +44,8 @@ export class TauriMockFactory {
     return {
       spawn: vi.fn(() => TauriMockFactory.createPtySpawnHandle()),
       attach: vi.fn(() => TauriMockFactory.createPtyAttachHandle()),
+      watch: vi.fn(() => ({ ...TauriMockFactory.createPtyAttachHandle(), channel: 2 })),
+      onWatchEnded: vi.fn().mockResolvedValue(() => {}),
       onTakenOver: vi.fn().mockResolvedValue(() => {}),
       onHandedBack: vi.fn().mockResolvedValue(() => {}),
       place: vi.fn().mockResolvedValue(undefined),

@@ -7,6 +7,7 @@ import {
 import { TerminalId } from "@cogno/shared/domain";
 import { IDisposable } from "@cogno/shared/support";
 import { Terminal } from "@xterm/xterm";
+import { CoalescedAcks } from "../coalesced-acks";
 import { IPty } from "../pty";
 import { ITerminalHandler } from "../terminal-handler";
 
@@ -64,9 +65,7 @@ export class PtyHandler implements ITerminalHandler {
   private _terminal?: Terminal;
   private _disposed = false;
   private _unparsedBytes = 0;
-  private _lastParsedSeq = -1;
-  private _lastAckedSeq = -1;
-  private _ackScheduled = false;
+  private readonly _acks: CoalescedAcks;
   /** Counts the starts; a start that was replaced reports nothing. */
   private _starts = 0;
   private _replaying = false;
@@ -81,6 +80,7 @@ export class PtyHandler implements ITerminalHandler {
     private readonly _options: PtyHandlerOptions,
   ) {
     this._listener = _options.listener ?? {};
+    this._acks = new CoalescedAcks((seq) => this._pty.ack(seq));
     this._isWindowHidden = _options.isWindowHidden ?? (() => document.visibilityState === "hidden");
   }
 
@@ -95,6 +95,7 @@ export class PtyHandler implements ITerminalHandler {
 
   dispose(): void {
     this._disposed = true;
+    this._acks.stop();
     for (const disposable of this._disposables) disposable.dispose();
   }
 
@@ -127,8 +128,7 @@ export class PtyHandler implements ITerminalHandler {
     if (!terminal) return;
     const start = ++this._starts;
     // A new output stream counts its chunks from 0 again.
-    this._lastParsedSeq = -1;
-    this._lastAckedSeq = -1;
+    this._acks.restart();
     this._unparsedBytes = 0;
     this._replaying = mode === "attach";
     const onData = (chunk: PtyChunkContract) => this.onPtyChunk(terminal, chunk, start);
@@ -174,10 +174,10 @@ export class PtyHandler implements ITerminalHandler {
       this._unparsedBytes -= bytes;
       // Output of now means that it is over too.
       if (chunk.replayed?.last !== false) this.endReplay();
-      this.parsed(chunk.seq);
+      this._acks.parsed(chunk.seq);
     });
     if (this._isWindowHidden() && this._unparsedBytes <= HIDDEN_UNPARSED_BUDGET_BYTES) {
-      this.parsed(chunk.seq);
+      this._acks.parsed(chunk.seq);
     }
   }
 
@@ -195,24 +195,5 @@ export class PtyHandler implements ITerminalHandler {
     if (!this._replaying) return;
     this._replaying = false;
     this._listener.onReplayed?.();
-  }
-
-  /**
-   * Chunks arrive and are parsed in sequence order, so the newest parsed
-   * sequence number acknowledges everything before it. Acks are coalesced
-   * per microtask: xterm runs the parse callbacks of one time slice
-   * synchronously, so a slice costs one invoke however many chunks it parsed.
-   */
-  private parsed(seq: number): void {
-    if (seq <= this._lastParsedSeq) return;
-    this._lastParsedSeq = seq;
-    if (this._ackScheduled) return;
-    this._ackScheduled = true;
-    queueMicrotask(() => {
-      this._ackScheduled = false;
-      if (this._disposed || this._lastParsedSeq <= this._lastAckedSeq) return;
-      this._lastAckedSeq = this._lastParsedSeq;
-      this._pty.ack(this._lastAckedSeq);
-    });
   }
 }

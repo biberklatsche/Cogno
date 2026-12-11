@@ -24,6 +24,7 @@ type PtySpawnedContract = { shellProcessId: number | null };
 const PTY_EXIT_EVENT = "pty-exit";
 const PTY_TAKEN_OVER_EVENT = "pty-taken-over";
 const PTY_HANDED_BACK_EVENT = "pty-handed-back";
+const PTY_WATCH_ENDED_EVENT = "pty-watch-ended";
 
 function terminalEvent(name: string, terminalId: string): string {
   return `${name}:${terminalId}`;
@@ -56,6 +57,11 @@ export type PtyChunkContract = {
   data: Uint8Array;
   /** Set for output of earlier that is played back to a shell shown anew. */
   replayed?: PtyReplayedContract;
+  /**
+   * Set, without output, where a shell that is read along got this size:
+   * what comes behind it is for that size.
+   */
+  resized?: TerminalSizeContract;
 };
 
 /** What a chunk that is played back says of itself. */
@@ -151,6 +157,7 @@ const CHUNK_HEADER_LEN = 5;
 const REPLAYED_HEADER_LEN = 9;
 const CHUNK_LIVE = 0;
 const CHUNK_REPLAYED_LAST = 2;
+const CHUNK_RESIZED = 3;
 
 /** The chunk in `buffer`; none when it is cut short. */
 function readChunk(buffer: ArrayBuffer): PtyChunkContract | undefined {
@@ -160,11 +167,13 @@ function readChunk(buffer: ArrayBuffer): PtyChunkContract | undefined {
   const kind = header.getUint8(4);
   if (kind === CHUNK_LIVE) return { seq, data: new Uint8Array(buffer, CHUNK_HEADER_LEN) };
   if (buffer.byteLength < REPLAYED_HEADER_LEN) return undefined;
+  const size = { cols: header.getUint16(5, true), rows: header.getUint16(7, true) };
+  if (kind === CHUNK_RESIZED) return { seq, data: new Uint8Array(0), resized: size };
   return {
     seq,
     data: new Uint8Array(buffer, REPLAYED_HEADER_LEN),
     replayed: {
-      size: { cols: header.getUint16(5, true), rows: header.getUint16(7, true) },
+      size,
       last: kind === CHUNK_REPLAYED_LAST,
     },
   };
@@ -337,6 +346,35 @@ export class PtyTransport {
         host: options.host ?? null,
         onData,
       }),
+    );
+  }
+
+  /**
+   * Reads along a shell that another Cogno shows: what its host kept of the
+   * output comes first, then what the shell writes, and its size whenever
+   * that changes. Nothing is typed or sized through it. Rejects with
+   * `unknownRequest` from a host that cannot do this yet.
+   */
+  watch(
+    options: PtyAttachOptionsContract,
+    output: PtyOutputListenerContract,
+  ): PtyOpenHandleContract<SessionInfoContract> {
+    return openOutput(output, (onData) =>
+      invokeHost<SessionInfoContract>("pty_watch", {
+        terminalId: options.terminalId,
+        host: options.host ?? null,
+        onData,
+      }),
+    );
+  }
+
+  /**
+   * This window reads the shell along no more: it fell behind, or the
+   * connection ended. It may watch again.
+   */
+  onWatchEnded(terminalId: string, listener: () => void): Promise<() => void> {
+    return listenInThisWindow<void>(terminalEvent(PTY_WATCH_ENDED_EVENT, terminalId), () =>
+      listener(),
     );
   }
 

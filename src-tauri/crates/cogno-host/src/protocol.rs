@@ -351,6 +351,19 @@ pub enum Request {
         window: WindowLabel,
         stream: StreamId,
     },
+    /// Lets the caller's `window` read along while another client shows the
+    /// session: what was kept of its output comes under `stream`, then what
+    /// the shell writes, and the size whenever it changes
+    /// (`PtyWatchedResized`). It types nothing and sizes nothing, and it never
+    /// holds the shell up: one that falls behind hears `PtyStreamEnded` and
+    /// may watch again. Attaching ends it. A host before this request
+    /// refuses it (`UnknownRequest`): the window then only says where the
+    /// session is shown. Answered with `Attached`.
+    PtyWatch {
+        terminal_id: TerminalId,
+        window: WindowLabel,
+        stream: StreamId,
+    },
     /// The profiles a paired machine may start a shell by (`StartShell`); none
     /// switches that off. In place of those offered before, and for as long
     /// as the caller is connected.
@@ -499,6 +512,7 @@ impl Request {
         match self {
             Request::PtySpawn { options, .. } => Some(&options.terminal_id),
             Request::PtyAttach { terminal_id, .. }
+            | Request::PtyWatch { terminal_id, .. }
             | Request::PtyPlace { terminal_id, .. }
             | Request::PtyWrite { terminal_id, .. }
             | Request::PtyLineEditorAction { terminal_id, .. }
@@ -546,6 +560,7 @@ impl Request {
             | Request::OwnPrompts { .. }
             | Request::DisownPrompts { .. } => true,
             Request::PtyAttach { .. }
+            | Request::PtyWatch { .. }
             | Request::PtyPlace { .. }
             | Request::FollowStatus
             | Request::Statuses
@@ -576,6 +591,7 @@ impl Request {
             Request::PtySpawn { .. }
             | Request::StartShell { .. }
             | Request::PtyAttach { .. }
+            | Request::PtyWatch { .. }
             | Request::PtyKill { .. }
             | Request::PaneClosed { .. }
             | Request::PtyLineEditorAction { .. }
@@ -750,6 +766,13 @@ pub enum ExitReason {
 pub enum Event {
     /// Nothing more comes under this stream.
     PtyStreamEnded { stream: StreamId },
+    /// The session a client watches under `stream` has `size` now. Output
+    /// read just before may still come after it: the program draws again
+    /// for the new size anyway.
+    PtyWatchedResized {
+        stream: StreamId,
+        size: TerminalSize,
+    },
     /// Another client attached to the session: it runs on, shown elsewhere.
     PtyTakenOver {
         terminal_id: TerminalId,

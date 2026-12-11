@@ -32,6 +32,9 @@ pub struct TerminalRoutes(
     /// What each route whose request is still on its way took the place of,
     /// by that route's stream. Locked only while the routes are.
     Mutex<HashMap<StreamId, Option<Route>>>,
+    /// The terminals a window reads along while another Cogno shows them, by
+    /// the stream they come under. Nothing is typed or sized through these.
+    Mutex<HashMap<StreamId, (TerminalId, Route)>>,
 );
 
 impl TerminalRoutes {
@@ -141,8 +144,13 @@ impl TerminalRoutes {
     }
 
     /// The window's pane of the terminal is gone for good, whoever shows it.
-    pub fn pane_closed(&self, terminal_id: &str, window: &str) {
+    /// What the window read it along under is returned.
+    pub fn pane_closed(&self, terminal_id: &str, window: &str) -> Option<Route> {
         self.remove_of_window(terminal_id, window);
+        let watched = take_watch(&mut lock(&self.3), |id, watch| {
+            id == terminal_id && watch.window == window
+        })
+        .map(|(_, watch)| watch);
         let mut lost = lock(&self.1);
         if lost
             .get(terminal_id)
@@ -150,6 +158,7 @@ impl TerminalRoutes {
         {
             lost.remove(terminal_id);
         }
+        watched
     }
 
     fn remove_of_window(&self, terminal_id: &str, window: &str) -> Option<Route> {
@@ -161,6 +170,39 @@ impl TerminalRoutes {
             return None;
         }
         routes.remove(terminal_id)
+    }
+
+    /// `route.window` reads along `terminal_id` under `route.stream`, in
+    /// place of what it read it along under before, which is returned.
+    pub fn watch(&self, terminal_id: &TerminalId, route: Route) -> Option<Route> {
+        let mut watches = lock(&self.3);
+        let before = take_watch(&mut watches, |id, watch| {
+            id == terminal_id && watch.window == route.window
+        });
+        watches.insert(route.stream, (terminal_id.clone(), route));
+        before.map(|(_, before)| before)
+    }
+
+    /// What `window` reads `terminal_id` along under, if it does.
+    pub fn watch_of_window(&self, terminal_id: &str, window: &str) -> Option<Route> {
+        lock(&self.3)
+            .values()
+            .find(|(id, watch)| id == terminal_id && watch.window == window)
+            .map(|(_, watch)| watch.clone())
+    }
+
+    /// The window reads along under `stream` no more, if it did: the
+    /// terminal and the route it read it along by.
+    pub fn end_watch(&self, stream: StreamId) -> Option<(TerminalId, Route)> {
+        lock(&self.3).remove(&stream)
+    }
+
+    /// Takes out what is read along through `connection`, or by `window`.
+    pub fn drain_watches(&self, ends: impl Fn(&Route) -> bool) -> Vec<(TerminalId, Route)> {
+        lock(&self.3)
+            .extract_if(|_, (_, watch)| ends(watch))
+            .map(|(_, watch)| watch)
+            .collect()
     }
 
     /// Takes out every terminal that came through `connection`.
@@ -178,6 +220,14 @@ impl TerminalRoutes {
             .map(|(_, route)| route)
             .collect()
     }
+}
+
+fn take_watch(
+    watches: &mut HashMap<StreamId, (TerminalId, Route)>,
+    is: impl Fn(&str, &Route) -> bool,
+) -> Option<(TerminalId, Route)> {
+    let stream = *watches.iter().find(|(_, (id, watch))| is(id, watch))?.0;
+    watches.remove(&stream)
 }
 
 /// A route whose request is still on its way (`TerminalRoutes::register`).
@@ -242,6 +292,50 @@ mod tests {
             .unwrap()
             .commit();
         routes
+    }
+
+    #[test]
+    fn a_window_that_reads_along_is_no_route_for_requests() {
+        let routes = routed_to("second");
+
+        assert!(routes.watch(&"t1".to_string(), route("main", 2)).is_none());
+
+        assert!(routes.of_window("t1", "main").is_err());
+        assert_eq!(
+            routes.watch_of_window("t1", "main").unwrap().stream,
+            StreamId(2)
+        );
+    }
+
+    #[test]
+    fn a_window_reads_a_terminal_along_under_its_newest_stream_only() {
+        let routes = TerminalRoutes::default();
+        routes.watch(&"t1".to_string(), route("main", 2));
+
+        let before = routes.watch(&"t1".to_string(), route("main", 3));
+
+        assert_eq!(before.unwrap().stream, StreamId(2));
+        assert!(routes.end_watch(StreamId(2)).is_none());
+        assert_eq!(
+            routes.watch_of_window("t1", "main").unwrap().stream,
+            StreamId(3)
+        );
+    }
+
+    #[test]
+    fn closing_its_pane_or_window_ends_reading_along() {
+        let routes = TerminalRoutes::default();
+        routes.watch(&"t1".to_string(), route("main", 2));
+        routes.watch(&"t2".to_string(), route("main", 3));
+
+        assert_eq!(
+            routes.pane_closed("t1", "main").unwrap().stream,
+            StreamId(2)
+        );
+        let drained = routes.drain_watches(|watch| watch.window == "main");
+
+        assert_eq!(drained.len(), 1);
+        assert!(routes.watch_of_window("t2", "main").is_none());
     }
 
     #[test]

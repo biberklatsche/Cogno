@@ -1219,6 +1219,7 @@ Sache überall gleich, in Rust wie in TypeScript:
 | Wer zeigt | Aus Sicht des fragenden Clients: niemand, er selbst, ein anderer. Das Remote-Panel unterscheidet für sich dieses Fenster, ein anderes Fenster dieses Cognos und ein anderes Cogno | `Attached::{Nowhere, ThisClient, OtherClient}`, `RemoteShell.shown` |
 | Zeigen | Was der Nutzer im Remote-Panel will: zum Pane gehen, zurückholen oder einen Tab öffnen | `RemoteShellsPort.show` |
 | Übernommen, zurückgegeben | Ein anderer Client dockte an; der ließ wieder los | `PtyTakenOver`, `PtyHandedBack`, Fakt `handedBack` |
+| Mitlesen | Ein Fenster sieht eine Sitzung, die ein anderer Client zeigt, in dessen Größe; es tippt nichts und gibt keine Größe | `PtyWatch`, `PtyWatchedResized`, `pty_watch`, `ReadAlong` |
 | Zurückholen | Eine übernommene Sitzung hier wieder zeigen | `takeBack`, `ReattachTerminal` |
 | Beenden | Eine Sitzung auf Wunsch enden lassen, vom Remote-Panel aus | `PtyKill`, `host_kill_session` |
 | Pane geschlossen | Ein Pane ist endgültig weg. Seine Shell endet, wenn sie dem Fenster oder dem Rechner gehört und niemand sonst sie zeigt; sonst wird sie losgelassen | `PaneClosed`, `pty_pane_closed` |
@@ -1298,8 +1299,20 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   und zurück – eine gleich gebliebene Größe allein meldet kein System). Das
   geschieht mit `PtyReplayed`, in der Größe, die es nennt. Wurde nichts
   abgespielt, gibt es nichts abzuwarten.
-- **Ein Client je Sitzung.** Dockt ein zweiter an, endet der Strom des ersten
-  und er bekommt `PtyTakenOver` mit dem Namen des neuen (unten). `PaneClosed`
+- **Einer zeigt, andere lesen mit.** Dockt ein zweiter an, endet der Strom
+  des ersten und er bekommt `PtyTakenOver` mit dem Namen des neuen (unten).
+  Mit `PtyWatch` liest ein Fenster danach mit: Es bekommt den Behalt mit
+  seinen Größen, dann die Ausgabe und jede neue Größe (`PtyWatchedResized`),
+  in der App als Chunk ohne Ausgabe auf demselben Kanal. Ein Mitleser tippt
+  nichts, gibt keine Größe und keine Quittung für das Neuzeichnen
+  (`PtyReplayed` gilt nur unter dem Strom, der zeigt – zwei Fenster einer App
+  sind für den Host ein Client) und bekommt nicht, was Programme melden. Er
+  hält die Shell nie auf: Wer zu weit zurückliegt, wird abgehängt
+  (`PtyStreamEnded`, in der App `pty-watch-ended`) und liest von vorn mit.
+  Andocken, Pane und Fenster beenden das Mitlesen; endet die Sitzung, hört
+  er `PtyExit`, außer er ist das Fenster, dem sie genommen wurde – das hört
+  es als solches. Ein Host vor `PtyWatch` lehnt ab (`UnknownRequest`); das
+  Pane sagt dann nur, wo die Shell gezeigt wird. `PaneClosed`
   eines Clients, der sie nur geliehen hat, hängt ihn ab, die Sitzung läuft
   weiter und gehört weiter ihrem Besitzer. Übernommen wird auch zwischen zwei Fenstern derselben App: Ein
   Fenster ist Client **und** Name; nur dasselbe Fenster dockt ohne
@@ -1821,7 +1834,13 @@ Zeitfenster.
   (`PaneSessionManager.takeBack`, aus dem Pane über `ReattachTerminal` auf dem
   Bus); das Terminal bleibt dabei, Features hören kein `TerminalRemoved`. Ist
   der Rechner dafür nicht verbunden, wartet das Pane wieder auf ihn. Was
-  hier getippt wird, geht nach der Übernahme nirgends mehr hin. Das Andocken
+  hier getippt wird, geht nach der Übernahme nirgends mehr hin.
+  Solange die Shell woanders gezeigt wird, liest das Pane sie mit
+  (`SessionHost.readAlong`, `core/terminal/read-along.ts`): in einem eigenen
+  Terminal über dem der Sitzung, in der Größe des anderen, mit Scrollbalken
+  in beide Richtungen, wenn es größer ist als das Pane. Es zeigt nur: Was dort
+  steht, erreicht weder das Modell der Sitzung noch ihr Command-Log noch ihre
+  Benachrichtigungen – das tut das Cogno, das die Shell zeigt. Das Andocken
   geschieht auch von selbst, wenn der Host meldet, dass die Shell wieder frei
   ist: Die Sitzung, die noch wartet, nennt das als Fakt (`handedBack`), die
   Sitzungsfabrik dockt neu an.

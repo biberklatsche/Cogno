@@ -13,15 +13,31 @@
     }
     @if (runtime(); as runtime) {
         @if (runtime.status === 'takenOver') {
-            <div class="start-failed-overlay">
-                <div class="start-failed-title">
-                    This shell is shown {{ runtime.takenBy ? 'on ' + runtime.takenBy : 'in another Cogno' }}
+            @if (canReadAlong()) {
+                <!-- Read only, as the other Cogno shows it: its size, scrolled both ways. -->
+                <div class="read-along" (click)="$event.stopPropagation()">
+                    <div class="read-along-bar">
+                        <span class="read-along-text">
+                            Shown {{ runtime.takenBy ? 'on ' + runtime.takenBy : 'in another Cogno' }}. You can read along.
+                        </span>
+                        <button type="button" class="button" (click)="reattach()">Show it here</button>
+                        <button type="button" class="button" (click)="closeAfterFailure()">Close</button>
+                    </div>
+                    <div class="read-along-scroll" #readAlongScroll (scroll)="onReadAlongScroll()">
+                        <div class="read-along-terminal" #readAlongTerminal></div>
+                    </div>
                 </div>
-                <div class="start-failed-actions">
-                    <button type="button" class="button" (click)="reattach()">Show it here</button>
-                    <button type="button" class="button" (click)="closeAfterFailure()">Close</button>
+            } @else {
+                <div class="start-failed-overlay">
+                    <div class="start-failed-title">
+                        This shell is shown {{ runtime.takenBy ? 'on ' + runtime.takenBy : 'in another Cogno' }}
+                    </div>
+                    <div class="start-failed-actions">
+                        <button type="button" class="button" (click)="reattach()">Show it here</button>
+                        <button type="button" class="button" (click)="closeAfterFailure()">Close</button>
+                    </div>
                 </div>
-            </div>
+            }
         }
         @if (runtime.status === 'failed') {
             <div class="start-failed-overlay">

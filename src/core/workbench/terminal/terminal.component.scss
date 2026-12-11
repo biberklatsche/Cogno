@@ -50,6 +50,51 @@ app-terminal {
         }
     }
 
+    /* Another Cogno shows the shell: it is read along here, in that one's size. */
+    .read-along {
+        position: absolute;
+        inset: 0;
+        z-index: 41;
+        display: flex;
+        flex-direction: column;
+        background: var(--background-color);
+        color: var(--foreground-color);
+
+        .read-along-bar {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 4px 8px;
+            border-bottom: 1px solid color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-2)), var(--background-color));
+            font-size: 0.85rem;
+
+            .read-along-text {
+                flex: 1;
+                min-width: 0;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+
+            .button {
+                padding: 2px 8px;
+                font-size: 0.8rem;
+            }
+        }
+
+        /* Larger than the pane: scrolled both ways. Smaller: it sits top left. */
+        .read-along-scroll {
+            flex: 1;
+            min-height: 0;
+            overflow: auto;
+        }
+
+        .read-along-terminal {
+            display: inline-block;
+            vertical-align: top;
+        }
+    }
+
     .webgl-restore-overlay {
         position: absolute;
         inset: 0;
