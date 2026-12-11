@@ -16,7 +16,7 @@ import {
 } from "@cogno/shared/ui";
 import { RemoteHostFormComponent } from "./remote-host-form.component";
 import { RemotePairFormComponent } from "./remote-pair-form.component";
-import { newShellsOff, RemotePanelService } from "./remote-panel.service";
+import { RemotePanelService } from "./remote-panel.service";
 import { RemoteReachablePrompt } from "./remote-reachable.prompt";
 import { RemoteShellRowComponent } from "./remote-shell-row.component";
 import { hostNodes, openedHereNodes, RemoteTreeNode } from "./remote-shell-tree";
@@ -142,18 +142,18 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
                       >{{ connectionWord(node.host) }}</span
                     >
                   </button>
-                  <!-- The tooltip is the span's: a button that is off hears no pointer. -->
-                  <span class="new-shell" [appTooltip]="newShellHint(node.host)">
+                  <!-- Only where the machine said that it lets this one open shells. -->
+                  @if (letsOpenShells(node.host)) {
                     <button
                       type="button"
                       class="button icon-button"
-                      [disabled]="letsNobody(node.host)"
+                      [appTooltip]="'New shell on ' + node.host.name"
                       (click)="panel.openShell(node.host.id)"
                       (contextmenu)="openProfiles($event, node.host)"
                     >
                       <app-icon name="mdiPlus"></app-icon>
                     </button>
-                  </span>
+                  }
                   <button
                     #menuButton
                     type="button"
@@ -255,14 +255,6 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
       align-items: center;
       gap: 6px;
       min-height: 26px;
-    }
-
-    .new-shell {
-      display: inline-flex;
-    }
-
-    .new-shell > :disabled {
-      pointer-events: none;
     }
 
     .host-name {
@@ -397,15 +389,12 @@ export class RemoteSideComponent {
   }
 
   /**
-   * Whether the machine is known to let nobody open a shell there. One that
-   * is not connected has not said: opening a shell connects it first.
+   * Whether the machine said that it lets this one open shells there: only
+   * a connected one says so, by the profiles it offers. Of one that has not
+   * said, nothing is offered.
    */
-  protected letsNobody(host: RemoteHost): boolean {
-    return host.connection === "connected" && host.profiles.length === 0;
-  }
-
-  protected newShellHint(host: RemoteHost): string {
-    return this.letsNobody(host) ? newShellsOff(host.name) : `New shell on ${host.name}`;
+  protected letsOpenShells(host: RemoteHost): boolean {
+    return host.connection === "connected" && host.profiles.length > 0;
   }
 
   protected openMenu(host: RemoteHost, button: HTMLElement): void {

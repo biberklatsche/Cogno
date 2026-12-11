@@ -16,11 +16,8 @@ class TestableRemoteSide extends RemoteSideComponent {
   override menuOf(host: RemoteHost) {
     return super.menuOf(host);
   }
-  override letsNobody(host: RemoteHost): boolean {
-    return super.letsNobody(host);
-  }
-  override newShellHint(host: RemoteHost): string {
-    return super.newShellHint(host);
+  override letsOpenShells(host: RemoteHost): boolean {
+    return super.letsOpenShells(host);
   }
   override pair(): Promise<void> {
     return super.pair();
@@ -149,17 +146,13 @@ describe("RemoteSideComponent", () => {
     expect(panel.openShell).toHaveBeenCalledWith("office-id", "bash");
   });
 
-  it("offers no new shell on a machine that is known to let nobody", () => {
-    expect(component.letsNobody(office())).toBe(true);
-    expect(component.newShellHint(office())).toBe(
-      "New shells are off on office. Switch on feature.remote.new_shells there.",
-    );
-
-    expect(component.letsNobody(office({ profiles: ["zsh"] }))).toBe(false);
-    // It has not said yet: a new shell connects it first.
-    const off = office({ connection: "disconnected" });
-    expect(component.letsNobody(off)).toBe(false);
-    expect(component.newShellHint(off)).toBe("New shell on office");
+  it("offers a new shell only where the machine said that it lets this one", () => {
+    expect(component.letsOpenShells(office({ profiles: ["zsh"] }))).toBe(true);
+    expect(component.letsOpenShells(office())).toBe(false);
+    // It has not said: nothing is offered.
+    for (const connection of ["disconnected", "connecting", "failed"] as const) {
+      expect(component.letsOpenShells(office({ connection, profiles: ["zsh"] }))).toBe(false);
+    }
   });
 
   it("says under a machine what did not work there, and above them what is about none", () => {

@@ -16,7 +16,7 @@ import { Subscription } from "rxjs";
 export type PanelFailure = { readonly host?: string; readonly message: string };
 
 /** What says that `machine` lets nobody open a shell there, and where to change it. */
-export function newShellsOff(machine: string): string {
+function newShellsOff(machine: string): string {
   return `New shells are off on ${machine}. Switch on feature.remote.new_shells there.`;
 }
 
