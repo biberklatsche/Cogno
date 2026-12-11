@@ -1935,6 +1935,15 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Programm-Status.
   Die App nimmt Verbindungen gekoppelter Rechner an, solange Cogno mit dem
   Remote-Feature läuft. Ist es aus oder kein Rechner gekoppelt, gibt es
   keinen Endpunkt und keinen offenen Port.
+- **Wachhalten.** Mit `feature.remote.keep_awake = on` verhindert Cogno den
+  Ruhezustand bei Inaktivität, solange das Remote-Feature an ist, auch vor
+  der ersten Verbindung. Der Bildschirm darf ausgehen und die Sitzung darf
+  gesperrt sein. Das Feature (`RemoteKeepAwake`) sagt der App nur an oder
+  aus, über `platform` (`KeepAwake`). Die App hält pro Prozess höchstens
+  eine Anforderung (`keep_awake.rs`, Bibliothek `keepawake`), in einem
+  eigenen Thread, weil Windows sie an den Thread bindet, der sie gesetzt hat.
+  Feature aus oder Schalter aus geben sie frei, beim Beenden gibt das System
+  sie mit dem Prozess frei.
 - **Am gekoppelten Rechner** lässt sich nur der Name ändern, und er lässt
   sich entkoppeln. Der Name ist Anzeige: Panes, Verbindung und Historie
   hängen an der ID und bleiben beim Umbenennen, was sie sind. Wird ein

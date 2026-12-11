@@ -9,6 +9,7 @@ export * from "./folder-picker";
 export * from "./fs";
 export * from "./host-error";
 export * from "./hosts";
+export * from "./keep-awake";
 export * from "./keyboard-layout";
 export * from "./logger";
 export * from "./native-menu";

@@ -64,6 +64,12 @@ export const FeatureProcessInfoSchema = z.strictObject({
 export const FeatureRemoteSchema = z.strictObject({
   mode: featureModeSchema.optional().describe(featureModeDescription),
   order: featureOrderSchema,
+  keep_awake: z
+    .enum(["on", "off"])
+    .optional()
+    .describe(
+      "Keep this machine from going to sleep when idle, so paired machines can still reach it. The display may turn off and the session may lock.",
+    ),
 });
 
 export const FeatureCodingAgentsSchema = z.strictObject({

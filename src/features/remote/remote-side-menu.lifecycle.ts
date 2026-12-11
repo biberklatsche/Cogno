@@ -1,6 +1,7 @@
 import { Injectable } from "@angular/core";
 import { SideMenuFeatureLifecycleContract } from "@cogno/core/api/contributions";
 import { PairingPort } from "@cogno/core/api/pairing-port";
+import { RemoteKeepAwake } from "./remote-keep-awake.service";
 import { RemotePairingRequestPrompt } from "./remote-pairing-request.prompt";
 import { RemotePanelService } from "./remote-panel.service";
 
@@ -10,6 +11,7 @@ export class RemoteSideMenuLifecycle {
     private readonly panel: RemotePanelService,
     private readonly pairing: PairingPort,
     private readonly requests: RemotePairingRequestPrompt,
+    private readonly keepAwake: RemoteKeepAwake,
   ) {}
 
   create(): SideMenuFeatureLifecycleContract {
@@ -17,13 +19,17 @@ export class RemoteSideMenuLifecycle {
       // Remote on: this machine is reachable for the machines it is paired
       // with - with none, for nobody until the user opens pairing. Remote
       // off: it is reachable for no one, and nobody asks to pair with it.
+      // While on, the machine stays awake if the user wants it to, already
+      // before the first connection; off, it may sleep again.
       onModeChange: (mode) => {
         if (mode === "on") {
           this.requests.listen();
           void this.pairing.enable();
+          this.keepAwake.start();
         } else {
           this.requests.stop();
           void this.pairing.disable();
+          this.keepAwake.stop();
         }
       },
       onOpen: () => this.panel.open(),

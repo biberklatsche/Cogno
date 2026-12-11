@@ -1025,6 +1025,12 @@ Position in the side menu. Lower numbers come first.
 
 **Type:** integer, **Default:** `90`
 
+### `feature.remote.keep_awake`
+
+Keep this machine from going to sleep when idle, so paired machines can still reach it. The display may turn off and the session may lock.
+
+**Type:** `on` | `off`, **Default:** `off`
+
 ### `feature.coding_agents.mode`
 
 Turn the feature on or off. Off removes it entirely, including its side-menu entry and actions.

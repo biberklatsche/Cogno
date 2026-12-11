@@ -245,6 +245,7 @@ export const defaultSettings = {
     remote: {
       mode: "on",
       order: "90",
+      keep_awake: "off",
     },
     coding_agents: {
       mode: "on",
