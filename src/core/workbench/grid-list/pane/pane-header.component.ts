@@ -8,6 +8,7 @@ import { MachineNames } from "@cogno/core/workbench/hosts/machine-names.service"
 import { IconComponent, MachineBadgeComponent, TooltipDirective } from "@cogno/shared/ui";
 import { switchMap } from "rxjs";
 import { GridListService } from "../+state/grid-list.service";
+import { startPaneDrag } from "./pane-drag";
 
 @Component({
   selector: "app-pane-header",
@@ -151,19 +152,14 @@ export class PaneHeaderComponent {
     private readonly machineNames: MachineNames,
   ) {}
 
-  /**
-   * A press on the header drags the pane. The drag belongs to the window, not
-   * to this header: it goes on when the pane leaves the screen on the way, as
-   * when the pointer rests on another tab and that tab is shown.
-   */
+  /** A press on the header drags the pane. */
   startPaneDrag(event: MouseEvent): void {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.stopPropagation();
-    this.gridListService.focusActiveTerminal();
-    // The service, not this header: by the release the header may be gone.
-    const dragged = { kind: "pane", terminalId: this.terminalId(), title: this.title() } as const;
-    this.dragDrop.start(event, dragged, () => this.gridListService.focusActiveTerminal());
+    startPaneDrag(
+      event,
+      { terminalId: this.terminalId(), title: this.title() },
+      this.dragDrop,
+      this.gridListService,
+    );
   }
 
   /** Maximizes this pane or restores it, and gives it the keyboard either way. */

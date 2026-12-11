@@ -68,6 +68,11 @@ export class TerminalComponent implements AfterViewInit {
   readonly readsAlong = computed(
     () => this.runtime().status === "takenOver" && this.canReadAlong(),
   );
+  /** The machine that shows the shell, while one does and says which. */
+  readonly takenBy = computed(() => {
+    const runtime = this.runtime();
+    return runtime.status === "takenOver" ? runtime.takenBy : undefined;
+  });
   private readonly readAlongScroll = viewChild<ElementRef<HTMLDivElement>>("readAlongScroll");
   private readonly readAlongTerminal = viewChild<ElementRef<HTMLDivElement>>("readAlongTerminal");
   /** Whether the view follows what comes at the bottom: until the user scrolls up. */
