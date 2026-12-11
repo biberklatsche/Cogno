@@ -1,7 +1,10 @@
 //! The starter: a small file at a fixed place in the Cogno home that runs
-//! this Cogno's binary, whatever the install directory. Nothing of this
-//! Cogno runs it; the hooks an earlier one wrote into coding agents'
-//! configs do, and find `cogno hook` there, which does nothing.
+//! this Cogno's binary, whatever the install directory. Coding agents on
+//! macOS and Linux run it as their MCP server (`cogno mcp`), entered in their
+//! configs by the agents' own commands. On Windows they run the binary
+//! itself: the starter there is a `.cmd`, which node starts only through a
+//! shell. The hooks an earlier Cogno wrote run it too, on every system, and
+//! find `cogno hook`, which does nothing.
 
 use std::path::{Path, PathBuf};
 
@@ -41,9 +44,9 @@ pub fn put_down(home: &Path) {
     }
 }
 
-/// Where the starter lies in the Cogno home `home`: what hooks and plugins
-/// run to reach the host, whichever version of Cogno is installed.
-fn starter_path(home: &Path) -> PathBuf {
+/// Where the starter lies in the Cogno home `home`: what coding agents run
+/// to reach the host, whichever version of Cogno is installed.
+pub fn starter_path(home: &Path) -> PathBuf {
     let name = if cfg!(windows) {
         format!("{STARTER_NAME}.cmd")
     } else {

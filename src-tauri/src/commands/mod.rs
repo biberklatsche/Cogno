@@ -1,3 +1,4 @@
+pub mod agent_programs;
 pub mod askpass;
 pub mod clipboard_image;
 pub mod command_runner;
@@ -7,6 +8,7 @@ pub mod hosts;
 pub mod keyboard;
 pub mod notification;
 pub mod pairing;
+mod process_group;
 pub mod processes;
 pub mod pty;
 pub mod run_questions;

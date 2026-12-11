@@ -325,6 +325,43 @@ describe("RealConfigService hot reload", () => {
       expect(service.schema.shape["cursor"]).toBeDefined();
     });
 
+    it("refuses a value with a line break, which would write another key", async () => {
+      const userConfig = { text: "" };
+      const { service, fs } = createLoadedService(userConfig);
+      await service.load({ settingsExtensions: [], notificationSources: [] });
+
+      await expect(service.update({ "font.family": "x\nshell.default = evil" })).rejects.toThrow(
+        "Invalid value for font.family",
+      );
+
+      expect(fs.writeTextFile).not.toHaveBeenCalled();
+    });
+
+    it("keeps both of two changes made at the same time", async () => {
+      const userConfig = { text: "" };
+      const { service } = createLoadedService(userConfig);
+      await service.load({ settingsExtensions: [], notificationSources: [] });
+
+      await Promise.all([
+        service.update({ "cursor.blink": false }),
+        service.update({ "terminal.webgl": false }),
+      ]);
+
+      expect(userConfig.text).toContain("cursor.blink = false");
+      expect(userConfig.text).toContain("terminal.webgl = false");
+    });
+
+    it("goes on writing after a change that was refused", async () => {
+      const userConfig = { text: "" };
+      const { service } = createLoadedService(userConfig);
+      await service.load({ settingsExtensions: [], notificationSources: [] });
+
+      await expect(service.update({ "cursor.nope": true })).rejects.toThrow();
+      await service.update({ "cursor.blink": false });
+
+      expect(userConfig.text).toBe("cursor.blink = false\n");
+    });
+
     it("renders a list the way the file spells it", async () => {
       const userConfig = { text: "cursor.blink = false\n" };
       const { service } = createLoadedService(userConfig);

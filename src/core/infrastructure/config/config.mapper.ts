@@ -1,6 +1,7 @@
 import { OsType } from "@cogno/platform/os";
 import { z } from "zod";
 import { Config } from "./models/config";
+import { dropShellProfilesWithoutPath } from "./models/shell-config";
 import { isAdditiveList, unwrapZod, zodDef } from "./zod-def";
 
 /**
@@ -64,6 +65,11 @@ export class ConfigMapper {
     const diagnostics: ConfigDiagnostic[] = [];
     const initialCandidate = ConfigMapper.clone(mergedConfig);
     let candidate: Record<string, unknown> = initialCandidate === undefined ? {} : initialCandidate;
+    // Before checking: a profile without its required `path` has no default to
+    // fall back on, so the check below would give up the whole config for it.
+    for (const message of dropShellProfilesWithoutPath(candidate)) {
+      diagnostics.push({ level: "warning", message });
+    }
 
     for (let attempt = 0; attempt < 10; attempt++) {
       const result = schema.safeParse(candidate);

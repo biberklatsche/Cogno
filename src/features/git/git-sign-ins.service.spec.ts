@@ -67,4 +67,42 @@ describe("GitSignIns", () => {
     expect(await service.signIn("https://gitlab.com", provider)).toBeNull();
     expect(platform.signIn).toHaveBeenCalledWith("https://gitlab.com", provider);
   });
+
+  it("shows a sign-in waiting for the browser, and why it did not happen", async () => {
+    const { service, platform } = setup();
+    let fail: (reason: string) => void = () => undefined;
+    platform.signIn.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+
+    const signingIn = service.signIn("https://gitlab.com", provider);
+    expect(service.attempt("https://gitlab.com")).toEqual({ waiting: true });
+
+    fail("The browser gave no answer.");
+    await signingIn;
+    expect(service.attempt("https://gitlab.com")).toEqual({
+      waiting: false,
+      failure: "The browser gave no answer.",
+    });
+  });
+
+  it("shows no failure for a sign-in the user backed out of", async () => {
+    const { service, platform } = setup();
+    let fail: (reason: string) => void = () => undefined;
+    platform.signIn.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+
+    const signingIn = service.signIn("https://gitlab.com", provider);
+    service.cancel("https://gitlab.com");
+    expect(platform.cancel).toHaveBeenCalledWith("https://gitlab.com");
+    fail("The sign-in was cancelled.");
+
+    expect(await signingIn).toBe("The sign-in was cancelled.");
+    expect(service.attempt("https://gitlab.com")).toEqual({ waiting: false, failure: undefined });
+  });
+
+  it("cancels nothing that is not waiting", () => {
+    const { service, platform } = setup();
+
+    service.cancel("https://gitlab.com");
+
+    expect(platform.cancel).not.toHaveBeenCalled();
+  });
 });

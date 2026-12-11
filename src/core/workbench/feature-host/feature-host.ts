@@ -1,4 +1,4 @@
-import { DestroyRef, Inject, Injectable } from "@angular/core";
+import { DestroyRef, Inject, Injectable, Type } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ApplicationConfigurationPort } from "@cogno/core/api/application-configuration-port";
 import {
@@ -98,6 +98,18 @@ export class FeatureHost {
     return this.features.flatMap((feature) => (feature.settings ? [feature.settings] : []));
   }
 
+  /** The settings blocks of the features that are active now - for the settings panel. */
+  getActiveSettingsBlocks(): ReadonlyArray<PlacedSettingsBlock> {
+    return this.features
+      .filter((feature) => this.reconciler?.statusOf(feature.id) === "active")
+      .flatMap((feature) => {
+        const configPath = configPathOf(feature);
+        return configPath
+          ? (feature.settingsBlocks ?? []).map((component) => ({ configPath, component }))
+          : [];
+      });
+  }
+
   /** The features' notification sources - for config bootstrap and the settings page. */
   getNotificationSources(): ReadonlyArray<NotificationSourceContract> {
     return this.features.flatMap((feature) => feature.notificationSources ?? []);
@@ -172,7 +184,7 @@ export class FeatureHost {
    * otherwise the feature's declared default.
    */
   private desiredModeOf(feature: FeatureDefinition<ActionName>): FeatureModeContract {
-    const configPath = feature.sideMenu?.[0]?.configPath;
+    const configPath = configPathOf(feature);
     if (!configPath) {
       return feature.mode;
     }
@@ -182,6 +194,17 @@ export class FeatureHost {
     )?.["mode"];
     return mode === "on" || mode === "off" ? mode : feature.mode;
   }
+}
+
+/** A feature's settings block, with the config path it stands under. */
+export interface PlacedSettingsBlock {
+  readonly configPath: string;
+  readonly component: Type<unknown>;
+}
+
+/** Where a feature's settings live: under its side menu's config path. */
+function configPathOf(feature: FeatureDefinition<ActionName>): string | undefined {
+  return feature.sideMenu?.[0]?.configPath;
 }
 
 /** A conflict is a programming error: Cogno starts without features and says why. */

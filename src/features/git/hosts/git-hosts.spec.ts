@@ -1,27 +1,41 @@
 import { describe, expect, it } from "vitest";
-import { browserSignIn, gitHost, gitHostFor, knownGitHost } from "./git-hosts";
+import { browserSignIn, browserSignInHosts, gitHost, gitHostFor } from "./git-hosts";
 
 describe("signing in in the browser", () => {
+  it("lists the provider's own hosts for the settings", () => {
+    expect(browserSignInHosts().map(({ label, origin }) => ({ label, origin }))).toEqual([
+      { label: "GitHub", origin: "https://github.com" },
+      { label: "GitLab", origin: "https://gitlab.com" },
+      { label: "Codeberg", origin: "https://codeberg.org" },
+    ]);
+  });
+
   it("is offered on the provider's own host, as a public client", () => {
-    expect(knownGitHost("gitlab.com")?.signIn?.("gitlab.com")).toEqual({
+    expect(browserSignIn(gitHost("gitlab"), "gitlab.com", "https://gitlab.com")).toEqual({
       authorizeUrl: "https://gitlab.com/oauth/authorize",
       tokenUrl: "https://gitlab.com/oauth/token",
       scopes: ["read_repository", "write_repository"],
       clientId: expect.any(String),
       username: "oauth2",
     });
-    expect(knownGitHost("codeberg.org")?.signIn?.("codeberg.org")).not.toBeNull();
+    expect(
+      browserSignIn(gitHost("codeberg"), "codeberg.org", "https://codeberg.org"),
+    ).not.toBeNull();
   });
 
   it("carries the secret GitHub demands", () => {
-    expect(knownGitHost("github.com")?.signIn?.("github.com")?.clientSecret).toEqual(
-      expect.any(String),
-    );
+    expect(
+      browserSignIn(gitHost("github"), "github.com", "https://github.com")?.clientSecret,
+    ).toEqual(expect.any(String));
   });
 
   it("is not offered on an instance somebody runs themselves", () => {
-    expect(gitHost("gitlab").signIn?.("gitlab.firma.de")).toBeNull();
-    expect(gitHost("github").signIn?.("github.firma.de")).toBeNull();
+    expect(
+      browserSignIn(gitHost("gitlab"), "gitlab.firma.de", "https://gitlab.firma.de"),
+    ).toBeNull();
+    expect(
+      browserSignIn(gitHost("github"), "github.firma.de", "https://github.firma.de"),
+    ).toBeNull();
   });
 
   it("is not offered where no app can be registered", () => {

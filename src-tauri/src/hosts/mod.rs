@@ -576,7 +576,7 @@ impl HostState {
     }
 }
 
-/// Opens this machine's host and puts down the starter hooks reach Cogno by.
+/// Opens this machine's host and puts down the starter coding agents reach Cogno by.
 fn open_local_host(
     bootstrap_log_dir: Option<std::path::PathBuf>,
 ) -> Result<Arc<LocalHost>, String> {

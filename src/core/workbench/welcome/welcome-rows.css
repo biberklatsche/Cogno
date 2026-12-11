@@ -1,0 +1,73 @@
+/* The answer rows of the welcome screen, shared by its steps. */
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  &.two-columns {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--unselected-border-color);
+  border-radius: var(--button-border-radius);
+  background: var(--unselected-background);
+
+  &:hover {
+    border-color: var(--hover-border-color);
+  }
+
+  &.is-on {
+    border-color: var(--selected-border-color);
+    background: var(--selected-background);
+  }
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .what {
+    flex: 1;
+  }
+
+  .path {
+    font-family: var(--font-family);
+    font-size: 0.9em;
+  }
+
+  input {
+    accent-color: var(--highlight-color);
+    margin: 0;
+  }
+
+  input:disabled + span {
+    opacity: 0.4;
+  }
+
+  .text {
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+.row small,
+.row .path,
+.row .default {
+  color: color-mix(in srgb, var(--foreground-color) 65%, transparent);
+}
+
+@media (max-width: 560px) {
+  .rows.two-columns {
+    grid-template-columns: 1fr;
+  }
+}

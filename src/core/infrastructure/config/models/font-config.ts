@@ -23,20 +23,20 @@ const AppFontSchema = z.strictObject({
   family: z
     .string()
     .optional()
-    .describe("Font family of the app UI (tabs, menus, panels) - not the terminal."),
+    .describe("Font of tabs, menus and panels. The terminal has its own font."),
   size: z
     .number()
     .int()
     .min(1, "Font size must be at least 1")
     .optional()
-    .describe("Font size of the app UI in pixels."),
+    .describe("Font size of tabs, menus and panels in pixels."),
 });
 
 export const FontSchema = z.strictObject({
   family: z
     .string()
     .optional()
-    .describe("Font of the terminal. When empty, Cogno picks one for your system."),
+    .describe("Font of the terminal. With `monospace` Cogno picks a fitting font for your system."),
   size: z
     .number()
     .int()

@@ -72,6 +72,7 @@ describe("DropService", () => {
         profiles: {
           test: {
             shell_type: "PowerShell",
+            path: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
             inject_cogno_cli: true,
             enable_shell_integration: true,
             load_user_rc: true,

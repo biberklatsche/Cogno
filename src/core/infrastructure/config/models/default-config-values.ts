@@ -324,4 +324,11 @@ export const featureKeybinds = [
     performable: false,
     macos: "Command+Control+P",
   },
+  {
+    action: "open_remote",
+    combo: "Ctrl+Alt+M",
+    always: true,
+    performable: false,
+    macos: "Command+Control+M",
+  },
 ] as const;

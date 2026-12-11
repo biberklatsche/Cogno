@@ -30,6 +30,8 @@ pub enum CliCommand {
         #[command(subcommand)]
         command: ConfigCommand,
     },
+    /// Serve MCP on stdin and stdout, for a coding agent in a Cogno terminal
+    Mcp,
     /// Does nothing: the hooks an earlier Cogno wrote into coding agents'
     /// configs still run it, and an agent takes a failing hook for an error
     /// (ARCHITECTURE.md 3.2)
@@ -139,8 +141,7 @@ const ACTION_RUN_PATIENCE: std::time::Duration = std::time::Duration::from_secs(
 /// Cogno there.
 pub fn try_run_action_in_terminal(cli: &Cli) -> Option<i32> {
     use crate::relayed::{self, ActionRunStatus, Answer, Question};
-    use cogno_host::once::{self, AskError};
-    use cogno_host::protocol::Addressee;
+    use cogno_host::once::AskError;
 
     let (name, args) = match &cli.command {
         Some(CliCommand::Action {
@@ -148,22 +149,16 @@ pub fn try_run_action_in_terminal(cli: &Cli) -> Option<i32> {
         }) => (name, args),
         _ => return None,
     };
-    let terminal_id = std::env::var(cogno_host::env_vars::COGNO_TERMINAL_ID)
-        .ok()
-        .filter(|id| !id.is_empty())?;
+    let terminal_id = relayed::own_terminal_id()?;
+    // Without a host to ask, the app takes it as before Cogno had one.
     let endpoint = crate::host_endpoint::host_endpoint().ok()?;
-    let question = relayed::encode(&Question::RunAction {
+    let question = Question::RunAction {
         name: name.clone(),
         args: args.clone(),
-    });
-    let deadline = std::time::Instant::now() + ACTION_RUN_PATIENCE;
-    let answer = match once::ask(
-        &endpoint,
-        Addressee::Terminal { terminal_id },
-        question,
-        Some(deadline),
-    ) {
-        Ok(answer) => relayed::decode(&answer),
+    };
+    let answer = match relayed::ask_terminal(&endpoint, terminal_id, &question, ACTION_RUN_PATIENCE)
+    {
+        Ok(answer) => answer,
         Err(AskError::Unreached(error)) => {
             eprintln!("Could not reach the Cogno host ({error}); falling back.");
             return None;
@@ -193,13 +188,8 @@ pub fn try_run_action_in_terminal(cli: &Cli) -> Option<i32> {
             eprintln!("Use `cogno action list` to see all supported actions.");
             Some(1)
         }
-        Some(Answer::ActionRun {
-            status: ActionRunStatus::Refused,
-        }) => {
-            eprintln!(
-                "Action '{}' was refused: this terminal is shown on another machine.",
-                name
-            );
+        Some(Answer::Refused) => {
+            eprintln!("Action '{}': {}", name, relayed::SHOWN_ELSEWHERE);
             Some(1)
         }
         _ => {

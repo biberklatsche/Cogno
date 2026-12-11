@@ -25,7 +25,7 @@ export const coreActionCatalog = [
     label: "Paste",
     description: "Paste from the clipboard",
     defaultKeys: {
-      default: [{ combo: "Control+V", always: true }],
+      default: [{ combo: "Ctrl+V", always: true }],
       macos: [{ combo: "Command+V", always: true }],
     },
   }),
@@ -97,7 +97,7 @@ export const coreActionCatalog = [
     label: "Split Right",
     description: "Split the current pane to the right",
     defaultKeys: {
-      default: [{ combo: "Ctrl+R", always: true }],
+      default: [{ combo: "Alt+Shift+Right", always: true }],
       macos: [{ combo: "Command+R", always: true }],
     },
   }),
@@ -106,7 +106,7 @@ export const coreActionCatalog = [
     label: "Split Left",
     description: "Split the current pane to the left",
     defaultKeys: {
-      default: [{ combo: "Ctrl+Shift+R", always: true }],
+      default: [{ combo: "Alt+Shift+Left", always: true }],
       macos: [{ combo: "Command+Shift+R", always: true }],
     },
   }),
@@ -115,7 +115,7 @@ export const coreActionCatalog = [
     label: "Split Down",
     description: "Split the current pane downward",
     defaultKeys: {
-      default: [{ combo: "Ctrl+D", always: true }],
+      default: [{ combo: "Alt+Shift+Down", always: true }],
       macos: [{ combo: "Command+D", always: true }],
     },
   }),
@@ -124,7 +124,7 @@ export const coreActionCatalog = [
     label: "Split Up",
     description: "Split the current pane upward",
     defaultKeys: {
-      default: [{ combo: "Ctrl+Shift+D", always: true }],
+      default: [{ combo: "Alt+Shift+Up", always: true }],
       macos: [{ combo: "Command+Shift+D", always: true }],
     },
   }),
@@ -159,7 +159,7 @@ export const coreActionCatalog = [
     name: "clear_buffer",
     label: "Clear Buffer",
     description: "Clear the terminal output, including the scrollback",
-    defaultKeys: { default: [{ combo: "Ctrl+Alt+C" }], macos: [{ combo: "Command+Alt+C" }] },
+    defaultKeys: { default: [{ combo: "Ctrl+Alt+C" }], macos: [{ combo: "Command+Option+C" }] },
   }),
   defineAction({
     name: "send_text",
@@ -403,7 +403,7 @@ export const coreActionCatalog = [
       description: `Switch to workspace ${slot}`,
       defaultKeys: {
         default: [{ combo: `Ctrl+Alt+${slot}`, always: true }],
-        macos: [{ combo: `Command+Alt+${slot}`, always: true }],
+        macos: [{ combo: `Command+Option+${slot}`, always: true }],
       },
     }),
   ),
@@ -413,7 +413,7 @@ export const coreActionCatalog = [
     description: "Switch to the default workspace",
     defaultKeys: {
       default: [{ combo: "Ctrl+Alt+0", always: true }],
-      macos: [{ combo: "Command+Alt+0", always: true }],
+      macos: [{ combo: "Command+Option+0", always: true }],
     },
   }),
   defineAction({

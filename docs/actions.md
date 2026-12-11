@@ -8,7 +8,7 @@ Every action, its description and default keybinding. `-` means no default keybi
 | Action | Description | Windows/Linux | macOS |
 | --- | --- | --- | --- |
 | `copy` | Copy the selected text to the clipboard | Ctrl+C | Command+C |
-| `paste` | Paste from the clipboard | Control+V | Command+V |
+| `paste` | Paste from the clipboard | Ctrl+V | Command+V |
 | `cut` | Cut the selected text to the clipboard | Ctrl+X | Command+X |
 
 ## Text selection
@@ -36,7 +36,7 @@ Every action, its description and default keybinding. `-` means no default keybi
 
 | Action | Description | Windows/Linux | macOS |
 | --- | --- | --- | --- |
-| `clear_buffer` | Clear the terminal output, including the scrollback | Ctrl+Alt+C | Command+Alt+C |
+| `clear_buffer` | Clear the terminal output, including the scrollback | Ctrl+Alt+C | Command+Option+C |
 | `send_text` | Write the text after `send_text:` to the terminal as if typed. Escapes: `\xHH` (an ASCII character, `\x03` is Ctrl+C), `\e` (escape), `\r` (enter), `\n`, `\t`, `\\` | - | - |
 | `terminate_processes` | End the program running in the terminal. The shell and its background jobs keep running | - | - |
 | `clear_line` | Clear the current input line | Ctrl+Y | Command+Y |
@@ -79,10 +79,10 @@ Every action, its description and default keybinding. `-` means no default keybi
 | --- | --- | --- | --- |
 | `select_next_pane` | Move the focus to the next pane | Ctrl+Shift+PageDown | Command+Shift+PageDown |
 | `select_previous_pane` | Move the focus to the previous pane | Ctrl+Shift+PageUp | Command+Shift+PageUp |
-| `split_right` | Split the current pane to the right | Ctrl+R | Command+R |
-| `split_left` | Split the current pane to the left | Ctrl+Shift+R | Command+Shift+R |
-| `split_down` | Split the current pane downward | Ctrl+D | Command+D |
-| `split_up` | Split the current pane upward | Ctrl+Shift+D | Command+Shift+D |
+| `split_right` | Split the current pane to the right | Alt+Shift+Right | Command+R |
+| `split_left` | Split the current pane to the left | Alt+Shift+Left | Command+Shift+R |
+| `split_down` | Split the current pane downward | Alt+Shift+Down | Command+D |
+| `split_up` | Split the current pane upward | Alt+Shift+Up | Command+Shift+D |
 | `maximize_pane` | Maximize the active pane | Ctrl+Shift+Enter | Command+Shift+Enter |
 | `minimize_pane` | Restore a maximized pane | Ctrl+Shift+Enter | Command+Shift+Enter |
 | `close_terminal` | Close the active terminal pane | Ctrl+W | Command+W |
@@ -105,16 +105,16 @@ Every action, its description and default keybinding. `-` means no default keybi
 
 | Action | Description | Windows/Linux | macOS |
 | --- | --- | --- | --- |
-| `select_workspace_1` | Switch to workspace 1 | Ctrl+Alt+1 | Command+Alt+1 |
-| `select_workspace_2` | Switch to workspace 2 | Ctrl+Alt+2 | Command+Alt+2 |
-| `select_workspace_3` | Switch to workspace 3 | Ctrl+Alt+3 | Command+Alt+3 |
-| `select_workspace_4` | Switch to workspace 4 | Ctrl+Alt+4 | Command+Alt+4 |
-| `select_workspace_5` | Switch to workspace 5 | Ctrl+Alt+5 | Command+Alt+5 |
-| `select_workspace_6` | Switch to workspace 6 | Ctrl+Alt+6 | Command+Alt+6 |
-| `select_workspace_7` | Switch to workspace 7 | Ctrl+Alt+7 | Command+Alt+7 |
-| `select_workspace_8` | Switch to workspace 8 | Ctrl+Alt+8 | Command+Alt+8 |
-| `select_workspace_9` | Switch to workspace 9 | Ctrl+Alt+9 | Command+Alt+9 |
-| `select_workspace_default` | Switch to the default workspace | Ctrl+Alt+0 | Command+Alt+0 |
+| `select_workspace_1` | Switch to workspace 1 | Ctrl+Alt+1 | Command+Option+1 |
+| `select_workspace_2` | Switch to workspace 2 | Ctrl+Alt+2 | Command+Option+2 |
+| `select_workspace_3` | Switch to workspace 3 | Ctrl+Alt+3 | Command+Option+3 |
+| `select_workspace_4` | Switch to workspace 4 | Ctrl+Alt+4 | Command+Option+4 |
+| `select_workspace_5` | Switch to workspace 5 | Ctrl+Alt+5 | Command+Option+5 |
+| `select_workspace_6` | Switch to workspace 6 | Ctrl+Alt+6 | Command+Option+6 |
+| `select_workspace_7` | Switch to workspace 7 | Ctrl+Alt+7 | Command+Option+7 |
+| `select_workspace_8` | Switch to workspace 8 | Ctrl+Alt+8 | Command+Option+8 |
+| `select_workspace_9` | Switch to workspace 9 | Ctrl+Alt+9 | Command+Option+9 |
+| `select_workspace_default` | Switch to the default workspace | Ctrl+Alt+0 | Command+Option+0 |
 
 ## Feature panels
 
@@ -127,7 +127,7 @@ Every action, its description and default keybinding. `-` means no default keybi
 | `open_git` | Open the Git panel | Ctrl+Alt+G | Command+Control+G |
 | `open_notification` | Open the Notification panel | Ctrl+Alt+N | Command+Control+N |
 | `open_process_info` | Open the Process Info panel | Ctrl+Alt+P | Command+Control+P |
-| `open_remote` | Open the Remote Machines panel | - | - |
+| `open_remote` | Open the Remote Machines panel | Ctrl+Alt+M | Command+Control+M |
 | `open_terminal_search` | Open the Terminal Search panel | Ctrl+F | Command+F |
 
 ## Window

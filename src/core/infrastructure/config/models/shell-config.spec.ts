@@ -8,6 +8,7 @@ describe("ShellConfigSchema", () => {
         `shell${index + 1}`,
         {
           shell_type: "PowerShell",
+          path: "pwsh",
           inject_cogno_cli: true,
           enable_shell_integration: true,
           load_user_rc: true,

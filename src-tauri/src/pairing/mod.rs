@@ -606,10 +606,13 @@ impl Pairing {
             .try_lock()
             .map_err(|_| PairingError::Busy)?;
         let pending = tokio::select! {
+            // Closing pairing also stops the endpoint, so the ask fails at the
+            // same moment: the user closed it, and that is what they hear.
+            biased;
+            () = closed => return Err(PairingError::Declined),
             asked = handshake::ask_to_pair(&endpoint, to, Some(own_name())) => asked
                 .map_err(|error| PairingError::Unreachable(error.to_string()))?
                 .ok_or(PairingError::Declined)?,
-            () = closed => return Err(PairingError::Declined),
         };
         self.settle(self.next_request(), pending, on_request).await
     }

@@ -107,6 +107,24 @@ describe("InitialConfigOverridesWriter", () => {
     expect((InitialConfigOverridesWriter as any).renderValue({ a: 1 })).toBe('{"a":1}');
   });
 
+  it("writes only the keybind lines added after the defaults", () => {
+    const text = InitialConfigOverridesWriter.toDotString(
+      { keybind: ["Ctrl+T=new_tab", "always:Ctrl+Shift+T=new_tab"] } as Config,
+      { keybind: ["Ctrl+T=new_tab"] } as Config,
+    );
+
+    expect(text).toBe("keybind = always:Ctrl+Shift+T=new_tab\n");
+  });
+
+  it("writes no keybind line when the defaults are unchanged", () => {
+    const text = InitialConfigOverridesWriter.toDotString(
+      { keybind: ["Ctrl+T=new_tab"] } as Config,
+      { keybind: ["Ctrl+T=new_tab"] } as Config,
+    );
+
+    expect(text).toBe("");
+  });
+
   it("renders keybinds multiline", () => {
     const config = {
       keybind: ["a=b", "c=d"],

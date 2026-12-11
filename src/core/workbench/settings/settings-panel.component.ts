@@ -1,23 +1,22 @@
 import {
+  ApplicationRef,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
+  EnvironmentInjector,
   effect,
+  Injector,
   Signal,
   signal,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
-import {
-  describeSettings,
-  SettingDescriptor,
-  valueAt,
-} from "@cogno/core/infrastructure/config/config-schema-walker";
-import { platformSettingOverrides } from "@cogno/core/infrastructure/config/models/default-config-values";
+import { SettingDescriptor, valueAt } from "@cogno/core/infrastructure/config/config-schema-walker";
 import { Theme, themeById, themeSettings } from "@cogno/core/infrastructure/config/themes";
 import { ActionFired } from "@cogno/core/workbench/bus/action.models";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
+import { FeatureHost, PlacedSettingsBlock } from "@cogno/core/workbench/feature-host/feature-host";
 import { ThemePickerComponent } from "@cogno/core/workbench/theme/theme-picker.component";
 import { OsPlatform } from "@cogno/platform/os";
 import {
@@ -28,21 +27,18 @@ import {
   TooltipDirective,
 } from "@cogno/shared/ui";
 import { MarkedTextComponent } from "./marked-text.component";
+import { MountedSettingsBlocks, SettingsBlockAtDirective } from "./mounted-settings-blocks";
+import { settingDescriptors, THEME_KEY } from "./setting-descriptors";
 import { SettingsNavigation } from "./settings-navigation";
 import {
   buildSettingRows,
   buildSettingsView,
   parseInput,
+  placeSettingsBlocks,
   SettingRow,
   SettingsView,
   sectionOfKey,
 } from "./settings-view";
-
-/**
- * The descriptors per schema: the panel is created on every open, the schema
- * once per app, so walking it again would find the same settings.
- */
-const descriptorsBySchema = new WeakMap<object, ReadonlyArray<SettingDescriptor>>();
 
 /**
  * Every setting, from the schema: searchable, grouped by section, each with
@@ -55,6 +51,7 @@ const descriptorsBySchema = new WeakMap<object, ReadonlyArray<SettingDescriptor>
   selector: "app-settings-panel",
   standalone: true,
   imports: [
+    SettingsBlockAtDirective,
     ColorFieldComponent,
     IconComponent,
     MarkedTextComponent,
@@ -233,6 +230,10 @@ const descriptorsBySchema = new WeakMap<object, ReadonlyArray<SettingDescriptor>
             </div>
           </section>
           }
+          <!-- What a feature adds below its settings: no config key, so not rendered from the schema. -->
+          @for (extra of extrasAfter().get(block.key) ?? []; track extra.component) {
+            <section class="row extra" [appSettingsBlockAt]="mounted.element(extra.component)"></section>
+          }
           </div>
         }
       </div>
@@ -404,6 +405,9 @@ const descriptorsBySchema = new WeakMap<object, ReadonlyArray<SettingDescriptor>
       .row + .row {
         border-top: 1px solid var(--settings-rule);
       }
+      .row.extra {
+        display: block;
+      }
       .text {
         display: flex;
         flex-direction: column;
@@ -515,6 +519,11 @@ export class SettingsPanelComponent {
   private readonly configuration = signal<Readonly<Record<string, unknown>> | undefined>(undefined);
   private readonly userKeys = signal<ReadonlySet<string>>(new Set());
   private readonly descriptors: ReadonlyArray<SettingDescriptor>;
+  private readonly settingsBlocks = signal<ReadonlyArray<PlacedSettingsBlock>>([]);
+  /** Each active feature's settings block, by the key of the last block that shows its settings. */
+  readonly extrasAfter: Signal<ReadonlyMap<string, ReadonlyArray<PlacedSettingsBlock>>>;
+  /** The features' blocks of this opening of the settings. */
+  readonly mounted: MountedSettingsBlocks;
 
   constructor(
     private readonly config: ConfigService,
@@ -522,10 +531,23 @@ export class SettingsPanelComponent {
     os: OsPlatform,
     destroyRef: DestroyRef,
     navigation: SettingsNavigation,
+    featureHost: FeatureHost,
+    applicationRef: ApplicationRef,
+    environmentInjector: EnvironmentInjector,
+    injector: Injector,
   ) {
+    this.mounted = new MountedSettingsBlocks(applicationRef, environmentInjector, injector);
+    destroyRef.onDestroy(() => this.mounted.destroy());
+    featureHost.reconciled$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => {
+      const active = featureHost.getActiveSettingsBlocks();
+      this.mounted.sync(active.map((block) => block.component));
+      this.settingsBlocks.set(active);
+    });
     const platform = os.platform();
     // The theme is chosen with the tiles that head its section, not in a row of its own.
-    this.descriptors = descriptorsFor(config).filter((descriptor) => descriptor.key !== THEME_KEY);
+    this.descriptors = settingDescriptors(config).filter(
+      (descriptor) => descriptor.key !== THEME_KEY,
+    );
     this.activeSection.set(this.descriptors[0]?.section ?? "");
     this.colorSection = sectionOfKey(this.descriptors, "color");
     this.theme = computed(() => themeById(valueAt(this.configuration(), THEME_KEY)));
@@ -557,6 +579,9 @@ export class SettingsPanelComponent {
     );
     this.view = computed(() =>
       buildSettingsView(rows(), { section: this.activeSection(), query: this.query() }),
+    );
+    this.extrasAfter = computed(() =>
+      placeSettingsBlocks(this.view().blocks, this.settingsBlocks()),
     );
   }
 
@@ -608,18 +633,4 @@ export class SettingsPanelComponent {
   openConfigFile(): void {
     this.bus.publish(ActionFired.create("open_config"));
   }
-}
-
-const THEME_KEY = "color.theme";
-
-function descriptorsFor(config: ConfigService): ReadonlyArray<SettingDescriptor> {
-  let descriptors = descriptorsBySchema.get(config.schema);
-  if (!descriptors) {
-    descriptors = describeSettings(config.schema.shape, {
-      defaults: config.defaultSettings,
-      platformOverrides: platformSettingOverrides,
-    });
-    descriptorsBySchema.set(config.schema, descriptors);
-  }
-  return descriptors;
 }

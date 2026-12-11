@@ -1,13 +1,16 @@
 import { hexColorSchema, limitSchema } from "@cogno/core/api/contributions";
 import { z } from "zod";
 
-const decorationColorSchema = z.strictObject({
-  background: hexColorSchema.optional().describe("Fill color of a match."),
-  border: hexColorSchema.optional().describe("Border color of a match."),
-  overview_ruler: hexColorSchema
-    .optional()
-    .describe("Color of the mark a match gets in the strip beside the scrollbar."),
-});
+/** The colors of a search match. `match` names which one, as the descriptions say it. */
+function decorationColorSchema(match: string) {
+  return z.strictObject({
+    background: hexColorSchema.optional().describe(`Fill color of ${match}.`),
+    border: hexColorSchema.optional().describe(`Border color of ${match}.`),
+    overview_ruler: hexColorSchema
+      .optional()
+      .describe(`Color of the mark ${match} gets in the strip beside the scrollbar.`),
+  });
+}
 
 export const TerminalConfigSchema = z.strictObject({
   webgl: z
@@ -24,10 +27,10 @@ export const TerminalConfigSchema = z.strictObject({
     .describe("How many lines of earlier output a terminal keeps for scrolling back."),
   decoration: z
     .strictObject({
-      color: decorationColorSchema
+      color: decorationColorSchema("a match")
         .optional()
         .describe("Colors of the matches a search finds in the terminal."),
-      active_color: decorationColorSchema
+      active_color: decorationColorSchema("the current match")
         .optional()
         .describe("Colors of the match the search currently stands on."),
     })

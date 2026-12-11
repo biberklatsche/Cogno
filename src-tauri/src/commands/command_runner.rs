@@ -22,10 +22,7 @@ const GIT_OPTIONAL_LOCKS_ENV: &str = "GIT_OPTIONAL_LOCKS";
 /// open; the result must not wait for it.
 const PIPE_GRACE: Duration = Duration::from_millis(500);
 
-#[cfg(windows)]
-use cogno_host::process_job::ProcessJob;
-#[cfg(unix)]
-use std::os::unix::process::CommandExt;
+use crate::commands::process_group::GroupChild;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -165,70 +162,43 @@ fn run(
     stdin: Option<String>,
     prompt_pending: &dyn Fn() -> bool,
 ) -> std::io::Result<CommandRunnerResult> {
-    // In a process group of its own, so a timeout ends everything the
-    // command started and not just the command: git's ssh, a credential
-    // helper waiting on a browser, a hook. Windows uses a job object for it.
-    #[cfg(unix)]
-    command.process_group(0);
-    let mut child = command
-        .stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    // A command that cannot join a job (a restricted job around Cogno
-    // itself) still runs; a timeout then ends the command alone.
-    #[cfg(windows)]
-    let job = match ProcessJob::tracking(child.id()) {
-        Ok(job) => Some(job),
-        Err(error) => {
-            log::warn!(
-                target: "command_runner",
-                "pid={} could not join a job object: {}",
-                child.id(),
-                error
-            );
-            None
-        }
-    };
+    // A timeout ends everything the command started and not just the
+    // command: git's ssh, a credential helper waiting on a browser, a hook.
+    let mut group = GroupChild::spawn(
+        command
+            .stdin(if stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )?;
 
     // Drain both pipes while waiting: a child that writes more than the pipe
     // buffer holds would otherwise block on its write and never exit.
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
+    let stdout = drain(group.child.stdout.take());
+    let stderr = drain(group.child.stderr.take());
     // Written on its own thread for the same reason: a child that answers
     // before it has read everything must not deadlock against the writer.
-    if let (Some(input), Some(mut pipe)) = (stdin, child.stdin.take()) {
+    if let (Some(input), Some(mut pipe)) = (stdin, group.child.stdin.take()) {
         thread::spawn(move || {
             let _ = pipe.write_all(input.as_bytes());
         });
     }
 
     let status = match timeout_ms.filter(|value| *value > 0) {
-        None => Some(child.wait()?),
+        None => Some(group.child.wait()?),
         Some(timeout_ms) => {
             let mut idle =
                 IdleDeadline::starting(Instant::now(), Duration::from_millis(timeout_ms));
             loop {
-                if let Some(status) = child.try_wait()? {
+                if let Some(status) = group.child.try_wait()? {
                     break Some(status);
                 }
                 let received = stdout.received() + stderr.received();
                 if idle.expired(Instant::now(), received, prompt_pending()) {
-                    // The group's id is the child's (process_group(0)).
-                    #[cfg(unix)]
-                    unsafe {
-                        libc::kill(-(child.id() as i32), libc::SIGKILL);
-                    }
-                    #[cfg(windows)]
-                    if let Some(job) = &job {
-                        job.terminate();
-                    }
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    group.end();
                     break None;
                 }
                 thread::sleep(Duration::from_millis(10));

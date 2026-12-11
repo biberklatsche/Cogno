@@ -1,18 +1,21 @@
 //! Questions a host passes on to this app (`Event::Asked`), and their
 //! answers: `cogno action run` typed in a terminal this app shows, what git
-//! and ssh ask in a run this app started, and what git asks its credential
-//! helper in a run or in a terminal of this app. What they say is this app's
+//! and ssh ask in a run this app started, what git asks its credential
+//! helper in a run or in a terminal of this app, and what `cogno mcp` in a
+//! terminal of this app asks. What they say is this app's
 //! own format (`relayed`); the host only told whom they are for.
 
 use cogno_host::protocol::{Addressee, RelayId};
 use tauri::{AppHandle, Manager};
 
+use crate::actions_generated::COGNO_ACTIONS;
+use crate::agent_questions::AgentQuestions;
 use crate::cli::{action_payload, CLI_ACTION_EVENT};
 use crate::commands::askpass;
 use crate::commands::run_questions::RunQuestions;
 use crate::commands::window_registry::route;
 use crate::host_connection::Answers;
-use crate::relayed::{self, ActionRunStatus, Answer, Question};
+use crate::relayed::{self, ActionRunStatus, Answer, ListedAction, Question};
 use crate::runnable_actions::RunnableActionsState;
 use crate::sign_ins::helper::{self, Reply};
 
@@ -20,9 +23,9 @@ use crate::sign_ins::helper::{self, Reply};
 /// it. An action would act on this machine, a sign-in would leave it.
 fn refusal(question: Option<Question>) -> Answer {
     match question {
-        Some(Question::RunAction { .. }) => Answer::ActionRun {
-            status: ActionRunStatus::Refused,
-        },
+        Some(Question::RunAction { .. } | Question::ListActions | Question::AskWindow { .. }) => {
+            Answer::Refused
+        }
         _ => Answer::Unknown,
     }
 }
@@ -58,6 +61,30 @@ pub fn answer(
                 route(app, CLI_ACTION_EVENT, action, Some(&terminal_id));
             }
             answer_with(Answer::ActionRun { status });
+        }
+        (Addressee::Terminal { .. }, Some(Question::ListActions)) => {
+            let runnable = app.state::<RunnableActionsState>();
+            let actions = COGNO_ACTIONS
+                .iter()
+                .map(|(name, description)| ListedAction {
+                    name: name.to_string(),
+                    description: description.to_string(),
+                    status: runnable.classify(name),
+                })
+                // Known to the build, not to this window: nothing would run it.
+                .filter(|action| action.status != ActionRunStatus::NotFound)
+                .collect();
+            answer_with(Answer::Actions { actions });
+        }
+        (Addressee::Terminal { terminal_id }, Some(Question::AskWindow { request })) => {
+            let app = app.clone();
+            later(Box::pin(async move {
+                let reply = app
+                    .state::<AgentQuestions>()
+                    .ask(&app, &terminal_id, request)
+                    .await;
+                Answer::Window { reply }
+            }));
         }
         (Addressee::PromptSession { session }, Some(Question::Prompt { token, prompt })) => {
             let app = app.clone();
@@ -106,7 +133,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn another_machine_is_refused_an_action_and_gets_no_answer_to_anything_else() {
+    fn another_machine_is_refused_actions_and_what_cogno_mcp_asks_and_gets_no_answer_to_anything_else(
+    ) {
         let action = Question::RunAction {
             name: "send_text".into(),
             args: vec!["x".into()],
@@ -116,11 +144,13 @@ mod tests {
             prompt: "Password?".into(),
         };
 
+        assert_eq!(refusal(Some(action)), Answer::Refused);
+        assert_eq!(refusal(Some(Question::ListActions)), Answer::Refused);
         assert_eq!(
-            refusal(Some(action)),
-            Answer::ActionRun {
-                status: ActionRunStatus::Refused
-            }
+            refusal(Some(Question::AskWindow {
+                request: serde_json::json!({ "tool": "get_state" })
+            })),
+            Answer::Refused
         );
         assert_eq!(refusal(Some(prompt)), Answer::Unknown);
         assert_eq!(refusal(None), Answer::Unknown);

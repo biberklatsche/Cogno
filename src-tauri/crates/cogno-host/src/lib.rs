@@ -4,6 +4,7 @@
 //! send requests and take events (`protocol`), over a byte stream (`wire`).
 
 mod attachment;
+pub mod child_wait;
 pub mod console;
 pub mod env_vars;
 mod environment_builder;

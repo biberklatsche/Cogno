@@ -5,7 +5,6 @@ import {
   DestroyRef,
   input,
   output,
-  signal,
 } from "@angular/core";
 import { SignInProvider } from "@cogno/platform";
 import { GitSignIns } from "../git-sign-ins.service";
@@ -88,8 +87,8 @@ export class GitSignInComponent {
   /** The sign-in is stored; git can be answered. */
   readonly signedIn = output<void>();
 
-  readonly waiting = signal(false);
-  readonly failure = signal<string | null>(null);
+  readonly waiting = computed(() => this.signIns.attempt(this.origin())?.waiting ?? false);
+  readonly failure = computed(() => this.signIns.attempt(this.origin())?.failure ?? null);
   readonly status = computed(() => this.signIns.status(this.origin()));
   /** The sign-in to show as done; null while git still waits for one that works. */
   readonly settled = computed(() => (this.asked() ? null : this.status()));
@@ -104,17 +103,12 @@ export class GitSignInComponent {
     // not sign in behind their back.
     destroyRef.onDestroy(() => {
       this.gone = true;
-      if (this.waiting()) this.signIns.cancel(this.origin());
+      this.signIns.cancel(this.origin());
     });
   }
 
   async signIn(): Promise<void> {
-    this.failure.set(null);
-    this.waiting.set(true);
     const failure = await this.signIns.signIn(this.origin(), this.provider());
-    if (this.gone) return;
-    this.waiting.set(false);
-    this.failure.set(failure);
-    if (failure === null) this.signedIn.emit();
+    if (!this.gone && failure === null) this.signedIn.emit();
   }
 }

@@ -1,5 +1,7 @@
 #[path = "actions.generated.rs"]
 pub mod actions_generated;
+mod agent_questions;
+mod ancestor_environment;
 mod app_identity;
 pub mod cli;
 mod command_error;
@@ -8,6 +10,7 @@ mod db;
 mod host_connection;
 pub mod host_endpoint;
 mod hosts;
+pub mod mcp;
 mod pairing;
 mod program_status;
 mod relayed;
@@ -15,6 +18,7 @@ mod runnable_actions;
 mod shell_bootstrap_logs;
 pub mod sign_ins;
 mod updater;
+mod window_asks;
 
 use app_identity::LOG_FILE_STEM;
 use cli::Cli;
@@ -101,6 +105,7 @@ pub fn run(cli: Cli) {
         }))
         .manage(crate::commands::window::QuitState::default())
         .manage(RunnableActionsState::new())
+        .manage(crate::agent_questions::AgentQuestions::new())
         .manage(Db::new())
         .manage(WindowRegistry::new())
         .manage(crate::commands::run_questions::RunQuestions::new())
@@ -183,6 +188,9 @@ pub fn run(cli: Cli) {
             crate::commands::notification::send_os_notification,
             crate::commands::clipboard_image::save_clipboard_image_to_file,
             crate::runnable_actions::set_runnable_actions,
+            crate::agent_questions::agent_question_answer,
+            crate::commands::agent_programs::run_agent_program,
+            crate::commands::agent_programs::cogno_starter_path,
             crate::updater::updater_state,
             crate::updater::updater_check,
             crate::updater::updater_install

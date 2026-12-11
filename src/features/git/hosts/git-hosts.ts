@@ -54,11 +54,11 @@ type GitHostDefinition = {
   /** Whether the Git Credential Manager signs in to `host` in the browser. */
   readonly manager: (host: string) => boolean;
   /**
-   * How Cogno signs in to `host` in the browser; null where it cannot. An
-   * OAuth app is registered per server, so this answers for the provider's
-   * own host only, never for an instance somebody runs themselves.
+   * How Cogno signs in in the browser. An OAuth app is registered per
+   * server, so only on the provider's own host (`home`), never on an
+   * instance somebody runs themselves.
    */
-  readonly signIn?: (host: string) => SignInProvider | null;
+  readonly signIn?: { readonly home: string; readonly provider: SignInProvider };
   /** What to create and enter as the password; one sentence, no trailing period. */
   readonly token: string;
   /** How the public key gets to the host, after `ssh-keygen`. */
@@ -77,7 +77,30 @@ export function browserSignIn(
   origin: string | null,
 ): SignInProvider | null {
   if (!origin?.startsWith("https://")) return null;
-  return definition.signIn?.(host) ?? null;
+  return definition.signIn?.home === host ? definition.signIn.provider : null;
+}
+
+/** A host Cogno signs in to in the browser. */
+export interface BrowserSignInHost {
+  readonly label: string;
+  /** `https://host`, as the backend spells an origin. */
+  readonly origin: string;
+  readonly provider: SignInProvider;
+}
+
+/** Every host Cogno signs in to in the browser, as the settings list them. */
+export function browserSignInHosts(): ReadonlyArray<BrowserSignInHost> {
+  return GIT_HOSTS.flatMap((definition) =>
+    definition.signIn
+      ? [
+          {
+            label: definition.label,
+            origin: `https://${definition.signIn.home}`,
+            provider: definition.signIn.provider,
+          },
+        ]
+      : [],
+  );
 }
 
 /**
@@ -101,17 +124,17 @@ function signInOn(
   home: string,
   client: { readonly id: string; readonly secret?: string },
   provider: Omit<SignInProvider, "clientId" | "clientSecret" | "username">,
-): (host: string) => SignInProvider | null {
-  return (host) =>
-    host === home
-      ? {
-          ...provider,
-          clientId: client.id,
-          ...(client.secret ? { clientSecret: client.secret } : {}),
-          // What the providers expect next to an OAuth token.
-          username: "oauth2",
-        }
-      : null;
+): GitHostDefinition["signIn"] {
+  return {
+    home,
+    provider: {
+      ...provider,
+      clientId: client.id,
+      ...(client.secret ? { clientSecret: client.secret } : {}),
+      // What the providers expect next to an OAuth token.
+      username: "oauth2",
+    },
+  };
 }
 
 /** Shows the public key for pasting it where the host keeps keys. */

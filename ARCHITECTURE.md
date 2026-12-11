@@ -256,9 +256,10 @@ ruft `answerClipboardRead` auf dem Host. Einfügen durch den Nutzer ist davon
 nicht berührt.
 
 **Was Prozesse Cogno sagen, geht über den Host ihres Rechners.** Einen
-HTTP-Server hat die App nicht. Zwei Dinge kommen von Prozessen, die nicht die
+HTTP-Server hat die App nicht. Drei Dinge kommen von Prozessen, die nicht die
 App sind: `cogno action run`, in einem
-Terminal getippt, und was git und ssh fragen (unten). Beide sprechen
+Terminal getippt, `cogno mcp`, das ein Coding-Agent in einem Terminal startet
+(unten), und was git und ssh fragen (unten). Alle drei sprechen
 mit dem Host ihres Rechners (2.7.1, „Weitergabe"), über dieselbe
 Endpoint-Datei `host.json` und dasselbe Token wie die App; welche Datei, sagt
 `COGNO_HOST`, das der Host jeder Shell mitgibt. Der Host reicht weiter,
@@ -277,6 +278,26 @@ geht nur an den Cogno, der das Terminal zeigt, in dem es getippt wurde; der
 beantwortet es aus den Aktionen, die gerade laufen (`set_runnable_actions`).
 Eine Shell erbt kein `COGNO_*` aus der Umgebung, mit der Cogno gestartet
 wurde: Diese Variablen setzt nur der Host selbst.
+
+**`cogno mcp`** ist ein MCP-Server auf stdin/stdout (`src-tauri/src/mcp.rs`),
+für einen Coding-Agent in einem Cogno-Terminal. Jeder Tool-Aufruf ist eine
+Frage wie `cogno action run`, an den Cogno, der das Terminal zeigt
+(`COGNO_TERMINAL_ID`), mit derselben Grenze: Zeigt ihn ein anderer Rechner,
+lehnt dieser ab. Aktionen (`RunAction`, `ListActions`) beantwortet die App
+selbst aus `set_runnable_actions`; was nur das Fenster weiß - was dort offen
+ist, die Settings -, reicht sie als `AskWindow` an dessen Fenster weiter
+(`agent_questions.rs`): Werkzeug und Argumente, wie der Agent sie gab, und
+`AgentQuestionsService` (`core/workbench/external/`) antwortet. Offene
+Fragen an ein Fenster, auf die nur dieses antworten darf, halten
+`agent_questions.rs` und `run_questions.rs` gleich (`window_asks.rs`). Eine Einstellung ändert er über
+`ConfigService.update`, den einen Weg in die Datei (5). Manche Agenten
+starten ihre MCP-Server nur mit wenigen Variablen (Codex: HOME, PATH und
+ähnliche); dann liest der Server `COGNO_TERMINAL_ID` und `COGNO_HOST` aus
+dem nächsten Prozess über ihm, der sie hat - dem Agenten, den die Shell des
+Terminals mit allem gestartet hat (`ancestor_environment.rs`). Die Config
+des Agenten fasst Cogno dafür nicht an. Hat auch kein Prozess darüber
+`COGNO_TERMINAL_ID`, startet der Server und hat keine Tools: Der Eintrag
+gilt für alle Terminals des Agenten, auch die außerhalb von Cogno.
 
 **Prozesse ohne Terminal fragen über denselben Weg.** Was `run` startet
 (2.2), hat keine PTY; git und ssh würden Zugangsdaten, Passphrasen und
@@ -437,6 +458,11 @@ angefasst. Daraus folgen die Regeln:
    bevor git endet, und das Feature öffnet den Zugangsdialog statt gits
    Meldung zu zeigen, ohne deren Text zu lesen. Das Ergebnis eines Laufs
    trägt deshalb nichts über git.
+
+Angemeldet wird, wenn git fragt (der Zugangsdialog), oder vorab in den
+Settings: Das git-Feature zeigt dort als `settingsBlocks` (5) je Host, auf
+dem Cogno im Browser anmeldet (`browserSignInHosts`), ob es angemeldet ist,
+und An- und Abmelden.
 
 Die Variablen für gits Config-Datei bekommt jeder Prozess, den Cogno
 startet, nicht nur git: eine Anmeldung gilt für die Umgebung, wie
@@ -1442,7 +1468,7 @@ wenn er eine Sitzung unter der Id eines Terminals eines anderen Hosts nennt:
 (`TerminalRoutes`) -, und Fragen
 (`Event::Asked`) beantwortet sie nur dem Host dieses Rechners: Eine Anmeldung
 verlässt ihn nicht, und `cogno action run` in einer geliehenen Shell löst hier
-nichts aus (`ActionRunStatus::Refused`).
+nichts aus (`Answer::Refused`).
 
 **Lebenslauf.** Der Host beginnt und endet mit der App, und mit ihr enden
 alle Shells. Die App läuft je Nutzer und Build einmal (Single-Instance), also
@@ -1562,8 +1588,8 @@ Host, den `COGNO_HOST` nennt (jede Shell bekommt es nach der Umgebung ihres
 Profils), sonst den seines Builds. Läuft Cogno nicht, gibt es niemanden, dem
 er etwas sagen könnte:
 
-- **Programm-Status** (OSC 7501, Program Status Protocol 0.4;
-  `program_status.rs`): Ein Programm sagt im Strom seines Terminals, was es
+- **Programm-Status** (OSC 7501, Program Status Protocol 0.4,
+  <https://www.superlogical.com/rex/docs/build/program-status>; `program_status.rs`): Ein Programm sagt im Strom seines Terminals, was es
   tut. Die Sitzung liest die Sequenz dort, wo sie auch Modi und Handshake
   liest, und führt die **Records** des Terminals: je `id` (ohne: die Wurzel)
   `state` (`idle`, `working`, `done`, `blocked`, `error`), bei `blocked` die
@@ -2145,6 +2171,20 @@ Deshalb gilt:
    geschrieben hat, bleibt liegen und läuft ins Leere. Dafür tut
    `cogno hook` nichts und endet ohne Fehler: Ein Agent hält einen
    scheiternden Hook für einen Fehler und weist damit jeden Schritt ab.
+8. **Cogno als MCP-Server eines Agenten** (`cogno mcp`, 2.1) trägt der
+   Block des Features im Settings-Panel (`settingsBlocks`, 5) mit dem eigenen
+   Befehl des Agenten ein (`claude mcp add|remove|get`,
+   `codex mcp …`), nie durch Schreiben seiner Dateien: Das Format, die
+   Freigaben und der Ort bleiben beim Agenten, und was der Nutzer dort ändert,
+   gilt. Je Agent steht der Befehl in `known-agents.ts` (`mcp`); `platform`
+   führt ihn im PATH eines neuen Terminals aus und meldet nur den Exit-Code
+   (`run_agent_program`), in einer eigenen Prozessgruppe (Windows: Job), damit
+   eine Zeitüberschreitung auch beendet, was er gestartet hat. Eingetragen
+   wird der Starter (`~/.cogno/bin/cogno`), dessen Pfad Updates überlebt;
+   unter Windows das Binary selbst, denn der Starter ist dort eine `.cmd`, die
+   node ohne Shell nicht startet, und Updates landen im selben Ordner. Ob Cogno eingetragen
+   ist, fragt der Block den Agenten einmal je Öffnung der Settings und wieder,
+   wenn der Nutzer es will (5, `MountedSettingsBlocks`); gemerkt wird nichts. Gezeigt werden nur Agenten, deren Programm gefunden wird.
 
 Es entfallen: die Provider und ihr Transport, die Installation beim Start
 und ihre Einstellungen, der Binder, `TerminalIpcPort`,
@@ -2354,7 +2394,8 @@ unbekannter Schlüssel oder falscher Typ lehnt den ganzen Aufruf ab, nichts
 wird geschrieben — und ändert dann **nur die betroffenen Zeilen**
 (`config-line-editor.ts`): eine vorhandene Zeile wird ersetzt, eine neue
 neben ihre nächsten Verwandten gesetzt, Kommentare und Reihenfolge bleiben.
-Danach liest er neu. Es schreibt nur das Settings-Panel; Features lesen die
+Danach liest er neu. Es schreiben nur das Settings-Panel und ein Agent über
+`cogno mcp` (2.1); Features lesen die
 Config über `ApplicationConfigurationPort` und schreiben sie nicht. Eine
 zweite Wahrheit neben der Datei (ein Schalter im Speicher, der beim
 Neustart vergisst) gibt es nicht mehr. CLI-Overrides
@@ -2386,6 +2427,23 @@ kennen. Die Werte kommen aus `config$`,
 „geändert" aus den Schlüsseln der Nutzerdatei (`userKeys$`), Reset nimmt
 die Zeile wieder heraus.
 
+Was ein Feature einstellt, das kein Config-Schlüssel ist - etwas, das es
+anderswo ändert, etwa den Eintrag von Cogno als MCP-Server in einem
+Coding-Agent (3.2) -, bringt es als `settingsBlocks` mit (`core/api`):
+Komponenten. Der `FeatureHost` stellt sie unter den Konfigurationspfad der
+Seitenleiste des Features (`getActiveSettingsBlocks`), nur solange das
+Feature aktiv ist; das Panel zeigt sie unter dem letzten Block mit Settings
+dieses Pfads (`placeSettingsBlocks`). Ein Block lebt eine Öffnung der
+Settings lang (`MountedSettingsBlocks`): Das Panel erzeugt ihn einmal und
+hängt nur sein Element um oder nimmt es heraus, solange seine Settings nicht
+zu sehen sind (anderer Abschnitt, Suche). Was er einmal je Öffnung fragt,
+fragt er einmal; was er begonnen hat, bricht er ab, wenn die Settings
+schließen. Das Panel kennt die Blöcke
+nur als Typ, wie die Seitenleiste die Panels; was sie zeigen und ändern, ist
+Sache des Features. Damit alle diese Blöcke gleich aussehen, bauen sie auf
+`SettingsEntriesComponent` und `SettingsEntryComponent` (`shared/ui`):
+Titel, ein Satz, je Eintrag Name, Stand und Knopf.
+
 **Der erste Start** (`core/workbench/welcome/`): Fehlt die Config-Datei,
 füllt der Willkommensbildschirm die Kopie der Defaults, bevor sie
 geschrieben wird. `ConfigService` kennt dafür nur den Haken `firstStart`
@@ -2396,10 +2454,14 @@ bisher mit den Defaults neu geschrieben). Gefragt werden Theme (siehe
 unten), Shells (`ShellConfigurator.detect`, nur die
 gewählten werden Profile, die Default-Shell zuerst), Features (je eines
 aus mit `feature.<name>.mode = off`; Titel und `description` ihres
-Seitenmenü-Eintrags) und `general.update_check`. Der Bildschirm füllt das
+Seitenmenü-Eintrags), unter Linux und Windows die Tastenkürzel und
+`general.update_check`. „Like a terminal“ hängt `keybind`-Zeilen an
+(`terminal-shortcuts.ts`), die Cognos Aktionen auf Ctrl+Shift verschieben,
+damit die Shell die Ctrl-Tasten behält; der Writer schreibt von `keybind`
+nur die Zeilen nach den Defaults. Der Bildschirm füllt das
 Fenster unter der Titelleiste und hat keinen Ausweg: Jeder Schritt beginnt
 mit der Antwort, die am wenigsten ändert (Cogno-Look, alle Shells, alle
-Features, keine Update-Prüfung). Bis er fertig ist, gibt es kein
+Features, Tastenkürzel wie in einer App, keine Update-Prüfung). Bis er fertig ist, gibt es kein
 `ConfigLoaded`, also keine Datenbank, keine Sitzung und kein Terminal.
 Bestehende Installationen sehen ihn nie.
 
@@ -2473,6 +2535,7 @@ Feature = {
   settings?, migrations?                 // Deklaration: immer registriert (6.1)
   notificationSources?                   // Deklaration: Quellen und Ereignisse für notification.source.<id>
   sideMenu?, notificationChannels?, suggestors? // Aktivierung: nur bei mode: on
+  settingsBlocks?                         // im Settings-Panel unter den eigenen Settings, nur solange aktiv
   mode: "on" | "off"                      // jedes Feature; Default "on"
 }
 ```

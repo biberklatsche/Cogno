@@ -1,21 +1,32 @@
 import { ChangeDetectionStrategy, Component, computed, input, OnInit, signal } from "@angular/core";
 import { defaultTheme, Theme } from "@cogno/core/infrastructure/config/themes";
 import { ThemePickerComponent } from "@cogno/core/workbench/theme/theme-picker.component";
-import { Opener } from "@cogno/platform/opener";
 import { Shell } from "@cogno/platform/shells";
 import { WelcomeRequest } from "./welcome.service";
+import { WelcomeFeaturesComponent } from "./welcome-features.component";
+import { WelcomeShellsComponent } from "./welcome-shells.component";
+import { WelcomeShortcutsComponent } from "./welcome-shortcuts.component";
+import { WelcomeUpdatesComponent } from "./welcome-updates.component";
 
-const steps = ["Theme", "Shells", "Features", "Updates"] as const;
+const STEPS = ["Theme", "Shells", "Features", "Shortcuts", "Updates"] as const;
+type Step = (typeof STEPS)[number];
 
 /**
  * The welcome screen of the first start. It fills the window below the title
  * bar; there is no way around it, but every step starts with the answer that
- * changes the least: Cogno's look, every shell, every feature, no update check.
+ * changes the least: Cogno's look, every shell, every feature, shortcuts like an
+ * app, no update check. Only the body scrolls: Back and Next stay in view.
  */
 @Component({
   selector: "app-welcome",
   standalone: true,
-  imports: [ThemePickerComponent],
+  imports: [
+    ThemePickerComponent,
+    WelcomeFeaturesComponent,
+    WelcomeShellsComponent,
+    WelcomeShortcutsComponent,
+    WelcomeUpdatesComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="welcome" aria-labelledby="welcome-title">
@@ -26,7 +37,7 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
         </header>
 
         <nav class="steps" aria-label="Steps">
-          @for (name of steps; track name; let index = $index) {
+          @for (name of steps(); track name; let index = $index) {
             <button
               type="button"
               class="step"
@@ -38,93 +49,30 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
         </nav>
 
         <div class="body">
-          @switch (step()) {
-            @case (0) {
+          @switch (current()) {
+            @case ("Theme") {
               <h2>How should Cogno look?</h2>
-              <p class="hint">Click a theme to try it.</p>
               <app-theme-picker [selected]="theme()" (picked)="chooseTheme($event)" />
             }
-            @case (1) {
+            @case ("Shells") {
               <h2>Which shells do you use?</h2>
-              @if (shells().length === 0) {
-                <p class="hint">No shell was found on your computer. You can add one later in the settings.</p>
-              } @else {
-                <p class="hint">These are on your computer. New tabs open your default shell.</p>
-                <div class="rows">
-                  @for (shell of shells(); track shell) {
-                    @let isOn = !shellsOff().has(shell);
-                    <div class="row" [class.is-on]="isOn">
-                      <label class="what">
-                        <input
-                          type="checkbox"
-                          [checked]="isOn"
-                          (change)="toggleShell(shell, $event)" />
-                        <span>{{ shell.name }}</span>
-                        <span class="path">{{ shell.path }}</span>
-                      </label>
-                      <label class="default">
-                        <input
-                          type="radio"
-                          name="welcome-default-shell"
-                          [checked]="defaultShell() === shell"
-                          [disabled]="!isOn"
-                          (change)="chooseDefaultShell(shell)" />
-                        <span>Default</span>
-                      </label>
-                    </div>
-                  }
-                </div>
-              }
+              <app-welcome-shells
+                [shells]="shells()"
+                [defaultShell]="defaultShell()"
+                [(off)]="shellsOff"
+                [(chosen)]="chosenDefaultShell" />
             }
-            @case (2) {
+            @case ("Features") {
               <h2>What do you want to use?</h2>
-              <p class="hint">Turn off what you don't need. You can turn it back on any time.</p>
-              <div class="rows two-columns">
-                @for (feature of features(); track feature.configPath) {
-                  @let isOn = !featuresOff().has(feature.configPath);
-                  <div class="row" [class.is-on]="isOn">
-                    <label class="what">
-                      <input
-                        type="checkbox"
-                        [checked]="isOn"
-                        (change)="toggleFeature(feature.configPath, $event)" />
-                      <span class="text">
-                        <span>{{ feature.title }}</span>
-                        <small>{{ feature.description }}</small>
-                      </span>
-                    </label>
-                  </div>
-                }
-              </div>
+              <app-welcome-features [features]="features()" [(off)]="featuresOff" />
             }
-            @case (3) {
+            @case ("Shortcuts") {
+              <h2>How should shortcuts work?</h2>
+              <app-welcome-shortcuts [(terminal)]="terminalShortcuts" />
+            }
+            @case ("Updates") {
               <h2>Should Cogno look for updates?</h2>
-              <p class="hint">Cogno only goes online if you say yes here.</p>
-              <div class="rows">
-                <div class="row" [class.is-on]="updateCheck()">
-                  <label class="what">
-                    <input type="radio" name="welcome-updates" [checked]="updateCheck()" (change)="updateCheck.set(true)" />
-                    <span class="text">
-                      <span>Yes, look for updates</span>
-                      <small>You hear when a new version is ready.</small>
-                    </span>
-                  </label>
-                </div>
-                <div class="row" [class.is-on]="!updateCheck()">
-                  <label class="what">
-                    <input type="radio" name="welcome-updates" [checked]="!updateCheck()" (change)="updateCheck.set(false)" />
-                    <span class="text">
-                      <span>No</span>
-                      <small>You can look yourself any time under About Cogno.</small>
-                    </span>
-                  </label>
-                </div>
-              </div>
-              <p class="sent">
-                When Cogno starts and every few hours, it asks cogno.rocks for a new version. It sends which
-                version you have, your system and how you installed Cogno.
-                <button type="button" class="link" (click)="openPrivacy()">Privacy</button>
-              </p>
+              <app-welcome-updates [(check)]="updateCheck" />
             }
           }
         </div>
@@ -144,7 +92,7 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
         display: block;
         flex: 1;
         min-height: 0;
-        overflow: auto;
+        overflow: hidden;
         background: var(--background-color);
         color: var(--foreground-color);
         font-family: var(--app-font-family);
@@ -153,7 +101,7 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
       .welcome {
         display: flex;
         justify-content: center;
-        min-height: 100%;
+        height: 100%;
       }
 
       .column {
@@ -161,6 +109,7 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
         flex-direction: column;
         width: 100%;
         max-width: 620px;
+        min-height: 0;
         padding: 28px 16px 20px;
         box-sizing: border-box;
       }
@@ -175,12 +124,7 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
         font-weight: 600;
       }
 
-      header p,
-      .hint,
-      small,
-      .path,
-      .default,
-      .sent {
+      header p {
         color: color-mix(in srgb, var(--foreground-color) 65%, transparent);
       }
 
@@ -228,86 +172,27 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
 
       .body {
         flex: 1;
+        min-height: 0;
+        overflow: auto;
         padding: 20px 0;
-      }
 
-      .hint {
-        margin: 2px 0 12px;
-      }
-
-      .rows {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-
-        &.two-columns {
-          display: grid;
-          grid-template-columns: repeat(2, 1fr);
-        }
-      }
-
-      .row {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        min-height: 44px;
-        padding: 6px 12px;
-        box-sizing: border-box;
-        border: 1px solid var(--unselected-border-color);
-        border-radius: var(--button-border-radius);
-        background: var(--unselected-background);
-
-        &:hover {
-          border-color: var(--hover-border-color);
-        }
-
-        &.is-on {
-          border-color: var(--selected-border-color);
-          background: var(--selected-background);
-        }
-
-        label {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-        }
-
-        .what {
-          flex: 1;
-        }
-
-        .path {
-          font-family: var(--font-family);
-          font-size: 0.9em;
-        }
-
-        input {
-          accent-color: var(--highlight-color);
-          margin: 0;
-        }
-
-        input:disabled + span {
-          opacity: 0.4;
-        }
-
-        .text {
+        /* The shortcuts step scrolls its table, not itself. */
+        &:has(> app-welcome-shortcuts) {
           display: flex;
           flex-direction: column;
+          overflow: hidden;
         }
       }
 
-      .sent {
-        margin-top: 14px;
-
-        .link {
-          padding: 0;
-          border: none;
-          background: none;
-          color: var(--highlight-color);
-          font: inherit;
-          text-decoration: underline;
-        }
+      h2 {
+        margin: 0 0 12px;
       }
+
+      app-welcome-shortcuts {
+        flex: 1;
+        min-height: 0;
+      }
+
 
       footer {
         display: flex;
@@ -317,27 +202,25 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
         border-top: 1px solid var(--frame-border-color);
       }
 
-      @media (max-width: 560px) {
-        .rows.two-columns {
-          grid-template-columns: 1fr;
-        }
-      }
     `,
   ],
 })
 export class WelcomeComponent implements OnInit {
   readonly request = input.required<WelcomeRequest>();
 
-  protected readonly steps = steps;
+  protected readonly steps = computed<ReadonlyArray<Step>>(() =>
+    STEPS.filter((step) => step !== "Shortcuts" || this.request().asksShortcuts),
+  );
 
   protected readonly step = signal(0);
+  protected readonly current = computed(() => this.steps()[this.step()]);
   protected readonly theme = signal<Theme>(defaultTheme);
   protected readonly shells = computed(() => this.request().shells);
   protected readonly features = computed(() => this.request().features);
   /** What the user unchecked. Nothing at first: every shell and every feature is on. */
   protected readonly shellsOff = signal<ReadonlySet<Shell>>(new Set());
   protected readonly featuresOff = signal<ReadonlySet<string>>(new Set());
-  private readonly chosenDefaultShell = signal<Shell | undefined>(undefined);
+  protected readonly chosenDefaultShell = signal<Shell | undefined>(undefined);
   /** The one the user chose while it is checked, else the first checked one. */
   protected readonly defaultShell = computed(() => {
     const chosen = this.chosenDefaultShell();
@@ -346,52 +229,18 @@ export class WelcomeComponent implements OnInit {
       ? chosen
       : this.shells().find((shell) => !shellsOff.has(shell));
   });
+  protected readonly terminalShortcuts = signal(false);
   protected readonly updateCheck = signal(false);
-  protected readonly isLastStep = computed(() => this.step() === steps.length - 1);
-
-  constructor(private readonly opener: Opener) {}
+  protected readonly isLastStep = computed(() => this.step() === this.steps().length - 1);
 
   ngOnInit(): void {
     // Nothing is styled before the first config is loaded; Cogno's own look is the start.
     this.request().tryTheme(this.theme());
   }
 
-  protected openPrivacy(): void {
-    void this.opener.openUrl("https://cogno.rocks/privacy/");
-  }
-
   protected chooseTheme(theme: Theme): void {
     this.theme.set(theme);
     this.request().tryTheme(theme);
-  }
-
-  protected chooseDefaultShell(shell: Shell): void {
-    this.chosenDefaultShell.set(shell);
-  }
-
-  /** The last checked shell stays checked. */
-  protected toggleShell(shell: Shell, event: Event): void {
-    const checkbox = event.target as HTMLInputElement;
-    const shellsOff = new Set(this.shellsOff());
-    if (checkbox.checked) {
-      shellsOff.delete(shell);
-    } else if (shellsOff.size === this.shells().length - 1) {
-      checkbox.checked = true;
-      return;
-    } else {
-      shellsOff.add(shell);
-    }
-    this.shellsOff.set(shellsOff);
-  }
-
-  protected toggleFeature(configPath: string, event: Event): void {
-    const featuresOff = new Set(this.featuresOff());
-    if ((event.target as HTMLInputElement).checked) {
-      featuresOff.delete(configPath);
-    } else {
-      featuresOff.add(configPath);
-    }
-    this.featuresOff.set(featuresOff);
   }
 
   protected next(): void {
@@ -407,6 +256,7 @@ export class WelcomeComponent implements OnInit {
       theme: this.theme(),
       shells: defaultShell ? [defaultShell, ...otherShells] : otherShells,
       featuresOff: [...this.featuresOff()],
+      terminalShortcuts: this.terminalShortcuts(),
       updateCheck: this.updateCheck(),
     });
   }

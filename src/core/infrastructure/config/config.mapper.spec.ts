@@ -163,6 +163,38 @@ describe("ConfigMapper", () => {
     expect(config.keybind?.[defaultKeybindCount + 1]).toBe("Ctrl+6=custom2");
   });
 
+  it("leaves out a shell profile without a path and keeps the rest of the file", () => {
+    const { config, diagnostics } = read(`
+      terminal.scrollback_lines=12345
+      shell.default=work
+      shell.order=[work,bash]
+      shell.profiles.work.shell_type=ZSH
+      shell.profiles.bash.shell_type=Bash
+      shell.profiles.bash.path=/bin/bash
+    `);
+
+    expect(config.terminal?.scrollback_lines).toBe(12345);
+    expect(Object.keys(config.shell?.profiles ?? {})).toEqual(["bash"]);
+    expect(config.shell?.default).toBe("bash");
+    expect(config.shell?.order).toEqual(["bash"]);
+    expect(diagnostics.map((d) => d.message)).toEqual([
+      "The shell profile 'work' has no path and was left out.",
+      "New terminals start with the shell profile 'bash'.",
+    ]);
+  });
+
+  it("drops the shell section when no profile has a path, so the shells are found again", () => {
+    const { config, diagnostics } = read(`
+      terminal.scrollback_lines=12345
+      shell.default=work
+      shell.profiles.work.shell_type=ZSH
+    `);
+
+    expect(config.terminal?.scrollback_lines).toBe(12345);
+    expect(config.shell).toBeUndefined();
+    expect(diagnostics.every((d) => d.level === "warning")).toBe(true);
+  });
+
   it("shell args array is replaced, not concatenated", () => {
     const text = `
       shell.default=default

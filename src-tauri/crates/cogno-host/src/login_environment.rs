@@ -13,6 +13,11 @@ use std::time::Duration;
 #[derive(Debug, Clone, Default)]
 pub struct LoginEnvironment {
     pub path: Option<String>,
+    /// Everything the login shell exports, for a program the app runs itself
+    /// and that must find what it would in a terminal (a coding agent told
+    /// where its config is by a line in an rc file). Empty where no login
+    /// shell is asked (Windows) or when it could not be read.
+    pub variables: Vec<(String, String)>,
 }
 
 #[cfg(unix)]
@@ -30,9 +35,7 @@ pub fn prefetch_login_environment() {
             fallback_lang();
             #[cfg(unix)]
             {
-                let environment = LoginEnvironment {
-                    path: detect_login_path(),
-                };
+                let environment = detect_login_environment().unwrap_or_default();
                 log::info!(
                     target: "login_environment",
                     "login environment detected path_present={}",
@@ -89,6 +92,7 @@ pub fn get_login_environment(max_wait: Duration) -> LoginEnvironment {
 pub fn get_login_environment(_max_wait: Duration) -> LoginEnvironment {
     LoginEnvironment {
         path: current_path(),
+        variables: Vec::new(),
     }
 }
 
@@ -98,13 +102,12 @@ pub fn get_login_environment(_max_wait: Duration) -> LoginEnvironment {
 /// and the user's PATH are read from the registry, where installers put them.
 #[cfg(unix)]
 pub fn current_path() -> Option<String> {
-    match detect_login_path() {
-        Some(path) => {
+    match detect_login_environment() {
+        Some(environment) => {
+            let path = environment.path.clone();
             // What a new terminal gets from now on, too.
-            remember(LoginEnvironment {
-                path: Some(path.clone()),
-            });
-            Some(path)
+            remember(environment);
+            path
         }
         // A login shell that timed out this once: the PATH it gave before
         // beats the bare one a GUI app is started with.
@@ -197,14 +200,20 @@ const PATH_MARKER_BEGIN: &str = "COGNO_LOGIN_PATH_BEGIN>";
 const PATH_MARKER_END: &str = "<COGNO_LOGIN_PATH_END";
 
 #[cfg(unix)]
-fn detect_login_path() -> Option<String> {
+const ENVIRONMENT_MARKER_BEGIN: &str = "COGNO_LOGIN_ENVIRONMENT_BEGIN>";
+#[cfg(unix)]
+const ENVIRONMENT_MARKER_END: &str = "<COGNO_LOGIN_ENVIRONMENT_END";
+
+/// The login shell's PATH and what it exports; `None` when no PATH came back.
+#[cfg(unix)]
+fn detect_login_environment() -> Option<LoginEnvironment> {
     let shell = login_shell_executable();
 
     // Interactive login first: version managers like nvm often only initialize
     // in interactive shells. Fall back to a plain login shell if that fails.
     for flags in [&["-l", "-i", "-c"][..], &["-l", "-c"][..]] {
-        match run_shell_for_path(&shell, flags) {
-            Some(path) => return Some(path),
+        match run_shell_for_environment(&shell, flags) {
+            Some(environment) => return Some(environment),
             None => log::warn!(
                 target: "login_environment",
                 "login PATH capture failed shell={} flags={:?}",
@@ -238,7 +247,7 @@ fn path_capture_command(shell: &str) -> String {
         .and_then(|n| n.to_str())
         .unwrap_or(shell);
 
-    if shell_name == "fish" {
+    let path = if shell_name == "fish" {
         // In fish, "$PATH" inside quotes joins the list with spaces.
         format!(
             "printf '%s%s%s' '{}' (string join : $PATH) '{}'",
@@ -249,11 +258,17 @@ fn path_capture_command(shell: &str) -> String {
             "printf '%s%s%s' '{}' \"$PATH\" '{}'",
             PATH_MARKER_BEGIN, PATH_MARKER_END
         )
-    }
+    };
+    // The PATH first, so an `env` that knows no `-0` costs only the rest.
+    // NUL between the variables: a value may hold line breaks.
+    format!(
+        "{path}; printf '%s' '{}'; env -0; printf '%s' '{}'",
+        ENVIRONMENT_MARKER_BEGIN, ENVIRONMENT_MARKER_END
+    )
 }
 
 #[cfg(unix)]
-fn run_shell_for_path(shell: &str, flags: &[&str]) -> Option<String> {
+fn run_shell_for_environment(shell: &str, flags: &[&str]) -> Option<LoginEnvironment> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
@@ -274,29 +289,47 @@ fn run_shell_for_path(shell: &str, flags: &[&str]) -> Option<String> {
     let mut stdout = child.stdout.take()?;
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let mut buffer = String::new();
-        let _ = stdout.read_to_string(&mut buffer);
-        let _ = sender.send(buffer);
+        // Read as bytes: one variable that is not UTF-8 must not cost the rest.
+        let mut buffer = Vec::new();
+        let _ = stdout.read_to_end(&mut buffer);
+        let _ = sender.send(String::from_utf8_lossy(&buffer).into_owned());
     });
 
-    let deadline = Instant::now() + TIMEOUT;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return None;
-                }
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            Err(_) => return None,
-        }
-    }
+    crate::child_wait::wait_until(&mut child, Instant::now() + TIMEOUT)?;
 
     let output = receiver.recv_timeout(Duration::from_secs(1)).ok()?;
-    parse_marked_path(&output)
+    Some(LoginEnvironment {
+        path: Some(parse_marked_path(&output)?),
+        variables: parse_marked_variables(&output),
+    })
+}
+
+/// The variables between the markers, as `env -0` prints them. Without the
+/// ones that describe the shell that was asked and not the user's setup, and
+/// without those of the environment the app itself was started in: a Cogno
+/// started from a Cogno terminal or by a coding agent has `COGNO_*` and
+/// `CLAUDECODE*`, which say nothing of the user's setup and would mislead
+/// whatever the app runs with them.
+#[cfg(unix)]
+fn parse_marked_variables(output: &str) -> Vec<(String, String)> {
+    const OF_THAT_SHELL: [&str; 4] = ["PWD", "OLDPWD", "SHLVL", "_"];
+    const OF_THE_APP: [&str; 2] = ["COGNO_", "CLAUDECODE"];
+    let Some(start) = output
+        .rfind(ENVIRONMENT_MARKER_BEGIN)
+        .map(|at| at + ENVIRONMENT_MARKER_BEGIN.len())
+    else {
+        return Vec::new();
+    };
+    let Some(end) = output[start..].rfind(ENVIRONMENT_MARKER_END) else {
+        return Vec::new();
+    };
+    output[start..start + end]
+        .split('\0')
+        .filter_map(|variable| variable.split_once('='))
+        .filter(|(name, _)| !name.is_empty() && !OF_THAT_SHELL.contains(name))
+        .filter(|(name, _)| !OF_THE_APP.iter().any(|prefix| name.starts_with(prefix)))
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .collect()
 }
 
 /// Extracts the PATH between the markers. Uses the last BEGIN marker so noise
@@ -425,6 +458,34 @@ mod tests {
     }
 
     #[test]
+    fn parses_the_variables_between_markers_with_line_breaks_in_values() {
+        let output = format!(
+            "{}CLAUDE_CONFIG_DIR=/work/.claude\0NOTE=a\nb=c\0PWD=/\0SHLVL=1\0{}",
+            ENVIRONMENT_MARKER_BEGIN, ENVIRONMENT_MARKER_END
+        );
+        assert_eq!(
+            parse_marked_variables(&output),
+            vec![
+                ("CLAUDE_CONFIG_DIR".to_string(), "/work/.claude".to_string()),
+                ("NOTE".to_string(), "a\nb=c".to_string()),
+            ]
+        );
+        assert!(parse_marked_variables("just noise").is_empty());
+    }
+
+    #[test]
+    fn leaves_out_what_the_app_was_started_with() {
+        let output = format!(
+            "{}COGNO_TERMINAL_ID=a\0COGNO_HOST=/h\0CLAUDECODE=1\0CODEX_HOME=/c\0{}",
+            ENVIRONMENT_MARKER_BEGIN, ENVIRONMENT_MARKER_END
+        );
+        assert_eq!(
+            parse_marked_variables(&output),
+            vec![("CODEX_HOME".to_string(), "/c".to_string())]
+        );
+    }
+
+    #[test]
     fn returns_none_without_markers() {
         assert_eq!(parse_marked_path("just noise"), None);
     }
@@ -438,8 +499,10 @@ mod tests {
     #[test]
     fn captures_real_login_path() {
         // Runs the actual login shell; skipped implicitly if no shell exists.
-        if let Some(path) = detect_login_path() {
+        if let Some(environment) = detect_login_environment() {
+            let path = environment.path.expect("a PATH");
             assert!(path.contains(':') || path.contains('/'));
+            assert!(environment.variables.iter().any(|(name, _)| name == "HOME"));
         }
     }
 
