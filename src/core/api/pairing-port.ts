@@ -76,10 +76,12 @@ export abstract class PairingPort {
 
   /**
    * The Remote feature is on: this machine is reachable for the machines it
-   * is paired with. Paired with none, it announces nothing and connects
-   * nowhere until pairing is opened. A failure shows on `state$`.
+   * is paired with, in other networks through `relay`, with none only in the
+   * local network. Paired with none, it announces nothing and connects
+   * nowhere until pairing is opened. Called again with another relay, the
+   * endpoint starts again with it. A failure shows on `state$`.
    */
-  abstract enable(): Promise<void>;
+  abstract enable(relay: string | null): Promise<void>;
   /** The Remote feature is off: nothing is reachable any more. */
   abstract disable(): Promise<void>;
 

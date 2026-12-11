@@ -7,44 +7,45 @@ import { ProfileOffer } from "./profile-offer.service";
 const zsh = { shell_type: "ZSH", path: "/bin/zsh" };
 const bash = { shell_type: "Bash", path: "/bin/bash" };
 
-function config(newShells: "on" | "off" | undefined) {
-  return {
-    remote: { new_shells: newShells },
-    shell: { default: "bash", order: ["zsh"], profiles: { bash, zsh } },
-  };
-}
+const config = { shell: { default: "bash", order: ["zsh"], profiles: { bash, zsh } } };
 
 describe("ProfileOffer", () => {
   let config$: Subject<unknown>;
   let offerProfiles: ReturnType<typeof vi.fn>;
+  let offer: ProfileOffer;
 
   beforeEach(() => {
     config$ = new Subject();
     offerProfiles = vi.fn().mockResolvedValue(undefined);
-    new ProfileOffer(
+    offer = new ProfileOffer(
       { config$ } as never,
       { offerProfiles } as never,
       { onDestroy: () => () => undefined } as unknown as DestroyRef,
     );
   });
 
-  it("offers the profiles in their order while new shells are on", () => {
-    config$.next(config("on"));
+  it("offers the profiles in their order while new shells are on", async () => {
+    offer.setNewShells(true);
+    config$.next(config);
 
-    expect(offerProfiles).toHaveBeenCalledExactlyOnceWith(
-      [
-        { name: "zsh", profile: zsh, integrationVersion: INTEGRATION_VERSION },
-        { name: "bash", profile: bash, integrationVersion: INTEGRATION_VERSION },
-      ],
-      "bash",
+    await vi.waitFor(() =>
+      expect(offerProfiles).toHaveBeenCalledExactlyOnceWith(
+        [
+          { name: "zsh", profile: zsh, integrationVersion: INTEGRATION_VERSION },
+          { name: "bash", profile: bash, integrationVersion: INTEGRATION_VERSION },
+        ],
+        "bash",
+      ),
     );
   });
 
   it("offers the next only when the last has arrived", async () => {
     let arrived!: () => void;
     offerProfiles.mockImplementationOnce(() => new Promise<void>((resolve) => (arrived = resolve)));
-    config$.next(config("on"));
-    config$.next(config("off"));
+    offer.setNewShells(true);
+    config$.next(config);
+    offer.setNewShells(false);
+    await Promise.resolve();
     expect(offerProfiles).toHaveBeenCalledTimes(1);
 
     arrived();
@@ -52,20 +53,20 @@ describe("ProfileOffer", () => {
     expect(offerProfiles).toHaveBeenLastCalledWith([], undefined);
   });
 
-  it("offers none while they are off, also when the config does not say", async () => {
-    config$.next(config(undefined));
-    expect(offerProfiles).toHaveBeenLastCalledWith([], undefined);
+  it("offers none until the Remote feature lets paired machines open shells", () => {
+    config$.next(config);
 
-    config$.next(config("on"));
-    config$.next(config("off"));
-    await vi.waitFor(() => expect(offerProfiles).toHaveBeenCalledTimes(3));
-    expect(offerProfiles).toHaveBeenLastCalledWith([], undefined);
+    expect(offerProfiles).toHaveBeenCalledExactlyOnceWith([], undefined);
   });
 
-  it("says nothing again that did not change", () => {
-    config$.next(config("on"));
-    config$.next(config("on"));
+  it("says nothing again that did not change", async () => {
+    offer.setNewShells(true);
+    config$.next(config);
+    offer.setNewShells(true);
+    config$.next(config);
 
+    await vi.waitFor(() => expect(offerProfiles).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve));
     expect(offerProfiles).toHaveBeenCalledOnce();
   });
 });

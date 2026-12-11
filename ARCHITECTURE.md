@@ -1442,8 +1442,10 @@ Nutzers beenden. Wer andockt, wird Besitzer nur unter den Fenstern dieses
 Rechners; eine von außen geöffnete Sitzung behält ihren Besitzer.
 
 **Ein anderer Rechner öffnet eine Shell nur nach Profilen dieses Rechners.**
-Die App bietet dem Host ihre Profile an (`OfferProfiles`), solange
-`remote.new_shells` an ist; sonst keine, und ohne Angebot scheitert jeder
+Die App bietet dem Host ihre Profile an (`OfferProfiles`), solange das
+Remote-Feature es erlaubt (`feature.remote.new_shells`; das Feature sagt es
+Core über `RemoteShellsPort.offerNewShells`, `ProfileOffer` kennt den
+Schlüssel nicht); sonst keine, und ohne Angebot scheitert jeder
 Start mit `newShellsOff`. Ein gekoppelter Rechner hört die Namen, wenn er
 sich verbindet und sooft sie sich ändern (`ProfilesOffered`), und startet
 eines (`StartShell`: Name, Ordner). Programm,
@@ -1962,9 +1964,11 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Programm-Status.
   ihre Router, und wo das nicht geht, leitet es die verschlüsselten Pakete
   weiter. Es sieht, welche IDs miteinander sprechen, ihre IP-Adressen und
   wie viel, nie den Inhalt. Seine Adresse steht in der Config
-  (`remote.relay`, Standard `https://relay.cogno.rocks`, `off` für nur das
-  lokale Netz); `PairingService` gibt sie beim Einschalten mit, auch wieder,
-  wenn sie sich ändert. Den Endpunkt führt die App: Sie lässt ihn, wie er
+  (`feature.remote.relay`, Standard `https://relay.cogno.rocks`, `off` für
+  nur das lokale Netz). Das Feature (`RemoteReach`) liest sie und gibt sie
+  beim Einschalten mit (`PairingPort.enable(relay)`), auch wieder, wenn sie
+  sich ändert; Core liest sie nicht. Alles, was Remote einstellt, steht unter
+  `feature.remote`, damit der Nutzer es an einem Ort findet. Den Endpunkt führt die App: Sie lässt ihn, wie er
   ist, wenn er schon mit diesem Relay läuft, und startet ihn einmal neu,
   wenn ein anderes verlangt wird - gleich, wie viele Fenster fragen; dabei
   schließt „Koppeln". Ist das Relay nicht erreichbar,

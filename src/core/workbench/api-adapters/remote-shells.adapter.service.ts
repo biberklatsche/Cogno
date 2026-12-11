@@ -6,6 +6,7 @@ import {
   RemoteShellsPort,
 } from "@cogno/core/api/remote-shells-port";
 import { PairingService } from "@cogno/core/workbench/hosts/pairing.service";
+import { ProfileOffer } from "@cogno/core/workbench/hosts/profile-offer.service";
 import {
   isWorthRetrying,
   RemoteHostsService,
@@ -128,6 +129,7 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
     private readonly hosts: Hosts,
     private readonly opener: TerminalOpener,
     private readonly starter: RemoteShellStarter,
+    private readonly profileOffer: ProfileOffer,
     remoteTerminals: RemoteTerminals,
   ) {
     super();
@@ -169,6 +171,10 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
 
   show(host: string, terminalIds: readonly TerminalId[]): Promise<void> {
     return this.opener.showOf(host, terminalIds);
+  }
+
+  offerNewShells(on: boolean): void {
+    this.profileOffer.setNewShells(on);
   }
 
   open(host: string, profile?: string): Promise<void> {

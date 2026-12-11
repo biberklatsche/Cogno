@@ -105,6 +105,12 @@ export abstract class RemoteShellsPort {
    */
   abstract open(host: string, profile?: string): Promise<void>;
 
+  /**
+   * Whether paired machines may open new shells on this one, by its shell
+   * profiles. None may until this says so.
+   */
+  abstract offerNewShells(on: boolean): void;
+
   /** Ends the shell, whoever shows it. A shell that ended already is no failure. */
   abstract end(host: string, terminalId: TerminalId): Promise<void>;
 }

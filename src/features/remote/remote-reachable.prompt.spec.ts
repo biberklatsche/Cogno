@@ -23,7 +23,7 @@ describe("RemoteReachablePrompt", () => {
     prompt = new RemoteReachablePrompt(
       { hosts } as unknown as RemotePanelService,
       {
-        getConfiguration: () => ({ remote: { relay } }),
+        getConfiguration: () => ({ feature: { remote: { relay } } }),
       } as unknown as ApplicationConfigurationPort,
       { open } as unknown as DialogService,
     );
