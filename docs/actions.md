@@ -79,10 +79,10 @@ Every action, its description and default keybinding. `-` means no default keybi
 | --- | --- | --- | --- |
 | `select_next_pane` | Move the focus to the next pane | Ctrl+Shift+PageDown | Command+Shift+PageDown |
 | `select_previous_pane` | Move the focus to the previous pane | Ctrl+Shift+PageUp | Command+Shift+PageUp |
-| `split_right` | Split the current pane to the right | Ctrl+R | Command+R |
-| `split_left` | Split the current pane to the left | Ctrl+Shift+R | Command+Shift+R |
-| `split_down` | Split the current pane downward | Ctrl+D | Command+D |
-| `split_up` | Split the current pane upward | Ctrl+Shift+D | Command+Shift+D |
+| `split_right` | Split the current pane to the right | Alt+Shift+Right | Command+R |
+| `split_left` | Split the current pane to the left | Alt+Shift+Left | Command+Shift+R |
+| `split_down` | Split the current pane downward | Alt+Shift+Down | Command+D |
+| `split_up` | Split the current pane upward | Alt+Shift+Up | Command+Shift+D |
 | `maximize_pane` | Maximize the active pane | Ctrl+Shift+Enter | Command+Shift+Enter |
 | `minimize_pane` | Restore a maximized pane | Ctrl+Shift+Enter | Command+Shift+Enter |
 | `close_terminal` | Close the active terminal pane | Ctrl+W | Command+W |

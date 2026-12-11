@@ -509,7 +509,7 @@ Which shell this profile launches.
 
 ### `shell.profiles.<name>.path`
 
-Path of the shell executable, e.g. `/bin/zsh`. Required.
+Path of the shell executable, e.g. `/bin/zsh`.
 
 **Type:** string
 

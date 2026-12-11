@@ -86,6 +86,7 @@ function lastRenderer() {
 
 const bashProfile: ShellProfile = {
   shell_type: "Bash",
+  path: "/bin/bash",
   inject_cogno_cli: false,
   enable_shell_integration: false,
   load_user_rc: false,

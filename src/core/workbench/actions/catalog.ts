@@ -97,7 +97,7 @@ export const coreActionCatalog = [
     label: "Split Right",
     description: "Split the current pane to the right",
     defaultKeys: {
-      default: [{ combo: "Ctrl+R", always: true }],
+      default: [{ combo: "Alt+Shift+Right", always: true }],
       macos: [{ combo: "Command+R", always: true }],
     },
   }),
@@ -106,7 +106,7 @@ export const coreActionCatalog = [
     label: "Split Left",
     description: "Split the current pane to the left",
     defaultKeys: {
-      default: [{ combo: "Ctrl+Shift+R", always: true }],
+      default: [{ combo: "Alt+Shift+Left", always: true }],
       macos: [{ combo: "Command+Shift+R", always: true }],
     },
   }),
@@ -115,7 +115,7 @@ export const coreActionCatalog = [
     label: "Split Down",
     description: "Split the current pane downward",
     defaultKeys: {
-      default: [{ combo: "Ctrl+D", always: true }],
+      default: [{ combo: "Alt+Shift+Down", always: true }],
       macos: [{ combo: "Command+D", always: true }],
     },
   }),
@@ -124,7 +124,7 @@ export const coreActionCatalog = [
     label: "Split Up",
     description: "Split the current pane upward",
     defaultKeys: {
-      default: [{ combo: "Ctrl+Shift+D", always: true }],
+      default: [{ combo: "Alt+Shift+Up", always: true }],
       macos: [{ combo: "Command+Shift+D", always: true }],
     },
   }),

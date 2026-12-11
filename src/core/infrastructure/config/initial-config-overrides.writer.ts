@@ -36,10 +36,12 @@ export class InitialConfigOverridesWriter {
           ([configKey, configValue]) =>
             [
               configKey,
-              InitialConfigOverridesWriter.extractOverrideValue(
-                configValue,
-                defaultObject[configKey],
-              ),
+              configKey === "keybind"
+                ? InitialConfigOverridesWriter.addedKeybinds(configValue, defaultObject[configKey])
+                : InitialConfigOverridesWriter.extractOverrideValue(
+                    configValue,
+                    defaultObject[configKey],
+                  ),
             ] as const,
         )
         .filter(([, overrideValue]) => overrideValue !== undefined);
@@ -48,6 +50,20 @@ export class InitialConfigOverridesWriter {
     }
 
     return Object.is(settings, defaultSettings) ? undefined : settings;
+  }
+
+  /**
+   * Keybind lines add to the defaults when the file is read, so only the lines
+   * after the defaults are the user's. A list that does not start with the
+   * defaults is written whole.
+   */
+  private static addedKeybinds(settings: unknown, defaultSettings: unknown): unknown {
+    if (!Array.isArray(settings)) return undefined;
+    if (!Array.isArray(defaultSettings)) return settings;
+    const startsWithDefaults = defaultSettings.every((line, index) => settings[index] === line);
+    if (!startsWithDefaults) return settings;
+    const added = settings.slice(defaultSettings.length);
+    return added.length > 0 ? added : undefined;
   }
 
   private static areArraysEqual(

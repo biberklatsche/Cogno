@@ -8,10 +8,7 @@ export type ShellType = z.infer<typeof ShellTypeEnum>;
 const ShellProfileSchema = z
   .strictObject({
     shell_type: ShellTypeEnum.describe("Which shell this profile launches."),
-    path: z
-      .string()
-      .optional()
-      .describe("Path of the shell executable, e.g. `/bin/zsh`. Required."),
+    path: z.string().min(1).describe("Path of the shell executable, e.g. `/bin/zsh`."),
     args: z.array(z.string()).optional().describe("Extra launch arguments for the shell."),
     env: z
       .record(z.string(), z.string())
@@ -88,6 +85,50 @@ export const ShellConfigSchema = z
       }
     }
   });
+
+/**
+ * Takes the profiles without a path out of `shell` (the raw section of a
+ * config before it is checked), so one of them costs only itself and not the
+ * whole config. A default or order that named one moves to the profiles that
+ * are left; with none left the section goes, and Cogno finds the shells again
+ * as on the first start. Returns what it changed, for the user.
+ */
+export function dropShellProfilesWithoutPath(config: Record<string, unknown>): string[] {
+  const shell = config["shell"];
+  if (!isRecord(shell) || !isRecord(shell["profiles"])) return [];
+  const profiles = shell["profiles"];
+  const dropped = Object.keys(profiles).filter((name) => {
+    const profile = profiles[name];
+    return !isRecord(profile) || typeof profile["path"] !== "string" || profile["path"] === "";
+  });
+  if (dropped.length === 0) return [];
+
+  const messages = dropped.map(
+    (name) => `The shell profile '${name}' has no path and was left out.`,
+  );
+  for (const name of dropped) delete profiles[name];
+  const order = Array.isArray(shell["order"])
+    ? shell["order"].filter((name) => !dropped.includes(name))
+    : undefined;
+  if (order) shell["order"] = order;
+
+  const left = Object.keys(profiles);
+  if (left.length === 0) {
+    delete config["shell"];
+    messages.push("No shell profile is left. Cogno looks for your shells again.");
+    return messages;
+  }
+  if (typeof shell["default"] === "string" && dropped.includes(shell["default"])) {
+    const next = order?.find((name) => typeof name === "string" && left.includes(name)) ?? left[0];
+    shell["default"] = next;
+    messages.push(`New terminals start with the shell profile '${next}'.`);
+  }
+  return messages;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 export type ShellConfig = z.infer<typeof ShellConfigSchema>;
 export type ShellProfile = z.infer<typeof ShellProfileSchema>;

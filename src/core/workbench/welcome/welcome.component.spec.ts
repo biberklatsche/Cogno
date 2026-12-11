@@ -23,6 +23,8 @@ interface Screen {
   defaultShell: Signal<Shell | undefined>;
   chooseDefaultShell(shell: Shell): void;
   updateCheck: { set(value: boolean): void };
+  terminalShortcuts: { set(value: boolean): void };
+  steps: Signal<ReadonlyArray<string>>;
   isLastStep: Signal<boolean>;
   ngOnInit(): void;
   chooseTheme(theme: Theme): void;
@@ -60,6 +62,7 @@ describe("WelcomeComponent", () => {
         { title: "Git", description: "Your changes.", configPath: "feature.git" },
         { title: "Remote Machines", description: "Other computers.", configPath: "feature.remote" },
       ],
+      asksShortcuts: true,
       tryTheme,
       finish,
     };
@@ -79,11 +82,18 @@ describe("WelcomeComponent", () => {
       theme: themes[0],
       shells: [zsh, bash, pwsh],
       featuresOff: [],
+      terminalShortcuts: false,
       updateCheck: false,
     });
   });
 
+  it("gives the terminal keys when the user chooses them", () => {
+    screen.terminalShortcuts.set(true);
+    expect(finishAll().terminalShortcuts).toBe(true);
+  });
+
   it("finishes only after the last step", () => {
+    screen.next();
     screen.next();
     screen.next();
     screen.next();

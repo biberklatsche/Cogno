@@ -3,14 +3,17 @@ import { defaultTheme, Theme } from "@cogno/core/infrastructure/config/themes";
 import { ThemePickerComponent } from "@cogno/core/workbench/theme/theme-picker.component";
 import { Opener } from "@cogno/platform/opener";
 import { Shell } from "@cogno/platform/shells";
+import { TERMINAL_SHORTCUTS } from "./terminal-shortcuts";
 import { WelcomeRequest } from "./welcome.service";
 
-const steps = ["Theme", "Shells", "Features", "Updates"] as const;
+const STEPS = ["Theme", "Shells", "Features", "Shortcuts", "Updates"] as const;
+type Step = (typeof STEPS)[number];
 
 /**
  * The welcome screen of the first start. It fills the window below the title
  * bar; there is no way around it, but every step starts with the answer that
- * changes the least: Cogno's look, every shell, every feature, no update check.
+ * changes the least: Cogno's look, every shell, every feature, shortcuts like an
+ * app, no update check. Only the body scrolls: Back and Next stay in view.
  */
 @Component({
   selector: "app-welcome",
@@ -26,7 +29,7 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
         </header>
 
         <nav class="steps" aria-label="Steps">
-          @for (name of steps; track name; let index = $index) {
+          @for (name of steps(); track name; let index = $index) {
             <button
               type="button"
               class="step"
@@ -37,19 +40,17 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
           }
         </nav>
 
-        <div class="body">
-          @switch (step()) {
-            @case (0) {
+        <div class="body" [class.fill]="current() === 'Shortcuts'">
+          @switch (current()) {
+            @case ("Theme") {
               <h2>How should Cogno look?</h2>
-              <p class="hint">Click a theme to try it.</p>
               <app-theme-picker [selected]="theme()" (picked)="chooseTheme($event)" />
             }
-            @case (1) {
+            @case ("Shells") {
               <h2>Which shells do you use?</h2>
               @if (shells().length === 0) {
                 <p class="hint">No shell was found on your computer. You can add one later in the settings.</p>
               } @else {
-                <p class="hint">These are on your computer. New tabs open your default shell.</p>
                 <div class="rows">
                   @for (shell of shells(); track shell) {
                     @let isOn = !shellsOff().has(shell);
@@ -76,9 +77,8 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
                 </div>
               }
             }
-            @case (2) {
+            @case ("Features") {
               <h2>What do you want to use?</h2>
-              <p class="hint">Turn off what you don't need. You can turn it back on any time.</p>
               <div class="rows two-columns">
                 @for (feature of features(); track feature.configPath) {
                   @let isOn = !featuresOff().has(feature.configPath);
@@ -97,9 +97,51 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
                 }
               </div>
             }
-            @case (3) {
+            @case ("Shortcuts") {
+              <h2>How should shortcuts work?</h2>
+              <div class="rows">
+                <div class="row" [class.is-on]="!terminalShortcuts()">
+                  <label class="what">
+                    <input type="radio" name="welcome-shortcuts" [checked]="!terminalShortcuts()" (change)="terminalShortcuts.set(false)" />
+                    <span class="text">
+                      <span>Like an app</span>
+                      <small>Ctrl+T opens a tab and Ctrl+V pastes, as in your browser.</small>
+                    </span>
+                  </label>
+                </div>
+                <div class="row" [class.is-on]="terminalShortcuts()">
+                  <label class="what">
+                    <input type="radio" name="welcome-shortcuts" [checked]="terminalShortcuts()" (change)="terminalShortcuts.set(true)" />
+                    <span class="text">
+                      <span>Like a terminal</span>
+                      <small>Cogno uses Ctrl+Shift. Ctrl+W, Ctrl+P and the other Ctrl keys stay with your shell.</small>
+                    </span>
+                  </label>
+                </div>
+              </div>
+              <div class="keys" tabindex="0" aria-label="Shortcuts compared">
+                <table>
+                  <thead>
+                    <tr>
+                      <th></th>
+                      <th [class.chosen]="!terminalShortcuts()">Like an app</th>
+                      <th [class.chosen]="terminalShortcuts()">Like a terminal</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (shortcut of shortcuts; track shortcut.action) {
+                      <tr>
+                        <td class="what">{{ shortcut.what }}</td>
+                        <td [class.other]="terminalShortcuts()"><kbd>{{ shortcut.app }}</kbd></td>
+                        <td [class.other]="!terminalShortcuts()"><kbd>{{ shortcut.terminal }}</kbd></td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+            @case ("Updates") {
               <h2>Should Cogno look for updates?</h2>
-              <p class="hint">Cogno only goes online if you say yes here.</p>
               <div class="rows">
                 <div class="row" [class.is-on]="updateCheck()">
                   <label class="what">
@@ -144,7 +186,7 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
         display: block;
         flex: 1;
         min-height: 0;
-        overflow: auto;
+        overflow: hidden;
         background: var(--background-color);
         color: var(--foreground-color);
         font-family: var(--app-font-family);
@@ -153,7 +195,7 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
       .welcome {
         display: flex;
         justify-content: center;
-        min-height: 100%;
+        height: 100%;
       }
 
       .column {
@@ -161,6 +203,7 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
         flex-direction: column;
         width: 100%;
         max-width: 620px;
+        min-height: 0;
         padding: 28px 16px 20px;
         box-sizing: border-box;
       }
@@ -180,7 +223,9 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
       small,
       .path,
       .default,
-      .sent {
+      .sent,
+      .keys th,
+      .keys .what {
         color: color-mix(in srgb, var(--foreground-color) 65%, transparent);
       }
 
@@ -228,11 +273,71 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
 
       .body {
         flex: 1;
+        min-height: 0;
+        overflow: auto;
         padding: 20px 0;
+
+        &.fill {
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+        }
       }
 
+      h2,
       .hint {
-        margin: 2px 0 12px;
+        margin: 0 0 12px;
+      }
+
+      /* Only the table scrolls when the window is low; its head stays. */
+      .keys {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        margin-top: 14px;
+        border: 1px solid var(--frame-border-color);
+        border-radius: var(--button-border-radius);
+
+        table {
+          width: 100%;
+          border-collapse: collapse;
+        }
+
+        th,
+        td {
+          padding: 5px 10px;
+          text-align: left;
+          border-bottom: 1px solid var(--frame-border-color);
+        }
+
+        tbody tr:last-child td {
+          border-bottom: 0;
+        }
+
+        th {
+          position: sticky;
+          top: 0;
+          font-weight: 400;
+          background: var(--background-color);
+
+          &.chosen {
+            font-weight: 600;
+            color: var(--foreground-color);
+          }
+        }
+
+        .other {
+          opacity: 0.45;
+        }
+
+        kbd {
+          padding: 1px 6px;
+          border: 1px solid var(--frame-border-color);
+          border-radius: var(--button-border-radius);
+          font-family: var(--font-family);
+          font-size: 0.9em;
+          white-space: nowrap;
+        }
       }
 
       .rows {
@@ -328,9 +433,13 @@ const steps = ["Theme", "Shells", "Features", "Updates"] as const;
 export class WelcomeComponent implements OnInit {
   readonly request = input.required<WelcomeRequest>();
 
-  protected readonly steps = steps;
+  protected readonly shortcuts = TERMINAL_SHORTCUTS;
+  protected readonly steps = computed<ReadonlyArray<Step>>(() =>
+    STEPS.filter((step) => step !== "Shortcuts" || this.request().asksShortcuts),
+  );
 
   protected readonly step = signal(0);
+  protected readonly current = computed(() => this.steps()[this.step()]);
   protected readonly theme = signal<Theme>(defaultTheme);
   protected readonly shells = computed(() => this.request().shells);
   protected readonly features = computed(() => this.request().features);
@@ -346,8 +455,9 @@ export class WelcomeComponent implements OnInit {
       ? chosen
       : this.shells().find((shell) => !shellsOff.has(shell));
   });
+  protected readonly terminalShortcuts = signal(false);
   protected readonly updateCheck = signal(false);
-  protected readonly isLastStep = computed(() => this.step() === steps.length - 1);
+  protected readonly isLastStep = computed(() => this.step() === this.steps().length - 1);
 
   constructor(private readonly opener: Opener) {}
 
@@ -407,6 +517,7 @@ export class WelcomeComponent implements OnInit {
       theme: this.theme(),
       shells: defaultShell ? [defaultShell, ...otherShells] : otherShells,
       featuresOff: [...this.featuresOff()],
+      terminalShortcuts: this.terminalShortcuts(),
       updateCheck: this.updateCheck(),
     });
   }
