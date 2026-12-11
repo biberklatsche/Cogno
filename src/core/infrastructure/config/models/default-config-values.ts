@@ -264,11 +264,7 @@ export const defaultSettings = {
 
 /** Per-OS setting overrides (linux/macos); windows is the base above. */
 export const platformSettingOverrides = {
-  linux: {
-    terminal: {
-      webgl: "false",
-    },
-  },
+  linux: {},
   macos: {},
 } as const;
 

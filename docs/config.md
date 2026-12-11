@@ -695,7 +695,7 @@ Terminal rendering and behaviour.
 
 Draw the terminal with the graphics card, which is faster. Turn it off if text looks broken.
 
-**Type:** boolean, **Default:** `true` (linux: `false`)
+**Type:** boolean, **Default:** `true`
 
 ### `terminal.scrollback_lines`
 
