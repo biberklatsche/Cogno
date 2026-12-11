@@ -700,7 +700,6 @@ fn names_of(readers: &[Reader]) -> Vec<Option<String>> {
     readers.iter().map(|reader| reader.name.clone()).collect()
 }
 
-/// Takes off what `window` reads along under, if anything.
 /// Whether `window` may still watch under `stream`, which it asked about
 /// now: not if it asked later already. If it may, it watches under no
 /// earlier one from now on.
@@ -722,6 +721,7 @@ fn may_watch_from(state: &mut SessionState, window: &Owner, stream: StreamId) ->
     }
 }
 
+/// Takes off what `window` reads along under, if anything.
 fn take_watcher(state: &mut SessionState, window: &Owner) -> Option<Attachment> {
     let index = state
         .watchers

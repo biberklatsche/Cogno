@@ -8,6 +8,7 @@ import {
   effect,
   linkedSignal,
   Signal,
+  untracked,
   ViewChild,
   ViewEncapsulation,
   viewChild,
@@ -112,20 +113,23 @@ export class TerminalComponent implements AfterViewInit {
       const terminal = this.readAlongTerminal()?.nativeElement;
       const scroll = this.readAlongScroll()?.nativeElement;
       if (!terminal || !scroll) return;
-      const readAlong = this.host.readAlong(terminal, {
-        onUnavailable: () => this.canReadAlong.set(false),
-        onFailed: (error) => {
-          ErrorReporter.reportException({
-            error,
-            handled: true,
-            source: "TerminalComponent",
-            context: { operation: "readAlong", terminalId: this.host.terminalId },
-          });
-          this.canReadAlong.set(false);
-        },
-        // What is left says who uses the shell, and offers to take it over.
-        onStopped: () => this.canReadAlong.set(false),
-      });
+      // Untracked: what it reads on the way must not open it anew.
+      const readAlong = untracked(() =>
+        this.host.readAlong(terminal, {
+          onUnavailable: () => this.canReadAlong.set(false),
+          onFailed: (error) => {
+            ErrorReporter.reportException({
+              error,
+              handled: true,
+              source: "TerminalComponent",
+              context: { operation: "readAlong", terminalId: this.host.terminalId },
+            });
+            this.canReadAlong.set(false);
+          },
+          // What is left says who uses the shell, and offers to take it over.
+          onStopped: () => this.canReadAlong.set(false),
+        }),
+      );
       // What grows below is followed, as long as the user stays at the
       // bottom. Heard outside the template: scrolling changes no view.
       let follows = true;
