@@ -3,6 +3,7 @@ import type { PairingPort, PairingRequest } from "@cogno/core/api/pairing-port";
 import { DialogRef, type DialogService } from "@cogno/shared/ui";
 import { Subject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { RemotePairingCheckDialogComponent } from "./remote-pairing-check-dialog.component";
 import { RemotePairingRequestPrompt } from "./remote-pairing-request.prompt";
 
 describe("RemotePairingRequestPrompt", () => {
@@ -98,11 +99,8 @@ describe("RemotePairingRequestPrompt", () => {
     request({ id: 1, name: "laptop", check: "123456" });
 
     expect(open).toHaveBeenCalledOnce();
-    expect(open.mock.calls[0][1].data).toMatchObject({
-      message: "Does laptop show 123456?",
-      confirmLabel: "They match",
-      cancelLabel: "Decline",
-    });
+    expect(open.mock.calls[0][0]).toBe(RemotePairingCheckDialogComponent);
+    expect(open.mock.calls[0][1].data).toEqual({ name: "laptop", check: "123456" });
   });
 
   it("confirms when the user says the numbers match", async () => {
