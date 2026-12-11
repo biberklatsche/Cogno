@@ -8,6 +8,10 @@ import {
   DialogService,
 } from "@cogno/shared/ui";
 import { Subscription } from "rxjs";
+import {
+  RemotePairingCheckDialogComponent,
+  RemotePairingCheckDialogData,
+} from "./remote-pairing-check-dialog.component";
 
 /** How wide the question is, and how wide at most in a narrow window. */
 const DIALOG_WIDTH = "32rem";
@@ -56,25 +60,26 @@ export class RemotePairingRequestPrompt {
 
   private async ask({ id, name, check, answer }: PairingRequest): Promise<void> {
     this.goingOn.delete(id);
-    const data: ConfirmDialogData =
-      check === undefined
-        ? {
-            message: `${name} wants to pair with this machine. Continue only if you started this there.`,
-            confirmLabel: "Continue",
-            cancelLabel: "Decline",
-          }
-        : {
-            message: `Does ${name} show ${check}?`,
-            confirmLabel: "They match",
-            cancelLabel: "Decline",
-          };
-    const dialog = this.dialogs.open<ConfirmDialogData, boolean>(ConfirmDialogComponent, {
+    const config = {
       title: "Pairing",
-      data,
       closeOnBackdropClick: false,
       width: DIALOG_WIDTH,
       maxWidth: DIALOG_MAX_WIDTH,
-    });
+    };
+    const dialog =
+      check === undefined
+        ? this.dialogs.open<ConfirmDialogData, boolean>(ConfirmDialogComponent, {
+            ...config,
+            data: {
+              message: `${name} wants to pair with this machine. Continue only if you started this there.`,
+              confirmLabel: "Continue",
+              cancelLabel: "Decline",
+            },
+          })
+        : this.dialogs.open<RemotePairingCheckDialogData, boolean>(
+            RemotePairingCheckDialogComponent,
+            { ...config, data: { name, check } },
+          );
     this.open.set(id, dialog);
     const confirmed = (await dialog.result) ?? false;
     // Over already: nobody waits for the answer.
