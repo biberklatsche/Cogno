@@ -7,6 +7,8 @@ import {
   ContextMenuOverlayService,
   DialogService,
   IconComponent,
+  StatusDotComponent,
+  StatusDotState,
   TooltipDirective,
   TreeComponent,
   TreeRowDirective,
@@ -24,6 +26,14 @@ const CONNECTION_WORDS: Record<RemoteHost["connection"], string> = {
   connected: "connected",
   connecting: "connecting",
   disconnected: "offline",
+  failed: "failed",
+};
+
+/** How far the connection to a machine is, as the dot before its name says it. */
+const CONNECTION_DOTS: Record<RemoteHost["connection"], StatusDotState> = {
+  connected: "on",
+  connecting: "pending",
+  disconnected: "off",
   failed: "failed",
 };
 
@@ -51,6 +61,7 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
     RemoteHostFormComponent,
     RemotePairFormComponent,
     RemoteShellRowComponent,
+    StatusDotComponent,
     TooltipDirective,
     TreeComponent,
     TreeRowDirective,
@@ -120,13 +131,13 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
                     [attr.aria-expanded]="open"
                     (click)="onHost(node.host, toggle)"
                   >
-                    <app-icon class="host-icon" name="mdiLaptop"></app-icon>
+                    <!-- The dot says how far the connection is, as in the settings' lists. -->
+                    <app-status-dot [state]="connectionDot(node.host)"></app-status-dot>
                     <span class="name">{{
                       node.host.name
                     }}</span>
                     <span
                       class="connection"
-                      [class.failed]="node.host.connection === 'failed'"
                       [appTooltip]="connectionHint(node.host)"
                       >{{ connectionWord(node.host) }}</span
                     >
@@ -254,13 +265,6 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
       pointer-events: none;
     }
 
-    .host-icon {
-      flex: none;
-      width: 16px;
-      height: 16px;
-      opacity: 0.7;
-    }
-
     .host-name {
       flex: 1;
       min-width: 0;
@@ -284,16 +288,12 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
       white-space: nowrap;
     }
 
-    /* How far the connection to the machine is, in a word at the end of its name. */
+    /* How far the connection is, quietly in a word at the end of its name: the dot says it loud. */
     .connection {
       flex: none;
       font-size: 0.8rem;
       font-weight: 400;
       color: color-mix(in srgb, var(--foreground-color) var(--opacity-subtle), transparent);
-    }
-
-    .connection.failed {
-      color: var(--color-error);
     }
 
     /* A workspace's line and the other headings stand alike over their shells. */
@@ -341,6 +341,10 @@ export class RemoteSideComponent {
   /** How far the connection is; of one that stands, the way it takes once that is known. */
   protected connectionWord(host: RemoteHost): string {
     return host.way ? WAYS[host.way].word : CONNECTION_WORDS[host.connection];
+  }
+
+  protected connectionDot(host: RemoteHost): StatusDotState {
+    return CONNECTION_DOTS[host.connection];
   }
 
   protected connectionHint(host: RemoteHost): string {

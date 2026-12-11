@@ -99,6 +99,16 @@ describe("hostNodes", () => {
     expect(under({ message: "About no host" })[0]).toEqual(["office", ["(Looking for shells...)"]]);
   });
 
+  it("says quietly what was asked in vain of a machine that is offline: its dot says why", () => {
+    const failure = { message: "The connection to the host is lost" };
+    const asked = (connection: RemoteHost["connection"]) =>
+      hostNodes([host("office", connection)], new Map(), { host: "office", ...failure })[0]
+        ?.children[0];
+
+    expect(asked("disconnected")).toMatchObject({ kind: "status", failure: false });
+    expect(asked("connected")).toMatchObject({ kind: "status", failure: true });
+  });
+
   it("puts shells under workspace and tab in the order they come; a tab is one line", () => {
     const nodes = treeOf(
       shell("t3", { workspace: named("Site"), tab: titled("dev") }),
