@@ -3,7 +3,7 @@ import { IDisposable } from "@cogno/shared/support";
 import { Terminal } from "@xterm/xterm";
 import { CoalescedAcks } from "./coalesced-acks";
 import { HIDDEN_UNPARSED_BUDGET_BYTES } from "./handlers/pty.handler";
-import { IPty } from "./pty";
+import { IPty, RACED_AN_END } from "./pty";
 import { IRenderer } from "./renderer";
 import { TerminalMachineOptions } from "./terminal-machine.options";
 
@@ -43,7 +43,7 @@ export class ReadAlong implements IDisposable {
     private readonly _isWindowHidden: () => boolean = () => document.visibilityState === "hidden",
   ) {
     this._acks = new CoalescedAcks((seq) => this._pty.ackReadAlong(seq));
-    this._ended = this._pty.onReadAlongEnded(() => this.start());
+    this._ended = this._pty.onReadAlongEnded(() => this.restart());
     this._stopped = this._pty.onReadAlongStopped(() => {
       if (!this._disposed) this._listener.onStopped();
     });
@@ -66,6 +66,18 @@ export class ReadAlong implements IDisposable {
     this._renderer.setOptions(options);
   }
 
+  /**
+   * Reads along again, once what the ended stream wrote is parsed: `reset`
+   * clears the screen, not what still waits to be written.
+   */
+  private restart(): void {
+    if (this._disposed) return;
+    const start = ++this._starts;
+    this.terminal.write(NO_OUTPUT, () => {
+      if (start === this._starts) this.start();
+    });
+  }
+
   private start(): void {
     if (this._disposed) return;
     const start = ++this._starts;
@@ -86,8 +98,9 @@ export class ReadAlong implements IDisposable {
           this._listener.onStopped();
           return;
         }
-        // The session ended or came back meanwhile: the pane hears that itself.
-        if (isHostError(error, "sessionNotFound", "attachedElsewhere")) return;
+        // The session ended or came back meanwhile, or the connection ended:
+        // the pane hears that itself, or the next end starts it again.
+        if (isHostError(error, ...RACED_AN_END)) return;
         this._listener.onFailed(error);
       });
   }

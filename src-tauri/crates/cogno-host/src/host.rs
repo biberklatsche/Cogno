@@ -201,6 +201,7 @@ impl Host {
             Request::PtyUnwatch {
                 terminal_id,
                 window,
+                before,
             } => {
                 self.sessions.unwatch(
                     &Owner {
@@ -208,6 +209,7 @@ impl Host {
                         window,
                     },
                     &terminal_id,
+                    before,
                 );
                 Ok(Response::Done)
             }
@@ -2010,6 +2012,7 @@ mod tests {
                 Request::PtyUnwatch {
                     terminal_id: "t1".to_string(),
                     window: WINDOW.to_string(),
+                    before: StreamId(4),
                 },
             )
             .unwrap();
@@ -2017,6 +2020,78 @@ mod tests {
         assert_eq!(
             read_along_by(&taken.on_the_laptop).last(),
             Some(&(WINDOW.to_string(), vec![]))
+        );
+        taken.host.shut_down_all();
+    }
+
+    fn unwatch_request_before(stream: u64) -> Request {
+        Request::PtyUnwatch {
+            terminal_id: "t1".to_string(),
+            window: WINDOW.to_string(),
+            before: StreamId(stream),
+        }
+    }
+
+    fn code_of(result: Result<Response, HostError>) -> Option<HostErrorCode> {
+        result.err().map(|error| error.code)
+    }
+
+    #[test]
+    fn a_watch_overtaken_by_its_unwatch_reads_along_no_more() {
+        let taken = taken_over_by_the_laptop();
+        taken
+            .host
+            .handle(&taken.office, unwatch_request_before(4))
+            .unwrap();
+
+        let watched = taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", WINDOW, 3));
+
+        assert_eq!(code_of(watched), Some(HostErrorCode::WatchSuperseded));
+        assert!(read_along_by(&taken.on_the_laptop).is_empty());
+        taken.host.shut_down_all();
+    }
+
+    #[test]
+    fn an_earlier_watch_that_comes_late_replaces_no_later_one() {
+        let taken = taken_over_by_the_laptop();
+        taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", WINDOW, 4))
+            .unwrap();
+
+        let watched = taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", WINDOW, 3));
+
+        assert_eq!(code_of(watched), Some(HostErrorCode::WatchSuperseded));
+        taken
+            .host
+            .handle(&taken.laptop, write_request("more\n"))
+            .unwrap();
+        wait_until("the later watch has the output", || {
+            taken.at_the_office.output_of(4).contains("more")
+        });
+        taken.host.shut_down_all();
+    }
+
+    #[test]
+    fn a_window_that_reads_along_again_after_it_stopped_does_so() {
+        let taken = taken_over_by_the_laptop();
+        taken
+            .host
+            .handle(&taken.office, unwatch_request_before(4))
+            .unwrap();
+
+        taken
+            .host
+            .handle(&taken.office, watch_request_of("t1", WINDOW, 4))
+            .unwrap();
+
+        assert_eq!(
+            read_along_by(&taken.on_the_laptop).last(),
+            Some(&(WINDOW.to_string(), vec![None]))
         );
         taken.host.shut_down_all();
     }

@@ -92,6 +92,7 @@ describe("ReadAlong", () => {
     await parsed(terminal);
 
     readAlongEnded();
+    await vi.waitFor(() => expect(pty.readAlong).toHaveBeenCalledTimes(2));
     receive({
       seq: 0,
       data: bytes("kept"),
@@ -99,8 +100,33 @@ describe("ReadAlong", () => {
     });
     await parsed(terminal);
 
-    expect(pty.readAlong).toHaveBeenCalledTimes(2);
     expect(firstLine(terminal)).toBe("kept");
+  });
+
+  it("shows nothing of what it fell behind on once it reads along again", async () => {
+    receive({ seq: 0, data: bytes("old") });
+
+    readAlongEnded();
+    await vi.waitFor(() => expect(pty.readAlong).toHaveBeenCalledTimes(2));
+    receive({
+      seq: 0,
+      data: bytes("kept"),
+      replayed: { size: { cols: 80, rows: 24 }, last: true },
+    });
+    await parsed(terminal);
+
+    expect(firstLine(terminal)).toBe("kept");
+  });
+
+  it("stays reading along when the connection ended, and reports nothing", async () => {
+    vi.mocked(pty.readAlong).mockRejectedValueOnce(new HostError("notConnected", "gone"));
+
+    readAlongEnded();
+    await vi.waitFor(() => expect(pty.readAlong).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+
+    expect(listener.onFailed).not.toHaveBeenCalled();
+    expect(listener.onUnavailable).not.toHaveBeenCalled();
   });
 
   it("says when the shell's host cannot be read along", async () => {

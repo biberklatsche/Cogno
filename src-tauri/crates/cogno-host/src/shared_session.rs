@@ -40,6 +40,11 @@ struct SessionState {
     /// one that fell behind just then may not start again. Forgotten when
     /// that one shows it no more.
     stopped: Vec<Owner>,
+    /// The windows that asked about reading along, each with the first
+    /// stream it may still watch under: a watch under an earlier one was
+    /// asked for before its last word, and only overtook that on its way.
+    /// Forgotten when the window leaves.
+    watches_from: Vec<(Owner, StreamId)>,
     owner: SessionOwner,
     /// Whom whoever shows it took it from, while that still matters.
     taken_from: Option<TakenFrom>,
@@ -129,6 +134,9 @@ pub(crate) enum Watched {
     ShowsItself,
     /// Whoever shows the session stopped the window from reading along.
     Stopped,
+    /// The window asked later already: to read along under a later stream,
+    /// or to read along no more.
+    Superseded,
 }
 
 /// What became of a piece of output.
@@ -179,6 +187,7 @@ impl SharedSession {
                 watchers: Vec::new(),
                 readers: Vec::new(),
                 stopped: Vec::new(),
+                watches_from: Vec::new(),
                 owner,
                 taken_from: None,
                 placement: SessionPlacement::default(),
@@ -398,6 +407,9 @@ impl SharedSession {
         {
             return Some(Watched::ShowsItself);
         }
+        if !may_watch_from(&mut state, &window, watcher.stream()) {
+            return Some(Watched::Superseded);
+        }
         if state.stopped.contains(&window) {
             return Some(Watched::Stopped);
         }
@@ -426,9 +438,11 @@ impl SharedSession {
         })
     }
 
-    /// `window` reads along no more: what it read along under is returned.
-    pub fn unwatch(&self, window: &Owner) -> Option<Attachment> {
+    /// `window` reads along no more, under no stream before `before`: what
+    /// it read along under is returned.
+    pub fn unwatch(&self, window: &Owner, before: StreamId) -> Option<Attachment> {
         let mut state = self.state();
+        may_watch_from(&mut state, window, before);
         self.leave_reading(&mut state, |leaves| leaves == window)
             .pop()
     }
@@ -493,6 +507,9 @@ impl SharedSession {
         {
             state.taken_from = None;
         }
+        state
+            .watches_from
+            .retain(|(window, _)| !departure.takes_along(window));
         let leaving = self.leave_reading(&mut state, |window| departure.takes_along(window));
         let borrowed = state
             .attached
@@ -684,6 +701,27 @@ fn names_of(readers: &[Reader]) -> Vec<Option<String>> {
 }
 
 /// Takes off what `window` reads along under, if anything.
+/// Whether `window` may still watch under `stream`, which it asked about
+/// now: not if it asked later already. If it may, it watches under no
+/// earlier one from now on.
+fn may_watch_from(state: &mut SessionState, window: &Owner, stream: StreamId) -> bool {
+    match state
+        .watches_from
+        .iter_mut()
+        .find(|(known, _)| known == window)
+    {
+        Some((_, from)) if stream < *from => false,
+        Some((_, from)) => {
+            *from = stream;
+            true
+        }
+        None => {
+            state.watches_from.push((window.clone(), stream));
+            true
+        }
+    }
+}
+
 fn take_watcher(state: &mut SessionState, window: &Owner) -> Option<Attachment> {
     let index = state
         .watchers

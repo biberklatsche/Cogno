@@ -380,9 +380,16 @@ export class PtyTransport {
     );
   }
 
-  /** This window reads the shell along no more; the host is told. */
-  unwatch(terminalId: string): Promise<void> {
-    return invokeHost("pty_unwatch", { terminalId });
+  /**
+   * This window reads the shell along no more; the host is told, also when
+   * nothing is read along now, as after falling behind. A watch still on its
+   * way then rejects with `watchSuperseded`.
+   */
+  unwatch(options: PtyAttachOptionsContract): Promise<void> {
+    return invokeHost("pty_unwatch", {
+      terminalId: options.terminalId,
+      host: options.host ?? null,
+    });
   }
 
   /**

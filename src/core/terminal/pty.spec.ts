@@ -585,6 +585,17 @@ describe("Pty", () => {
         expect(heard).toHaveBeenLastCalledWith([]);
       });
 
+      it("forgets who read along once the shell ended", async () => {
+        await pty.attach(terminalId, noopListener);
+        readersListener()(["laptop"]);
+        const heard = vi.fn();
+        pty.onReaders(heard);
+
+        backendExit()({ reason: { kind: "exited", code: 0 } });
+
+        expect(heard).toHaveBeenLastCalledWith([]);
+      });
+
       it("ends reading along only for a shell it shows", async () => {
         await pty.watchShownElsewhere(terminalId, "laptop");
         pty.stopReadAlong();
@@ -678,7 +689,18 @@ describe("Pty", () => {
 
         await pty.readAlong(noopListener);
         pty.stopReadingAlong();
-        expect(transport.unwatch).toHaveBeenCalledWith(terminalId);
+        expect(transport.unwatch).toHaveBeenCalledWith({ terminalId, host: undefined });
+      });
+
+      it("tells the host it stops reading along also while it is behind", async () => {
+        const remote = ptyWith({ host: "office" });
+        await remote.watchShownElsewhere(terminalId, "laptop");
+        await remote.readAlong(noopListener);
+        watchEndedListener()();
+
+        remote.stopReadingAlong();
+
+        expect(transport.unwatch).toHaveBeenCalledWith({ terminalId, host: "office" });
       });
 
       it("says when whoever shows the shell stopped it reading along, and closes it", async () => {

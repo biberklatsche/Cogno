@@ -155,6 +155,12 @@ impl Streams {
         lock(&self.open).remove(&stream);
     }
 
+    /// The stream the next `open` opens: every stream opened so far comes
+    /// before it.
+    pub fn next(&self) -> StreamId {
+        StreamId(self.next.load(Ordering::Relaxed))
+    }
+
     /// The session read along under `stream` of `host` has `size` now: said
     /// in its order with the output.
     fn resized(&self, host: Option<&str>, stream: StreamId, size: TerminalSize) {

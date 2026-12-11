@@ -94,7 +94,10 @@ export interface IPty extends IDisposable {
    * again by itself.
    */
   onReadAlongStopped(listener: () => void): IDisposable;
-  /** Reads the shell along no more; the host is told. */
+  /**
+   * Reads the shell along no more; the host is told, also when nothing is
+   * read along now: one that fell behind still counts as reading along there.
+   */
   stopReadingAlong(): void;
   /**
    * Who reads along the shell this terminal shows, each by what its machine
@@ -144,7 +147,7 @@ type OpenOutput = PtyOpenHandleContract<unknown>;
  * Failures a request can meet without anything being wrong: the session
  * ended or passed to another Cogno while the request was on its way.
  */
-const RACED_AN_END: readonly HostErrorCode[] = [
+export const RACED_AN_END: readonly HostErrorCode[] = [
   "sessionNotFound",
   "attachedElsewhere",
   "connectionLost",
@@ -404,9 +407,11 @@ export class Pty implements IPty {
   }
 
   stopReadingAlong(): void {
-    const terminalId = this.closeReadAlong();
-    if (terminalId === undefined) return;
-    this._transport.unwatch(terminalId).catch((error) => {
+    const state = this.state;
+    if (state.kind !== "takenOver") return;
+    this.closeReadAlong();
+    const { terminalId } = state;
+    this._transport.unwatch({ terminalId, host: this._options.host }).catch((error) => {
       // A host before this request takes the window off once it falls behind.
       if (isHostError(error, "unknownRequest")) return;
       this.reportUnlessRaced({ operation: "unwatch", error, context: { terminalId } });
@@ -566,6 +571,8 @@ export class Pty implements IPty {
 
   private notifyExit(exit: PtyExitEventContract): void {
     this._exit = exit;
+    // An ended shell is read along by nobody.
+    this.setReaders([]);
     for (const listener of this._exitListeners) listener(exit);
   }
 

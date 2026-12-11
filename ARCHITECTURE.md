@@ -1313,8 +1313,13 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   Wer zeigt, hört mit `PtyReadAlongBy`, wer mitliest, und beim Andocken,
   wer es schon tut. Der Host führt das neben den Strömen: Ein abgehängter
   Mitleser zählt weiter, er liest ja gleich wieder mit. Er geht erst, wenn
-  sein Fenster es sagt (`PtyUnwatch`), andockt, sein Pane oder Fenster
-  schließt oder wenn der Zeigende das Mitlesen beendet (`PtyStopReadAlong`).
+  sein Fenster es sagt (`PtyUnwatch`, auch ohne offenen Strom), andockt, sein
+  Pane oder Fenster schließt oder wenn der Zeigende das Mitlesen beendet
+  (`PtyStopReadAlong`). `PtyWatch` und `PtyUnwatch` können sich auf dem Weg
+  überholen: Die App vergibt Ströme aufsteigend, `PtyUnwatch` nennt den
+  ersten Strom, unter dem das Fenster wieder mitlesen darf (`before`), und
+  Host wie App lehnen ein `PtyWatch` unter einem früheren Strom ab
+  (`WatchSuperseded`). Endet die Shell, liest niemand mehr mit.
   Dann hört jeder Mitleser `PtyReadAlongStopped` (in der App
   `pty-read-along-stopped`) und liest nicht von selbst wieder mit. Einer,
   der gerade abgehängt war, hört es, wenn er wieder mitlesen will

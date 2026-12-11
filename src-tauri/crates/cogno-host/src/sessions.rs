@@ -574,6 +574,10 @@ impl Sessions {
                 HostErrorCode::ReadAlongStopped,
                 format!("Reading {terminal_id} along was stopped"),
             )),
+            Watched::Superseded => Err(HostError::new(
+                HostErrorCode::WatchSuperseded,
+                format!("The window asked about reading {terminal_id} along since"),
+            )),
         }
     }
 
@@ -730,10 +734,10 @@ impl Sessions {
     }
 
     /// `owner` reads the session along no more (`SharedSession::unwatch`).
-    pub fn unwatch(&self, owner: &Owner, terminal_id: &TerminalId) {
+    pub fn unwatch(&self, owner: &Owner, terminal_id: &TerminalId, before: StreamId) {
         if let Some(watcher) = self
             .shared(terminal_id)
-            .and_then(|shared| shared.unwatch(owner))
+            .and_then(|shared| shared.unwatch(owner, before))
         {
             watcher.stop();
         }

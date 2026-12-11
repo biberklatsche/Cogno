@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use cogno_host::local_host::LocalHost;
 use cogno_host::protocol::{
-    HostErrorCode, Request, Response, SessionInfo, SessionPlacement, SpawnOptions, StreamId,
-    TerminalId, TerminalSize, WindowLabel,
+    HostError, HostErrorCode, Request, Response, SessionInfo, SessionPlacement, SpawnOptions,
+    StreamId, TerminalId, TerminalSize, WindowLabel,
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager};
@@ -24,7 +24,7 @@ use crate::host_connection::{Ending, HostConnection, OnLost};
 use crate::program_status::ProgramStatusMessage;
 use connections::Connections;
 pub use connections::RemoteState;
-use routes::{Route, TerminalRoutes};
+use routes::{Route, TerminalRoutes, WatchedLater};
 use webview::{TerminalExit, WebviewEvents};
 
 /// What a start did.
@@ -384,8 +384,16 @@ impl HostState {
                     window: window.clone(),
                     stream,
                 };
-                if let Some(before) = hosts.routes.watch(&terminal_id, route) {
-                    hosts.events.streams.close(before.stream);
+                match hosts.routes.watch(&terminal_id, route) {
+                    Ok(Some(before)) => hosts.events.streams.close(before.stream),
+                    Ok(None) => {}
+                    Err(WatchedLater) => {
+                        return Err(HostError::new(
+                            HostErrorCode::WatchSuperseded,
+                            format!("The window reads {terminal_id} along under a later stream"),
+                        )
+                        .into())
+                    }
                 }
                 match connection.request(Request::PtyWatch {
                     terminal_id,
@@ -525,22 +533,31 @@ impl HostState {
         .await
     }
 
-    /// `window` reads `terminal_id` along no more: its stream closes, and
-    /// the host is told, so whoever shows the shell sees that it does not.
-    pub async fn unwatch(&self, window: WindowLabel, terminal_id: TerminalId) -> CommandResult<()> {
+    /// `window` reads `terminal_id` on `host` (this machine when `None`)
+    /// along no more: its stream closes, if it is still open, and the host is
+    /// told in any case, so whoever shows the shell sees that it does not. A
+    /// window that fell behind has no stream, and still counts as reading
+    /// along there. A watch still on its way counts for nothing.
+    pub async fn unwatch(
+        &self,
+        host: Option<String>,
+        window: WindowLabel,
+        terminal_id: TerminalId,
+    ) -> CommandResult<()> {
         let hosts = self.0.clone();
+        // Before the request: no watch of this window opens under it.
+        let before = hosts.events.streams.next();
         blocking(move || {
-            let Some(watch) = hosts.routes.watch_of_window(&terminal_id, &window) else {
-                return Ok(());
-            };
-            hosts.routes.end_watch(watch.stream);
-            hosts.events.streams.close(watch.stream);
+            if let Some(watch) = hosts.routes.watch_of_window(&terminal_id, &window) {
+                hosts.routes.end_watch(watch.stream);
+                hosts.events.streams.close(watch.stream);
+            }
             hosts
-                .connections
-                .current(watch.host.as_deref(), watch.connection)?
+                .connection(host.as_deref())?
                 .post(Request::PtyUnwatch {
                     terminal_id,
                     window,
+                    before,
                 })
         })
         .await

@@ -73,8 +73,11 @@ pub async fn pty_unwatch(
     window: tauri::WebviewWindow,
     hosts: State<'_, HostState>,
     terminal_id: String,
+    host: Option<String>,
 ) -> CommandResult<()> {
-    hosts.unwatch(window.label().to_string(), terminal_id).await
+    hosts
+        .unwatch(host, window.label().to_string(), terminal_id)
+        .await
 }
 
 /// The calling window, which shows the shell, ends everybody reading it
