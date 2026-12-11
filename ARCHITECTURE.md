@@ -1840,7 +1840,11 @@ Zeitfenster.
   Terminal über dem der Sitzung, in der Größe des anderen, mit Scrollbalken
   in beide Richtungen, wenn es größer ist als das Pane. Es zeigt nur: Was dort
   steht, erreicht weder das Modell der Sitzung noch ihr Command-Log noch ihre
-  Benachrichtigungen – das tut das Cogno, das die Shell zeigt. Das Andocken
+  Benachrichtigungen – das tut das Cogno, das die Shell zeigt. Seine Prompts
+  zeichnet es wie die eigenen, nach der eigenen Konfiguration, aus einem
+  Wegwerf-Modell (`SessionModel` mit `RECORDS_NOTHING`), dem niemand zuhört;
+  ohne Menü, denn was das anbietet, wirkt auf die Sitzung. Die Dauer fehlt
+  dort: Sie misst Cogno vom Enter an, und hier wird nichts getippt. Das Andocken
   geschieht auch von selbst, wenn der Host meldet, dass die Shell wieder frei
   ist: Die Sitzung, die noch wartet, nennt das als Fakt (`handedBack`), die
   Sitzungsfabrik dockt neu an.

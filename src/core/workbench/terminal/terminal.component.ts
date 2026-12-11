@@ -64,6 +64,10 @@ export class TerminalComponent implements AfterViewInit {
 
   /** Whether the shell, while another Cogno shows it, can be read along here. */
   readonly canReadAlong = signal(true);
+  /** Whether the shell is read along here: then the pane's own terminal is hidden under it. */
+  readonly readsAlong = computed(
+    () => this.runtime().status === "takenOver" && this.canReadAlong(),
+  );
   private readonly readAlongScroll = viewChild<ElementRef<HTMLDivElement>>("readAlongScroll");
   private readonly readAlongTerminal = viewChild<ElementRef<HTMLDivElement>>("readAlongTerminal");
   /** Whether the view follows what comes at the bottom: until the user scrolls up. */

@@ -1,9 +1,11 @@
 @if (!isInFullScreenMode()) {
     <app-terminal-header></app-terminal-header>
 }
+<div class="terminal-body">
 <div
     class="terminal-container"
     [class.webgl-context-lost]="isWebglContextLost()"
+    [class.under-read-along]="readsAlong()"
     #terminalContainer
     (click)="focus($event)"
     (contextmenu)="onContextMenu($event)"
@@ -13,21 +15,8 @@
     }
     @if (runtime(); as runtime) {
         @if (runtime.status === 'takenOver') {
-            @if (canReadAlong()) {
-                <!-- Read only, as the other Cogno shows it: its size, scrolled both ways. -->
-                <div class="read-along" (click)="$event.stopPropagation()">
-                    <div class="read-along-bar">
-                        <span class="read-along-text">
-                            Shown {{ runtime.takenBy ? 'on ' + runtime.takenBy : 'in another Cogno' }}. You can read along.
-                        </span>
-                        <button type="button" class="button" (click)="reattach()">Show it here</button>
-                        <button type="button" class="button" (click)="closeAfterFailure()">Close</button>
-                    </div>
-                    <div class="read-along-scroll" #readAlongScroll (scroll)="onReadAlongScroll()">
-                        <div class="read-along-terminal" #readAlongTerminal></div>
-                    </div>
-                </div>
-            } @else {
+            <!-- Read along, it is shown over the whole pane: see .read-along below. -->
+            @if (!canReadAlong()) {
                 <div class="start-failed-overlay">
                     <div class="start-failed-title">
                         This shell is shown {{ runtime.takenBy ? 'on ' + runtime.takenBy : 'in another Cogno' }}
@@ -84,4 +73,21 @@
         </button>
     }
 </div>
-
+@if (runtime(); as runtime) {
+@if (runtime.status === 'takenOver' && canReadAlong()) {
+    <!-- Read only, as the other Cogno shows it: its size, scrolled both ways. -->
+    <div class="read-along" (click)="$event.stopPropagation()">
+        <div class="read-along-bar">
+            <span class="read-along-text">
+                Shown {{ runtime.takenBy ? 'on ' + runtime.takenBy : 'in another Cogno' }}. You can read along.
+            </span>
+            <button type="button" class="button" (click)="reattach()">Show it here</button>
+            <button type="button" class="button" (click)="closeAfterFailure()">Close</button>
+        </div>
+        <div class="read-along-scroll" #readAlongScroll (scroll)="onReadAlongScroll()">
+            <div class="read-along-terminal" #readAlongTerminal></div>
+        </div>
+    </div>
+}
+}
+</div>

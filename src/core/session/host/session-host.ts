@@ -64,7 +64,7 @@ import { TerminalCommandHistoryStore } from "../model/command-history.store";
 import { CommandLineBuffer } from "../model/command-line.buffer";
 import { CommandLineObserver } from "../model/command-line.observer";
 import { SessionModel, SessionModelSnapshot, TerminalInput } from "../model/session-model";
-import { CommandRecorder } from "../recorder/command-recorder";
+import { CommandRecorder, RECORDS_NOTHING } from "../recorder/command-recorder";
 import { SessionFact } from "../session-facts";
 import { shellDefinitions } from "../shells/shell-definitions";
 import { INTEGRATION_VERSION } from "../shells/shell-integration.writer";
@@ -626,11 +626,10 @@ export class SessionHost {
    */
   readAlong(container: HTMLDivElement, listener: ReadAlongListener): IDisposable {
     const config = this.configService.config;
-    const readAlong = new ReadAlong(
-      this.pty,
-      new Renderer(toTerminalMachineOptions(config), this.backend.os),
-      listener,
-    );
+    const renderer = new Renderer(toTerminalMachineOptions(config), this.backend.os);
+    // Before it opens: what was kept is played back at once, its prompts with it.
+    const prompts = this.showPromptsReadAlong(renderer);
+    const readAlong = new ReadAlong(this.pty, renderer, listener);
     readAlong.open(container, config.font?.enable_ligatures ?? false);
     const configChanges = this.configService.config$.subscribe((changed) =>
       readAlong.setOptions(toTerminalMachineOptions(changed)),
@@ -638,7 +637,54 @@ export class SessionHost {
     return {
       dispose: () => {
         configChanges.unsubscribe();
+        prompts?.dispose();
         readAlong.dispose();
+      },
+    };
+  }
+
+  /**
+   * The prompts read along, as this Cogno draws its own. They come from a
+   * model of their own, which records nothing and which nothing listens to:
+   * what runs there is the other Cogno's, its log and its notifications too.
+   * Without a menu: what it offers acts on this session.
+   */
+  private showPromptsReadAlong(renderer: IRenderer): IDisposable | undefined {
+    const shellProfile = this._shellProfile;
+    const terminalId = this._terminalId;
+    if (!shellProfile?.enable_shell_integration || !terminalId) return undefined;
+    const model = new SessionModel(
+      this.backend.os,
+      new TerminalCommandHistoryStore(),
+      RECORDS_NOTHING,
+    );
+    model.initialize(
+      terminalId,
+      shellProfile.shell_type,
+      shellProfile,
+      this.backend.os,
+      this.backend.host,
+    );
+    // The shell's prompts carry the token it was started with.
+    const sessionToken = this.model.sessionToken;
+    if (sessionToken !== undefined) model.setSessionToken(sessionToken);
+    const markerRegistry = new PromptMarkerRegistry();
+    const observer = renderer.register(
+      new CommandLineObserver(
+        model,
+        this.configService.getPromptSegments(),
+        undefined,
+        this.clipboard,
+        markerRegistry,
+        new CommandLineBuffer(markerRegistry),
+        this.configService.getPromptSeparator(),
+      ),
+    );
+    return {
+      dispose: () => {
+        observer.dispose();
+        markerRegistry.dispose();
+        model.dispose();
       },
     };
   }

@@ -35,6 +35,23 @@ function firstToken(commandRaw: string): string {
   return (i === -1 ? trimmed : trimmed.slice(0, i)).toLowerCase();
 }
 
+/** What a session model hands its recorder. */
+export type CommandRecording = Pick<
+  CommandRecorder,
+  "initialize" | "onCwdChanged" | "onCommandExecuted" | "recordAbortedCommand"
+>;
+
+/**
+ * For a model that only shows prompts, of a shell another Cogno shows: what
+ * runs there is recorded there, never twice.
+ */
+export const RECORDS_NOTHING: CommandRecording = {
+  initialize: () => {},
+  onCwdChanged: () => {},
+  onCommandExecuted: () => {},
+  recordAbortedCommand: async () => {},
+};
+
 /**
  * Turns what the shell reported into rows: which command ran, where, how long
  * it took and how it ended (ARCHITECTURE.md 2.4).
