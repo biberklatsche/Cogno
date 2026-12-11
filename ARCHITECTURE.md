@@ -1442,8 +1442,10 @@ Nutzers beenden. Wer andockt, wird Besitzer nur unter den Fenstern dieses
 Rechners; eine von außen geöffnete Sitzung behält ihren Besitzer.
 
 **Ein anderer Rechner öffnet eine Shell nur nach Profilen dieses Rechners.**
-Die App bietet dem Host ihre Profile an (`OfferProfiles`), solange
-`remote.new_shells` an ist; sonst keine, und ohne Angebot scheitert jeder
+Die App bietet dem Host ihre Profile an (`OfferProfiles`), solange das
+Remote-Feature es erlaubt (`feature.remote.new_shells`; das Feature sagt es
+Core über `RemoteShellsPort.offerNewShells`, `ProfileOffer` kennt den
+Schlüssel nicht); sonst keine, und ohne Angebot scheitert jeder
 Start mit `newShellsOff`. Ein gekoppelter Rechner hört die Namen, wenn er
 sich verbindet und sooft sie sich ändern (`ProfilesOffered`), und startet
 eines (`StartShell`: Name, Ordner). Programm,
@@ -1935,6 +1937,15 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Programm-Status.
   Die App nimmt Verbindungen gekoppelter Rechner an, solange Cogno mit dem
   Remote-Feature läuft. Ist es aus oder kein Rechner gekoppelt, gibt es
   keinen Endpunkt und keinen offenen Port.
+- **Wachhalten.** Mit `feature.remote.keep_awake = on` verhindert Cogno den
+  Ruhezustand bei Inaktivität, solange das Remote-Feature an ist, auch vor
+  der ersten Verbindung. Der Bildschirm darf ausgehen und die Sitzung darf
+  gesperrt sein. Das Feature (`RemoteKeepAwake`) sagt der App nur an oder
+  aus, über `platform` (`KeepAwake`). Die App hält pro Prozess höchstens
+  eine Anforderung (`keep_awake.rs`, Bibliothek `keepawake`), in einem
+  eigenen Thread, weil Windows sie an den Thread bindet, der sie gesetzt hat.
+  Feature aus oder Schalter aus geben sie frei, beim Beenden gibt das System
+  sie mit dem Prozess frei.
 - **Am gekoppelten Rechner** lässt sich nur der Name ändern, und er lässt
   sich entkoppeln. Der Name ist Anzeige: Panes, Verbindung und Historie
   hängen an der ID und bleiben beim Umbenennen, was sie sind. Wird ein
@@ -1953,9 +1964,11 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Programm-Status.
   ihre Router, und wo das nicht geht, leitet es die verschlüsselten Pakete
   weiter. Es sieht, welche IDs miteinander sprechen, ihre IP-Adressen und
   wie viel, nie den Inhalt. Seine Adresse steht in der Config
-  (`remote.relay`, Standard `https://relay.cogno.rocks`, `off` für nur das
-  lokale Netz); `PairingService` gibt sie beim Einschalten mit, auch wieder,
-  wenn sie sich ändert. Den Endpunkt führt die App: Sie lässt ihn, wie er
+  (`feature.remote.relay`, Standard `https://relay.cogno.rocks`, `off` für
+  nur das lokale Netz). Das Feature (`RemoteReach`) liest sie und gibt sie
+  beim Einschalten mit (`PairingPort.enable(relay)`), auch wieder, wenn sie
+  sich ändert; Core liest sie nicht. Alles, was Remote einstellt, steht unter
+  `feature.remote`, damit der Nutzer es an einem Ort findet. Den Endpunkt führt die App: Sie lässt ihn, wie er
   ist, wenn er schon mit diesem Relay läuft, und startet ihn einmal neu,
   wenn ein anderes verlangt wird - gleich, wie viele Fenster fragen; dabei
   schließt „Koppeln". Ist das Relay nicht erreichbar,

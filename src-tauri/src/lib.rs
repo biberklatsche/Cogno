@@ -10,6 +10,7 @@ mod db;
 mod host_connection;
 pub mod host_endpoint;
 mod hosts;
+mod keep_awake;
 pub mod mcp;
 mod pairing;
 mod program_status;
@@ -164,6 +165,7 @@ pub fn run(cli: Cli) {
             crate::commands::pairing::pairing_answer,
             crate::commands::pairing::pairing_rename,
             crate::commands::pairing::pairing_remove,
+            crate::keep_awake::keep_awake_set,
             crate::commands::keyboard::get_keyboard_layout,
             crate::commands::pty::pty_spawn,
             crate::commands::pty::pty_attach,
@@ -200,6 +202,7 @@ pub fn run(cli: Cli) {
             crate::shell_bootstrap_logs::manage(app.handle());
             app.manage(HostState::new(app.handle().clone()));
             app.manage(crate::commands::pairing::PairingState::new(app.handle()));
+            crate::keep_awake::manage(app.handle());
             crate::updater::manage(app.handle());
             crate::sign_ins::manage(app.handle());
             std::thread::spawn(crate::commands::clipboard_image::remove_leftover_paste_files);

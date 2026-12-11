@@ -915,22 +915,6 @@ Notify when an agent reports an error.
 
 **Type:** boolean, **Default:** `false`
 
-## Remote
-
-How paired machines reach each other.
-
-### `remote.new_shells`
-
-Whether paired machines may open new shells on this one, by its shell profiles, whenever Cogno runs here.
-
-**Type:** `on` | `off`, **Default:** `off`
-
-### `remote.relay`
-
-The relay server through which paired machines in other networks find and reach each other. It only passes on encrypted data. `off` reaches paired machines in your local network only.
-
-**Type:** `off` | string, **Default:** `https://relay.cogno.rocks`
-
 ## Feature
 
 Each feature can be switched off entirely and ordered in the side menu.
@@ -1024,6 +1008,24 @@ Turn the feature on or off. Off removes it entirely, including its side-menu ent
 Position in the side menu. Lower numbers come first.
 
 **Type:** integer, **Default:** `90`
+
+### `feature.remote.keep_awake`
+
+Keep this machine from going to sleep when idle, so paired machines can still reach it. The display may turn off and the session may lock.
+
+**Type:** `on` | `off`, **Default:** `off`
+
+### `feature.remote.new_shells`
+
+Whether paired machines may open new shells on this one, by its shell profiles, while Remote is on here.
+
+**Type:** `on` | `off`, **Default:** `off`
+
+### `feature.remote.relay`
+
+The relay server through which paired machines in other networks find and reach each other. It only passes on encrypted data. `off` reaches paired machines in your local network only.
+
+**Type:** `off` | string, **Default:** `https://relay.cogno.rocks`
 
 ### `feature.coding_agents.mode`
 

@@ -25,6 +25,7 @@ describe("RemoteShellsAdapterService", () => {
   let showOf: ReturnType<typeof vi.fn>;
   let showHere: ReturnType<typeof vi.fn>;
   let open: ReturnType<typeof vi.fn>;
+  let setNewShells: ReturnType<typeof vi.fn>;
   let adapter: RemoteShellsAdapterService;
 
   beforeEach(() => {
@@ -38,6 +39,7 @@ describe("RemoteShellsAdapterService", () => {
     showOf = vi.fn().mockResolvedValue(undefined);
     showHere = vi.fn().mockResolvedValue(undefined);
     open = vi.fn().mockResolvedValue(undefined);
+    setNewShells = vi.fn();
     adapter = new RemoteShellsAdapterService(
       { connections$ } as never,
       {
@@ -51,8 +53,15 @@ describe("RemoteShellsAdapterService", () => {
       { killSession, disconnect, connect: vi.fn() } as never,
       { showOf, showHere } as never,
       { open } as never,
+      { setNewShells } as never,
       { sessions$ } as never,
     );
+  });
+
+  it("lets paired machines open new shells here as the Remote feature says", () => {
+    adapter.offerNewShells(true);
+
+    expect(setNewShells).toHaveBeenCalledExactlyOnceWith(true);
   });
 
   it("lists the paired machines with how far their connection is", () => {

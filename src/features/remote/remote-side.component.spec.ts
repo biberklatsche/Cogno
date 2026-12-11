@@ -152,7 +152,7 @@ describe("RemoteSideComponent", () => {
   it("offers no new shell on a machine that is known to let nobody", () => {
     expect(component.letsNobody(office())).toBe(true);
     expect(component.newShellHint(office())).toBe(
-      "New shells are off on office. Switch on remote.new_shells there.",
+      "New shells are off on office. Switch on feature.remote.new_shells there.",
     );
 
     expect(component.letsNobody(office({ profiles: ["zsh"] }))).toBe(false);

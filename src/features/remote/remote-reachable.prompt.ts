@@ -5,6 +5,7 @@ import {
 } from "@cogno/core/api/application-configuration-port";
 import { DialogService } from "@cogno/shared/ui";
 import { RemotePanelService } from "./remote-panel.service";
+import { relayOf } from "./remote-reach.service";
 import {
   RemoteReachableDialogComponent,
   RemoteReachableDialogData,
@@ -14,10 +15,10 @@ import {
 const DIALOG_WIDTH = "34rem";
 const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
 
-/** The relay the config names (`remote.relay`), as the user reads it; none when it is `off`. */
-function relayOf(config: ApplicationConfigurationContract | undefined): string | undefined {
-  const relay = (config?.["remote"] as { relay?: string } | undefined)?.relay;
-  if (relay === undefined || relay === "off") return undefined;
+/** The relay the config names, as the user reads it; none when it is `off`. */
+function relayShownOf(config: ApplicationConfigurationContract | undefined): string | undefined {
+  const relay = config ? relayOf(config) : null;
+  if (relay === null) return undefined;
   return URL.canParse(relay) ? new URL(relay).host : relay;
 }
 
@@ -52,7 +53,7 @@ export class RemoteReachablePrompt {
       RemoteReachableDialogComponent,
       {
         title: "Make this machine reachable?",
-        data: { relay: relayOf(this.configuration.getConfiguration()) },
+        data: { relay: relayShownOf(this.configuration.getConfiguration()) },
         width: DIALOG_WIDTH,
         maxWidth: DIALOG_MAX_WIDTH,
       },

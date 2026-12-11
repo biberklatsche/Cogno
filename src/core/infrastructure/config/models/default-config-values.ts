@@ -245,16 +245,15 @@ export const defaultSettings = {
     remote: {
       mode: "on",
       order: "90",
+      keep_awake: "off",
+      new_shells: "off",
+      relay: "https://relay.cogno.rocks",
     },
     coding_agents: {
       mode: "on",
       order: "20",
       share: "off",
     },
-  },
-  remote: {
-    new_shells: "off",
-    relay: "https://relay.cogno.rocks",
   },
   clipboard: {
     read: "ask",

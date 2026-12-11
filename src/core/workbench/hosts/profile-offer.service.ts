@@ -6,31 +6,39 @@ import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
 import { INTEGRATION_VERSION } from "@cogno/core/session/shells/shell-integration.writer";
 import { OfferedProfileContract } from "@cogno/platform";
 import { Hosts } from "@cogno/platform/hosts";
-import { concatMap, distinctUntilChanged, map } from "rxjs";
+import { BehaviorSubject, combineLatest, concatMap, distinctUntilChanged, map } from "rxjs";
 
 type Offer = { readonly profiles: OfferedProfileContract[]; readonly default?: string };
 
 /**
  * Offers this machine's host the shell profiles of the config, for paired
- * machines to start shells by - none while `remote.new_shells` is off. The
- * host starts nothing else for another machine, so the setting holds there.
+ * machines to start shells by - none until the Remote feature lets them
+ * (`feature.remote.new_shells`). The host starts nothing else for another
+ * machine, so the setting holds there.
  */
 @Injectable({ providedIn: "root" })
 export class ProfileOffer {
+  private readonly newShells = new BehaviorSubject(false);
+
   constructor(
     configService: ConfigService,
     private readonly hosts: Hosts,
     destroyRef: DestroyRef,
   ) {
-    configService.config$
+    combineLatest([configService.config$, this.newShells])
       .pipe(
-        map(offerOf),
+        map(([config, newShells]) => offerOf(config, newShells)),
         distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
         // One after the other: the host keeps what came last.
         concatMap((offer) => this.say(offer)),
         takeUntilDestroyed(destroyRef),
       )
       .subscribe();
+  }
+
+  /** Whether paired machines may open new shells here. */
+  setNewShells(on: boolean): void {
+    this.newShells.next(on);
   }
 
   private async say(offer: Offer): Promise<void> {
@@ -42,8 +50,8 @@ export class ProfileOffer {
   }
 }
 
-function offerOf({ remote, shell }: Config): Offer {
-  if (remote?.new_shells !== "on" || !shell) return { profiles: [] };
+function offerOf({ shell }: Config, newShells: boolean): Offer {
+  if (!newShells || !shell) return { profiles: [] };
   const named = Object.entries(shell.profiles);
   const inOrder = [
     ...(shell.order ?? []).flatMap((name) => named.filter(([other]) => other === name)),

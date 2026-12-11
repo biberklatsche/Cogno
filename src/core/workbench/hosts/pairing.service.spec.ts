@@ -1,6 +1,5 @@
 import type { PairingState } from "@cogno/core/api/pairing-port";
 import { HostError, type Pairing, type PairingStateContract } from "@cogno/platform";
-import { BehaviorSubject } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PairingService } from "./pairing.service";
 
@@ -31,7 +30,6 @@ describe("PairingService", () => {
   };
   let service: PairingService;
   let states: PairingState[];
-  let config$: BehaviorSubject<{ remote?: { relay?: string } }>;
 
   function create(): void {
     service = new PairingService(
@@ -54,12 +52,6 @@ describe("PairingService", () => {
           return Promise.resolve(() => undefined);
         }),
       } as unknown as Pairing,
-      {
-        config$,
-        get config() {
-          return config$.value;
-        },
-      } as never,
       { onDestroy: vi.fn() } as never,
     );
     states = [];
@@ -68,9 +60,6 @@ describe("PairingService", () => {
 
   beforeEach(() => {
     vi.useFakeTimers({ now: 1_000_000 });
-    config$ = new BehaviorSubject<{ remote?: { relay?: string } }>({
-      remote: { relay: "https://relay.example" },
-    });
     pairing = {
       state: vi.fn().mockResolvedValue(stateOf()),
       enable: vi.fn().mockResolvedValue(undefined),
@@ -167,26 +156,16 @@ describe("PairingService", () => {
     expect(service.machines.map(({ name }) => name)).toEqual(["new"]);
   });
 
-  it("switches pairing on with the relay of the config, or without one when it is off", async () => {
+  it("switches pairing on with the relay it is given, or without one", async () => {
     create();
 
-    await service.enable();
+    await service.enable("https://relay.example");
     expect(pairing.enable).toHaveBeenLastCalledWith("https://relay.example");
 
-    config$.next({ remote: { relay: "off" } });
-    await settled();
     // The app starts the endpoint again, for the local network only.
+    await service.enable(null);
     expect(pairing.disable).not.toHaveBeenCalled();
     expect(pairing.enable).toHaveBeenLastCalledWith(null);
-  });
-
-  it("leaves pairing off when the relay changes while it is off", async () => {
-    create();
-
-    config$.next({ remote: { relay: "off" } });
-    await settled();
-
-    expect(pairing.enable).not.toHaveBeenCalled();
   });
 
   it("hands on the invitation the app offers, and none where it offers none", async () => {
@@ -206,7 +185,7 @@ describe("PairingService", () => {
     await settled();
 
     pairing.enable.mockRejectedValue(new HostError("internal", "Could not bind"));
-    await expect(service.enable()).resolves.toBeUndefined();
+    await expect(service.enable(null)).resolves.toBeUndefined();
     expect(states.at(-1)).toEqual({ available: false, reason: "Could not bind" });
 
     await service.disable();

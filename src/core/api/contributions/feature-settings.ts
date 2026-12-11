@@ -61,9 +61,30 @@ export const FeatureProcessInfoSchema = z.strictObject({
   order: featureOrderSchema,
 });
 
+/** What `feature.remote.relay` says when machines in other networks are not to be reached. */
+export const NO_RELAY = "off";
+
 export const FeatureRemoteSchema = z.strictObject({
   mode: featureModeSchema.optional().describe(featureModeDescription),
   order: featureOrderSchema,
+  keep_awake: z
+    .enum(["on", "off"])
+    .optional()
+    .describe(
+      "Keep this machine from going to sleep when idle, so paired machines can still reach it. The display may turn off and the session may lock.",
+    ),
+  new_shells: z
+    .enum(["on", "off"])
+    .optional()
+    .describe(
+      "Whether paired machines may open new shells on this one, by its shell profiles, while Remote is on here.",
+    ),
+  relay: z
+    .union([z.literal(NO_RELAY), z.url({ protocol: /^https?$/ })])
+    .optional()
+    .describe(
+      "The relay server through which paired machines in other networks find and reach each other. It only passes on encrypted data. `off` reaches paired machines in your local network only.",
+    ),
 });
 
 export const FeatureCodingAgentsSchema = z.strictObject({

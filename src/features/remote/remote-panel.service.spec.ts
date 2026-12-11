@@ -101,7 +101,7 @@ describe("RemotePanelService", () => {
     await service.openShell("office");
     expect(service.failure()).toEqual({
       host: "office",
-      message: "New shells are off on office. Switch on remote.new_shells there.",
+      message: "New shells are off on office. Switch on feature.remote.new_shells there.",
     });
   });
 
