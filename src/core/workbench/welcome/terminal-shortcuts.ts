@@ -1,5 +1,5 @@
 /** One shortcut the welcome screen compares, with its key in both ways of working. */
-export interface ShortcutChoice {
+interface ShortcutChoice {
   readonly what: string;
   readonly app: string;
   readonly terminal: string;
