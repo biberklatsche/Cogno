@@ -112,6 +112,15 @@ describe("ReadAlong", () => {
     expect(listener.onFailed).not.toHaveBeenCalled();
   });
 
+  it("starts not again when it was stopped while it fell behind, and says so", async () => {
+    vi.mocked(pty.readAlong).mockRejectedValueOnce(new HostError("readAlongStopped", "stopped"));
+
+    readAlongEnded();
+    await vi.waitFor(() => expect(listener.onStopped).toHaveBeenCalledOnce());
+
+    expect(listener.onFailed).not.toHaveBeenCalled();
+  });
+
   it("stops reading along and lets its terminal go when it is closed", () => {
     readAlong.dispose();
     readAlongEnded();

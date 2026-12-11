@@ -445,11 +445,7 @@ export class Pty implements IPty {
    * whoever shows the shell stopped it (`stopped`).
    */
   private notifyReadAlongClosed(terminalId: string, listeners: ReadonlySet<() => void>): void {
-    const state = this.state;
-    if (state.kind !== "takenOver" || state.terminalId !== terminalId || !state.readingAlong) {
-      return;
-    }
-    this.closeReadAlong();
+    if (this.terminalId !== terminalId || this.closeReadAlong() === undefined) return;
     for (const listener of listeners) listener();
   }
 
@@ -603,7 +599,7 @@ export class Pty implements IPty {
 
   private notifyHandedBack(terminalId: string): void {
     if (this.state.kind !== "takenOver" || this.state.terminalId !== terminalId) return;
-    this.state.readingAlong?.closeOutput();
+    this.closeOutput();
     this.state = { kind: "handedBack", terminalId, by: this.state.by };
     for (const listener of this._handedBackListeners) listener();
   }

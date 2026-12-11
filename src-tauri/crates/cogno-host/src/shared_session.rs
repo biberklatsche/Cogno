@@ -36,6 +36,10 @@ struct SessionState {
     /// also one that fell behind, which watches again at once. A window is
     /// taken off when it stops, attaches, leaves, or is stopped.
     readers: Vec<Reader>,
+    /// The windows whoever shows the session stopped from reading along:
+    /// one that fell behind just then may not start again. Forgotten when
+    /// that one shows it no more.
+    stopped: Vec<Owner>,
     owner: SessionOwner,
     /// Whom whoever shows it took it from, while that still matters.
     taken_from: Option<TakenFrom>,
@@ -123,6 +127,8 @@ pub(crate) enum Watched {
     },
     /// The window shows the session itself.
     ShowsItself,
+    /// Whoever shows the session stopped the window from reading along.
+    Stopped,
 }
 
 /// What became of a piece of output.
@@ -172,6 +178,7 @@ impl SharedSession {
                 attached: None,
                 watchers: Vec::new(),
                 readers: Vec::new(),
+                stopped: Vec::new(),
                 owner,
                 taken_from: None,
                 placement: SessionPlacement::default(),
@@ -199,6 +206,7 @@ impl SharedSession {
 
     fn take_off(&self, state: &mut SessionState) -> Option<Attachment> {
         self.attached_client.store(0, Ordering::Release);
+        state.stopped.clear();
         state.attached.take()
     }
 
@@ -328,8 +336,9 @@ impl SharedSession {
         // session to anybody. Another window of the same client takes it like
         // any other Cogno.
         let shower = attachment.owner();
-        let watched = take_watcher(&mut state, &shower);
-        state.readers.retain(|reader| reader.window != shower);
+        let watched = self
+            .leave_reading(&mut state, |window| *window == shower)
+            .pop();
         let passed_on = previous
             .as_ref()
             .is_some_and(|previous| previous.owner() != shower);
@@ -376,7 +385,7 @@ impl SharedSession {
     /// programs report: whoever shows the session follows that. In place of
     /// what its window watched under before. `None` for a session that has
     /// ended.
-    pub fn watch(&self, terminal_id: &TerminalId, watcher: Attachment) -> Option<Watched> {
+    pub fn watch(&self, watcher: Attachment) -> Option<Watched> {
         let mut state = self.state();
         if self.is_closed() {
             return None;
@@ -389,11 +398,14 @@ impl SharedSession {
         {
             return Some(Watched::ShowsItself);
         }
+        if state.stopped.contains(&window) {
+            return Some(Watched::Stopped);
+        }
         let before = take_watcher(&mut state, &window);
         watcher.replay(state.kept.replay());
         let info = self.info_of(
             &state,
-            terminal_id,
+            &self.terminal_id,
             watcher.client,
             watcher.machine.as_ref(),
         );
@@ -417,10 +429,8 @@ impl SharedSession {
     /// `window` reads along no more: what it read along under is returned.
     pub fn unwatch(&self, window: &Owner) -> Option<Attachment> {
         let mut state = self.state();
-        self.change_readers(&mut state, |readers| {
-            readers.retain(|reader| reader.window != *window)
-        });
-        take_watcher(&mut state, window)
+        self.leave_reading(&mut state, |leaves| leaves == window)
+            .pop()
     }
 
     /// Whoever shows the session in `window` ends reading along: every
@@ -434,6 +444,14 @@ impl SharedSession {
         for watcher in std::mem::take(&mut state.watchers) {
             watcher.end_read_along();
         }
+        // A window that fell behind has no stream to be told through: it
+        // hears when it watches again.
+        let stopped: Vec<Owner> = state
+            .readers
+            .iter()
+            .map(|reader| reader.window.clone())
+            .collect();
+        state.stopped.extend(stopped);
         self.change_readers(&mut state, Vec::clear);
         true
     }
@@ -451,12 +469,9 @@ impl SharedSession {
     /// off whom the session was taken from: that one may show it again.
     pub fn detach(&self, window: &Owner) -> Option<(Attachment, Option<TakenFrom>)> {
         let mut state = self.state();
-        if let Some(watcher) = take_watcher(&mut state, window) {
+        for watcher in self.leave_reading(&mut state, |leaves| leaves == window) {
             watcher.end();
         }
-        self.change_readers(&mut state, |readers| {
-            readers.retain(|reader| reader.window != *window)
-        });
         if state.attached.as_ref()?.owner() != *window {
             return None;
         }
@@ -478,13 +493,7 @@ impl SharedSession {
         {
             state.taken_from = None;
         }
-        let (leaving, staying) = std::mem::take(&mut state.watchers)
-            .into_iter()
-            .partition(|watcher| departure.takes_along(&watcher.owner()));
-        state.watchers = staying;
-        self.change_readers(&mut state, |readers| {
-            readers.retain(|reader| !departure.takes_along(&reader.window))
-        });
+        let leaving = self.leave_reading(&mut state, |window| departure.takes_along(window));
         let borrowed = state
             .attached
             .as_ref()
@@ -567,6 +576,23 @@ impl SharedSession {
             .attached
             .as_ref()
             .filter(|attached| attached.client == client && attached.stream() == stream)
+    }
+
+    /// The windows `leaves` names read along no more: they count as readers
+    /// no more, and what they read along under is returned.
+    fn leave_reading(
+        &self,
+        state: &mut SessionState,
+        leaves: impl Fn(&Owner) -> bool,
+    ) -> Vec<Attachment> {
+        let (leaving, staying) = std::mem::take(&mut state.watchers)
+            .into_iter()
+            .partition(|watcher| leaves(&watcher.owner()));
+        state.watchers = staying;
+        self.change_readers(state, |readers| {
+            readers.retain(|reader| !leaves(&reader.window))
+        });
+        leaving
     }
 
     /// Changes who reads along; whoever shows the session is told, if that

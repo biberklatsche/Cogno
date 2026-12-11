@@ -166,11 +166,7 @@ impl Streams {
             else {
                 return;
             };
-            let mut chunk = Vec::with_capacity(CHUNK_HEADER_LEN + 5);
-            chunk.extend_from_slice(&stream.next_chunk.to_le_bytes());
-            chunk.push(CHUNK_RESIZED);
-            chunk.extend_from_slice(&size.cols.to_le_bytes());
-            chunk.extend_from_slice(&size.rows.to_le_bytes());
+            let chunk = frame_chunk(stream.next_chunk, Framed::Resized(size), &[]);
             stream.next_chunk = stream.next_chunk.wrapping_add(1);
             (stream.channel.clone(), chunk)
         };
@@ -204,11 +200,14 @@ impl Streams {
                 .into_iter()
                 .enumerate()
                 .map(|(index, chunk)| {
-                    let replayed = output.replayed.map(|replayed| Replayed {
-                        last: replayed.last && index == last,
-                        ..replayed
-                    });
-                    let framed = frame_chunk(stream.next_chunk, replayed, chunk);
+                    let kind = match output.replayed {
+                        None => Framed::Live,
+                        Some(replayed) => Framed::Replayed(Replayed {
+                            last: replayed.last && index == last,
+                            ..replayed
+                        }),
+                    };
+                    let framed = frame_chunk(stream.next_chunk, kind, chunk);
                     stream.next_chunk = stream.next_chunk.wrapping_add(1);
                     framed
                 })
@@ -250,17 +249,35 @@ impl Streams {
     }
 }
 
-fn frame_chunk(seq: u32, replayed: Option<Replayed>, data: &[u8]) -> Vec<u8> {
+/// What a chunk is, as its header says.
+enum Framed {
+    Live,
+    Replayed(Replayed),
+    /// The session read along has this size now; the chunk has no output.
+    Resized(TerminalSize),
+}
+
+fn frame_chunk(seq: u32, kind: Framed, data: &[u8]) -> Vec<u8> {
     let mut frame = Vec::with_capacity(CHUNK_HEADER_LEN + 5 + data.len());
     frame.extend_from_slice(&seq.to_le_bytes());
-    match replayed {
-        None => frame.push(CHUNK_LIVE),
-        Some(Replayed { size, last }) => {
+    let size = match kind {
+        Framed::Live => None,
+        Framed::Replayed(Replayed { size, last }) => {
             frame.push(if last {
                 CHUNK_REPLAYED_LAST
             } else {
                 CHUNK_REPLAYED
             });
+            Some(size)
+        }
+        Framed::Resized(size) => {
+            frame.push(CHUNK_RESIZED);
+            Some(size)
+        }
+    };
+    match size {
+        None => frame.push(CHUNK_LIVE),
+        Some(size) => {
             frame.extend_from_slice(&size.cols.to_le_bytes());
             frame.extend_from_slice(&size.rows.to_le_bytes());
         }
@@ -325,6 +342,19 @@ impl WebviewEvents {
             &terminal_event(PTY_WATCH_ENDED_EVENT, terminal_id),
             (),
         );
+    }
+
+    /// Nothing more comes under `stream` of `host`; a window that read a
+    /// terminal along under it hears `event`.
+    fn watch_closed(&self, host: Option<&str>, stream: StreamId, event: &str) {
+        self.streams.ended(host, stream);
+        if let Some((terminal_id, watch)) = self.routes.end_watch_of(host, stream) {
+            let _ = self.app.emit_to(
+                watch.window.as_str(),
+                &terminal_event(event, &terminal_id),
+                (),
+            );
+        }
     }
 
     /// Tells `window` that its terminal ended.
@@ -397,38 +427,13 @@ impl WebviewEvents {
     /// Takes in what `host` reports.
     fn take(&self, host: Option<&str>, event: Event, answers: &Answers) {
         match event {
+            // Fell behind, it may watch again; stopped, it does not.
             Event::PtyStreamEnded { stream } => {
-                self.streams.ended(host, stream);
-                let watched = self.routes.end_watch(stream);
-                match watched {
-                    Some((terminal_id, watch)) if watch.host.as_deref() == host => {
-                        self.watch_ended(&watch.window, &terminal_id);
-                    }
-                    // Of another host: not this one's to end.
-                    Some((terminal_id, watch)) => {
-                        self.routes.watch(&terminal_id, watch);
-                    }
-                    None => {}
-                }
+                self.watch_closed(host, stream, PTY_WATCH_ENDED_EVENT);
             }
             Event::PtyWatchedResized { stream, size } => self.streams.resized(host, stream, size),
             Event::PtyReadAlongStopped { stream } => {
-                self.streams.ended(host, stream);
-                let watched = self.routes.end_watch(stream);
-                match watched {
-                    Some((terminal_id, watch)) if watch.host.as_deref() == host => {
-                        let _ = self.app.emit_to(
-                            watch.window.as_str(),
-                            &terminal_event(PTY_READ_ALONG_STOPPED_EVENT, &terminal_id),
-                            (),
-                        );
-                    }
-                    // Of another host: not this one's to end.
-                    Some((terminal_id, watch)) => {
-                        self.routes.watch(&terminal_id, watch);
-                    }
-                    None => {}
-                }
+                self.watch_closed(host, stream, PTY_READ_ALONG_STOPPED_EVENT);
             }
             Event::PtyReadAlongBy {
                 terminal_id,
@@ -631,7 +636,7 @@ mod tests {
     fn chunks_are_cut_to_the_size_the_webview_takes_reliably() {
         let framed = frame_chunk(
             0x0102_0304,
-            Some(replayed(300, 24, true)),
+            Framed::Replayed(replayed(300, 24, true)),
             &[b'x'; MAX_CHUNK_LEN],
         );
         assert_eq!(&framed[..CHUNK_HEADER_LEN], &[0x04, 0x03, 0x02, 0x01]);

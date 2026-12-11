@@ -556,7 +556,7 @@ impl Sessions {
             table
                 .get(terminal_id)?
                 .shared
-                .watch(terminal_id, Attachment::new(client, owner.window, stream))
+                .watch(Attachment::new(client, owner.window, stream))
                 .ok_or_else(|| HostError::session_not_found(terminal_id))?
         };
         match watched {
@@ -569,6 +569,10 @@ impl Sessions {
             Watched::ShowsItself => Err(HostError::new(
                 HostErrorCode::AttachedElsewhere,
                 format!("The window shows {terminal_id} itself"),
+            )),
+            Watched::Stopped => Err(HostError::new(
+                HostErrorCode::ReadAlongStopped,
+                format!("Reading {terminal_id} along was stopped"),
             )),
         }
     }
@@ -756,6 +760,7 @@ impl Sessions {
         }
     }
 
+    /// `owner` shows the session no more, if it did: it goes on, and whoever it
     /// was taken from is told that it is free again.
     pub fn let_go(&self, owner: &Owner, terminal_id: &TerminalId) {
         let shared = self
@@ -1609,7 +1614,7 @@ mod output_tests {
 
         let watcher = Attachment::new(&client(2), "office".to_string(), StreamId(1));
         assert!(matches!(
-            shared.watch(&"t1".to_string(), watcher.clone()),
+            shared.watch(watcher.clone()),
             Some(Watched::Reading { .. })
         ));
         assert_eq!(watcher.sent_pieces(), 1);
@@ -1627,7 +1632,7 @@ mod output_tests {
             StreamId(1),
             FlowControl::with_watermarks(10, 5),
         );
-        shared.watch(&"t1".to_string(), watcher.clone()).unwrap();
+        shared.watch(watcher.clone()).unwrap();
 
         let replayed = watcher.sent_pieces();
         // It acknowledges nothing: the second piece finds it behind.
@@ -1645,7 +1650,7 @@ mod output_tests {
         let same_window = Attachment::new(&client(1), "test".to_string(), StreamId(1));
 
         assert!(matches!(
-            shared.watch(&"t1".to_string(), same_window),
+            shared.watch(same_window),
             Some(Watched::ShowsItself)
         ));
         assert_eq!(watchers(&shared), 0);
@@ -1656,9 +1661,9 @@ mod output_tests {
         let shared = attached_session(FlowControl::new());
         let first = Attachment::new(&client(2), "office".to_string(), StreamId(1));
         let second = Attachment::new(&client(2), "office".to_string(), StreamId(2));
-        shared.watch(&"t1".to_string(), first.clone()).unwrap();
+        shared.watch(first.clone()).unwrap();
 
-        let Some(Watched::Reading { before, .. }) = shared.watch(&"t1".to_string(), second) else {
+        let Some(Watched::Reading { before, .. }) = shared.watch(second) else {
             panic!("the window reads along");
         };
 
@@ -1667,10 +1672,40 @@ mod output_tests {
     }
 
     #[test]
+    fn a_window_stopped_while_it_fell_behind_reads_along_no_more() {
+        let shared = attached_session(FlowControl::new());
+        let shower = owner("test");
+        let watcher = Attachment::new(&client(2), "office".to_string(), StreamId(1));
+        shared.watch(watcher.clone()).unwrap();
+        assert!(shared.stop_watching(&watcher));
+
+        assert!(shared.stop_read_along(&shower));
+
+        let again = Attachment::new(&client(2), "office".to_string(), StreamId(2));
+        assert!(matches!(shared.watch(again), Some(Watched::Stopped)));
+        assert_eq!(watchers(&shared), 0);
+    }
+
+    #[test]
+    fn whom_another_shows_the_session_to_may_read_along_again() {
+        let shared = attached_session(FlowControl::new());
+        let shower = owner("test");
+        let watcher = Attachment::new(&client(2), "office".to_string(), StreamId(1));
+        shared.watch(watcher).unwrap();
+        assert!(shared.stop_read_along(&shower));
+
+        let laptop = Attachment::new(&client(3), "laptop".to_string(), StreamId(1));
+        shared.attach(&"t1".to_string(), laptop).unwrap();
+
+        let again = Attachment::new(&client(2), "office".to_string(), StreamId(2));
+        assert!(matches!(shared.watch(again), Some(Watched::Reading { .. })));
+    }
+
+    #[test]
     fn a_window_that_attaches_reads_along_no_more() {
         let shared = attached_session(FlowControl::new());
         let watcher = Attachment::new(&client(2), "office".to_string(), StreamId(1));
-        shared.watch(&"t1".to_string(), watcher.clone()).unwrap();
+        shared.watch(watcher.clone()).unwrap();
 
         let shown = Attachment::new(&client(2), "office".to_string(), StreamId(2));
         let attached = shared.attach(&"t1".to_string(), shown).unwrap();
@@ -1683,11 +1718,11 @@ mod output_tests {
     fn an_ended_session_lets_its_watchers_go_and_takes_no_new_ones() {
         let shared = attached_session(FlowControl::new());
         let watcher = Attachment::new(&client(2), "office".to_string(), StreamId(1));
-        shared.watch(&"t1".to_string(), watcher).unwrap();
+        shared.watch(watcher).unwrap();
 
         assert_eq!(shared.end().watchers.len(), 1);
         let late = Attachment::new(&client(3), "late".to_string(), StreamId(1));
-        assert!(shared.watch(&"t1".to_string(), late).is_none());
+        assert!(shared.watch(late).is_none());
     }
 
     #[test]

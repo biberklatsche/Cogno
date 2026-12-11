@@ -21,6 +21,7 @@ const HOST_ERROR_CODES = [
   "noForegroundJob",
   "processesSurvived",
   "io",
+  "readAlongStopped",
   /** A code of a later version. */
   "unknown",
   // The app's.

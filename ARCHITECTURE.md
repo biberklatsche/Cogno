@@ -1316,12 +1316,14 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   sein Fenster es sagt (`PtyUnwatch`), andockt, sein Pane oder Fenster
   schließt oder wenn der Zeigende das Mitlesen beendet (`PtyStopReadAlong`).
   Dann hört jeder Mitleser `PtyReadAlongStopped` (in der App
-  `pty-read-along-stopped`) und liest nicht von selbst wieder mit. Ein Host
-  vor diesen Anfragen lehnt sie ab und meldet niemanden.
-  Andocken, Pane und Fenster beenden das Mitlesen; endet die Sitzung, hört
-  er `PtyExit`, außer er ist das Fenster, dem sie genommen wurde – das hört
-  es als solches. Ein Host vor `PtyWatch` lehnt ab (`UnknownRequest`); das
-  Pane sagt dann nur, wo die Shell gezeigt wird. `PaneClosed`
+  `pty-read-along-stopped`) und liest nicht von selbst wieder mit. Einer,
+  der gerade abgehängt war, hört es, wenn er wieder mitlesen will
+  (`ReadAlongStopped`): Der Host merkt sich die Gestoppten, solange dasselbe
+  Fenster die Sitzung zeigt. Endet
+  die Sitzung, hört er `PtyExit`, außer er ist das Fenster, dem sie genommen
+  wurde – das hört es als solches. Ein Host vor diesen Anfragen lehnt sie ab
+  (`UnknownRequest`): Ohne `PtyWatch` sagt das Pane nur, wo die Shell
+  gezeigt wird, sonst meldet er niemanden. `PaneClosed`
   eines Clients, der sie nur geliehen hat, hängt ihn ab, die Sitzung läuft
   weiter und gehört weiter ihrem Besitzer. Übernommen wird auch zwischen zwei Fenstern derselben App: Ein
   Fenster ist Client **und** Name; nur dasselbe Fenster dockt ohne
@@ -1856,7 +1858,8 @@ Zeitfenster.
   dort: Sie misst Cogno vom Enter an, und hier wird nichts getippt. Eine
   Lasche oben am Pane sagt, wer tippt und wer nur liest, auf beiden Seiten
   gleich: beim Mitleser kräftig mit „Take over“, bei dem, der zeigt, leise
-  mit „Stop“. Ein gestoppter Mitleser sieht nur noch, wer die Shell benutzt. Das Andocken
+  mit „Stop“. Ein gestoppter Mitleser sieht nur noch, wer die Shell benutzt,
+  bis sie erneut übernommen wird: Dann versucht das Pane es wieder. Das Andocken
   geschieht auch von selbst, wenn der Host meldet, dass die Shell wieder frei
   ist: Die Sitzung, die noch wartet, nennt das als Fakt (`handedBack`), die
   Sitzungsfabrik dockt neu an.

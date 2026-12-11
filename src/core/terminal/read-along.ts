@@ -49,7 +49,7 @@ export class ReadAlong implements IDisposable {
     });
   }
 
-  get terminal(): Terminal {
+  private get terminal(): Terminal {
     return this._renderer.terminal;
   }
 
@@ -79,6 +79,11 @@ export class ReadAlong implements IDisposable {
         if (start !== this._starts || this._disposed) return;
         if (isHostError(error, "unknownRequest")) {
           this._listener.onUnavailable();
+          return;
+        }
+        // Stopped while it fell behind: it hears so when it comes again.
+        if (isHostError(error, "readAlongStopped")) {
+          this._listener.onStopped();
           return;
         }
         // The session ended or came back meanwhile: the pane hears that itself.

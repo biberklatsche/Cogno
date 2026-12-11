@@ -197,6 +197,24 @@ impl TerminalRoutes {
         lock(&self.3).remove(&stream)
     }
 
+    /// Like `end_watch`, only for a stream of `host`: another host's stream
+    /// of that number is not its to end.
+    pub fn end_watch_of(
+        &self,
+        host: Option<&str>,
+        stream: StreamId,
+    ) -> Option<(TerminalId, Route)> {
+        let mut watches = lock(&self.3);
+        let of_host = watches
+            .get(&stream)
+            .is_some_and(|(_, watch)| watch.host.as_deref() == host);
+        if of_host {
+            watches.remove(&stream)
+        } else {
+            None
+        }
+    }
+
     /// Takes out what is read along through `connection`, or by `window`.
     pub fn drain_watches(&self, ends: impl Fn(&Route) -> bool) -> Vec<(TerminalId, Route)> {
         lock(&self.3)

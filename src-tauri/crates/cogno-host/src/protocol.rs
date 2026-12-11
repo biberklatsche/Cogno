@@ -725,6 +725,8 @@ pub enum HostErrorCode {
     NoAddressee,
     /// The client a question went to went away before it answered.
     NoAnswer,
+    /// Whoever shows the session stopped the window from reading it along.
+    ReadAlongStopped,
     /// A code of a later version.
     #[serde(other)]
     Unknown,

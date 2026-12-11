@@ -6,8 +6,8 @@ import {
   DestroyRef,
   ElementRef,
   effect,
+  linkedSignal,
   Signal,
-  signal,
   ViewChild,
   ViewEncapsulation,
   viewChild,
@@ -63,8 +63,11 @@ export class TerminalComponent implements AfterViewInit {
   isWebglContextLost: Signal<boolean>;
   runtime: Signal<SessionRuntime>;
 
-  /** Whether the shell, while another Cogno shows it, can be read along here. */
-  readonly canReadAlong = signal(true);
+  /**
+   * Whether the shell, while another Cogno shows it, can be read along here:
+   * each time it is taken over anew it is tried again.
+   */
+  readonly canReadAlong = linkedSignal({ source: () => this.runtime(), computation: () => true });
   /** Whether the shell is read along here: then the pane's own terminal is hidden under it. */
   readonly readsAlong = computed(
     () => this.runtime().status === "takenOver" && this.canReadAlong(),
@@ -79,8 +82,6 @@ export class TerminalComponent implements AfterViewInit {
   private readonly readers: Signal<readonly (string | undefined)[]>;
   private readonly readAlongScroll = viewChild<ElementRef<HTMLDivElement>>("readAlongScroll");
   private readonly readAlongTerminal = viewChild<ElementRef<HTMLDivElement>>("readAlongTerminal");
-  /** Whether the view follows what comes at the bottom: until the user scrolls up. */
-  private followsReadAlong = true;
 
   constructor(
     destroyRef: DestroyRef,
@@ -109,8 +110,8 @@ export class TerminalComponent implements AfterViewInit {
     // Opened while it is shown, closed with it: the shell came back, ended, or the view went.
     effect((onCleanup) => {
       const terminal = this.readAlongTerminal()?.nativeElement;
-      if (!terminal) return;
-      this.followsReadAlong = true;
+      const scroll = this.readAlongScroll()?.nativeElement;
+      if (!terminal || !scroll) return;
       const readAlong = this.host.readAlong(terminal, {
         onUnavailable: () => this.canReadAlong.set(false),
         onFailed: (error) => {
@@ -125,11 +126,20 @@ export class TerminalComponent implements AfterViewInit {
         // What is left says who uses the shell, and offers to take it over.
         onStopped: () => this.canReadAlong.set(false),
       });
-      // What grows below is followed, as long as the user stays at the bottom.
-      const follow = new ResizeObserver(() => this.followReadAlong());
+      // What grows below is followed, as long as the user stays at the
+      // bottom. Heard outside the template: scrolling changes no view.
+      let follows = true;
+      const scrolled = () => {
+        follows = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 2;
+      };
+      scroll.addEventListener("scroll", scrolled, { passive: true });
+      const follow = new ResizeObserver(() => {
+        if (follows) scroll.scrollTop = scroll.scrollHeight;
+      });
       follow.observe(terminal);
       onCleanup(() => {
         follow.disconnect();
+        scroll.removeEventListener("scroll", scrolled);
         readAlong.dispose();
       });
     });
@@ -137,17 +147,6 @@ export class TerminalComponent implements AfterViewInit {
 
   stopReadAlong(): void {
     this.host.stopReadAlong();
-  }
-
-  onReadAlongScroll(): void {
-    const scroll = this.readAlongScroll()?.nativeElement;
-    if (!scroll) return;
-    this.followsReadAlong = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 2;
-  }
-
-  private followReadAlong(): void {
-    const scroll = this.readAlongScroll()?.nativeElement;
-    if (scroll && this.followsReadAlong) scroll.scrollTop = scroll.scrollHeight;
   }
 
   ngAfterViewInit(): void {

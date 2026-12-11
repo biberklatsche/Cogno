@@ -20,11 +20,6 @@ app-terminal {
         width: 100%;
         overflow: auto; /* Scrollbar am Container statt im xterm-Viewport */
 
-        /* Keeps its size, so nothing is resized; only the read-along is seen. */
-        &.under-read-along {
-            visibility: hidden;
-        }
-
         &.webgl-context-lost {
             .xterm {
                 visibility: hidden;
@@ -78,10 +73,6 @@ app-terminal {
             min-width: 0;
         }
 
-        .header-gap {
-            flex: 1;
-        }
-
         /* Over a full-screen program, whose size it must not change. */
         &.without-header {
             min-height: 0;
@@ -98,6 +89,8 @@ app-terminal {
     .pane-tag {
         flex: 0 1 auto;
         min-width: 0;
+        /* At the right, also where no header is beside it. */
+        margin-left: auto;
         display: flex;
         align-items: center;
         gap: 6px;
@@ -139,6 +132,12 @@ app-terminal {
             background: color-mix(in srgb, var(--background-color) 70%, var(--highlight-color));
             color: var(--foreground-color);
         }
+    }
+
+    /* Read along, the pane's own terminal keeps its size, so nothing is
+       resized; only the read-along is seen. */
+    &.reads-along .terminal-container {
+        visibility: hidden;
     }
 
     /* Only read here: the pane's edge says so, over what it shows. */

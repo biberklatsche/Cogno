@@ -97,6 +97,17 @@ describe("TerminalComponent (failed start)", () => {
     );
   });
 
+  it("tries to read along again when the shell is taken over anew", () => {
+    const component = createComponent();
+    runtime$.next({ status: "takenOver", takenBy: "Superpower" });
+    component.canReadAlong.set(false);
+
+    runtime$.next({ status: "running" });
+    runtime$.next({ status: "takenOver", takenBy: "Superpower" });
+
+    expect(component.readsAlong()).toBe(true);
+  });
+
   it("detaches on destroy and never closes the session itself", () => {
     createComponent();
 

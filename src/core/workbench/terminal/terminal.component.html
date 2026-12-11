@@ -2,7 +2,6 @@
 @if (readsAlong()) {
     <!-- Like the pane's header the row drags the pane: the pane hears the press. -->
     <div class="header-row" data-drags-pane>
-        <span class="header-gap"></span>
         <div class="pane-tag typing">
             <app-icon name="mdiKeyboard"></app-icon>
             <span class="pane-tag-text">{{ takenBy() || 'Another Cogno' }} is typing</span>
@@ -27,7 +26,6 @@
 <div
     class="terminal-container"
     [class.webgl-context-lost]="isWebglContextLost()"
-    [class.under-read-along]="readsAlong()"
     #terminalContainer
     (click)="focus($event)"
     (contextmenu)="onContextMenu($event)"
@@ -36,18 +34,16 @@
         <div class="webgl-restore-overlay">Restoring terminal renderer…</div>
     }
     @if (runtime(); as runtime) {
-        @if (runtime.status === 'takenOver') {
-            <!-- Read along, it is shown over the whole pane: see .read-along below. -->
-            @if (!canReadAlong()) {
-                <div class="start-failed-overlay">
-                    <div class="start-failed-title">
-                        {{ runtime.takenBy || 'Another Cogno' }} is using this shell.
-                    </div>
-                    <div class="start-failed-actions">
-                        <button type="button" class="button" (click)="reattach()">Take over</button>
-                    </div>
+        <!-- Read along, it is shown over the whole pane: see .read-along below. -->
+        @if (runtime.status === 'takenOver' && !canReadAlong()) {
+            <div class="start-failed-overlay">
+                <div class="start-failed-title">
+                    {{ runtime.takenBy || 'Another Cogno' }} is using this shell.
                 </div>
-            }
+                <div class="start-failed-actions">
+                    <button type="button" class="button" (click)="reattach()">Take over</button>
+                </div>
+            </div>
         }
         @if (runtime.status === 'failed') {
             <div class="start-failed-overlay">
@@ -97,7 +93,7 @@
 @if (readsAlong()) {
     <!-- Read only, as the other Cogno shows it: its size, scrolled both ways. -->
     <div class="read-along" (click)="$event.stopPropagation()">
-        <div class="read-along-scroll" #readAlongScroll (scroll)="onReadAlongScroll()">
+        <div class="read-along-scroll" #readAlongScroll>
             <div class="read-along-terminal" #readAlongTerminal></div>
         </div>
     </div>
