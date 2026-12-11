@@ -81,7 +81,7 @@
             <span class="read-along-text">
                 Shown {{ runtime.takenBy ? 'on ' + runtime.takenBy : 'in another Cogno' }}. You can read along.
             </span>
-            <button type="button" class="button" (click)="reattach()">Show it here</button>
+            <button type="button" class="button" (click)="reattach()">Take over</button>
             <button type="button" class="button" (click)="closeAfterFailure()">Close</button>
         </div>
         <div class="read-along-scroll" #readAlongScroll (scroll)="onReadAlongScroll()">
