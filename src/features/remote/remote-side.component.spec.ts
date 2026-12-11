@@ -148,11 +148,8 @@ describe("RemoteSideComponent", () => {
 
   it("offers a new shell only where the machine said that it lets this one", () => {
     expect(component.letsOpenShells(office({ profiles: ["zsh"] }))).toBe(true);
+    // It lets nobody, or has not said: it offers no profile.
     expect(component.letsOpenShells(office())).toBe(false);
-    // It has not said: nothing is offered.
-    for (const connection of ["disconnected", "connecting", "failed"] as const) {
-      expect(component.letsOpenShells(office({ connection, profiles: ["zsh"] }))).toBe(false);
-    }
   });
 
   it("says under a machine what did not work there, and above them what is about none", () => {

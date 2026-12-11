@@ -389,12 +389,11 @@ export class RemoteSideComponent {
   }
 
   /**
-   * Whether the machine said that it lets this one open shells there: only
-   * a connected one says so, by the profiles it offers. Of one that has not
-   * said, nothing is offered.
+   * Whether the machine said that it lets this one open shells there, by the
+   * profiles it offers: one that is not connected offers none.
    */
   protected letsOpenShells(host: RemoteHost): boolean {
-    return host.connection === "connected" && host.profiles.length > 0;
+    return host.profiles.length > 0;
   }
 
   protected openMenu(host: RemoteHost, button: HTMLElement): void {
@@ -406,7 +405,6 @@ export class RemoteSideComponent {
   protected openProfiles(event: MouseEvent, host: RemoteHost): void {
     event.preventDefault();
     const items = this.profileItems(host);
-    if (items.length === 0) return;
     const button = event.currentTarget as HTMLElement;
     this.menu.openAtElement(button, { items }, { horizontalAlign: "right" });
   }
