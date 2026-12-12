@@ -1,16 +1,7 @@
 import { DestroyRef, Injectable } from "@angular/core";
 import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
-import { ConnectFailure, HostConnectionContract, Hosts } from "@cogno/platform/hosts";
+import { HostConnectionContract, Hosts } from "@cogno/platform/hosts";
 import { BehaviorSubject, Observable } from "rxjs";
-
-/**
- * Whether connecting again could work after `failure`. Not to a machine
- * that is not paired with this one (any more): it has to be paired first.
- * After a version mismatch it can, once the older Cogno is updated.
- */
-export function isWorthRetrying(failure: ConnectFailure): boolean {
-  return failure.code !== "notPaired";
-}
 
 /**
  * How far the connections to the paired machines are. A connection is set

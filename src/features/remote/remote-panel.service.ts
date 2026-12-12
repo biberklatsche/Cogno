@@ -16,8 +16,13 @@ import { Subscription } from "rxjs";
 export type PanelFailure = { readonly host?: string; readonly message: string };
 
 /** What says that `machine` lets nobody open a shell there, and where to change it. */
-export function newShellsOff(machine: string): string {
+function newShellsOff(machine: string): string {
   return `New shells are off on ${machine}. Switch on feature.remote.new_shells there.`;
+}
+
+/** Whether the user gave up on what they asked for: nothing went wrong. */
+function gaveUp(error: unknown): boolean {
+  return isHostError(error, "hungUp");
 }
 
 function messageOf(error: unknown): string {
@@ -80,10 +85,21 @@ export class RemotePanelService {
     this.failureSignal.set(undefined);
   }
 
-  connect(host: string): void {
+  /**
+   * Connects a machine. When that does not work, the user is notified and
+   * the machine stays offline; not when the user gave up on it.
+   */
+  connect(host: RemoteHost): void {
     this.failureSignal.set(undefined);
-    // How it fails shows on the host itself.
-    this.port.connect(host).catch(() => undefined);
+    this.port.connect(host.id).catch((error: unknown) => {
+      if (gaveUp(error)) return;
+      this.notifications.dispatch({
+        header: `Could not connect to ${host.name}`,
+        body: messageOf(error),
+        type: "error",
+        timestamp: new Date(),
+      });
+    });
   }
 
   disconnect(host: string): Promise<void> {
@@ -148,13 +164,13 @@ export class RemotePanelService {
     return this.attempt(host, () => this.port.end(host, shell.terminalId));
   }
 
-  /** Does what the user asked for on `host`; why not shows there. */
+  /** Does what the user asked for on `host`; why not shows there, unless they gave up on it. */
   private async attempt(host: string | undefined, action: () => Promise<void>): Promise<void> {
     this.failureSignal.set(undefined);
     try {
       await action();
     } catch (error) {
-      this.failureSignal.set({ host, message: messageOf(error) });
+      if (!gaveUp(error)) this.failureSignal.set({ host, message: messageOf(error) });
     }
   }
 }

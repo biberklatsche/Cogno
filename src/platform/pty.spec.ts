@@ -263,12 +263,14 @@ describe("PtyTransport", () => {
     await transport.write("t1", "ls");
     await transport.resize("t1", { cols: 100, rows: 30 });
     await transport.paneClosed("t1");
+    await transport.follow({ terminalId: "t1", host: "office" });
     await transport.executeLineEditorAction("t1", "clearLine", { start: 0 });
     expect(vi.mocked(invoke).mock.calls).toEqual([
       ["pty_ack", { terminalId: "t1", channel: 3, seq: 7 }],
       ["pty_write", { terminalId: "t1", data: "ls" }],
       ["pty_resize", { terminalId: "t1", size: { cols: 100, rows: 30 } }],
       ["pty_pane_closed", { host: null, terminalId: "t1" }],
+      ["pty_follow", { terminalId: "t1", host: "office" }],
       [
         "pty_execute_line_editor_action",
         { terminalId: "t1", action: "clearLine", payloadJson: JSON.stringify({ start: 0 }) },
@@ -296,27 +298,22 @@ describe("PtyTransport", () => {
       expect(ended).toHaveBeenCalledWith({ reason: { kind: "exited", code: 3 } });
     });
 
-    it("hears only this window's shell coming free again", async () => {
-      const handedBack = vi.fn();
+    it("hears only this window's state of a shell, as the host said it", async () => {
+      const heard = vi.fn();
 
-      await transport.onHandedBack("t1", handedBack);
-
-      const [event, handler] = thisWindow.listen.mock.calls[0] as [string, Handler];
-      expect(event).toBe("pty-handed-back:t1");
-      handler({ payload: null });
-      expect(handedBack).toHaveBeenCalledOnce();
-    });
-
-    it("hears only this window's loss of a shell, and who shows it now", async () => {
-      const takenOver = vi.fn();
-
-      await transport.onTakenOver("t1", takenOver);
+      await transport.onSessionState("t1", heard);
 
       const [event, handler] = thisWindow.listen.mock.calls[0] as [string, Handler];
-      expect(event).toBe("pty-taken-over:t1");
-      handler({ payload: { by: "lars-laptop" } });
-      handler({ payload: { by: null } });
-      expect(takenOver.mock.calls).toEqual([["lars-laptop"], [undefined]]);
+      expect(event).toBe("pty-session-state:t1");
+      const state = {
+        version: 7,
+        shown: { kind: "other", by: "lars-laptop", owner: false },
+        readers: [],
+        stopped: false,
+        ended: null,
+      };
+      handler({ payload: state });
+      expect(heard).toHaveBeenCalledWith(state);
     });
   });
 });

@@ -7,10 +7,7 @@ import {
 } from "@cogno/core/api/remote-shells-port";
 import { PairingService } from "@cogno/core/workbench/hosts/pairing.service";
 import { ProfileOffer } from "@cogno/core/workbench/hosts/profile-offer.service";
-import {
-  isWorthRetrying,
-  RemoteHostsService,
-} from "@cogno/core/workbench/hosts/remote-hosts.service";
+import { RemoteHostsService } from "@cogno/core/workbench/hosts/remote-hosts.service";
 import { RemoteShellStarter } from "@cogno/core/workbench/hosts/remote-shell-starter.service";
 import { RemoteTerminals } from "@cogno/core/workbench/hosts/remote-terminals.service";
 import { shownByOtherCogno } from "@cogno/core/workbench/hosts/running-shell";
@@ -99,22 +96,15 @@ function toRemoteHost(
   connection: HostConnectionContract | undefined,
 ): RemoteHost {
   const host = { id: machine.endpointId, name: machine.name };
-  switch (connection?.status) {
-    case "connected":
-      return {
-        ...host,
-        connection: "connected",
-        way: connection.way ?? undefined,
-        profiles: connection.profiles,
-      };
-    case "failed": {
-      const { message } = connection.failure;
-      const failure = { message, worthRetrying: isWorthRetrying(connection.failure) };
-      return { ...host, connection: "failed", failure, profiles: [] };
-    }
-    default:
-      return { ...host, connection: connection?.status ?? "disconnected", profiles: [] };
+  if (connection?.status === "connected") {
+    return {
+      ...host,
+      connection: "connected",
+      way: connection.way ?? undefined,
+      profiles: connection.profiles,
+    };
   }
+  return { ...host, connection: connection ? "connecting" : "disconnected", profiles: [] };
 }
 
 @Injectable({ providedIn: "root" })

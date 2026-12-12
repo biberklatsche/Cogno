@@ -7,6 +7,7 @@ export * from "./common/machine-badge/machine-badge.component";
 export * from "./common/progress-bar/progress-bar.component";
 export * from "./common/settings-entries/settings-entries.component";
 export * from "./common/spinner/spinner.component";
+export * from "./common/status-dot/status-dot.component";
 export * from "./common/tab-chip/tab-chip.component";
 export * from "./common/text/start-ellipsis.directive";
 export * from "./common/tile/tile.component";

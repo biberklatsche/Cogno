@@ -3,6 +3,7 @@ import {
   type PtyOutputListenerContract,
   type PtyShellProfileContract,
   type PtyTransport,
+  type SessionStateContract,
 } from "@cogno/platform";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TauriMockFactory } from "../../__test__/mocks/tauri-mock.factory";
@@ -335,14 +336,33 @@ describe("Pty", () => {
   });
 
   describe("a shell that already runs", () => {
-    /** The listener `Pty` registered for the shell being taken over. */
-    function takenOverListener(): (by?: string) => void {
-      return vi.mocked(transport.onTakenOver).mock.calls[0][1] as (by?: string) => void;
+    let version = 10;
+
+    /**
+     * The host says how the shell stands, later than all it said before, to
+     * the PTY that listened `index`-th; with `at`, at that version.
+     */
+    function say(state: Partial<SessionStateContract>, index = 0, at?: number): void {
+      if (at === undefined) version += 1;
+      const listener = vi.mocked(transport.onSessionState).mock.calls[index][1] as (
+        state: SessionStateContract,
+      ) => void;
+      listener({
+        version: at ?? version,
+        shown: { kind: "you" },
+        readers: [],
+        stopped: false,
+        ended: null,
+        ...state,
+      });
     }
 
-    /** The listener `Pty` registered for the shell being handed back. */
-    function handedBackListener(): () => void {
-      return vi.mocked(transport.onHandedBack).mock.calls[0][1] as () => void;
+    function sayTakenOver(by?: string, index = 0): void {
+      say({ shown: { kind: "other", by: by ?? null, owner: false } }, index);
+    }
+
+    function sayHandedBack(index = 0): void {
+      say({ shown: { kind: "nobody", yours: true } }, index);
     }
 
     it("is attached to through the transport instead of started", async () => {
@@ -375,7 +395,7 @@ describe("Pty", () => {
 
     it("sends nothing to a shell another Cogno took over", async () => {
       await pty.attach(terminalId, noopListener);
-      takenOverListener()();
+      sayTakenOver();
 
       pty.write("ls\r");
       pty.executeLineEditorAction("clearLine");
@@ -389,7 +409,7 @@ describe("Pty", () => {
       pty.onTakenOver(takenOver);
       await pty.attach(terminalId, noopListener);
 
-      takenOverListener()("laptop");
+      sayTakenOver("laptop");
 
       expect(takenOver).toHaveBeenCalledExactlyOnceWith("laptop");
       expect(pty.isLive).toBe(false);
@@ -424,7 +444,7 @@ describe("Pty", () => {
       await vi.waitFor(() => expect(transport.attach).toHaveBeenCalled());
 
       // The takeover crosses the attach.
-      takenOverListener()("laptop");
+      sayTakenOver("laptop");
       attached();
       await attaching;
       const takenOver = vi.fn();
@@ -438,9 +458,9 @@ describe("Pty", () => {
       const handedBack = vi.fn();
       pty.onHandedBack(handedBack);
       await pty.attach(terminalId, noopListener);
-      takenOverListener()();
+      sayTakenOver();
 
-      handedBackListener()();
+      sayHandedBack();
 
       expect(handedBack).toHaveBeenCalledOnce();
       // So is one that comes later.
@@ -483,7 +503,7 @@ describe("Pty", () => {
       await pty.spawn(terminalId, shellConfig, dimensions, noopListener);
       const handle = vi.mocked(transport.spawn).mock.results[0].value;
 
-      takenOverListener()();
+      sayTakenOver();
       pty.dispose();
 
       // It still belongs to this window: the host ends it there too.
@@ -495,15 +515,15 @@ describe("Pty", () => {
       const remote = ptyWith({ host: "office" });
       await remote.attach(terminalId, noopListener);
 
-      takenOverListener()();
+      sayTakenOver();
       remote.dispose();
       expect(transport.paneClosed).not.toHaveBeenCalled();
     });
 
     it("ends a shell of this machine that was handed back when its terminal goes for good", async () => {
       await pty.spawn(terminalId, shellConfig, dimensions, noopListener);
-      takenOverListener()();
-      handedBackListener()();
+      sayTakenOver();
+      sayHandedBack();
 
       pty.dispose();
 
@@ -518,7 +538,7 @@ describe("Pty", () => {
       pty.onExit(ended);
 
       await pty.watchShownElsewhere(terminalId, "laptop");
-      handedBackListener()();
+      sayHandedBack();
       const exit = { terminalId, reason: { kind: "exited", code: 0 } };
       (vi.mocked(transport.onExit).mock.calls[0][1] as (exit: unknown) => void)(exit);
 
@@ -545,13 +565,374 @@ describe("Pty", () => {
 
     it("stops listening for a shell shown elsewhere that was disposed while it began to", async () => {
       const stop = vi.fn();
-      vi.mocked(transport.onHandedBack).mockResolvedValueOnce(stop);
+      vi.mocked(transport.onSessionState).mockResolvedValueOnce(stop);
 
       const watching = pty.watchShownElsewhere(terminalId);
       pty.release();
       await watching;
 
       expect(stop).toHaveBeenCalled();
+    });
+
+    it("drops what the host said before it took the attach", async () => {
+      let attached!: () => void;
+      vi.mocked(transport.attach).mockImplementationOnce(() => ({
+        ready: new Promise(
+          (resolve) =>
+            (attached = () => resolve({ ...TauriMockFactory.createSessionInfo(), version: 100 })),
+        ),
+        channel: 1,
+        closeOutput: vi.fn(),
+      }));
+      const takenOver = vi.fn();
+      pty.onTakenOver(takenOver);
+      const attaching = pty.attach(terminalId, noopListener);
+      await vi.waitFor(() => expect(transport.attach).toHaveBeenCalled());
+
+      // Taken from this window before, said on its way while it attaches again.
+      say({ shown: { kind: "other", by: "laptop", owner: false } }, 0, 99);
+      attached();
+      await attaching;
+
+      expect(pty.isLive).toBe(true);
+      expect(takenOver).not.toHaveBeenCalled();
+    });
+
+    it("takes in a state only when it is later than all it took in", async () => {
+      const handedBack = vi.fn();
+      const takenOver = vi.fn();
+      pty.onHandedBack(handedBack);
+      pty.onTakenOver(takenOver);
+      await pty.attach(terminalId, noopListener);
+
+      say({ shown: { kind: "other", by: "laptop", owner: false } }, 0, 30);
+      // Older, and the same again: old news.
+      say({ shown: { kind: "nobody", yours: true } }, 0, 20);
+      say({ shown: { kind: "other", by: "laptop", owner: false } }, 0, 30);
+
+      expect(takenOver).toHaveBeenCalledExactlyOnceWith("laptop");
+      expect(handedBack).not.toHaveBeenCalled();
+      // One that got lost on the way changes nothing: the next is whole.
+      say({ shown: { kind: "nobody", yours: true } }, 0, 40);
+      expect(handedBack).toHaveBeenCalledOnce();
+    });
+
+    it("hears who shows it now from a state, also when another Cogno followed another", async () => {
+      const takenOver = vi.fn();
+      await pty.attach(terminalId, noopListener);
+      sayTakenOver("laptop");
+      pty.onTakenOver(takenOver);
+
+      sayTakenOver("laptop");
+      sayTakenOver("tablet");
+
+      expect(takenOver.mock.calls).toEqual([["laptop"], ["tablet"]]);
+    });
+
+    it("follows a shell shown elsewhere, and hears that it came free before it listened", async () => {
+      const handedBack = vi.fn();
+      pty.onHandedBack(handedBack);
+      vi.mocked(transport.follow).mockResolvedValueOnce({
+        version: 5,
+        shown: { kind: "nobody", yours: true },
+        readers: [],
+        stopped: false,
+        ended: null,
+      });
+
+      await pty.watchShownElsewhere(terminalId, "laptop");
+
+      expect(transport.follow).toHaveBeenCalledWith({ terminalId, host: undefined });
+      // It listened before it asked: nothing said in between is lost.
+      expect(vi.mocked(transport.onSessionState).mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(transport.follow).mock.invocationCallOrder[0],
+      );
+      expect(handedBack).toHaveBeenCalledOnce();
+    });
+
+    it("has ended when a shell shown elsewhere ended before it was followed", async () => {
+      const ended = vi.fn();
+      pty.onExit(ended);
+      vi.mocked(transport.follow).mockRejectedValueOnce(
+        new HostError("sessionNotFound", "No session t1"),
+      );
+
+      await pty.watchShownElsewhere(terminalId, "laptop");
+
+      expect(ended).toHaveBeenCalledExactlyOnceWith({ reason: { kind: "killedByAnotherClient" } });
+    });
+
+    it("hears that a shell ended at once, also while it attaches, and only once", async () => {
+      vi.mocked(transport.attach).mockImplementationOnce(() => ({
+        ready: new Promise(() => undefined),
+        channel: 1,
+        closeOutput: vi.fn(),
+      }));
+      const ended = vi.fn();
+      pty.onExit(ended);
+      void pty.attach(terminalId, noopListener);
+      await vi.waitFor(() => expect(transport.attach).toHaveBeenCalled());
+
+      say({ ended: { kind: "exited", code: 2 } });
+      say({ ended: { kind: "exited", code: 2 } });
+
+      expect(ended).toHaveBeenCalledExactlyOnceWith({ reason: { kind: "exited", code: 2 } });
+    });
+
+    describe("who reads along", () => {
+      function sayReadBy(readers: readonly (string | undefined)[]): void {
+        say({ readers: readers.map((name) => name ?? null) });
+      }
+
+      it("hears who reads along the shell it shows, also afterwards", async () => {
+        await pty.attach(terminalId, noopListener);
+
+        sayReadBy(["laptop", undefined]);
+        const heard = vi.fn();
+        pty.onReaders(heard);
+
+        expect(heard).toHaveBeenCalledWith(["laptop", undefined]);
+      });
+
+      it("forgets who read along once another Cogno shows the shell", async () => {
+        await pty.attach(terminalId, noopListener);
+        sayReadBy(["laptop"]);
+        const heard = vi.fn();
+        pty.onReaders(heard);
+
+        sayTakenOver("laptop");
+
+        expect(heard).toHaveBeenLastCalledWith([]);
+        // While it shows nothing, it hears nobody.
+        sayReadBy(["tablet"]);
+        expect(heard).toHaveBeenLastCalledWith([]);
+      });
+
+      it("forgets who read along once the shell ended", async () => {
+        await pty.attach(terminalId, noopListener);
+        sayReadBy(["laptop"]);
+        const heard = vi.fn();
+        pty.onReaders(heard);
+
+        backendExit()({ reason: { kind: "exited", code: 0 } });
+
+        expect(heard).toHaveBeenLastCalledWith([]);
+      });
+
+      it("ends reading along only for a shell it shows", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        pty.stopReadAlong();
+        expect(transport.stopReadAlong).not.toHaveBeenCalled();
+
+        const shown = ptyWith({});
+        await shown.attach(terminalId, noopListener);
+        shown.stopReadAlong();
+        expect(transport.stopReadAlong).toHaveBeenCalledWith(terminalId);
+      });
+    });
+
+    describe("reading along", () => {
+      function watchEndedListener(): () => void {
+        return vi.mocked(transport.onWatchEnded).mock.calls[0][1] as () => void;
+      }
+
+      function watchHandle(index = 0) {
+        return vi.mocked(transport.watch).mock.results[index].value;
+      }
+
+      it("reads along a shell shown elsewhere and acknowledges under its own channel", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        const onData = vi.fn();
+
+        await pty.readAlong(onData);
+        pty.ackReadAlong(3);
+
+        expect(transport.watch).toHaveBeenCalledWith(
+          { terminalId, host: undefined },
+          expect.anything(),
+        );
+        expect(transport.ack).toHaveBeenCalledWith(terminalId, 2, 3);
+      });
+
+      it("types and sizes nothing while it reads along", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        await pty.readAlong(noopListener);
+
+        pty.write("ls\r");
+        pty.resize({ cols: 20, rows: 5 });
+        pty.replayed({ cols: 20, rows: 5 });
+
+        expect(transport.write).not.toHaveBeenCalled();
+        expect(transport.resize).not.toHaveBeenCalled();
+        expect(transport.replayed).not.toHaveBeenCalled();
+      });
+
+      it("reads along only a shell shown elsewhere", async () => {
+        await pty.spawn(terminalId, shellConfig, dimensions, noopListener);
+
+        await expect(pty.readAlong(noopListener)).rejects.toThrow();
+        expect(transport.watch).not.toHaveBeenCalled();
+      });
+
+      it("says when reading along ended without being asked, and closes it", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        await pty.readAlong(noopListener);
+        const ended = vi.fn();
+        pty.onReadAlongEnded(ended);
+
+        watchEndedListener()();
+
+        expect(ended).toHaveBeenCalledOnce();
+        expect(watchHandle().closeOutput).toHaveBeenCalled();
+        pty.ackReadAlong(1);
+        expect(transport.ack).not.toHaveBeenCalled();
+      });
+
+      it("stops reading along when the shell comes back or the terminal goes", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        await pty.readAlong(noopListener);
+
+        sayHandedBack();
+        expect(watchHandle().closeOutput).toHaveBeenCalled();
+
+        const other = ptyWith({ host: "office" });
+        await other.watchShownElsewhere(terminalId, "laptop");
+        await other.readAlong(noopListener);
+        other.dispose();
+        expect(watchHandle(1).closeOutput).toHaveBeenCalled();
+      });
+
+      it("tells the host when it stops reading along, not when it fell behind", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        await pty.readAlong(noopListener);
+
+        // Behind, it reads along again at once: the host still counts it.
+        watchEndedListener()();
+        expect(transport.unwatch).not.toHaveBeenCalled();
+
+        await pty.readAlong(noopListener);
+        pty.stopReadingAlong();
+        await vi.waitFor(() =>
+          expect(transport.unwatch).toHaveBeenCalledWith({ terminalId, host: undefined }),
+        );
+      });
+
+      it("tells the host it stops reading along also while it is behind", async () => {
+        const remote = ptyWith({ host: "office" });
+        await remote.watchShownElsewhere(terminalId, "laptop");
+        await remote.readAlong(noopListener);
+        watchEndedListener()();
+
+        remote.stopReadingAlong();
+
+        await vi.waitFor(() =>
+          expect(transport.unwatch).toHaveBeenCalledWith({ terminalId, host: "office" }),
+        );
+      });
+
+      it("asks to unwatch only once the watch before was answered, and the next watch after", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        let answer: () => void = () => undefined;
+        vi.mocked(transport.watch).mockReturnValueOnce({
+          ready: new Promise<void>((resolve) => (answer = resolve)),
+          channel: 2,
+          closeOutput: vi.fn(),
+        } as never);
+        let unwatched: () => void = () => undefined;
+        vi.mocked(transport.unwatch).mockReturnValueOnce(
+          new Promise<void>((resolve) => (unwatched = resolve)),
+        );
+
+        const reading = pty.readAlong(noopListener);
+        await vi.waitFor(() => expect(transport.watch).toHaveBeenCalledOnce());
+        pty.stopReadingAlong();
+        const again = pty.readAlong(noopListener);
+        await Promise.resolve();
+        expect(transport.unwatch).not.toHaveBeenCalled();
+
+        answer();
+        await reading;
+        await vi.waitFor(() => expect(transport.unwatch).toHaveBeenCalledOnce());
+        expect(transport.watch).toHaveBeenCalledOnce();
+
+        unwatched();
+        await again;
+        expect(transport.watch).toHaveBeenCalledTimes(2);
+      });
+
+      it("asks for no watch once it was stopped before its turn came", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        const first = pty.readAlong(noopListener);
+        const second = pty.readAlong(noopListener);
+        pty.stopReadingAlong();
+
+        await Promise.all([first, second]);
+        await vi.waitFor(() => expect(transport.unwatch).toHaveBeenCalledOnce());
+        expect(transport.watch).not.toHaveBeenCalled();
+      });
+
+      it("tells the host when the shell comes back or the terminal goes while it reads along", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        await pty.readAlong(noopListener);
+        sayHandedBack();
+        await vi.waitFor(() => expect(transport.unwatch).toHaveBeenCalledOnce());
+
+        const other = ptyWith({ host: "office" });
+        await other.watchShownElsewhere(terminalId, "laptop");
+        await other.readAlong(noopListener);
+        other.dispose();
+        await vi.waitFor(() =>
+          expect(transport.unwatch).toHaveBeenCalledWith({ terminalId, host: "office" }),
+        );
+      });
+
+      it("tells the host nothing when the host ended reading along itself", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        await pty.readAlong(noopListener);
+        say({ shown: { kind: "other", by: "laptop", owner: false }, stopped: true });
+        pty.stopReadingAlong();
+
+        const other = ptyWith({ host: "office" });
+        await other.watchShownElsewhere(terminalId, "laptop");
+        await other.readAlong(noopListener);
+        (vi.mocked(transport.onExit).mock.calls[1][1] as (exit: unknown) => void)({
+          reason: { kind: "connectionLost" },
+        });
+        other.dispose();
+
+        await Promise.resolve();
+        expect(transport.unwatch).not.toHaveBeenCalled();
+      });
+
+      it("says when whoever shows the shell stopped it reading along, and closes it", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        await pty.readAlong(noopListener);
+        const stopped = vi.fn();
+        const ended = vi.fn();
+        pty.onReadAlongStopped(stopped);
+        pty.onReadAlongEnded(ended);
+
+        say({ shown: { kind: "other", by: "laptop", owner: false }, stopped: true });
+
+        expect(stopped).toHaveBeenCalledOnce();
+        expect(ended).not.toHaveBeenCalled();
+        expect(watchHandle().closeOutput).toHaveBeenCalled();
+      });
+
+      it("gives up what it read along when the watch fails", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        vi.mocked(transport.watch).mockReturnValueOnce({
+          ready: Promise.reject(new HostError("io", "broken pipe")),
+          channel: 2,
+          closeOutput: vi.fn(),
+        });
+
+        await expect(pty.readAlong(noopListener)).rejects.toThrow();
+
+        expect(watchHandle().closeOutput).toHaveBeenCalled();
+        pty.ackReadAlong(1);
+        expect(transport.ack).not.toHaveBeenCalled();
+      });
     });
 
     it("leaves the shell running when released to another session of its terminal", async () => {

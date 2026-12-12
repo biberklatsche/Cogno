@@ -7,6 +7,8 @@ import {
   ContextMenuOverlayService,
   DialogService,
   IconComponent,
+  StatusDotComponent,
+  StatusDotState,
   TooltipDirective,
   TreeComponent,
   TreeRowDirective,
@@ -14,7 +16,7 @@ import {
 } from "@cogno/shared/ui";
 import { RemoteHostFormComponent } from "./remote-host-form.component";
 import { RemotePairFormComponent } from "./remote-pair-form.component";
-import { newShellsOff, RemotePanelService } from "./remote-panel.service";
+import { RemotePanelService } from "./remote-panel.service";
 import { RemoteReachablePrompt } from "./remote-reachable.prompt";
 import { RemoteShellRowComponent } from "./remote-shell-row.component";
 import { hostNodes, openedHereNodes, RemoteTreeNode } from "./remote-shell-tree";
@@ -24,7 +26,13 @@ const CONNECTION_WORDS: Record<RemoteHost["connection"], string> = {
   connected: "connected",
   connecting: "connecting",
   disconnected: "offline",
-  failed: "failed",
+};
+
+/** How far the connection to a machine is, as the dot before its name says it. */
+const CONNECTION_DOTS: Record<RemoteHost["connection"], StatusDotState> = {
+  connected: "on",
+  connecting: "pending",
+  disconnected: "off",
 };
 
 /** The way a connection takes, in a word and in a sentence. */
@@ -51,6 +59,7 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
     RemoteHostFormComponent,
     RemotePairFormComponent,
     RemoteShellRowComponent,
+    StatusDotComponent,
     TooltipDirective,
     TreeComponent,
     TreeRowDirective,
@@ -120,29 +129,29 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
                     [attr.aria-expanded]="open"
                     (click)="onHost(node.host, toggle)"
                   >
-                    <app-icon class="host-icon" name="mdiLaptop"></app-icon>
+                    <!-- The dot says how far the connection is, as in the settings' lists. -->
+                    <app-status-dot [state]="connectionDot(node.host)"></app-status-dot>
                     <span class="name">{{
                       node.host.name
                     }}</span>
                     <span
                       class="connection"
-                      [class.failed]="node.host.connection === 'failed'"
                       [appTooltip]="connectionHint(node.host)"
                       >{{ connectionWord(node.host) }}</span
                     >
                   </button>
-                  <!-- The tooltip is the span's: a button that is off hears no pointer. -->
-                  <span class="new-shell" [appTooltip]="newShellHint(node.host)">
+                  <!-- Only where the machine said that it lets this one open shells. -->
+                  @if (letsOpenShells(node.host)) {
                     <button
                       type="button"
                       class="button icon-button"
-                      [disabled]="letsNobody(node.host)"
+                      [appTooltip]="'New shell on ' + node.host.name"
                       (click)="panel.openShell(node.host.id)"
                       (contextmenu)="openProfiles($event, node.host)"
                     >
                       <app-icon name="mdiPlus"></app-icon>
                     </button>
-                  </span>
+                  }
                   <button
                     #menuButton
                     type="button"
@@ -246,21 +255,6 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
       min-height: 26px;
     }
 
-    .new-shell {
-      display: inline-flex;
-    }
-
-    .new-shell > :disabled {
-      pointer-events: none;
-    }
-
-    .host-icon {
-      flex: none;
-      width: 16px;
-      height: 16px;
-      opacity: 0.7;
-    }
-
     .host-name {
       flex: 1;
       min-width: 0;
@@ -284,16 +278,12 @@ const DIALOG_MAX_WIDTH = "calc(100vw - 2rem)";
       white-space: nowrap;
     }
 
-    /* How far the connection to the machine is, in a word at the end of its name. */
+    /* How far the connection is, quietly in a word at the end of its name: the dot says it loud. */
     .connection {
       flex: none;
       font-size: 0.8rem;
       font-weight: 400;
       color: color-mix(in srgb, var(--foreground-color) var(--opacity-subtle), transparent);
-    }
-
-    .connection.failed {
-      color: var(--color-error);
     }
 
     /* A workspace's line and the other headings stand alike over their shells. */
@@ -343,6 +333,10 @@ export class RemoteSideComponent {
     return host.way ? WAYS[host.way].word : CONNECTION_WORDS[host.connection];
   }
 
+  protected connectionDot(host: RemoteHost): StatusDotState {
+    return CONNECTION_DOTS[host.connection];
+  }
+
   protected connectionHint(host: RemoteHost): string {
     return host.way ? WAYS[host.way].hint : "";
   }
@@ -377,31 +371,21 @@ export class RemoteSideComponent {
 
   /** The arrow of a machine that is not connected connects it. */
   protected connect(node: RemoteTreeNode): void {
-    if (node.kind === "host") this.panel.connect(node.host.id);
+    if (node.kind === "host") this.panel.connect(node.host);
   }
 
   /** A click on a machine connects it; on one that is connected, it folds its shells. */
   protected onHost(host: RemoteHost, toggle: () => void): void {
     if (host.connection === "connected") toggle();
-    else if (this.canConnect(host)) this.panel.connect(host.id);
-  }
-
-  /** Not a machine that is not paired any more: connecting fails for good. */
-  private canConnect(host: RemoteHost): boolean {
-    if (host.connection === "failed") return host.failure?.worthRetrying !== false;
-    return host.connection === "disconnected";
+    else if (host.connection === "disconnected") this.panel.connect(host);
   }
 
   /**
-   * Whether the machine is known to let nobody open a shell there. One that
-   * is not connected has not said: opening a shell connects it first.
+   * Whether the machine said that it lets this one open shells there, by the
+   * profiles it offers: one that is not connected offers none.
    */
-  protected letsNobody(host: RemoteHost): boolean {
-    return host.connection === "connected" && host.profiles.length === 0;
-  }
-
-  protected newShellHint(host: RemoteHost): string {
-    return this.letsNobody(host) ? newShellsOff(host.name) : `New shell on ${host.name}`;
+  protected letsOpenShells(host: RemoteHost): boolean {
+    return host.profiles.length > 0;
   }
 
   protected openMenu(host: RemoteHost, button: HTMLElement): void {
@@ -413,7 +397,6 @@ export class RemoteSideComponent {
   protected openProfiles(event: MouseEvent, host: RemoteHost): void {
     event.preventDefault();
     const items = this.profileItems(host);
-    if (items.length === 0) return;
     const button = event.currentTarget as HTMLElement;
     this.menu.openAtElement(button, { items }, { horizontalAlign: "right" });
   }
@@ -440,8 +423,7 @@ export class RemoteSideComponent {
     const hangUp = () => void this.panel.disconnect(host.id);
     if (host.connection === "connected") return [{ label: "Disconnect", action: hangUp }];
     if (host.connection === "connecting") return [{ label: "Cancel", action: hangUp }];
-    if (!this.canConnect(host)) return [];
-    return [{ label: "Connect", action: () => this.panel.connect(host.id) }];
+    return [{ label: "Connect", action: () => this.panel.connect(host) }];
   }
 
   private async remove(host: RemoteHost): Promise<void> {

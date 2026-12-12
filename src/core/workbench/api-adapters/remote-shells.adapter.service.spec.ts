@@ -86,32 +86,9 @@ describe("RemoteShellsAdapterService", () => {
     connections$.next(new Map([["office-id", { ...connected, way: "direct" }]]));
     expect(hosts[0]?.way).toBe("direct");
 
-    connections$.next(
-      new Map([
-        [
-          "office-id",
-          { status: "failed", failure: { code: "connectFailed", message: "No route to host" } },
-        ],
-      ]),
-    );
-    expect(hosts[0]).toMatchObject({
-      connection: "failed",
-      failure: { message: "No route to host", worthRetrying: true },
-    });
-
-    connections$.next(
-      new Map([
-        [
-          "office-id",
-          {
-            status: "failed",
-            failure: { code: "notPaired", message: "Not paired any more" },
-          },
-        ],
-      ]),
-    );
-    // Connecting again fails the same way until the machines are paired again.
-    expect(hosts[0]).toMatchObject({ failure: { worthRetrying: false } });
+    // A connection that is gone leaves the machine not connected.
+    connections$.next(new Map());
+    expect(hosts[0]).toMatchObject({ connection: "disconnected", profiles: [] });
 
     machines$.next([office, { name: "nas", endpointId: "b" }]);
     expect(hosts.map(({ name }) => name)).toEqual(["office", "nas"]);
@@ -161,6 +138,7 @@ describe("RemoteShellsAdapterService", () => {
         attached: { to: "nowhere" },
         openedBy: null,
         shownInThisWindow: false,
+        version: 1,
         ...overrides,
       };
     }

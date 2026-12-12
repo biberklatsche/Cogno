@@ -7,6 +7,8 @@ import {
   PtyOutputListenerContract,
   PtyShellProfileContract,
   PtyTransport,
+  SessionInfoContract,
+  SessionStateContract,
 } from "@cogno/platform";
 import { IDisposable } from "@cogno/shared/support";
 import { Observable, Subject } from "rxjs";
@@ -59,9 +61,10 @@ export interface IPty extends IDisposable {
   attach(terminalId: string, onData: PtyChunkListener): Promise<void>;
   /**
    * The shell under `terminalId` runs but is shown elsewhere (`by`), and is
-   * not opened here: the PTY stands as after a takeover. It hears when the
-   * shell is handed back or ends, and a shell of this machine ends with its
-   * terminal.
+   * not opened here: the PTY stands as after a takeover. It follows the
+   * shell: hears how it stands now and whenever that changes, so also that
+   * it was handed back or ended before. A shell of this machine ends with
+   * its terminal.
    */
   watchShownElsewhere(terminalId: string, by?: string): Promise<void>;
   /**
@@ -74,6 +77,40 @@ export interface IPty extends IDisposable {
    * again. A listener that subscribes afterwards is told at once.
    */
   onHandedBack(listener: () => void): IDisposable;
+  /**
+   * While another Cogno shows the shell: reads it along. `onData` first gets
+   * what its host kept, in the sizes it was written for, then what comes,
+   * and a chunk with `resized` whenever the size changes there. Nothing is
+   * typed or sized through it; in place of what was read along before.
+   * Resolves without reading along when reading along ended meanwhile.
+   */
+  readAlong(onData: PtyChunkListener): Promise<void>;
+  /** The chunks read along up to and including `seq` are parsed. */
+  ackReadAlong(seq: number): void;
+  /**
+   * Reading along ended without being asked to: it fell behind. It may be
+   * started again. When the connection ends, `onExit` says so instead.
+   */
+  onReadAlongEnded(listener: () => void): IDisposable;
+  /**
+   * Whoever shows the shell ended reading along here. It does not start
+   * again by itself.
+   */
+  onReadAlongStopped(listener: () => void): IDisposable;
+  /**
+   * Reads the shell along no more; the host is told, also when nothing is
+   * read along now: one that fell behind still counts as reading along there.
+   * Nothing to do when the host ended reading along itself.
+   */
+  stopReadingAlong(): void;
+  /**
+   * Who reads along the shell this terminal shows, each by what its machine
+   * is called, when it said; none while it shows nothing. A listener that
+   * subscribes is told at once.
+   */
+  onReaders(listener: (readers: readonly (string | undefined)[]) => void): IDisposable;
+  /** Ends everybody reading along the shell this terminal shows. */
+  stopReadAlong(): void;
   resize(dimensions: TerminalDimensions): void;
   /** Flow control: the terminal has parsed every chunk up to and including `seq`. */
   ack(seq: number): void;
@@ -104,10 +141,16 @@ type PtyState =
 type OpenOutput = PtyOpenHandleContract<unknown>;
 
 /**
+ * Reading along `terminalId`, from asking for it until the host is told it
+ * ends - or ended it itself. `output` while a watch stands.
+ */
+type ReadingAlong = { readonly terminalId: string; output?: OpenOutput };
+
+/**
  * Failures a request can meet without anything being wrong: the session
  * ended or passed to another Cogno while the request was on its way.
  */
-const RACED_AN_END: readonly HostErrorCode[] = [
+export const RACED_AN_END: readonly HostErrorCode[] = [
   "sessionNotFound",
   "attachedElsewhere",
   "connectionLost",
@@ -123,6 +166,28 @@ export class Pty implements IPty {
   private readonly _exitListeners = new Set<PtyExitListener>();
   private readonly _takenOverListeners = new Set<(by?: string) => void>();
   private readonly _handedBackListeners = new Set<() => void>();
+  private readonly _readAlongEndedListeners = new Set<() => void>();
+  private readonly _readAlongStoppedListeners = new Set<() => void>();
+  private readonly _readersListeners = new Set<
+    (readers: readonly (string | undefined)[]) => void
+  >();
+  /** Who reads along what this terminal shows: only while it is live. */
+  private _readers: readonly (string | undefined)[] = [];
+  /** Reading along here, while the host counts this window as reading along. */
+  private _readingAlong?: ReadingAlong;
+  /** The last watch or unwatch asked for: the next goes out once it is answered. */
+  private _readAlongTurn: Promise<unknown> = Promise.resolve();
+  /**
+   * The version of the shell's state taken in last (`SessionStateContract`):
+   * one no later is old news.
+   */
+  private _version = 0;
+  /**
+   * While an open waits for its answer: the latest state heard meanwhile.
+   * It may be older than the open, which the answer tells; it is taken in
+   * then, if it is not.
+   */
+  private _held?: SessionStateContract;
 
   constructor(
     private readonly _transport: PtyTransport,
@@ -175,8 +240,11 @@ export class Pty implements IPty {
   }
 
   attach(terminalId: string, onData: PtyChunkListener): Promise<void> {
-    return this.open(terminalId, onData, (output) =>
-      this._transport.attach({ terminalId, host: this._options.host }, output),
+    return this.open(
+      terminalId,
+      onData,
+      (output) => this._transport.attach({ terminalId, host: this._options.host }, output),
+      (session) => (session as SessionInfoContract).version,
     );
   }
 
@@ -189,12 +257,16 @@ export class Pty implements IPty {
     terminalId: string,
     onData: PtyChunkListener,
     start: (output: PtyOutputListenerContract) => OpenOutput,
+    versionOf: (answer: unknown) => number = () => 0,
   ): Promise<void> {
     if (this.state.kind === "disposed") throw new Error("The PTY is disposed.");
     this.closeOutput();
+    // What it shows itself, it reads along no more.
+    this.stopReadingAlong();
     this.state = { kind: "opening", terminalId };
     this._pendingResize = undefined;
     this._exit = undefined;
+    this._held = undefined;
     this._unlisten?.();
     this._unlisten = undefined;
     // Listen before the shell exists: a shell that dies at once emits its
@@ -210,22 +282,31 @@ export class Pty implements IPty {
       onChunksLost: (fromSeq, toSeq) => this.reportLostChunks(terminalId, fromSeq, toSeq),
     });
     this.state = { kind: "opening", terminalId, output };
+    let answer: unknown;
     try {
-      await output.ready;
+      answer = await output.ready;
     } catch (error) {
       // A rejected open must not leave the channel's callback registration
       // behind: closing the output releases it (see PtyDataChannel.close).
       output.closeOutput();
-      if (this.isOpening(terminalId, output)) this.state = { kind: "idle" };
+      if (this.isOpening(terminalId, output)) {
+        this.state = { kind: "idle" };
+        this._held = undefined;
+      }
       throw error;
     }
     if (!this.isOpening(terminalId, output)) {
-      // Disposed, opened anew or taken over while the host was still at it.
+      // Disposed, opened anew or ended while the host was still at it.
       output.closeOutput();
       if (this.disposedForGood()) this.letGo(terminalId);
       return;
     }
     this.state = { kind: "live", terminalId, output };
+    // What was said before the host took the open is older than it.
+    this._version = Math.max(this._version, versionOf(answer));
+    const held = this._held;
+    this._held = undefined;
+    if (held) this.takeIn(terminalId, held);
     this.flushPendingResize();
   }
 
@@ -239,6 +320,21 @@ export class Pty implements IPty {
       return;
     }
     this._unlisten = unlisten;
+    // Listening first: what changes after the answer is heard.
+    let state: SessionStateContract;
+    try {
+      state = await this._transport.follow({ terminalId, host: this._options.host });
+    } catch (error) {
+      if (!this.waitsFor(terminalId)) return;
+      // It ended before it could be followed.
+      if (isHostError(error, "sessionNotFound")) {
+        this.notifyExit({ reason: { kind: "killedByAnotherClient" } });
+        return;
+      }
+      if (isHostError(error, ...RACED_AN_END)) return;
+      throw error;
+    }
+    if (this.waitsFor(terminalId)) this.takeIn(terminalId, state);
   }
 
   /** Whether the shell of `terminalId` is shown elsewhere and waited for here. */
@@ -253,12 +349,61 @@ export class Pty implements IPty {
   private async listen(terminalId: string): Promise<() => void> {
     const unlistens = await Promise.all([
       this._transport.onExit(terminalId, (exit) => this.notifyExit(exit)),
-      this._transport.onTakenOver(terminalId, (by) => this.notifyTakenOver(terminalId, by)),
-      this._transport.onHandedBack(terminalId, () => this.notifyHandedBack(terminalId)),
+      this._transport.onSessionState(terminalId, (state) => this.hear(terminalId, state)),
+      this._transport.onWatchEnded(terminalId, () =>
+        this.notifyReadAlongClosed(terminalId, this._readAlongEndedListeners, true),
+      ),
     ]);
     return () => {
       for (const stop of unlistens) stop();
     };
+  }
+
+  /**
+   * A state the host said. Its end counts at once; anything else waits while
+   * an open is answered, which may be later than it.
+   */
+  private hear(terminalId: string, state: SessionStateContract): void {
+    if (this.terminalId !== terminalId) return;
+    if (this.state.kind === "opening" && !state.ended) {
+      if (!this._held || state.version > this._held.version) this._held = state;
+      return;
+    }
+    this.takeIn(terminalId, state);
+  }
+
+  /**
+   * Takes in how the shell stands, unless something later was taken in
+   * already: each state is whole, so the latest is right, whatever came
+   * before it or got lost.
+   */
+  private takeIn(terminalId: string, state: SessionStateContract): void {
+    if (this._exit !== undefined || this.isDisposed()) return;
+    if (state.version <= this._version && !state.ended) return;
+    this._version = Math.max(this._version, state.version);
+    if (state.ended) {
+      this.notifyExit({ reason: state.ended });
+      return;
+    }
+    this.takeInShown(terminalId, state);
+    if (state.stopped) {
+      this.notifyReadAlongClosed(terminalId, this._readAlongStoppedListeners, false);
+    }
+  }
+
+  /** Who shows the shell now, and who reads it along where that is here. */
+  private takeInShown(terminalId: string, state: SessionStateContract): void {
+    const shown = state.shown;
+    const current = this.state;
+    if (shown.kind === "other") {
+      const by = shown.by ?? undefined;
+      const known = current.kind === "takenOver" && current.by === by;
+      if (!known) this.notifyTakenOver(terminalId, by);
+    } else if (shown.kind === "nobody" && shown.yours) {
+      this.notifyHandedBack(terminalId);
+    } else if (shown.kind === "you" && current.kind === "live") {
+      this.setReaders(state.readers.map((name) => name ?? undefined));
+    }
   }
 
   /** The terminal whose output is open, and that output: the host knows it, answered or not. */
@@ -302,6 +447,122 @@ export class Pty implements IPty {
       .catch((error) =>
         this.reportUnlessRaced({ operation: "ack", error, context: { seq, terminalId } }),
       );
+  }
+
+  async readAlong(onData: PtyChunkListener): Promise<void> {
+    const state = this.state;
+    if (state.kind !== "takenOver") throw new Error("Only a shell shown elsewhere is read along.");
+    this._readingAlong?.output?.closeOutput();
+    const { terminalId } = state;
+    const reading: ReadingAlong = { terminalId };
+    this._readingAlong = reading;
+    await this.inTurn(async () => {
+      // Ended or asked for anew while the turn came.
+      if (this._readingAlong !== reading) return;
+      const output = this._transport.watch(
+        { terminalId, host: this._options.host },
+        {
+          onChunk: onData,
+          onChunksLost: (fromSeq, toSeq) => this.reportLostChunks(terminalId, fromSeq, toSeq),
+        },
+      );
+      reading.output = output;
+      try {
+        await output.ready;
+      } catch (error) {
+        output.closeOutput();
+        if (reading.output === output) reading.output = undefined;
+        throw error;
+      }
+    });
+  }
+
+  /**
+   * Watches and unwatches go out one after the other, each once the one
+   * before was answered: the host hears them in the order they were asked for.
+   */
+  private inTurn(request: () => Promise<void>): Promise<void> {
+    const answered = this._readAlongTurn.then(request);
+    this._readAlongTurn = answered.catch(() => undefined);
+    return answered;
+  }
+
+  ackReadAlong(seq: number): void {
+    const output = this._readingAlong?.output;
+    if (!output || !this._readingAlong) return;
+    const { terminalId } = this._readingAlong;
+    this._transport
+      .ack(terminalId, output.channel, seq)
+      .catch((error) =>
+        this.reportUnlessRaced({ operation: "ack", error, context: { seq, terminalId } }),
+      );
+  }
+
+  onReadAlongEnded(listener: () => void): IDisposable {
+    this._readAlongEndedListeners.add(listener);
+    return { dispose: () => this._readAlongEndedListeners.delete(listener) };
+  }
+
+  onReadAlongStopped(listener: () => void): IDisposable {
+    this._readAlongStoppedListeners.add(listener);
+    return { dispose: () => this._readAlongStoppedListeners.delete(listener) };
+  }
+
+  stopReadingAlong(): void {
+    const reading = this._readingAlong;
+    if (!reading) return;
+    this._readingAlong = undefined;
+    reading.output?.closeOutput();
+    const { terminalId } = reading;
+    void this.inTurn(() =>
+      this._transport
+        .unwatch({ terminalId, host: this._options.host })
+        .catch((error) =>
+          this.reportUnlessRaced({ operation: "unwatch", error, context: { terminalId } }),
+        ),
+    );
+  }
+
+  onReaders(listener: (readers: readonly (string | undefined)[]) => void): IDisposable {
+    this._readersListeners.add(listener);
+    listener(this._readers);
+    return { dispose: () => this._readersListeners.delete(listener) };
+  }
+
+  stopReadAlong(): void {
+    const state = this.state;
+    if (state.kind !== "live") return;
+    const { terminalId } = state;
+    this._transport
+      .stopReadAlong(terminalId)
+      .catch((error) =>
+        this.reportUnlessRaced({ operation: "stopReadAlong", error, context: { terminalId } }),
+      );
+  }
+
+  /**
+   * Reading along ended without being asked here: it fell behind, and the
+   * host still counts it, as it reads along again at once (`ended`), or
+   * whoever shows the shell stopped it, and the host counts it no more
+   * (`stopped`).
+   */
+  private notifyReadAlongClosed(
+    terminalId: string,
+    listeners: ReadonlySet<() => void>,
+    counted: boolean,
+  ): void {
+    const reading = this._readingAlong;
+    if (reading?.terminalId !== terminalId || !reading.output) return;
+    reading.output.closeOutput();
+    reading.output = undefined;
+    if (!counted) this._readingAlong = undefined;
+    for (const listener of listeners) listener();
+  }
+
+  private setReaders(readers: readonly (string | undefined)[]): void {
+    if (readers.length === 0 && this._readers.length === 0) return;
+    this._readers = readers;
+    for (const listener of this._readersListeners) listener(readers);
   }
 
   private reportLostChunks(terminalId: string, fromSeq: number, toSeq: number): void {
@@ -406,6 +667,10 @@ export class Pty implements IPty {
 
   private notifyExit(exit: PtyExitEventContract): void {
     this._exit = exit;
+    // An ended shell is read along by nobody, and the host knows that.
+    this._readingAlong?.output?.closeOutput();
+    this._readingAlong = undefined;
+    this.setReaders([]);
     for (const listener of this._exitListeners) listener(exit);
   }
 
@@ -432,11 +697,15 @@ export class Pty implements IPty {
     this.closeOutput();
     this._pendingResize = undefined;
     this.state = { kind: "takenOver", terminalId, by };
+    // Who read along there is no matter of this terminal any more.
+    this.setReaders([]);
     for (const listener of this._takenOverListeners) listener(by);
   }
 
   private notifyHandedBack(terminalId: string): void {
     if (this.state.kind !== "takenOver" || this.state.terminalId !== terminalId) return;
+    // Nothing is shown elsewhere to read along any more.
+    this.stopReadingAlong();
     this.state = { kind: "handedBack", terminalId, by: this.state.by };
     for (const listener of this._handedBackListeners) listener();
   }
@@ -468,12 +737,18 @@ export class Pty implements IPty {
       this.letGo(state.terminalId);
     }
     this.closeOutput();
+    this.stopReadingAlong();
     this.state = { kind: "disposed", endsShell };
     this._pendingResize = undefined;
+    this._held = undefined;
     this._unlisten?.();
     this._unlisten = undefined;
     this._exitListeners.clear();
     this._takenOverListeners.clear();
     this._handedBackListeners.clear();
+    this._readAlongEndedListeners.clear();
+    this._readAlongStoppedListeners.clear();
+    this._readers = [];
+    this._readersListeners.clear();
   }
 }

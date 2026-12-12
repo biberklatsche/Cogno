@@ -10,14 +10,8 @@ function shell(terminalId: string, overrides: Partial<RemoteShell> = {}): Remote
 const named = (name: string, id = name) => ({ id, name });
 const titled = (title: string, id = title) => ({ id, title });
 
-function host(name: string, connection: RemoteHost["connection"], failure?: string): RemoteHost {
-  return {
-    id: name,
-    name,
-    connection,
-    profiles: [],
-    failure: failure === undefined ? undefined : { message: failure, worthRetrying: true },
-  };
+function host(name: string, connection: RemoteHost["connection"]): RemoteHost {
+  return { id: name, name, connection, profiles: [] };
 }
 
 /** The tree as nested names, to read a test by. */
@@ -59,7 +53,6 @@ describe("hostNodes", () => {
       [
         host("off", "disconnected"),
         host("dialing", "connecting"),
-        host("refused", "failed", "Permission denied"),
         host("asking", "connected"),
         host("empty", "connected"),
         host("silent", "connected"),
@@ -74,29 +67,34 @@ describe("hostNodes", () => {
     expect(outline(nodes)).toEqual([
       "off",
       ["dialing", ["(Connecting to dialing...)"]],
-      ["refused", ["(Permission denied)"]],
       ["asking", ["(Looking for shells...)"]],
       ["empty", ["(No shells are running.)"]],
       ["silent", ["(The connection was lost)"]],
     ]);
-    expect(nodes[2]?.children[0]).toMatchObject({ kind: "status", failure: true });
-    expect(nodes[3]?.children[0]).toMatchObject({ kind: "status", failure: false });
+    expect(nodes[4]?.children[0]).toMatchObject({ kind: "status", failure: true });
+    expect(nodes[2]?.children[0]).toMatchObject({ kind: "status", failure: false });
   });
 
-  it("puts first under a host what was asked of it in vain, unless its connection says so", () => {
-    const hosts = [host("office", "connected"), host("refused", "failed", "Permission denied")];
+  it("puts first under a host what was asked of it in vain", () => {
+    const hosts = [host("office", "connected"), host("home", "disconnected")];
     const under = (failure: { host?: string; message: string }) =>
       outline(hostNodes(hosts, new Map(), failure));
 
     expect(under({ host: "office", message: "The shell is gone" })).toEqual([
       ["office", ["(The shell is gone)", "(Looking for shells...)"]],
-      ["refused", ["(Permission denied)"]],
-    ]);
-    expect(under({ host: "refused", message: "Permission denied" })[1]).toEqual([
-      "refused",
-      ["(Permission denied)"],
+      "home",
     ]);
     expect(under({ message: "About no host" })[0]).toEqual(["office", ["(Looking for shells...)"]]);
+  });
+
+  it("says quietly what was asked in vain of a machine that is offline: its dot says why", () => {
+    const failure = { message: "The connection to the host is lost" };
+    const asked = (connection: RemoteHost["connection"]) =>
+      hostNodes([host("office", connection)], new Map(), { host: "office", ...failure })[0]
+        ?.children[0];
+
+    expect(asked("disconnected")).toMatchObject({ kind: "status", failure: false });
+    expect(asked("connected")).toMatchObject({ kind: "status", failure: true });
   });
 
   it("puts shells under workspace and tab in the order they come; a tab is one line", () => {

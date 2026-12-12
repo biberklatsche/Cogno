@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::flow_control::FlowControl;
 use crate::host::{Client, ClientId, EventSink, MachineId};
 use crate::kept_output::ReplayPiece;
-use crate::protocol::{Event, ExitReason, ProgramStatus, StreamId, TerminalId, WindowLabel};
+use crate::protocol::{Event, ProgramStatus, SessionView, StreamId, TerminalSize, WindowLabel};
 use crate::wire::{Output, Replayed};
 
 /// Whom a session belongs to, and ends with.
@@ -82,7 +82,23 @@ impl Attachment {
         }
     }
 
-    /// Whether the session belongs to whom it is shown by.
+    /// Whether `other` is this very attachment, not only of the same window.
+    #[cfg(test)]
+    pub fn is_same(&self, other: &Attachment) -> bool {
+        Arc::ptr_eq(&self.flow, &other.flow)
+    }
+
+    /// Whether it comes from the side `owner` is on: a window of this
+    /// machine's app for a session of one of its windows, a window of the
+    /// machine that started it here otherwise. Only that side takes a session
+    /// back from whoever borrows it.
+    pub fn is_on_side_of(&self, owner: &SessionOwner) -> bool {
+        match owner {
+            SessionOwner::Window(_) => self.machine.is_none(),
+            SessionOwner::Machine(machine) => self.machine.as_ref() == Some(machine),
+        }
+    }
+
     pub fn is_of(&self, owner: &SessionOwner) -> bool {
         match owner {
             SessionOwner::Window(window) => *window == self.owner(),
@@ -98,6 +114,22 @@ impl Attachment {
         if self.flow.acquire(seq, bytes.len()) {
             self.deliver(seq, bytes.to_vec(), None);
         }
+    }
+
+    /// Sends what the shell wrote to a client that reads along, without ever
+    /// waiting for it: false once it is behind, or the attachment is over.
+    /// Then it gets nothing more, and is to be taken off.
+    pub fn send_without_waiting(&self, bytes: &[u8]) -> bool {
+        let seq = self.next_seq.load(Ordering::Relaxed);
+        self.flow.try_acquire(seq, bytes.len()) && self.deliver(seq, bytes.to_vec(), None)
+    }
+
+    /// Tells a client that reads along the size the session has now.
+    pub fn tell_resized(&self, size: TerminalSize) {
+        self.sink.event(Event::PtyWatchedResized {
+            stream: self.stream,
+            size,
+        });
     }
 
     /// Plays back what was kept, each piece in its size. Not counted: no more
@@ -168,24 +200,6 @@ impl Attachment {
         self.sink.program_status(status.clone(), false);
     }
 
-    /// Tells the client that the session ended.
-    pub fn tell_exit(&self, terminal_id: &str, reason: ExitReason) {
-        self.sink.event(Event::PtyExit {
-            terminal_id: terminal_id.to_string(),
-            window: self.window.clone(),
-            reason,
-        });
-    }
-
-    /// Tells the client that `taker` took the session of its window.
-    pub fn tell_taken_over(&self, terminal_id: &str, taker: Option<String>) {
-        self.sink.event(Event::PtyTakenOver {
-            terminal_id: terminal_id.to_string(),
-            window: self.window.clone(),
-            by: taker,
-        });
-    }
-
     #[cfg(test)]
     pub fn sent_pieces(&self) -> u32 {
         self.next_seq.load(Ordering::Relaxed)
@@ -197,34 +211,35 @@ impl Attachment {
     }
 }
 
-/// Who showed a session until another client took it over: told when that
-/// one lets it go, so it can show the session again.
-pub(crate) struct TakenFrom {
+/// A window that follows a session (`Request::PtyFollow`): it hears how the
+/// session stands whenever that changes.
+#[derive(Clone)]
+pub(crate) struct Follower {
     pub owner: Owner,
     sink: Arc<dyn EventSink>,
 }
 
-impl TakenFrom {
-    pub fn of(showed: &Attachment) -> Self {
+impl Follower {
+    pub fn of(client: &Client, window: WindowLabel) -> Self {
         Self {
-            owner: showed.owner(),
-            sink: showed.sink.clone(),
+            owner: Owner {
+                client: client.id,
+                window,
+            },
+            sink: client.sink.clone(),
         }
     }
 
-    /// The pane that waits for the session learns that it will not come back.
-    pub fn tell_exit(self, terminal_id: &TerminalId, reason: ExitReason) {
-        self.sink.event(Event::PtyExit {
-            terminal_id: terminal_id.clone(),
-            window: self.owner.window,
-            reason,
-        });
+    pub fn of_attachment(attachment: &Attachment) -> Self {
+        Self {
+            owner: attachment.owner(),
+            sink: attachment.sink.clone(),
+        }
     }
 
-    pub fn tell_handed_back(self, terminal_id: &TerminalId) {
-        self.sink.event(Event::PtyHandedBack {
-            terminal_id: terminal_id.clone(),
-            window: self.owner.window,
+    pub fn tell(&self, view: SessionView) {
+        self.sink.event(Event::PtySessionState {
+            view: Box::new(view),
         });
     }
 }

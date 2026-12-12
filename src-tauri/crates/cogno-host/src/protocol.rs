@@ -24,7 +24,7 @@ pub type WindowLabel = String;
 
 /// One attachment's output channel, chosen by the client: a session's output
 /// comes back under it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct StreamId(pub u64);
 
@@ -253,6 +253,48 @@ pub struct SessionInfo {
     /// Set for a session another machine started here (`StartShell`).
     #[serde(default)]
     pub opened_by: Option<OpenedBy>,
+    /// The version of the session's state this was read at
+    /// (`SessionView::version`): a window that attached or reads along
+    /// takes no view older than this.
+    pub version: u64,
+}
+
+/// How a session stands for one window that follows it
+/// (`Event::PtySessionState`, `Request::PtyFollow`): all of it, each time, so
+/// the last one a window got is always right, whatever it missed before.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionView {
+    pub terminal_id: TerminalId,
+    pub window: WindowLabel,
+    /// Grows with every change of any session of this host, and across its
+    /// restarts: a window takes no view older than one it has.
+    pub version: u64,
+    pub shown: Shown,
+    /// Who reads along, each by what its client is called if it said: only
+    /// for the window that shows the session.
+    pub readers: Vec<Option<String>>,
+    /// Whoever shows the session stopped this window from reading along.
+    pub stopped: bool,
+    /// The session ended: nothing more comes about it.
+    pub ended: Option<ExitReason>,
+}
+
+/// Who shows a session, as one window sees it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Shown {
+    /// This window.
+    You,
+    /// Another window or Cogno, by the name its client gave itself.
+    Other {
+        by: Option<String>,
+        /// Whether that is the side the session belongs to.
+        owner: bool,
+    },
+    /// Nobody. `yours`: it was taken from this window, which may show it
+    /// again.
+    Nobody { yours: bool },
 }
 
 /// The paired machine a session belongs to.
@@ -343,13 +385,48 @@ pub enum Request {
         stream: StreamId,
     },
     /// Attaches the caller to a running session: what was kept of its output
-    /// comes under `stream`, then what the shell writes from now on. A client
-    /// that showed it before gets `PtyTakenOver`. Answered with `Attached`.
+    /// comes under `stream`, then what the shell writes from now on. A window
+    /// that showed it before hears in its view that another one does.
+    /// Answered with `Attached`.
     PtyAttach {
         terminal_id: TerminalId,
         /// As in `PtySpawn`: the session is this window's from now on.
         window: WindowLabel,
         stream: StreamId,
+    },
+    /// Lets the caller's `window` read along while another client shows the
+    /// session: what was kept of its output comes under `stream`, then what
+    /// the shell writes, and the size whenever it changes
+    /// (`PtyWatchedResized`). It types nothing and sizes nothing, and it never
+    /// holds the shell up: one that falls behind hears `PtyStreamEnded` and
+    /// may watch again. Attaching ends it. Answered with `Attached`.
+    PtyWatch {
+        terminal_id: TerminalId,
+        window: WindowLabel,
+        stream: StreamId,
+    },
+    /// The caller's `window` reads the session along no more (`PtyWatch`).
+    /// A window asks to watch and to unwatch one after the other: each once
+    /// the one before was answered.
+    PtyUnwatch {
+        terminal_id: TerminalId,
+        window: WindowLabel,
+    },
+    /// Whoever shows the session in `window` ends reading along: each window
+    /// that does is told so in its view (`stopped`), its stream ends, and it
+    /// does not start again by itself.
+    PtyStopReadAlong {
+        terminal_id: TerminalId,
+        window: WindowLabel,
+    },
+    /// The caller's `window` follows the session without showing it or
+    /// reading it along: it hears every change (`PtySessionState`) from now
+    /// on, until its pane or the window closes. Spawning, attaching and
+    /// watching follow by themselves. Answered with `Following`, the view as
+    /// it is now.
+    PtyFollow {
+        terminal_id: TerminalId,
+        window: WindowLabel,
     },
     /// The profiles a paired machine may start a shell by (`StartShell`); none
     /// switches that off. In place of those offered before, and for as long
@@ -389,8 +466,8 @@ pub enum Request {
         terminal_id: TerminalId,
         size: TerminalSize,
     },
-    /// Ends a session on purpose. The caller hears no `PtyExit`; another
-    /// client that shows it does.
+    /// Ends a session on purpose. The caller's window that shows it hears
+    /// nothing; every other window that follows it hears that it ended.
     PtyKill {
         terminal_id: TerminalId,
     },
@@ -418,7 +495,8 @@ pub enum Request {
     },
     /// The pane of the caller's `window` for a session is gone for good: the
     /// session ends if it belongs to that window, also while another machine
-    /// shows it. The caller hears no `PtyExit`; whoever else shows it does.
+    /// shows it. The caller's window follows it no more; every other window
+    /// that follows it hears what became of it.
     PaneClosed {
         terminal_id: TerminalId,
         window: WindowLabel,
@@ -499,6 +577,10 @@ impl Request {
         match self {
             Request::PtySpawn { options, .. } => Some(&options.terminal_id),
             Request::PtyAttach { terminal_id, .. }
+            | Request::PtyWatch { terminal_id, .. }
+            | Request::PtyUnwatch { terminal_id, .. }
+            | Request::PtyStopReadAlong { terminal_id, .. }
+            | Request::PtyFollow { terminal_id, .. }
             | Request::PtyPlace { terminal_id, .. }
             | Request::PtyWrite { terminal_id, .. }
             | Request::PtyLineEditorAction { terminal_id, .. }
@@ -546,6 +628,10 @@ impl Request {
             | Request::OwnPrompts { .. }
             | Request::DisownPrompts { .. } => true,
             Request::PtyAttach { .. }
+            | Request::PtyWatch { .. }
+            | Request::PtyUnwatch { .. }
+            | Request::PtyStopReadAlong { .. }
+            | Request::PtyFollow { .. }
             | Request::PtyPlace { .. }
             | Request::FollowStatus
             | Request::Statuses
@@ -576,6 +662,7 @@ impl Request {
             Request::PtySpawn { .. }
             | Request::StartShell { .. }
             | Request::PtyAttach { .. }
+            | Request::PtyWatch { .. }
             | Request::PtyKill { .. }
             | Request::PaneClosed { .. }
             | Request::PtyLineEditorAction { .. }
@@ -585,6 +672,9 @@ impl Request {
             | Request::ListShells
             | Request::InstallShellIntegration { .. } => true,
             Request::PtyWrite { .. }
+            | Request::PtyUnwatch { .. }
+            | Request::PtyStopReadAlong { .. }
+            | Request::PtyFollow { .. }
             | Request::PtyResize { .. }
             | Request::PtyAck { .. }
             | Request::PtyReplayed { .. }
@@ -643,6 +733,11 @@ pub enum Response {
     Statuses {
         statuses: Vec<ProgramStatus>,
     },
+    /// How the session stands for the window that follows it now
+    /// (`PtyFollow`).
+    Following {
+        view: Box<SessionView>,
+    },
     /// What a later version answers and this one does not know.
     #[serde(other)]
     Unknown,
@@ -689,6 +784,11 @@ pub enum HostErrorCode {
     NoAddressee,
     /// The client a question went to went away before it answered.
     NoAnswer,
+    /// Whoever shows the session stopped the window from reading it along.
+    ReadAlongStopped,
+    /// Another Cogno borrows the session: only the side it belongs to takes
+    /// it back. Passing it on to a third is refused.
+    Borrowed,
     /// A code of a later version.
     #[serde(other)]
     Unknown,
@@ -750,25 +850,17 @@ pub enum ExitReason {
 pub enum Event {
     /// Nothing more comes under this stream.
     PtyStreamEnded { stream: StreamId },
-    /// Another client attached to the session: it runs on, shown elsewhere.
-    PtyTakenOver {
-        terminal_id: TerminalId,
-        window: WindowLabel,
-        /// What the client that shows it now is called, if it said.
-        by: Option<String>,
+    /// The session a client watches under `stream` has `size` now. Output
+    /// read just before may still come after it: the program draws again
+    /// for the new size anyway.
+    PtyWatchedResized {
+        stream: StreamId,
+        size: TerminalSize,
     },
-    /// The client that took a session over let it go, or is gone: nobody
-    /// shows it now, and `window`, which showed it before, may again.
-    PtyHandedBack {
-        terminal_id: TerminalId,
-        window: WindowLabel,
-    },
-    /// The session ended.
-    PtyExit {
-        terminal_id: TerminalId,
-        window: WindowLabel,
-        reason: ExitReason,
-    },
+    /// How a session stands now, for a window that follows it: told on
+    /// every change, under the session's lock, so the versions come in the
+    /// order of the changes. Replaces what the window knew.
+    PtySessionState { view: Box<SessionView> },
     /// The sessions are others than the client read: one began or ended, is
     /// shown elsewhere or sits elsewhere. Said once after every
     /// `ListSessions`, and again only when the client has read them again.
@@ -823,14 +915,23 @@ mod tests {
             serde_json::to_string(&reply).unwrap(),
             r#"{"Err":{"code":"sessionNotFound","message":"No session runs under t1"}}"#
         );
-        let event = Event::PtyExit {
-            terminal_id: "t1".into(),
-            window: "main".into(),
-            reason: ExitReason::Exited { code: 0 },
+        let event = Event::PtySessionState {
+            view: Box::new(SessionView {
+                terminal_id: "t1".into(),
+                window: "main".into(),
+                version: 7,
+                shown: Shown::Other {
+                    by: Some("laptop".into()),
+                    owner: false,
+                },
+                readers: vec![],
+                stopped: false,
+                ended: Some(ExitReason::Exited { code: 0 }),
+            }),
         };
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
-            r#"{"type":"ptyExit","terminal_id":"t1","window":"main","reason":{"kind":"exited","code":0}}"#
+            r#"{"type":"ptySessionState","view":{"terminalId":"t1","window":"main","version":7,"shown":{"kind":"other","by":"laptop","owner":false},"readers":[],"stopped":false,"ended":{"kind":"exited","code":0}}}"#
         );
     }
 

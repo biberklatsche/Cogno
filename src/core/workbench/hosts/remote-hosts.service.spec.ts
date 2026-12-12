@@ -1,6 +1,6 @@
 import { HostConnectionContract, Hosts } from "@cogno/platform/hosts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isWorthRetrying, RemoteHostsService } from "./remote-hosts.service";
+import { RemoteHostsService } from "./remote-hosts.service";
 
 describe("RemoteHostsService", () => {
   /** What the app says of its connections. */
@@ -46,17 +46,15 @@ describe("RemoteHostsService", () => {
     });
   });
 
-  it("follows what the app says: connecting, connected, lost, hung up", async () => {
+  it("follows what the app says: connecting, connected, not connected", async () => {
     service = create();
     service.connections$.subscribe((connections) => (seen = connections));
     await settled();
     expect(seen.get("mac")).toBeUndefined();
 
-    const failure = { code: "connectionLost", message: "The connection to the host is lost" };
     const said: Record<string, HostConnectionContract>[] = [
       { mac: { status: "connecting" } },
       { mac: { status: "connected", statusShared: null, profiles: [], way: null } },
-      { mac: { status: "failed", failure } as HostConnectionContract },
       {},
     ];
     for (const next of said) {
@@ -65,13 +63,5 @@ describe("RemoteHostsService", () => {
       await settled();
       expect(seen.get("mac")).toEqual(next["mac"]);
     }
-  });
-
-  it("calls a failure worth retrying unless the machine has to be paired first", () => {
-    expect(isWorthRetrying({ code: "connectFailed", message: "" })).toBe(true);
-    expect(isWorthRetrying({ code: "noCognoThere", message: "" })).toBe(true);
-    // Once the older Cogno is updated, connecting again works.
-    expect(isWorthRetrying({ code: "hostTooOld", message: "" })).toBe(true);
-    expect(isWorthRetrying({ code: "notPaired", message: "" })).toBe(false);
   });
 });

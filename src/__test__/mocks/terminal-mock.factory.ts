@@ -82,6 +82,7 @@ export class TerminalMockFactory {
       resize: vi.fn(),
       write: vi.fn(),
       writeln: vi.fn(),
+      reset: vi.fn(),
       clear: vi.fn(),
       scrollToLine: vi.fn(),
       scrollToBottom: vi.fn(),

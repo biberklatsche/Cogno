@@ -127,6 +127,12 @@ describe("RemotePanelService", () => {
     expect(service.failure()).toBeUndefined();
   });
 
+  it("says nothing when the user gave up on what they asked for", async () => {
+    port.open.mockRejectedValueOnce(new HostError("hungUp", "The connection was hung up"));
+    await service.openShell("office");
+    expect(service.failure()).toBeUndefined();
+  });
+
   it("hands back why a machine could not be saved", async () => {
     await expect(service.renameHost("office", "mac")).resolves.toBeUndefined();
 
@@ -150,12 +156,23 @@ describe("RemotePanelService", () => {
     );
   });
 
-  it("leaves a failed connection to the host's own state", async () => {
-    port.connect.mockRejectedValue(new Error("Permission denied"));
-
-    service.connect("office");
+  it("notifies when a machine could not be connected, not when the user gave up", async () => {
+    port.connect.mockRejectedValueOnce(new HostError("connectFailed", "No route to host"));
+    service.connect(host("office", "disconnected"));
     await settled();
 
     expect(service.failure()).toBeUndefined();
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        type: "error",
+        header: "Could not connect to office",
+        body: "No route to host",
+      }),
+    );
+
+    port.connect.mockRejectedValueOnce(new HostError("hungUp", "The connection was hung up"));
+    service.connect(host("office", "disconnected"));
+    await settled();
+    expect(dispatch).toHaveBeenCalledOnce();
   });
 });
