@@ -84,24 +84,20 @@ describe("RemoteSideComponent", () => {
       .menuOf(host)
       .find((item) => item.label === label)
       ?.action?.();
-  const failed = (worthRetrying: boolean) =>
-    office({ connection: "failed", failure: { message: "No", worthRetrying } });
 
   it("connects a machine with a click, and folds one that is connected", () => {
     const toggle = vi.fn();
 
     component.onHost(office({ connection: "disconnected" }), toggle);
-    component.onHost(failed(true), toggle);
-    expect(panel.connect).toHaveBeenCalledTimes(2);
+    expect(panel.connect).toHaveBeenCalledOnce();
     expect(toggle).not.toHaveBeenCalled();
 
     component.onHost(office(), toggle);
     expect(toggle).toHaveBeenCalledOnce();
 
-    // On its way already, or paired no more: nothing to connect.
+    // On its way already: nothing to connect.
     component.onHost(office({ connection: "connecting" }), toggle);
-    component.onHost(failed(false), toggle);
-    expect(panel.connect).toHaveBeenCalledTimes(2);
+    expect(panel.connect).toHaveBeenCalledOnce();
     expect(toggle).toHaveBeenCalledOnce();
   });
 
@@ -113,7 +109,9 @@ describe("RemoteSideComponent", () => {
     expect(component.unconnected(on)).toBe(false);
 
     component.connect(off);
-    expect(panel.connect).toHaveBeenCalledExactlyOnceWith("office-id");
+    expect(panel.connect).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "office-id" }),
+    );
   });
 
   it("says of a connection that stands which way it takes, once that is known", () => {
@@ -130,8 +128,6 @@ describe("RemoteSideComponent", () => {
     expect(labels(office())).toEqual(["Disconnect", "Rename", "Remove"]);
     expect(labels(office({ connection: "connecting" }))).toEqual(["Cancel", "Rename", "Remove"]);
     expect(labels(office({ connection: "disconnected" }))).toEqual(["Connect", "Rename", "Remove"]);
-    expect(labels(failed(true))).toEqual(["Connect", "Rename", "Remove"]);
-    expect(labels(failed(false))).toEqual(["Rename", "Remove"]);
   });
 
   it("offers new shells by the profiles of the machine", () => {

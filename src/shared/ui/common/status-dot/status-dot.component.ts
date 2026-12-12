@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, input } from "@angular/core";
 
 /**
- * Whether a thing is on, as its dot says it: on (green), off (grey), on its
- * way (pulsing) or failed (red).
+ * Whether a thing is on, as its dot says it: on (green), off (grey) or on its
+ * way (pulsing).
  */
-export type StatusDotState = "on" | "off" | "pending" | "failed";
+export type StatusDotState = "on" | "off" | "pending";
 
 /**
  * The dot before a thing's name that says whether it is on. Everything that
@@ -18,7 +18,6 @@ export type StatusDotState = "on" | "off" | "pending" | "failed";
     "aria-hidden": "true",
     "[class.on]": "state() === 'on'",
     "[class.pending]": "state() === 'pending'",
-    "[class.failed]": "state() === 'failed'",
   },
   template: ``,
   styles: `
@@ -36,9 +35,6 @@ export type StatusDotState = "on" | "off" | "pending" | "failed";
     :host(.pending) {
       background: var(--color-warning);
       animation: app-status-dot-pulse 1.2s ease-in-out infinite alternate;
-    }
-    :host(.failed) {
-      background: var(--color-error);
     }
     @keyframes app-status-dot-pulse {
       to {

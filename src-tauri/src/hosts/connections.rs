@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use cogno_host::sync::lock;
 
 use crate::command_error::{AppErrorCode, CommandError, CommandResult};
-use crate::host_connection::{Ending, HangUp, HostConnection};
+use crate::host_connection::{HangUp, HostConnection};
 use crate::pairing::Way;
 
 /// How far the connection to a machine is, for every window to show; a
@@ -29,9 +29,6 @@ pub enum RemoteState {
         /// not known before the connection said so.
         way: Option<Way>,
     },
-    Failed {
-        failure: CommandError,
-    },
 }
 
 pub struct Connections {
@@ -47,14 +44,14 @@ pub struct Connections {
     remotes: Mutex<HashMap<String, Remote>>,
 }
 
-/// What this app has to do with one other machine: its connection, how far
-/// that is, and the connects to it.
+/// What this app has to do with one other machine: its connection, and the
+/// connects to it.
 #[derive(Default)]
 struct Remote {
     /// The connection, while one stands.
     connection: Option<Arc<HostConnection>>,
-    /// How far the connection is, as the windows show it.
-    state: Option<RemoteState>,
+    /// The connects to the host under way that were not given up.
+    connects: usize,
     /// What the machine said of sharing its programs' status, over the connection that stands
     /// or is being set up.
     status_shared: Option<bool>,
@@ -75,6 +72,20 @@ struct Remote {
 }
 
 impl Remote {
+    /// How far the connection is, as the windows show it: connected while
+    /// one stands, connecting while a connect is under way.
+    fn state(&self) -> Option<RemoteState> {
+        if self.connection.is_some() {
+            Some(RemoteState::Connected {
+                status_shared: self.status_shared,
+                profiles: self.profiles.clone(),
+                way: self.way,
+            })
+        } else {
+            (self.connects > 0).then_some(RemoteState::Connecting)
+        }
+    }
+
     fn live(&self) -> Option<Arc<HostConnection>> {
         self.connection
             .as_ref()
@@ -98,7 +109,7 @@ impl Connections {
     pub fn states(&self) -> HashMap<String, RemoteState> {
         lock(&self.remotes)
             .iter()
-            .filter_map(|(id, remote)| Some((id.clone(), remote.state.clone()?)))
+            .filter_map(|(id, remote)| Some((id.clone(), remote.state()?)))
             .collect()
     }
 
@@ -108,9 +119,9 @@ impl Connections {
         let (result, changed) = {
             let mut remotes = lock(&self.remotes);
             let remote = remotes.entry(id.to_string()).or_default();
-            let before = remote.state.clone();
+            let before = remote.state();
             let result = work(remote);
-            (result, remote.state != before)
+            (result, remote.state() != before)
         };
         if changed {
             (self.on_change)();
@@ -175,25 +186,19 @@ impl Connections {
         introduce: impl FnOnce(U) -> CommandResult<HostConnection>,
     ) -> CommandResult<Arc<HostConnection>> {
         let (hang_ups, turn) = self.with(id, |remote| {
-            if remote.live().is_none() {
-                remote.state = Some(RemoteState::Connecting);
-            }
+            remote.connects += 1;
             (remote.hang_ups, remote.turn.clone())
         });
         let connected = {
             let _one_at_a_time = lock(&turn);
             self.connect_in_turn(id, hang_ups, start, introduce)
         };
-        if let Err(failure) = &connected {
-            self.with(id, |remote| {
-                // Hung up on meanwhile: what came of this connect is no news.
-                if remote.hang_ups == hang_ups && remote.live().is_none() {
-                    remote.state = Some(RemoteState::Failed {
-                        failure: failure.clone(),
-                    });
-                }
-            });
-        }
+        self.with(id, |remote| {
+            // Hung up on meanwhile: the hang-up gave this connect up already.
+            if remote.hang_ups == hang_ups {
+                remote.connects -= 1;
+            }
+        });
         connected
     }
 
@@ -243,11 +248,6 @@ impl Connections {
                 return false;
             }
             remote.connection = Some(connection.clone());
-            remote.state = Some(RemoteState::Connected {
-                status_shared: remote.status_shared,
-                profiles: remote.profiles.clone(),
-                way: remote.way,
-            });
             true
         });
         if in_place {
@@ -262,39 +262,23 @@ impl Connections {
 
     /// The machine `id` says whether it shares what its programs report.
     pub fn status_shared(&self, id: &str, shared: bool) {
-        self.with(id, |remote| {
-            remote.status_shared = Some(shared);
-            if let Some(RemoteState::Connected { status_shared, .. }) = &mut remote.state {
-                *status_shared = Some(shared);
-            }
-        });
+        self.with(id, |remote| remote.status_shared = Some(shared));
     }
 
     /// The machine `id` says what profiles it offers, the default one first.
     pub fn profiles_offered(&self, id: &str, offered: Vec<String>) {
-        self.with(id, |remote| {
-            if let Some(RemoteState::Connected { profiles, .. }) = &mut remote.state {
-                profiles.clone_from(&offered);
-            }
-            remote.profiles = offered;
-        });
+        self.with(id, |remote| remote.profiles = offered);
     }
 
     /// The connection to the machine `id` takes `taken` now.
     pub fn way(&self, id: &str, taken: Way) {
-        self.with(id, |remote| {
-            remote.way = Some(taken);
-            if let Some(RemoteState::Connected { way, .. }) = &mut remote.state {
-                *way = Some(taken);
-            }
-        });
+        self.with(id, |remote| remote.way = Some(taken));
     }
 
     /// The connection `connection` to `host` ended (`None` is this
     /// machine's): taken out if it is the host's current one, and whether
-    /// it was. One to another machine that broke is said to have, until
-    /// that machine is connected again or hung up on.
-    pub fn ended(&self, host: Option<&str>, connection: u64, ending: Ending) -> bool {
+    /// it was. Another machine is then not connected, however it ended.
+    pub fn ended(&self, host: Option<&str>, connection: u64) -> bool {
         let is_it = |slot: &Option<Arc<HostConnection>>| {
             slot.as_ref()
                 .is_some_and(|current| current.id() == connection)
@@ -313,9 +297,6 @@ impl Connections {
                     return false;
                 }
                 remote.connection = None;
-                remote.state = (ending == Ending::Lost).then(|| RemoteState::Failed {
-                    failure: CommandError::connection_lost(),
-                });
                 true
             }),
         }
@@ -328,10 +309,11 @@ impl Connections {
         let mut standing = Vec::new();
         let mut enders = Vec::new();
         for (_, remote) in lock(&self.remotes).iter_mut().filter(|(id, _)| which(id)) {
+            changed |= remote.state().is_some();
             remote.hang_ups += 1;
+            remote.connects = 0;
             standing.extend(remote.connection.take());
             enders.extend(remote.ender.take());
-            changed |= remote.state.take().is_some();
         }
         for connection in standing {
             connection.hang_up();
@@ -433,7 +415,7 @@ mod tests {
 
         // The next connection knows nothing of what the last one heard.
         connections.profiles_offered("office", zsh());
-        assert!(connections.ended(Some("office"), connected.id(), Ending::Lost));
+        assert!(connections.ended(Some("office"), connected.id()));
         connections
             .connect_remote("office", || Ok(setting()), |_| Ok(a_standing_connection()))
             .unwrap();
@@ -464,7 +446,7 @@ mod tests {
         connections.way("office", Way::Direct);
         assert_eq!(way("office"), Some(Way::Direct));
 
-        assert!(connections.ended(Some("office"), connected.id(), Ending::Lost));
+        assert!(connections.ended(Some("office"), connected.id()));
         connections
             .connect_remote("office", || Ok(setting()), |_| Ok(a_standing_connection()))
             .unwrap();
@@ -553,8 +535,9 @@ mod tests {
             },
             |_| Err(CommandError::new(AppErrorCode::ConnectFailed, "denied")),
         );
-        let failure = failed.err().unwrap();
-        assert_eq!(state("office"), Some(RemoteState::Failed { failure }));
+        assert!(failed.is_err());
+        // The window that asked hears why; the machine is not connected.
+        assert_eq!(state("office"), None);
 
         let connected = connections
             .connect_remote("office", || Ok(setting()), |_| Ok(a_standing_connection()))
@@ -567,7 +550,7 @@ mod tests {
                 way: None,
             })
         );
-        // Connecting, failed, connecting, connected.
+        // Connecting, not connected, connecting, connected.
         assert_eq!(told.load(Ordering::SeqCst), 4);
 
         // Asked for again while it stands: nothing changes.
@@ -577,7 +560,7 @@ mod tests {
         assert_eq!(told.load(Ordering::SeqCst), 4);
 
         // An older connection that ends is none of the host's business.
-        assert!(!connections.ended(Some("office"), connected.id() + 1, Ending::Lost));
+        assert!(!connections.ended(Some("office"), connected.id() + 1));
         assert_eq!(
             state("office"),
             Some(RemoteState::Connected {
@@ -586,13 +569,11 @@ mod tests {
                 way: None,
             })
         );
-        assert!(connections.ended(Some("office"), connected.id(), Ending::Lost));
-        assert!(matches!(state("office"), Some(RemoteState::Failed { .. })));
-        assert!(connections.remote("office").is_err());
-
-        connections.disconnect("office");
+        assert!(connections.ended(Some("office"), connected.id()));
+        // Broken, it is not connected: the panes it showed say so.
         assert_eq!(state("office"), None);
-        assert_eq!(told.load(Ordering::SeqCst), 6);
+        assert!(connections.remote("office").is_err());
+        assert_eq!(told.load(Ordering::SeqCst), 5);
     }
 
     #[test]

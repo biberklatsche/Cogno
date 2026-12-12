@@ -1588,10 +1588,11 @@ Stand zurückstellt (`routes.rs`), und die Zustellung an die Webview
   eine Antwort wartet. Ihre Terminals enden mit `hungUp`. Bricht die
   Verbindung dagegen von selbst ab, enden sie mit `connectionLost`.
 - **Der Verbindungsstand gehört der App**, wie die Verbindung selbst: je
-  gekoppeltem Rechner `connecting`, `connected` oder
-  `failed` (mit Code und Grund), ohne Eintrag nicht verbunden. Eine
-  abgebrochene Verbindung steht als `failed` (`connectionLost`), bis wieder
-  verbunden oder aufgelegt wird. Die Fenster erfragen den Stand
+  gekoppeltem Rechner `connecting` oder `connected`, ohne Eintrag nicht
+  verbunden. Ein gescheiterter Verbindungsaufbau und eine abgebrochene
+  Verbindung hinterlassen den Rechner nicht verbunden; warum, erfährt nur,
+  wer verbinden wollte (als Fehler von `host_connect`), und die Terminals
+  der Verbindung enden mit `connectionLost`. Die Fenster erfragen den Stand
   (`host_connections`) und hören von jeder Änderung
   (`host-connections-changed`); keins führt einen eigenen, und keins meldet
   einen Abbruch eigens. So zeigen alle

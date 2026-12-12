@@ -10,27 +10,18 @@ export type RemoteHost = {
   readonly id: string;
   /** What the user calls it; free to change. */
   readonly name: string;
-  readonly connection: "disconnected" | "connecting" | "connected" | "failed";
+  readonly connection: "disconnected" | "connecting" | "connected";
   /**
    * The way the connection takes right now: from machine to machine, or
    * through the relay. Only while `connected`, once the connection said so; a
    * connection usually begins through the relay and goes on directly.
    */
   readonly way?: "direct" | "relay";
-  /** Why the connection failed; only while `failed`. */
-  readonly failure?: RemoteHostFailure;
   /**
    * What the profiles are called a shell may be opened by there, its default
    * one first. None while it is not connected, and when it lets nobody.
    */
   readonly profiles: readonly string[];
-};
-
-/** Why connecting to a machine failed. */
-type RemoteHostFailure = {
-  readonly message: string;
-  /** Whether connecting again can help; when not, the machine is not paired any more. */
-  readonly worthRetrying: boolean;
 };
 
 /** A shell that runs on a machine. */
@@ -87,7 +78,10 @@ export abstract class RemoteShellsPort {
    */
   abstract removeHost(host: string): Promise<boolean>;
 
-  /** Settles once the connection stands; how it fails shows on `hosts$`. */
+  /**
+   * Settles once the connection stands; rejects with why not, as a
+   * `HostError`: `hungUp` when the user gave up on it meanwhile.
+   */
   abstract connect(host: string): Promise<void>;
   /** Hangs up. The machine's shells shown here close; they run on there. */
   abstract disconnect(host: string): Promise<void>;

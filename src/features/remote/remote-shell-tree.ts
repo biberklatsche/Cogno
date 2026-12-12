@@ -64,12 +64,11 @@ export function hostNodes(
 }
 
 /**
- * Why what was asked of `host` did not work, unless its connection says the
- * same. Of a machine that is offline it is said quietly: its dot says it is
- * not reached, and being offline is nothing that went wrong.
+ * Why what was asked of `host` did not work. Of a machine that is offline it
+ * is said quietly: its dot says it is not reached, and being offline is
+ * nothing that went wrong.
  */
 function askedInVain(host: RemoteHost, message: string): RemoteTreeNode[] {
-  if (host.failure?.message === message) return [];
   const failure = host.connection !== "disconnected";
   return [{ kind: "status", key: keyOf("asked", host.id), text: message, failure, children: [] }];
 }
@@ -81,8 +80,6 @@ function underHost(host: RemoteHost, shells: HostShells | undefined): RemoteTree
       return [];
     case "connecting":
       return [statusNode(host.id, `Connecting to ${host.name}...`)];
-    case "failed":
-      return [failureNode(host.id, host.failure?.message ?? "Could not connect.")];
   }
   return underConnectedHost(host.id, shells);
 }

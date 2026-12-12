@@ -1,6 +1,6 @@
 import { Injectable } from "@angular/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
-import { HostErrorCode, invokeHost, toHostError } from "./host-error";
+import { invokeHost } from "./host-error";
 import { OsType } from "./os";
 import { PtyShellProfileContract, SeenSessionContract } from "./session-contracts";
 
@@ -29,11 +29,7 @@ export type HostConnectionContract =
       statusShared: boolean | null;
       profiles: string[];
       way: "direct" | "relay" | null;
-    }
-  | { status: "failed"; failure: ConnectFailure };
-
-/** Why a connection failed: a host's or the app's code, and words for the user. */
-export type ConnectFailure = { code: HostErrorCode; message: string };
+    };
 
 /** A profile of this machine a paired one may start a shell by. */
 export type OfferedProfileContract = {
@@ -130,17 +126,8 @@ export class Hosts {
   }
 
   /** How far the connection to each paired machine is, by its id. */
-  async connections(): Promise<Record<string, HostConnectionContract>> {
-    const connections =
-      await invokeHost<Record<string, HostConnectionContract>>("host_connections");
-    for (const connection of Object.values(connections)) {
-      if (connection.status === "failed") {
-        // A code of a later app is unknown here, as with every failure.
-        const { code, message } = toHostError(connection.failure);
-        connection.failure = { code, message };
-      }
-    }
-    return connections;
+  connections(): Promise<Record<string, HostConnectionContract>> {
+    return invokeHost<Record<string, HostConnectionContract>>("host_connections");
   }
 
   /** Whether paired machines follow what the programs on this one report. */

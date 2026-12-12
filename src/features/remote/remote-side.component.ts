@@ -26,7 +26,6 @@ const CONNECTION_WORDS: Record<RemoteHost["connection"], string> = {
   connected: "connected",
   connecting: "connecting",
   disconnected: "offline",
-  failed: "failed",
 };
 
 /** How far the connection to a machine is, as the dot before its name says it. */
@@ -34,7 +33,6 @@ const CONNECTION_DOTS: Record<RemoteHost["connection"], StatusDotState> = {
   connected: "on",
   connecting: "pending",
   disconnected: "off",
-  failed: "failed",
 };
 
 /** The way a connection takes, in a word and in a sentence. */
@@ -373,19 +371,13 @@ export class RemoteSideComponent {
 
   /** The arrow of a machine that is not connected connects it. */
   protected connect(node: RemoteTreeNode): void {
-    if (node.kind === "host") this.panel.connect(node.host.id);
+    if (node.kind === "host") this.panel.connect(node.host);
   }
 
   /** A click on a machine connects it; on one that is connected, it folds its shells. */
   protected onHost(host: RemoteHost, toggle: () => void): void {
     if (host.connection === "connected") toggle();
-    else if (this.canConnect(host)) this.panel.connect(host.id);
-  }
-
-  /** Not a machine that is not paired any more: connecting fails for good. */
-  private canConnect(host: RemoteHost): boolean {
-    if (host.connection === "failed") return host.failure?.worthRetrying !== false;
-    return host.connection === "disconnected";
+    else if (host.connection === "disconnected") this.panel.connect(host);
   }
 
   /**
@@ -431,8 +423,7 @@ export class RemoteSideComponent {
     const hangUp = () => void this.panel.disconnect(host.id);
     if (host.connection === "connected") return [{ label: "Disconnect", action: hangUp }];
     if (host.connection === "connecting") return [{ label: "Cancel", action: hangUp }];
-    if (!this.canConnect(host)) return [];
-    return [{ label: "Connect", action: () => this.panel.connect(host.id) }];
+    return [{ label: "Connect", action: () => this.panel.connect(host) }];
   }
 
   private async remove(host: RemoteHost): Promise<void> {

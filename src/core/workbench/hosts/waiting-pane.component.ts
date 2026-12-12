@@ -1,6 +1,5 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from "@angular/core";
-import { ConnectFailure } from "@cogno/platform/hosts";
-import { isWorthRetrying } from "./remote-hosts.service";
+import { HostError } from "@cogno/platform";
 
 /** Why a pane of another machine shows no terminal (yet). */
 export type WaitingPaneState =
@@ -9,14 +8,14 @@ export type WaitingPaneState =
   /** The machine is asked for the pane's shell. */
   | { readonly status: "lookingForShell" }
   /** The machine could not be connected, or the user hung up on it meanwhile. */
-  | { readonly status: "connectFailed"; readonly failure: ConnectFailure }
+  | { readonly status: "connectFailed"; readonly failure: HostError }
   /** The machine is connected but did not say whether the shell runs. */
   | { readonly status: "noAnswer"; readonly message: string }
   /** The machine answered: the pane's shell does not run there any more. */
   | { readonly status: "shellGone" };
 
 /** Whether the user hung up on the machine: asked for, so nothing went wrong. */
-function wasHungUp(failure: ConnectFailure): boolean {
+function wasHungUp(failure: HostError): boolean {
   return failure.code === "hungUp";
 }
 
@@ -24,7 +23,9 @@ function wasHungUp(failure: ConnectFailure): boolean {
 function canRetry(state: WaitingPaneState): boolean {
   switch (state.status) {
     case "connectFailed":
-      return isWorthRetrying(state.failure);
+      // Not to a machine that is not paired any more: it has to be paired
+      // first. After a version mismatch it can, once the older Cogno is updated.
+      return state.failure.code !== "notPaired";
     case "noAnswer":
       return true;
     default:
@@ -118,7 +119,7 @@ export class WaitingPaneComponent {
     return canRetry(state);
   }
 
-  protected hungUp(failure: ConnectFailure): boolean {
+  protected hungUp(failure: HostError): boolean {
     return wasHungUp(failure);
   }
 

@@ -130,7 +130,7 @@ impl Hosts {
     /// connection to the same host - it was hung up and set up again - and
     /// its terminals stay.
     fn lost(&self, host: Option<&str>, connection: u64, ending: Ending) {
-        let was_current = self.connections.ended(host, connection, ending);
+        let was_current = self.connections.ended(host, connection);
         let exit = match ending {
             Ending::HungUp => TerminalExit::HungUp,
             Ending::Lost => TerminalExit::ConnectionLost,
