@@ -5,7 +5,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, State};
 
 use crate::command_error::CommandResult;
-use crate::hosts::{HostState, Spawned};
+use crate::hosts::{HostState, SessionState, Spawned};
 
 /// A `git push` typed in the shell uses a sign-in made in Cogno: git includes
 /// Cogno's config file and asks this binary (sign_ins/git_config.rs). Behind
@@ -77,6 +77,20 @@ pub async fn pty_unwatch(
 ) -> CommandResult<()> {
     hosts
         .unwatch(host, window.label().to_string(), terminal_id)
+        .await
+}
+
+/// The calling window follows the shell: how it stands now, and from now on
+/// on `pty-session-state:<terminal id>`.
+#[tauri::command]
+pub async fn pty_follow(
+    window: tauri::WebviewWindow,
+    hosts: State<'_, HostState>,
+    terminal_id: String,
+    host: Option<String>,
+) -> CommandResult<SessionState> {
+    hosts
+        .follow(host, window.label().to_string(), terminal_id)
         .await
 }
 

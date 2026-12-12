@@ -1218,13 +1218,14 @@ Sache überall gleich, in Rust wie in TypeScript:
 | Andocken, Abhängen | Ein Client zeigt eine laufende Sitzung, oder nicht mehr; nur im Protokoll. Das Einhängen einer Ansicht ins DOM heißt `mount` | `PtyAttach`, `PaneClosed`, `Attached` |
 | Wer zeigt | Aus Sicht des fragenden Clients: niemand, er selbst, ein anderer. Das Remote-Panel unterscheidet für sich dieses Fenster, ein anderes Fenster dieses Cognos und ein anderes Cogno | `Attached::{Nowhere, ThisClient, OtherClient}`, `RemoteShell.shown` |
 | Zeigen | Was der Nutzer im Remote-Panel will: zum Pane gehen, zurückholen oder einen Tab öffnen | `RemoteShellsPort.show` |
-| Übernommen, zurückgegeben | Ein anderer Client dockte an; der ließ wieder los | `PtyTakenOver`, `PtyHandedBack`, Fakt `handedBack` |
+| Übernommen, zurückgegeben | Ein anderer Client dockte an; der ließ wieder los | `Shown::Other`, `Shown::Nobody { yours }`, Fakt `handedBack` |
+| Folgen, Stand | Ein Fenster hört, wie eine Sitzung für es steht, ganz und mit Version, nach jeder Änderung | `PtyFollow`, `SessionView`, `PtySessionState`, `pty-session-state` |
 | Mitlesen | Ein Fenster sieht eine Sitzung, die ein anderer Client zeigt, in dessen Größe; es tippt nichts und gibt keine Größe | `PtyWatch`, `PtyWatchedResized`, `pty_watch`, `ReadAlong` |
-| Wer liest mit | Wer eine Sitzung zeigt, hört, welche Fenster sie mitlesen, und kann das beenden; ein Fenster, das aufhört, sagt es | `PtyReadAlongBy`, `PtyStopReadAlong`, `PtyReadAlongStopped`, `PtyUnwatch`, `Pty.onReaders` |
+| Wer liest mit | Wer eine Sitzung zeigt, hört, welche Fenster sie mitlesen, und kann das beenden; ein Fenster, das aufhört, sagt es | `SessionView.readers`, `PtyStopReadAlong`, `SessionView.stopped`, `PtyUnwatch`, `Pty.onReaders` |
 | Zurückholen | Eine übernommene Sitzung hier wieder zeigen | `takeBack`, `ReattachTerminal` |
 | Beenden | Eine Sitzung auf Wunsch enden lassen, vom Remote-Panel aus | `PtyKill`, `host_kill_session` |
 | Pane geschlossen | Ein Pane ist endgültig weg. Seine Shell endet, wenn sie dem Fenster oder dem Rechner gehört und niemand sonst sie zeigt; sonst wird sie losgelassen | `PaneClosed`, `pty_pane_closed` |
-| Ende | Eine Sitzung endete, mit Grund | `PtyExit`, `ExitReason`, `TerminalExit` |
+| Ende | Eine Sitzung endete, mit Grund | `SessionView.ended`, `ExitReason`, `TerminalExit`, `pty-exit` (Verbindung) |
 | Auflegen | Die App beendet eine Verbindung selbst, auf Wunsch des Nutzers oder beim Beenden | `HostConnection::hang_up`, `Ending::HungUp`, Ende `hungUp` |
 | Strom | Der Ausgabekanal eines Andockens | `StreamId` |
 | Weitergabe | Was ein Prozess eines Rechners einem Cogno sagt, über den Host dieses Rechners: eine Frage mit Antwort | `relay.rs`, `Ask`/`Asked`/`Answer`, `OwnPrompts`, `once` |
@@ -1244,10 +1245,10 @@ Der Host hat genau einen Eingang und einen Ausgang (`protocol.rs`):
   der App sind nur noch Hüllen, die eine Anfrage bauen.
 - **Ein `Client`** hat eine ID, den Namen aus seinem Hello und einen
   **`EventSink`**, der nimmt, was der Host für ihn meldet: Ausgabe einer
-  Sitzung unter dem Strom, den er beim Start oder Andocken genannt hat, ihr
-  Ende, und dass ein anderer sie übernommen hat. Die App reicht die Ausgabe
-  an den Webview-Channel dieses Stroms und das Ende per `emit_to` an das
-  Fenster (`src-tauri/src/hosts/`).
+  Sitzung unter dem Strom, den er beim Start oder Andocken genannt hat, und
+  wie die Sitzung für jedes seiner Fenster steht, das ihr folgt (unten). Die
+  App reicht die Ausgabe an den Webview-Channel dieses Stroms und den Stand
+  per `emit_to` an das Fenster (`src-tauri/src/hosts/`).
 
 Auf diesem Rechner wie auf einem anderen läuft damit jeder Aufruf über
 Anfrage und Ereignis, über dieselbe Art Verbindung (`host_connection.rs` in
@@ -1300,8 +1301,33 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   und zurück – eine gleich gebliebene Größe allein meldet kein System). Das
   geschieht mit `PtyReplayed`, in der Größe, die es nennt. Wurde nichts
   abgespielt, gibt es nichts abzuwarten.
+- **Wie eine Sitzung steht, hört jedes Fenster, das ihr folgt, ganz.** Ein
+  Fenster folgt einer Sitzung, sobald es sie startet, andockt oder mitliest,
+  und ausdrücklich mit `PtyFollow` – so ein Pane, das auf eine anderswo
+  gezeigte Shell wartet: Erst hört es zu, dann folgt es, und die Antwort ist
+  der Stand von jetzt. Nach jeder Änderung bekommt jedes folgende Fenster
+  seinen Stand (`PtySessionState` mit `SessionView`, in der App
+  `pty-session-state`): wer zeigt (es selbst, ein anderer mit Namen und ob er
+  die Seite des Besitzers ist, niemand – und ob es das Fenster ist, dem sie
+  genommen wurde), wer mitliest (nur dem Zeigenden), ob es am Mitlesen
+  gehindert wurde und ob sie endete. Jeder Stand trägt eine Version, die über
+  alle Sitzungen eines Hosts wächst und mit der Zeit seines Starts beginnt,
+  also auch über einen Neustart. Gesendet wird unter der Sperre der Sitzung,
+  in der Reihenfolge der Versionen. Ein Fenster nimmt nur einen Stand, der
+  später ist als alles, was es kennt; der letzte ist richtig, was immer
+  davor verloren ging, doppelt oder spät kam. Andocken antwortet mit der
+  Version, die es schuf (`SessionInfo.version`): Was ein Fenster hört,
+  während sein Andocken unterwegs ist, nimmt es erst danach und nur, wenn es
+  später ist – außer dem Ende, das gilt sofort (`core/terminal/pty.ts`).
+  Ebenso übergeht die App einen Verlust, solange die Anfrage eines Fensters
+  für diese Sitzung unterwegs ist (`TerminalRoutes::lost_to_another`). Ein
+  Fenster folgt nicht mehr, wenn sein Pane schließt (`PaneClosed`) oder sein
+  Fenster bzw. Client geht. Die Folgen prüft ein Test, der jede kurze Folge
+  von Andocken, Mitlesen, Aufhören, Stoppen, Folgen, Schließen, Abhängen,
+  Gehen und Ende und lange zufällige gegen ein eigenes Modell spielt
+  (`shared_session.rs`, `sequences`).
 - **Einer zeigt, andere lesen mit.** Dockt ein zweiter an, endet der Strom
-  des ersten und er bekommt `PtyTakenOver` mit dem Namen des neuen (unten).
+  des ersten, und sein Stand sagt, wer die Sitzung nun zeigt.
   Mit `PtyWatch` liest ein Fenster danach mit: Es bekommt den Behalt mit
   seinen Größen, dann die Ausgabe und jede neue Größe (`PtyWatchedResized`),
   in der App als Chunk ohne Ausgabe auf demselben Kanal. Ein Mitleser tippt
@@ -1310,38 +1336,39 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   sind für den Host ein Client) und bekommt nicht, was Programme melden. Er
   hält die Shell nie auf: Wer zu weit zurückliegt, wird abgehängt
   (`PtyStreamEnded`, in der App `pty-watch-ended`) und liest von vorn mit.
-  Wer zeigt, hört mit `PtyReadAlongBy`, wer mitliest, und beim Andocken,
-  wer es schon tut. Der Host führt das neben den Strömen: Ein abgehängter
+  Wer zeigt, hört in seinem Stand, wer mitliest, auch gleich beim
+  Andocken. Der Host führt das neben den Strömen: Ein abgehängter
   Mitleser zählt weiter, er liest ja gleich wieder mit. Er geht erst, wenn
   sein Fenster es sagt (`PtyUnwatch`, auch ohne offenen Strom), andockt, sein
   Pane oder Fenster schließt oder wenn der Zeigende das Mitlesen beendet
-  (`PtyStopReadAlong`). Dann hört jeder Mitleser `PtyReadAlongStopped` (in
-  der App `pty-read-along-stopped`) und liest nicht von selbst wieder mit.
-  Einer, der gerade abgehängt war, hört es, wenn er wieder mitlesen will
-  (`ReadAlongStopped`): Der Host merkt sich die Gestoppten, solange dasselbe
-  Fenster die Sitzung zeigt. Ein Fenster fragt `PtyWatch` und `PtyUnwatch`
+  (`PtyStopReadAlong`). Dann sagt jedem Mitleser sein Stand `stopped`, auch
+  einem, der gerade abgehängt ist; danach endet sein Strom, und er liest
+  nicht von selbst wieder mit. Will er es doch, hört er `ReadAlongStopped`:
+  Der Host merkt sich die Gestoppten, solange dasselbe Fenster die Sitzung
+  zeigt. Ein Fenster fragt `PtyWatch` und `PtyUnwatch`
   nacheinander, jedes erst, wenn das vorige beantwortet ist: So hört der
   Host sie in der Reihenfolge, in der das Fenster sie stellte. Ausgabe und
   neue Größe gehen unter der Sperre der Sitzung an die Mitleser, in der
-  Reihenfolge, in der sie entstanden. Endet die Sitzung, hört er `PtyExit`,
-  außer er ist das Fenster, dem sie genommen wurde – das hört es als
-  solches. Endet die Verbindung, über die er mitliest, hört er das wie ein
+  Reihenfolge, in der sie entstanden. Endet die Sitzung, sagt es sein Stand,
+  auch wenn er gerade abgehängt ist: Er folgt ihr ja. Ein
+  Mitleser, der wieder mitlesen will, leert sein Bild erst, wenn der neue
+  Strom schreibt; scheitert es, bleibt stehen, was er zeigte. Endet die Verbindung, über die er mitliest, hört er das wie ein
   Terminal, das sie zeigt (`connectionLost` bzw. `hungUp`). `PaneClosed`
   eines Clients, der sie nur geliehen hat, hängt ihn ab, die Sitzung läuft
   weiter und gehört weiter ihrem Besitzer. Übernommen wird auch zwischen zwei Fenstern derselben App: Ein
   Fenster ist Client **und** Name; nur dasselbe Fenster dockt ohne
   Meldung erneut an (Neuladen). Darum hört ein Fenster `pty-exit` und
-  `pty-taken-over` nur für sich (`platform/pty.ts`); ein gewöhnliches
+  `pty-session-state` nur für sich (`platform/pty.ts`); ein gewöhnliches
   `listen` hörte auch, was dem Fenster gesagt wird, das die Shell verlor.
 - **Wer eine Sitzung beendet, sagt es den anderen.** Beendet ein Client eine
-  Sitzung (`PtyKill`), hört nur er nichts: wer sie zeigt und wem sie genommen
-  wurde, bekommt `PtyExit` mit dem Grund (`ExitReason`: beendet mit Code, von
-  einem anderen beendet, PTY kaputt). Getipptes,
+  Sitzung (`PtyKill`), hört nur sein Fenster, das sie zeigt, nichts: Jedes
+  andere, das ihr folgt, bekommt als letzten Stand ihr Ende mit dem Grund
+  (`ExitReason`: beendet mit Code, von einem anderen beendet, PTY kaputt). Getipptes,
   Größe und Quittungen wirken nur für den Client, der die Sitzung gerade
   zeigt; eine Anfrage, die eine Übernahme kreuzt, scheitert mit
   `attachedElsewhere` und ändert nichts.
 - **Eine Sperre je Sitzung.** Was ausgegeben wurde, wer sie zeigt, wem sie
-  gehört und wem sie genommen wurde, liegt unter einer Sperre
+  gehört, wem sie genommen wurde und wer ihr folgt, liegt unter einer Sperre
   (`SharedSession`): Andocken, Abhängen und Beenden entscheiden in einem
   Schritt, zwei gleichzeitige Andockvorgänge lassen die Sitzung nie einem
   gehören und beim anderen hängen. Reihenfolge: erst die Tabelle aller
@@ -1354,12 +1381,22 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   Verbindung), hält weder die Leser seiner Sitzungen noch die Anfragen eines
   anderen Clients auf; die Flusskontrolle begrenzt, was sich ansammelt.
   Der Programm-Status läuft außerhalb davon (unten).
+- **Weitergegeben wird nur zwischen der Seite, der eine Sitzung gehört, und
+  einem, der sie leiht.** Die Seite des Besitzers ist bei einer Sitzung
+  eines Fensters jedes Fenster dieser App, bei einer von einem anderen
+  Rechner geöffneten jedes Fenster dieses Rechners. Solange einer sie leiht,
+  nimmt nur diese Seite sie ihm ab; jeder andere bekommt `borrowed` und
+  kann mitlesen. Eine Kette A → B → C gibt es nicht: Sie machte offen, wer
+  auf die Sitzung wartet.
 - **Wer eine Sitzung verlor, bekommt sie zurück, wenn der Übernehmer sie
-  loslässt.** Der Host merkt sich an der Sitzung, wem sie zuletzt genommen
-  wurde. Hängt der Übernehmer ab (`PaneClosed`), schließt sein Fenster oder
-  verschwindet seine Verbindung, bekommt jener `PtyHandedBack`. Eine Sitzung,
-  die niemand zeigte, wurde niemandem genommen; und für einen Client, der
-  selbst gegangen ist, wartet nichts mehr.
+  loslässt.** Der Host merkt sich an der Sitzung das Fenster, dem sie
+  genommen wurde – wegen der Regel davor immer eines der Seite des
+  Besitzers. Hängt der Übernehmer ab (`PaneClosed`), schließt sein Fenster
+  oder verschwindet seine Verbindung, sagt der Stand jenes Fensters, dass
+  niemand sie zeigt und sie seine ist (`Shown::Nobody { yours: true }`).
+  Das bleibt so, bis jemand sie wieder zeigt: Auch ein Fenster, das erst
+  danach folgt, hört es. Vergessen wird es, sobald die Seite des Besitzers
+  sie zeigt, jenes Pane schließt oder sein Client geht.
 - **Der Host kennt zu jeder Sitzung ihren Platz** (`SessionPlacement`):
   Workspace und Tab mit Id, Name und Reihenfolge, die Lage des Panes im Tab
   (der Weg durch die Splits, je Teilung Richtung, Verhältnis und Seite), Titel
@@ -1380,7 +1417,7 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   ein Titel ändert, und wer nie gelesen hat, hört nichts.
 - **Eine Sitzung endet mit ihrem Besitzer** (oben). Schließt das Fenster, dem
   sie gehört, oder endet die App, endet die Sitzung, auch wenn ein anderer
-  Rechner sie gerade zeigt; der bekommt `PtyExit`. Ebenso beendet ein
+  Rechner sie gerade zeigt; dessen Stand sagt ihr Ende. Ebenso beendet ein
   geschlossener Tab seine Shell in jedem Fall (`PaneClosed`: nicht, wenn ein
   anderes Fenster dieser App sie übernommen hat). Geht ein Rechner, der sie
   geliehen hat, bekommt ihr Besitzer sie zurück. Das Aufräumen eines

@@ -171,6 +171,7 @@ pub fn run(cli: Cli) {
             crate::commands::pty::pty_attach,
             crate::commands::pty::pty_watch,
             crate::commands::pty::pty_unwatch,
+            crate::commands::pty::pty_follow,
             crate::commands::pty::pty_stop_read_along,
             crate::commands::pty::pty_place,
             crate::commands::pty::pty_write,

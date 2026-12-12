@@ -27,6 +27,7 @@ export class TauriMockFactory {
       size: { cols: 80, rows: 24 },
       attached: { to: "nowhere" },
       shownInThisWindow: false,
+      version: 1,
     };
   }
 
@@ -46,12 +47,17 @@ export class TauriMockFactory {
       attach: vi.fn(() => TauriMockFactory.createPtyAttachHandle()),
       watch: vi.fn(() => ({ ...TauriMockFactory.createPtyAttachHandle(), channel: 2 })),
       onWatchEnded: vi.fn().mockResolvedValue(() => {}),
-      onReadAlongStopped: vi.fn().mockResolvedValue(() => {}),
-      onReadAlongBy: vi.fn().mockResolvedValue(() => {}),
+      onSessionState: vi.fn().mockResolvedValue(() => {}),
+      // Nothing later than what the PTY knows: it stays as it stands.
+      follow: vi.fn().mockResolvedValue({
+        version: 0,
+        shown: { kind: "other", by: null, owner: true },
+        readers: [],
+        stopped: false,
+        ended: null,
+      }),
       unwatch: vi.fn().mockResolvedValue(undefined),
       stopReadAlong: vi.fn().mockResolvedValue(undefined),
-      onTakenOver: vi.fn().mockResolvedValue(() => {}),
-      onHandedBack: vi.fn().mockResolvedValue(() => {}),
       place: vi.fn().mockResolvedValue(undefined),
       ack: vi.fn().mockResolvedValue(undefined),
       replayed: vi.fn().mockResolvedValue(undefined),

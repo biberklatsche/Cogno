@@ -22,6 +22,7 @@ const HOST_ERROR_CODES = [
   "processesSurvived",
   "io",
   "readAlongStopped",
+  "borrowed",
   /** A code of a later version. */
   "unknown",
   // The app's.

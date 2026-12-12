@@ -138,6 +138,7 @@ describe("RemoteShellsAdapterService", () => {
         attached: { to: "nowhere" },
         openedBy: null,
         shownInThisWindow: false,
+        version: 1,
         ...overrides,
       };
     }

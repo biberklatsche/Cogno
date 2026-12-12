@@ -70,6 +70,8 @@ export type SessionInfoContract = {
   attached: AttachedContract;
   /** Set for a shell a paired machine opened on its host. */
   openedBy: OpenedByContract | null;
+  /** The version of its state this was (`SessionStateContract.version`). */
+  version: number;
 };
 
 /** The paired machine a shell belongs to, by its id; `byYou`: this one. */

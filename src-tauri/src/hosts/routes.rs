@@ -137,8 +137,18 @@ impl TerminalRoutes {
     /// The window lost the terminal to another Cogno. That other one may be
     /// a window of this very app, which has routed it to itself by then: its
     /// route stays. A terminal of this machine keeps its pane there.
+    ///
+    /// Not a route whose request is still on its way: the host said so
+    /// before it took that request, whose answer settles it.
     pub fn lost_to_another(&self, terminal_id: &str, window: &str) {
-        if let Some(Route { host: None, .. }) = self.remove_of_window(terminal_id, window) {
+        let mut routes = lock(&self.0);
+        let lost = routes.get(terminal_id).is_some_and(|route| {
+            route.window == window && !lock(&self.2).contains_key(&route.stream)
+        });
+        if !lost {
+            return;
+        }
+        if let Some(Route { host: None, .. }) = routes.remove(terminal_id) {
             lock(&self.1).insert(terminal_id.to_string(), window.to_string());
         }
     }
@@ -391,6 +401,20 @@ mod tests {
         routes.lost_to_another("t1", "main");
         routes.pane_closed("t1", "main");
         assert_eq!(routes.pane_window("t1"), None);
+    }
+
+    #[test]
+    fn a_window_that_asks_for_its_terminal_again_keeps_the_route_it_asks_by() {
+        let routes = routed_to("main");
+        let asking = routes
+            .register(&"t1".to_string(), route("main", 2))
+            .unwrap();
+
+        // Said before the host took the request: the answer settles it.
+        routes.lost_to_another("t1", "main");
+        asking.commit();
+
+        assert!(routes.of_window("t1", "main").is_ok());
     }
 
     #[test]

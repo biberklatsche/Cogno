@@ -128,6 +128,18 @@ describe("ReadAlong", () => {
     expect(listener.onFailed).not.toHaveBeenCalled();
   });
 
+  it("keeps what it showed when reading along again fails, instead of an empty screen", async () => {
+    receive({ seq: 0, data: bytes("old") });
+    await parsed(terminal);
+    vi.mocked(pty.readAlong).mockRejectedValueOnce(new HostError("sessionNotFound", "ended"));
+
+    readAlongEnded();
+    await vi.waitFor(() => expect(pty.readAlong).toHaveBeenCalledTimes(2));
+    await parsed(terminal);
+
+    expect(firstLine(terminal)).toBe("old");
+  });
+
   it("starts not again when it was stopped while it fell behind, and says so", async () => {
     vi.mocked(pty.readAlong).mockRejectedValueOnce(new HostError("readAlongStopped", "stopped"));
 

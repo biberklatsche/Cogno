@@ -7,7 +7,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use cogno_host::protocol::{Event, ExitReason, StreamId, TerminalSize, WindowLabel};
+use cogno_host::protocol::{
+    Event, ExitReason, SessionView, Shown, StreamId, TerminalSize, WindowLabel,
+};
 use cogno_host::sync::lock;
 use cogno_host::wire::{Output, Replayed};
 use serde::Serialize;
@@ -54,17 +56,15 @@ const CHUNK_RESIZED: u8 = 3;
 const HALF_SEQ_RANGE: u32 = 1 << 31;
 
 /// The events of one terminal, as `<name>:<terminal id>`.
+/// The connection to the terminal's host ended: so did the terminal, for
+/// this window.
 pub const PTY_EXIT_EVENT: &str = "pty-exit";
-pub const PTY_HANDED_BACK_EVENT: &str = "pty-handed-back";
-pub const PTY_TAKEN_OVER_EVENT: &str = "pty-taken-over";
-/// The window reads the terminal along no more: it fell behind, or the
-/// connection ended. It may watch again.
+/// How the terminal stands for the window, whole (`SessionView`).
+pub const PTY_SESSION_STATE_EVENT: &str = "pty-session-state";
+/// The window reads the terminal along no more: it fell behind, the
+/// connection ended, or whoever shows it stopped that (the session state
+/// says which).
 pub const PTY_WATCH_ENDED_EVENT: &str = "pty-watch-ended";
-/// To the window that shows a terminal: who reads it along.
-pub const PTY_READ_ALONG_BY_EVENT: &str = "pty-read-along-by";
-/// The window reads the terminal along no more: whoever shows it stopped
-/// that. It does not watch again by itself.
-pub const PTY_READ_ALONG_STOPPED_EVENT: &str = "pty-read-along-stopped";
 /// To every window: how far the connection to a machine is changed.
 pub const HOST_CONNECTIONS_CHANGED_EVENT: &str = "host-connections-changed";
 /// To every window: the sessions of a host are others than were read; with
@@ -106,14 +106,28 @@ struct ExitPayload {
     reason: TerminalExit,
 }
 
-#[derive(Clone, Serialize)]
-struct TakenOverPayload {
-    by: Option<String>,
+/// How a terminal stands for a window, as the webview receives it: the
+/// host's view, with the end as this app tells it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionState {
+    pub version: u64,
+    pub shown: Shown,
+    pub readers: Vec<Option<String>>,
+    pub stopped: bool,
+    pub ended: Option<TerminalExit>,
 }
 
-#[derive(Clone, Serialize)]
-struct ReadAlongByPayload {
-    readers: Vec<Option<String>>,
+impl From<SessionView> for SessionState {
+    fn from(view: SessionView) -> Self {
+        Self {
+            version: view.version,
+            shown: view.shown,
+            readers: view.readers,
+            stopped: view.stopped,
+            ended: view.ended.map(TerminalExit::from),
+        }
+    }
 }
 
 /// A session's output on its way to the webview.
@@ -348,6 +362,21 @@ impl WebviewEvents {
         }
     }
 
+    /// Tells the window how its terminal stands. An ended one goes, and one
+    /// another Cogno shows is not the window's to reach any more.
+    fn session_state(&self, view: SessionView) {
+        if view.ended.is_some() {
+            self.routes.remove(&view.terminal_id);
+        } else if matches!(view.shown, Shown::Other { .. }) {
+            self.routes.lost_to_another(&view.terminal_id, &view.window);
+        }
+        let event = terminal_event(PTY_SESSION_STATE_EVENT, &view.terminal_id);
+        let window = view.window.clone();
+        let _ = self
+            .app
+            .emit_to(window.as_str(), &event, SessionState::from(view));
+    }
+
     /// Tells `window` that its terminal ended.
     pub fn exit(&self, window: &str, terminal_id: &str, reason: TerminalExit) {
         let _ = self.app.emit_to(
@@ -369,14 +398,10 @@ pub struct EventsOf {
 /// The terminal an event is about, if it is about one.
 fn terminal_of(event: &Event) -> Option<&str> {
     match event {
-        Event::PtyExit { terminal_id, .. }
-        | Event::PtyHandedBack { terminal_id, .. }
-        | Event::PtyTakenOver { terminal_id, .. }
-        | Event::PtyReadAlongBy { terminal_id, .. } => Some(terminal_id),
+        Event::PtySessionState { view } => Some(&view.terminal_id),
         Event::ProgramStatus { status, .. } => Some(&status.terminal_id),
         // Streams and questions are judged where they are taken.
         Event::PtyStreamEnded { .. }
-        | Event::PtyReadAlongStopped { .. }
         | Event::PtyWatchedResized { .. }
         | Event::SessionsChanged
         | Event::StatusShared { .. }
@@ -418,59 +443,11 @@ impl WebviewEvents {
     /// Takes in what `host` reports.
     fn take(&self, host: Option<&str>, event: Event, answers: &Answers) {
         match event {
-            // Fell behind, it may watch again; stopped, it does not.
             Event::PtyStreamEnded { stream } => {
                 self.watch_closed(host, stream, PTY_WATCH_ENDED_EVENT);
             }
             Event::PtyWatchedResized { stream, size } => self.streams.resized(host, stream, size),
-            Event::PtyReadAlongStopped { stream } => {
-                self.watch_closed(host, stream, PTY_READ_ALONG_STOPPED_EVENT);
-            }
-            Event::PtyReadAlongBy {
-                terminal_id,
-                window,
-                readers,
-            } => {
-                let _ = self.app.emit_to(
-                    window.as_str(),
-                    &terminal_event(PTY_READ_ALONG_BY_EVENT, &terminal_id),
-                    ReadAlongByPayload { readers },
-                );
-            }
-            Event::PtyExit {
-                terminal_id,
-                window,
-                reason,
-            } => {
-                self.routes.remove(&terminal_id);
-                self.exit(&window, &terminal_id, reason.into());
-            }
-            // The Cogno that took the session let it go: the window that
-            // showed it before may show it again.
-            Event::PtyHandedBack {
-                terminal_id,
-                window,
-            } => {
-                let _ = self.app.emit_to(
-                    window.as_str(),
-                    &terminal_event(PTY_HANDED_BACK_EVENT, &terminal_id),
-                    (),
-                );
-            }
-            // Another Cogno shows the session now: it is not this window's
-            // any more, and the window is told.
-            Event::PtyTakenOver {
-                terminal_id,
-                window,
-                by,
-            } => {
-                self.routes.lost_to_another(&terminal_id, &window);
-                let _ = self.app.emit_to(
-                    window.as_str(),
-                    &terminal_event(PTY_TAKEN_OVER_EVENT, &terminal_id),
-                    TakenOverPayload { by },
-                );
-            }
+            Event::PtySessionState { view } => self.session_state(*view),
             Event::SessionsChanged => {
                 let _ = self.app.emit(HOST_SESSIONS_CHANGED_EVENT, host);
             }

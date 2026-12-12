@@ -22,11 +22,8 @@ type PtySpawnedContract = { shellProcessId: number | null };
 
 /** The events of one terminal, as `<name>:<terminal id>` (`hosts/webview.rs`). */
 const PTY_EXIT_EVENT = "pty-exit";
-const PTY_TAKEN_OVER_EVENT = "pty-taken-over";
-const PTY_HANDED_BACK_EVENT = "pty-handed-back";
+const PTY_SESSION_STATE_EVENT = "pty-session-state";
 const PTY_WATCH_ENDED_EVENT = "pty-watch-ended";
-const PTY_READ_ALONG_STOPPED_EVENT = "pty-read-along-stopped";
-const PTY_READ_ALONG_BY_EVENT = "pty-read-along-by";
 
 function terminalEvent(name: string, terminalId: string): string {
   return `${name}:${terminalId}`;
@@ -87,6 +84,33 @@ export type TerminalExitContract =
   | { kind: "hungUp" };
 
 export type PtyExitEventContract = { reason: TerminalExitContract };
+
+/** Who shows a shell, as one window sees it. */
+type SessionShownContract =
+  /** This window. */
+  | { kind: "you" }
+  /**
+   * Another Cogno, or another window: `by` is what its machine is called,
+   * when it said; `owner` whether the shell belongs to that side.
+   */
+  | { kind: "other"; by: string | null; owner: boolean }
+  /** Nobody; `yours`: it was taken from this window, which may show it again. */
+  | { kind: "nobody"; yours: boolean };
+
+/**
+ * How a shell stands for this window, whole. The host says it after every
+ * change; a higher `version` is a later state, also across a host's restarts.
+ */
+export type SessionStateContract = {
+  version: number;
+  shown: SessionShownContract;
+  /** Who reads along, by what their machines are called; only while shown here. */
+  readers: (string | null)[];
+  /** Whoever shows it stopped this window from reading along. */
+  stopped: boolean;
+  /** Set once the shell ended. */
+  ended: TerminalExitContract | null;
+};
 
 export interface PtyOutputListenerContract {
   /** Chunks arrive strictly in sequence order. */
@@ -370,8 +394,9 @@ export class PtyTransport {
   }
 
   /**
-   * This window reads the shell along no more: it fell behind. It may
-   * watch again. When the connection ends, it hears the exit instead.
+   * This window reads the shell along no more: it fell behind, or whoever
+   * shows the shell stopped that (the session state says which). When the
+   * connection ends, it hears the exit instead.
    */
   onWatchEnded(terminalId: string, listener: () => void): Promise<() => void> {
     return listenInThisWindow<void>(terminalEvent(PTY_WATCH_ENDED_EVENT, terminalId), () =>
@@ -391,54 +416,37 @@ export class PtyTransport {
     });
   }
 
-  /**
-   * Whoever shows the shell here ended this window reading it along. It
-   * does not watch again by itself.
-   */
-  onReadAlongStopped(terminalId: string, listener: () => void): Promise<() => void> {
-    return listenInThisWindow<void>(terminalEvent(PTY_READ_ALONG_STOPPED_EVENT, terminalId), () =>
-      listener(),
-    );
-  }
-
-  /**
-   * Who reads along the shell this window shows, each by what its machine
-   * is called, when it said. Told whenever that changes.
-   */
-  onReadAlongBy(
-    terminalId: string,
-    listener: (readers: readonly (string | undefined)[]) => void,
-  ): Promise<() => void> {
-    return listenInThisWindow<{ readers: (string | null)[] }>(
-      terminalEvent(PTY_READ_ALONG_BY_EVENT, terminalId),
-      (payload) => listener((payload?.readers ?? []).map((name) => name ?? undefined)),
-    );
-  }
-
   /** Ends everybody reading along the shell this window shows. */
   stopReadAlong(terminalId: string): Promise<void> {
     return invokeHost("pty_stop_read_along", { terminalId });
   }
 
   /**
-   * Another Cogno attached to the shell: it runs on, shown there. `by` is
-   * what that Cogno's machine is called, when it said.
+   * How the shell stands for this window, each time that changes, while the
+   * window follows it: from spawning, attaching or watching it on, or from
+   * `follow`. The states come in order; one may overtake the answer of the
+   * request that changed it.
    */
-  onTakenOver(terminalId: string, listener: (by?: string) => void): Promise<() => void> {
-    return listenInThisWindow<{ by: string | null }>(
-      terminalEvent(PTY_TAKEN_OVER_EVENT, terminalId),
-      (payload) => listener(payload?.by ?? undefined),
+  onSessionState(
+    terminalId: string,
+    listener: (state: SessionStateContract) => void,
+  ): Promise<() => void> {
+    return listenInThisWindow<SessionStateContract>(
+      terminalEvent(PTY_SESSION_STATE_EVENT, terminalId),
+      listener,
     );
   }
 
   /**
-   * The Cogno that took the shell over let it go, or is gone: nobody shows
-   * it now, and this window, which showed it before, may again.
+   * This window follows the shell on `host` (this machine when none is
+   * named) without showing it: how it stands now, and from now on on
+   * `onSessionState`. Rejects with `sessionNotFound` once it ended.
    */
-  onHandedBack(terminalId: string, listener: () => void): Promise<() => void> {
-    return listenInThisWindow<void>(terminalEvent(PTY_HANDED_BACK_EVENT, terminalId), () =>
-      listener(),
-    );
+  follow(options: PtyAttachOptionsContract): Promise<SessionStateContract> {
+    return invokeHost<SessionStateContract>("pty_follow", {
+      terminalId: options.terminalId,
+      host: options.host ?? null,
+    });
   }
 
   /**

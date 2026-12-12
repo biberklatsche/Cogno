@@ -25,6 +25,7 @@ use crate::program_status::ProgramStatusMessage;
 use connections::Connections;
 pub use connections::RemoteState;
 use routes::{Route, TerminalRoutes};
+pub use webview::SessionState;
 use webview::{TerminalExit, WebviewEvents};
 
 /// What a start did.
@@ -548,6 +549,31 @@ impl HostState {
                     terminal_id,
                     window,
                 })
+        })
+        .await
+    }
+
+    /// `window` follows `terminal_id` on `host` (this machine when `None`):
+    /// it hears from now on how the terminal stands, and gets that now. Not
+    /// through the terminal's route: a pane that waits for a shell another
+    /// Cogno shows has none.
+    pub async fn follow(
+        &self,
+        host: Option<String>,
+        window: WindowLabel,
+        terminal_id: TerminalId,
+    ) -> CommandResult<SessionState> {
+        let hosts = self.0.clone();
+        blocking(move || {
+            match hosts
+                .connection(host.as_deref())?
+                .request(Request::PtyFollow {
+                    terminal_id,
+                    window,
+                })? {
+                Response::Following { view } => Ok(SessionState::from(*view)),
+                _ => Err(CommandError::unexpected_reply()),
+            }
         })
         .await
     }

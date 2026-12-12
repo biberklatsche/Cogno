@@ -224,6 +224,15 @@ impl Host {
                     &terminal_id,
                 )
                 .map(done),
+            Request::PtyFollow {
+                terminal_id,
+                window,
+            } => self
+                .sessions
+                .follow(client, &terminal_id, window)
+                .map(|view| Response::Following {
+                    view: Box::new(view),
+                }),
             Request::OfferProfiles { profiles, default } => {
                 *lock(&self.offer) = Some(Offer {
                     by: client.id,
@@ -667,7 +676,7 @@ mod tests {
     use super::*;
     use crate::protocol::{
         Attached, ExitReason, PlacedSplit, PlacedTab, PlacedWorkspace, RelayId, SessionPlacement,
-        SplitDirection, StreamId, TerminalSize,
+        SessionView, Shown, SplitDirection, StreamId, TerminalSize,
     };
     use crate::sessions::test_support::client_id;
     use std::sync::Mutex;
@@ -688,8 +697,10 @@ mod tests {
         resized: Vec<(StreamId, TerminalSize)>,
         /// Window and readers, each time this client heard who reads along.
         read_along_by: Vec<(String, Vec<Option<String>>)>,
-        /// Every stream whose reading along was stopped.
-        read_along_stopped: Vec<StreamId>,
+        /// Every window whose reading along was stopped.
+        read_along_stopped: Vec<String>,
+        /// Every view heard, in the order it came.
+        views: Vec<SessionView>,
         sessions_changed: usize,
         /// Takes no more output: its connection broke.
         deaf: bool,
@@ -706,6 +717,55 @@ mod tests {
         replies: Vec<(u64, Result<String, HostErrorCode>)>,
     }
 
+    impl Recorded {
+        /// Takes a view in, and notes what changed for its window as a
+        /// client would: what it heard before it is compared with.
+        fn take_view(&mut self, view: SessionView) {
+            let before = self
+                .views
+                .iter()
+                .rev()
+                .find(|known| known.terminal_id == view.terminal_id && known.window == view.window)
+                .cloned();
+            assert!(
+                before
+                    .as_ref()
+                    .is_none_or(|before| before.version < view.version),
+                "views of a window come in the order of their versions"
+            );
+            let (terminal_id, window) = (view.terminal_id.clone(), view.window.clone());
+            let was = |shown: &Shown| before.as_ref().is_some_and(|before| before.shown == *shown);
+            if let Some(reason) = view.ended {
+                self.exits.push((terminal_id.clone(), window.clone()));
+                self.exit_reasons.push(reason);
+            }
+            if let Shown::Other { by, .. } = &view.shown {
+                if was(&Shown::You) {
+                    self.taken_over
+                        .push((terminal_id.clone(), window.clone(), by.clone()));
+                }
+            }
+            if view.shown == (Shown::Nobody { yours: true }) && !was(&Shown::Nobody { yours: true })
+            {
+                self.handed_back.push((terminal_id.clone(), window.clone()));
+            }
+            if view.shown == Shown::You && view.ended.is_none() {
+                let readers_before = before
+                    .as_ref()
+                    .filter(|before| before.shown == Shown::You)
+                    .map_or(&[][..], |before| &before.readers[..]);
+                if view.readers != readers_before {
+                    self.read_along_by
+                        .push((window.clone(), view.readers.clone()));
+                }
+            }
+            if view.stopped && !before.as_ref().is_some_and(|before| before.stopped) {
+                self.read_along_stopped.push(window);
+            }
+            self.views.push(view);
+        }
+    }
+
     #[derive(Default)]
     struct RecordingSink(Mutex<Recorded>);
 
@@ -714,23 +774,7 @@ mod tests {
             let mut recorded = self.0.lock().unwrap();
             match event {
                 Event::PtyStreamEnded { stream } => recorded.ended_streams.push(stream),
-                Event::PtyExit {
-                    terminal_id,
-                    window,
-                    reason,
-                } => {
-                    recorded.exits.push((terminal_id, window));
-                    recorded.exit_reasons.push(reason);
-                }
-                Event::PtyTakenOver {
-                    terminal_id,
-                    window,
-                    by,
-                } => recorded.taken_over.push((terminal_id, window, by)),
-                Event::PtyHandedBack {
-                    terminal_id,
-                    window,
-                } => recorded.handed_back.push((terminal_id, window)),
+                Event::PtySessionState { view } => recorded.take_view(*view),
                 Event::ProgramStatus { status, replayed } => {
                     recorded.statuses.push((brief(&status), replayed));
                 }
@@ -744,10 +788,6 @@ mod tests {
                     question,
                 } => recorded.asked.push((relay, to, question)),
                 Event::PtyWatchedResized { stream, size } => recorded.resized.push((stream, size)),
-                Event::PtyReadAlongBy {
-                    window, readers, ..
-                } => recorded.read_along_by.push((window, readers)),
-                Event::PtyReadAlongStopped { stream } => recorded.read_along_stopped.push(stream),
                 Event::SessionsChanged => recorded.sessions_changed += 1,
                 Event::Unknown => {}
             }
@@ -865,7 +905,7 @@ mod tests {
             client: client.id,
             window: WINDOW.to_string(),
         };
-        host.sessions.let_go(&window, &"t1".to_string());
+        host.sessions.let_go_for_test(&window, &"t1".to_string());
     }
 
     fn kill_request(terminal_id: &str) -> Request {
@@ -1330,16 +1370,20 @@ mod tests {
         host.handle(&office, attach_request(&id, 6)).unwrap();
         let seen = host.sessions.get(&office, &id).unwrap();
         assert!(seen.opened_by.is_some_and(|by| !by.by_you));
-        // Shown elsewhere now: closing the pane on the laptop ends nothing.
-        host.handle(&laptop, pane_closed(&id, WINDOW)).unwrap();
-        assert!(runs(&host, &id));
-
         host.handle(&office, pane_closed(&id, WINDOW)).unwrap();
         assert!(runs(&host, &id));
         assert_eq!(
             on_the_laptop.0.lock().unwrap().handed_back,
             [(id.clone(), WINDOW.to_string())]
         );
+
+        // Shown elsewhere: closing the pane on the laptop ends nothing, and
+        // the laptop waits for it no more.
+        host.handle(&office, attach_request(&id, 6)).unwrap();
+        host.handle(&laptop, pane_closed(&id, WINDOW)).unwrap();
+        assert!(runs(&host, &id));
+        host.handle(&office, pane_closed(&id, WINDOW)).unwrap();
+        assert_eq!(on_the_laptop.0.lock().unwrap().handed_back.len(), 1);
         // Nor does it end with a window of this machine that showed it.
         host.handle(&office, attach_request(&id, 6)).unwrap();
         host.client_gone(office.id);
@@ -1674,17 +1718,49 @@ mod tests {
     }
 
     #[test]
-    fn a_session_goes_back_to_its_owner_whoever_borrowed_it_last() {
+    fn a_borrowed_session_is_not_passed_on_to_a_third() {
         let taken = taken_over_by_the_laptop();
         let (tablet, on_the_tablet) = other_machine(3, None);
 
-        // A third machine takes it from the laptop, then lets it go.
-        taken.host.handle(&tablet, attach_request("t1", 6)).unwrap();
-        let_go(&taken.host, &tablet);
+        let refused = taken.host.handle(&tablet, attach_request("t1", 6));
+        assert_eq!(refused.unwrap_err().code, HostErrorCode::Borrowed);
 
+        // The laptop still shows it, and lets it go to its owner.
+        let_go(&taken.host, &taken.laptop);
         assert_eq!(handed_back(&taken.at_the_office), t1_of_window_1());
-        assert!(handed_back(&taken.on_the_laptop).is_empty());
         assert!(handed_back(&on_the_tablet).is_empty());
+        taken.host.shut_down_all();
+    }
+
+    #[test]
+    fn a_third_may_take_a_session_once_its_borrower_let_it_go() {
+        let taken = taken_over_by_the_laptop();
+        let (tablet, _on_the_tablet) = other_machine(3, None);
+        let_go(&taken.host, &taken.laptop);
+
+        taken.host.handle(&tablet, attach_request("t1", 6)).unwrap();
+        taken.host.shut_down_all();
+    }
+
+    #[test]
+    fn a_reader_that_fell_behind_hears_that_the_session_ended() {
+        let taken = taken_over_by_the_laptop();
+        let (tablet, on_the_tablet) = other_machine(3, Some("tablet"));
+        taken
+            .host
+            .handle(&tablet, watch_request_of("t1", WINDOW, 7))
+            .unwrap();
+        // It falls behind: its stream ends, and it still counts as reading.
+        taken.host.sessions.fall_behind_for_test("t1", tablet.id);
+
+        taken
+            .host
+            .handle(&taken.laptop, kill_request("t1"))
+            .unwrap();
+
+        wait_until("the tablet heard of the end", || {
+            exits(&on_the_tablet) == t1_of_window_1()
+        });
         taken.host.shut_down_all();
     }
 
@@ -1919,17 +1995,20 @@ mod tests {
     fn whoever_comes_to_show_a_session_hears_who_reads_it_along() {
         let taken = taken_over_by_the_laptop();
         let (tablet, on_the_tablet) = other_machine(3, Some("tablet"));
+        let _ = on_the_tablet;
         taken
             .host
-            .handle(&taken.office, watch_request_of("t1", WINDOW, 3))
+            .handle(&tablet, watch_request_of("t1", WINDOW, 7))
             .unwrap();
 
-        taken.host.handle(&tablet, attach_request("t1", 7)).unwrap();
+        // The office takes it back, and hears that the tablet reads along.
+        taken
+            .host
+            .handle(&taken.office, attach_request("t1", 3))
+            .unwrap();
 
-        assert_eq!(
-            read_along_by(&on_the_tablet),
-            [(WINDOW.to_string(), vec![None])]
-        );
+        assert!(read_along_by(&taken.at_the_office)
+            .contains(&(WINDOW.to_string(), vec![Some("tablet".to_string())])));
         taken.host.shut_down_all();
     }
 
@@ -1961,7 +2040,7 @@ mod tests {
 
         assert_eq!(
             taken.at_the_office.0.lock().unwrap().read_along_stopped,
-            [StreamId(3)]
+            [WINDOW.to_string()]
         );
         assert!(!taken
             .at_the_office

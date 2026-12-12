@@ -6,9 +6,7 @@ use std::sync::Arc;
 use crate::flow_control::FlowControl;
 use crate::host::{Client, ClientId, EventSink, MachineId};
 use crate::kept_output::ReplayPiece;
-use crate::protocol::{
-    Event, ExitReason, ProgramStatus, StreamId, TerminalId, TerminalSize, WindowLabel,
-};
+use crate::protocol::{Event, ProgramStatus, SessionView, StreamId, TerminalSize, WindowLabel};
 use crate::wire::{Output, Replayed};
 
 /// Whom a session belongs to, and ends with.
@@ -90,7 +88,17 @@ impl Attachment {
         Arc::ptr_eq(&self.flow, &other.flow)
     }
 
-    /// Whether the session belongs to whom it is shown by.
+    /// Whether it comes from the side `owner` is on: a window of this
+    /// machine's app for a session of one of its windows, a window of the
+    /// machine that started it here otherwise. Only that side takes a session
+    /// back from whoever borrows it.
+    pub fn is_on_side_of(&self, owner: &SessionOwner) -> bool {
+        match owner {
+            SessionOwner::Window(_) => self.machine.is_none(),
+            SessionOwner::Machine(machine) => self.machine.as_ref() == Some(machine),
+        }
+    }
+
     pub fn is_of(&self, owner: &SessionOwner) -> bool {
         match owner {
             SessionOwner::Window(window) => *window == self.owner(),
@@ -187,45 +195,9 @@ impl Attachment {
         });
     }
 
-    /// Whoever showed the session ended reading along: nothing more comes,
-    /// and the client is not to watch again by itself.
-    pub fn end_read_along(&self) {
-        self.stop();
-        self.sink.event(Event::PtyReadAlongStopped {
-            stream: self.stream,
-        });
-    }
-
-    /// Tells the client that shows the session who reads it along.
-    pub fn tell_read_along_by(&self, terminal_id: &str, readers: Vec<Option<String>>) {
-        self.sink.event(Event::PtyReadAlongBy {
-            terminal_id: terminal_id.to_string(),
-            window: self.window.clone(),
-            readers,
-        });
-    }
-
     /// What the programs in the session report now.
     pub fn send_status(&self, status: &ProgramStatus) {
         self.sink.program_status(status.clone(), false);
-    }
-
-    /// Tells the client that the session ended.
-    pub fn tell_exit(&self, terminal_id: &str, reason: ExitReason) {
-        self.sink.event(Event::PtyExit {
-            terminal_id: terminal_id.to_string(),
-            window: self.window.clone(),
-            reason,
-        });
-    }
-
-    /// Tells the client that `taker` took the session of its window.
-    pub fn tell_taken_over(&self, terminal_id: &str, taker: Option<String>) {
-        self.sink.event(Event::PtyTakenOver {
-            terminal_id: terminal_id.to_string(),
-            window: self.window.clone(),
-            by: taker,
-        });
     }
 
     #[cfg(test)]
@@ -239,34 +211,35 @@ impl Attachment {
     }
 }
 
-/// Who showed a session until another client took it over: told when that
-/// one lets it go, so it can show the session again.
-pub(crate) struct TakenFrom {
+/// A window that follows a session (`Request::PtyFollow`): it hears how the
+/// session stands whenever that changes.
+#[derive(Clone)]
+pub(crate) struct Follower {
     pub owner: Owner,
     sink: Arc<dyn EventSink>,
 }
 
-impl TakenFrom {
-    pub fn of(showed: &Attachment) -> Self {
+impl Follower {
+    pub fn of(client: &Client, window: WindowLabel) -> Self {
         Self {
-            owner: showed.owner(),
-            sink: showed.sink.clone(),
+            owner: Owner {
+                client: client.id,
+                window,
+            },
+            sink: client.sink.clone(),
         }
     }
 
-    /// The pane that waits for the session learns that it will not come back.
-    pub fn tell_exit(self, terminal_id: &TerminalId, reason: ExitReason) {
-        self.sink.event(Event::PtyExit {
-            terminal_id: terminal_id.clone(),
-            window: self.owner.window,
-            reason,
-        });
+    pub fn of_attachment(attachment: &Attachment) -> Self {
+        Self {
+            owner: attachment.owner(),
+            sink: attachment.sink.clone(),
+        }
     }
 
-    pub fn tell_handed_back(self, terminal_id: &TerminalId) {
-        self.sink.event(Event::PtyHandedBack {
-            terminal_id: terminal_id.clone(),
-            window: self.owner.window,
+    pub fn tell(&self, view: SessionView) {
+        self.sink.event(Event::PtySessionState {
+            view: Box::new(view),
         });
     }
 }

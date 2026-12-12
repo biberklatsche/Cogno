@@ -29,6 +29,8 @@ export class ReadAlong implements IDisposable {
   private _disposed = false;
   /** Counts the starts; output of a replaced one counts for nothing. */
   private _starts = 0;
+  /** The start whose stream wrote first: the screen was cleared for it. */
+  private _clearedFor = 0;
   private _unparsedBytes = 0;
   private readonly _acks: CoalescedAcks;
   private readonly _ended: IDisposable;
@@ -82,7 +84,6 @@ export class ReadAlong implements IDisposable {
     // A new stream counts its chunks from 0, and plays back what was kept.
     this._acks.restart();
     this._unparsedBytes = 0;
-    this.terminal.reset();
     this._pty
       .readAlong((chunk) => this.onChunk(chunk, start))
       .catch((error: unknown) => {
@@ -101,6 +102,12 @@ export class ReadAlong implements IDisposable {
 
   private onChunk(chunk: PtyChunkContract, start: number): void {
     if (this._disposed || start !== this._starts) return;
+    // Cleared only once the new stream writes: a start that fails leaves
+    // what was shown, not an empty screen.
+    if (this._clearedFor !== start) {
+      this._clearedFor = start;
+      this.terminal.reset();
+    }
     const size = chunk.replayed?.size ?? chunk.resized;
     if (size) this.takeSize(size, start);
     const bytes = chunk.data.byteLength;
