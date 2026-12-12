@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use cogno_host::local_host::LocalHost;
 use cogno_host::protocol::{
-    HostError, HostErrorCode, Request, Response, SessionInfo, SessionPlacement, SpawnOptions,
-    StreamId, TerminalId, TerminalSize, WindowLabel,
+    HostErrorCode, Request, Response, SessionInfo, SessionPlacement, SpawnOptions, StreamId,
+    TerminalId, TerminalSize, WindowLabel,
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager};
@@ -24,7 +24,7 @@ use crate::host_connection::{Ending, HostConnection, OnLost};
 use crate::program_status::ProgramStatusMessage;
 use connections::Connections;
 pub use connections::RemoteState;
-use routes::{Route, TerminalRoutes, WatchedLater};
+use routes::{Route, TerminalRoutes};
 use webview::{TerminalExit, WebviewEvents};
 
 /// What a start did.
@@ -126,9 +126,9 @@ impl Hosts {
     }
 
     /// The connection `connection` to a host ended (`None` is this
-    /// machine's): the terminals that came through it end with it. A newer
-    /// connection to the same host - it was hung up and set up again - and
-    /// its terminals stay.
+    /// machine's): the terminals that came through it end with it, those
+    /// read along through it as well. A newer connection to the same host -
+    /// it was hung up and set up again - and its terminals stay.
     fn lost(&self, host: Option<&str>, connection: u64, ending: Ending) {
         let was_current = self.connections.ended(host, connection);
         let exit = match ending {
@@ -144,7 +144,7 @@ impl Hosts {
             .drain_watches(|watch| watch.connection == connection)
         {
             self.events.streams.close(watch.stream);
-            self.events.watch_ended(&watch.window, &terminal_id);
+            self.events.exit(&watch.window, &terminal_id, exit);
         }
         if host.is_none() && was_current && ending == Ending::Lost {
             log::error!(target: "host", "the connection to this machine's host was lost");
@@ -384,16 +384,8 @@ impl HostState {
                     window: window.clone(),
                     stream,
                 };
-                match hosts.routes.watch(&terminal_id, route) {
-                    Ok(Some(before)) => hosts.events.streams.close(before.stream),
-                    Ok(None) => {}
-                    Err(WatchedLater) => {
-                        return Err(HostError::new(
-                            HostErrorCode::WatchSuperseded,
-                            format!("The window reads {terminal_id} along under a later stream"),
-                        )
-                        .into())
-                    }
+                if let Some(before) = hosts.routes.watch(&terminal_id, route) {
+                    hosts.events.streams.close(before.stream);
                 }
                 match connection.request(Request::PtyWatch {
                     terminal_id,
@@ -537,7 +529,7 @@ impl HostState {
     /// along no more: its stream closes, if it is still open, and the host is
     /// told in any case, so whoever shows the shell sees that it does not. A
     /// window that fell behind has no stream, and still counts as reading
-    /// along there. A watch still on its way counts for nothing.
+    /// along there.
     pub async fn unwatch(
         &self,
         host: Option<String>,
@@ -545,8 +537,6 @@ impl HostState {
         terminal_id: TerminalId,
     ) -> CommandResult<()> {
         let hosts = self.0.clone();
-        // Before the request: no watch of this window opens under it.
-        let before = hosts.events.streams.next();
         blocking(move || {
             if let Some(watch) = hosts.routes.watch_of_window(&terminal_id, &window) {
                 hosts.routes.end_watch(watch.stream);
@@ -557,7 +547,6 @@ impl HostState {
                 .post(Request::PtyUnwatch {
                     terminal_id,
                     window,
-                    before,
                 })
         })
         .await

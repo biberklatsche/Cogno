@@ -689,7 +689,9 @@ describe("Pty", () => {
 
         await pty.readAlong(noopListener);
         pty.stopReadingAlong();
-        expect(transport.unwatch).toHaveBeenCalledWith({ terminalId, host: undefined });
+        await vi.waitFor(() =>
+          expect(transport.unwatch).toHaveBeenCalledWith({ terminalId, host: undefined }),
+        );
       });
 
       it("tells the host it stops reading along also while it is behind", async () => {
@@ -700,7 +702,83 @@ describe("Pty", () => {
 
         remote.stopReadingAlong();
 
-        expect(transport.unwatch).toHaveBeenCalledWith({ terminalId, host: "office" });
+        await vi.waitFor(() =>
+          expect(transport.unwatch).toHaveBeenCalledWith({ terminalId, host: "office" }),
+        );
+      });
+
+      it("asks to unwatch only once the watch before was answered, and the next watch after", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        let answer: () => void = () => undefined;
+        vi.mocked(transport.watch).mockReturnValueOnce({
+          ready: new Promise<void>((resolve) => (answer = resolve)),
+          channel: 2,
+          closeOutput: vi.fn(),
+        } as never);
+        let unwatched: () => void = () => undefined;
+        vi.mocked(transport.unwatch).mockReturnValueOnce(
+          new Promise<void>((resolve) => (unwatched = resolve)),
+        );
+
+        const reading = pty.readAlong(noopListener);
+        await vi.waitFor(() => expect(transport.watch).toHaveBeenCalledOnce());
+        pty.stopReadingAlong();
+        const again = pty.readAlong(noopListener);
+        await Promise.resolve();
+        expect(transport.unwatch).not.toHaveBeenCalled();
+
+        answer();
+        await reading;
+        await vi.waitFor(() => expect(transport.unwatch).toHaveBeenCalledOnce());
+        expect(transport.watch).toHaveBeenCalledOnce();
+
+        unwatched();
+        await again;
+        expect(transport.watch).toHaveBeenCalledTimes(2);
+      });
+
+      it("asks for no watch once it was stopped before its turn came", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        const first = pty.readAlong(noopListener);
+        const second = pty.readAlong(noopListener);
+        pty.stopReadingAlong();
+
+        await Promise.all([first, second]);
+        await vi.waitFor(() => expect(transport.unwatch).toHaveBeenCalledOnce());
+        expect(transport.watch).not.toHaveBeenCalled();
+      });
+
+      it("tells the host when the shell comes back or the terminal goes while it reads along", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        await pty.readAlong(noopListener);
+        handedBackListener()();
+        await vi.waitFor(() => expect(transport.unwatch).toHaveBeenCalledOnce());
+
+        const other = ptyWith({ host: "office" });
+        await other.watchShownElsewhere(terminalId, "laptop");
+        await other.readAlong(noopListener);
+        other.dispose();
+        await vi.waitFor(() =>
+          expect(transport.unwatch).toHaveBeenCalledWith({ terminalId, host: "office" }),
+        );
+      });
+
+      it("tells the host nothing when the host ended reading along itself", async () => {
+        await pty.watchShownElsewhere(terminalId, "laptop");
+        await pty.readAlong(noopListener);
+        (vi.mocked(transport.onReadAlongStopped).mock.calls[0][1] as () => void)();
+        pty.stopReadingAlong();
+
+        const other = ptyWith({ host: "office" });
+        await other.watchShownElsewhere(terminalId, "laptop");
+        await other.readAlong(noopListener);
+        (vi.mocked(transport.onExit).mock.calls[1][1] as (exit: unknown) => void)({
+          reason: { kind: "connectionLost" },
+        });
+        other.dispose();
+
+        await Promise.resolve();
+        expect(transport.unwatch).not.toHaveBeenCalled();
       });
 
       it("says when whoever shows the shell stopped it reading along, and closes it", async () => {

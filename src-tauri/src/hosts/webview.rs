@@ -155,12 +155,6 @@ impl Streams {
         lock(&self.open).remove(&stream);
     }
 
-    /// The stream the next `open` opens: every stream opened so far comes
-    /// before it.
-    pub fn next(&self) -> StreamId {
-        StreamId(self.next.load(Ordering::Relaxed))
-    }
-
     /// The session read along under `stream` of `host` has `size` now: said
     /// in its order with the output.
     fn resized(&self, host: Option<&str>, stream: StreamId, size: TerminalSize) {
@@ -339,15 +333,6 @@ impl WebviewEvents {
             host,
             webview: self.clone(),
         })
-    }
-
-    /// Tells `window` that it reads the terminal along no more.
-    pub fn watch_ended(&self, window: &str, terminal_id: &str) {
-        let _ = self.app.emit_to(
-            window,
-            &terminal_event(PTY_WATCH_ENDED_EVENT, terminal_id),
-            (),
-        );
     }
 
     /// Nothing more comes under `stream` of `host`; a window that read a

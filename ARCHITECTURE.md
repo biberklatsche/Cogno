@@ -1315,18 +1315,18 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   Mitleser zählt weiter, er liest ja gleich wieder mit. Er geht erst, wenn
   sein Fenster es sagt (`PtyUnwatch`, auch ohne offenen Strom), andockt, sein
   Pane oder Fenster schließt oder wenn der Zeigende das Mitlesen beendet
-  (`PtyStopReadAlong`). `PtyWatch` und `PtyUnwatch` können sich auf dem Weg
-  überholen: Die App vergibt Ströme aufsteigend, `PtyUnwatch` nennt den
-  ersten Strom, unter dem das Fenster wieder mitlesen darf (`before`), und
-  Host wie App lehnen ein `PtyWatch` unter einem früheren Strom ab
-  (`WatchSuperseded`). Endet die Shell, liest niemand mehr mit.
-  Dann hört jeder Mitleser `PtyReadAlongStopped` (in der App
-  `pty-read-along-stopped`) und liest nicht von selbst wieder mit. Einer,
-  der gerade abgehängt war, hört es, wenn er wieder mitlesen will
+  (`PtyStopReadAlong`). Dann hört jeder Mitleser `PtyReadAlongStopped` (in
+  der App `pty-read-along-stopped`) und liest nicht von selbst wieder mit.
+  Einer, der gerade abgehängt war, hört es, wenn er wieder mitlesen will
   (`ReadAlongStopped`): Der Host merkt sich die Gestoppten, solange dasselbe
-  Fenster die Sitzung zeigt. Endet
-  die Sitzung, hört er `PtyExit`, außer er ist das Fenster, dem sie genommen
-  wurde – das hört es als solches. Ein Host vor diesen Anfragen lehnt sie ab
+  Fenster die Sitzung zeigt. Ein Fenster fragt `PtyWatch` und `PtyUnwatch`
+  nacheinander, jedes erst, wenn das vorige beantwortet ist: So hört der
+  Host sie in der Reihenfolge, in der das Fenster sie stellte. Ausgabe und
+  neue Größe gehen unter der Sperre der Sitzung an die Mitleser, in der
+  Reihenfolge, in der sie entstanden. Endet die Sitzung, hört er `PtyExit`,
+  außer er ist das Fenster, dem sie genommen wurde – das hört es als
+  solches. Endet die Verbindung, über die er mitliest, hört er das wie ein
+  Terminal, das sie zeigt (`connectionLost` bzw. `hungUp`). Ein Host vor diesen Anfragen lehnt sie ab
   (`UnknownRequest`): Ohne `PtyWatch` sagt das Pane nur, wo die Shell
   gezeigt wird, sonst meldet er niemanden. `PaneClosed`
   eines Clients, der sie nur geliehen hat, hängt ihn ab, die Sitzung läuft

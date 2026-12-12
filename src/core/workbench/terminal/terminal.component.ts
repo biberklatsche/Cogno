@@ -6,8 +6,8 @@ import {
   DestroyRef,
   ElementRef,
   effect,
-  linkedSignal,
   Signal,
+  signal,
   untracked,
   ViewChild,
   ViewEncapsulation,
@@ -66,9 +66,10 @@ export class TerminalComponent implements AfterViewInit {
 
   /**
    * Whether the shell, while another Cogno shows it, can be read along here:
-   * each time it is taken over anew it is tried again.
+   * tried again each time it is taken over anew, not when the same takeover
+   * is said again.
    */
-  readonly canReadAlong = linkedSignal({ source: () => this.runtime(), computation: () => true });
+  readonly canReadAlong = signal(true);
   /** Whether the shell is read along here: then the pane's own terminal is hidden under it. */
   readonly readsAlong = computed(
     () => this.runtime().status === "takenOver" && this.canReadAlong(),
@@ -106,8 +107,17 @@ export class TerminalComponent implements AfterViewInit {
     this.isWebglContextLost = toSignal(this.host.isWebglContextLost$, { initialValue: false });
     this.runtime = toSignal(this.host.runtime$, { initialValue: this.host.runtime });
     this.readers = toSignal(this.host.readers$, { initialValue: [] });
-    // The view goes, the session stays: closing is PaneSessionManager's decision.
-    destroyRef.onDestroy(() => this.host.detach());
+    // Every takeover counts, also one the view never got to see.
+    let previous: SessionRuntime | undefined;
+    const takeovers = this.host.runtime$.subscribe((runtime) => {
+      if (isNewTakeover(previous, runtime)) this.canReadAlong.set(true);
+      previous = runtime;
+    });
+    destroyRef.onDestroy(() => {
+      takeovers.unsubscribe();
+      // The view goes, the session stays: closing is PaneSessionManager's decision.
+      this.host.detach();
+    });
     // Opened while it is shown, closed with it: the shell came back, ended, or the view went.
     effect((onCleanup) => {
       const terminal = this.readAlongTerminal()?.nativeElement;
@@ -209,6 +219,15 @@ export class TerminalComponent implements AfterViewInit {
     if (!terminalId) return;
     this.bus.publish(ActionFired.create("close_terminal", undefined, undefined, terminalId));
   }
+}
+
+/**
+ * Whether `runtime` is a takeover that `previous` was not: the shell was
+ * not taken over before, or by another one.
+ */
+function isNewTakeover(previous: SessionRuntime | undefined, runtime: SessionRuntime): boolean {
+  if (runtime.status !== "takenOver") return false;
+  return previous?.status !== "takenOver" || previous.takenBy !== runtime.takenBy;
 }
 
 /** Who reads along, as the pane says it: by name, an unnamed one as another Cogno. */

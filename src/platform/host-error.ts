@@ -22,7 +22,6 @@ const HOST_ERROR_CODES = [
   "processesSurvived",
   "io",
   "readAlongStopped",
-  "watchSuperseded",
   /** A code of a later version. */
   "unknown",
   // The app's.

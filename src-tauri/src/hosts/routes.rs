@@ -173,26 +173,14 @@ impl TerminalRoutes {
     }
 
     /// `route.window` reads along `terminal_id` under `route.stream`, in
-    /// place of what it read it along under before, which is returned. Not
-    /// in place of a later stream: one of an earlier watch only overtook it
-    /// on its way (`WatchedLater`).
-    pub fn watch(
-        &self,
-        terminal_id: &TerminalId,
-        route: Route,
-    ) -> Result<Option<Route>, WatchedLater> {
+    /// place of what it read it along under before, which is returned.
+    pub fn watch(&self, terminal_id: &TerminalId, route: Route) -> Option<Route> {
         let mut watches = lock(&self.3);
         let is_of_window =
             |id: &str, watch: &Route| id == terminal_id && watch.window == route.window;
-        if watches
-            .iter()
-            .any(|(stream, (id, watch))| is_of_window(id, watch) && *stream > route.stream)
-        {
-            return Err(WatchedLater);
-        }
         let before = take_watch(&mut watches, is_of_window);
         watches.insert(route.stream, (terminal_id.clone(), route));
-        Ok(before.map(|(_, before)| before))
+        before.map(|(_, before)| before)
     }
 
     /// What `window` reads `terminal_id` along under, if it does.
@@ -251,10 +239,6 @@ impl TerminalRoutes {
             .collect()
     }
 }
-
-/// The window reads the terminal along under a later stream already.
-#[derive(Debug)]
-pub struct WatchedLater;
 
 fn take_watch(
     watches: &mut HashMap<StreamId, (TerminalId, Route)>,
@@ -332,10 +316,7 @@ mod tests {
     fn a_window_that_reads_along_is_no_route_for_requests() {
         let routes = routed_to("second");
 
-        assert!(routes
-            .watch(&"t1".to_string(), route("main", 2))
-            .unwrap()
-            .is_none());
+        assert!(routes.watch(&"t1".to_string(), route("main", 2)).is_none());
 
         assert!(routes.of_window("t1", "main").is_err());
         assert_eq!(
@@ -347,9 +328,9 @@ mod tests {
     #[test]
     fn a_window_reads_a_terminal_along_under_its_newest_stream_only() {
         let routes = TerminalRoutes::default();
-        routes.watch(&"t1".to_string(), route("main", 2)).unwrap();
+        routes.watch(&"t1".to_string(), route("main", 2));
 
-        let before = routes.watch(&"t1".to_string(), route("main", 3)).unwrap();
+        let before = routes.watch(&"t1".to_string(), route("main", 3));
 
         assert_eq!(before.unwrap().stream, StreamId(2));
         assert!(routes.end_watch(StreamId(2)).is_none());
@@ -360,24 +341,10 @@ mod tests {
     }
 
     #[test]
-    fn an_earlier_watch_that_comes_late_replaces_no_later_one() {
-        let routes = TerminalRoutes::default();
-        routes.watch(&"t1".to_string(), route("main", 3)).unwrap();
-
-        assert!(routes.watch(&"t1".to_string(), route("main", 2)).is_err());
-
-        assert!(routes.end_watch(StreamId(2)).is_none());
-        assert_eq!(
-            routes.watch_of_window("t1", "main").unwrap().stream,
-            StreamId(3)
-        );
-    }
-
-    #[test]
     fn closing_its_pane_or_window_ends_reading_along() {
         let routes = TerminalRoutes::default();
-        routes.watch(&"t1".to_string(), route("main", 2)).unwrap();
-        routes.watch(&"t2".to_string(), route("main", 3)).unwrap();
+        routes.watch(&"t1".to_string(), route("main", 2));
+        routes.watch(&"t2".to_string(), route("main", 3));
 
         assert_eq!(
             routes.pane_closed("t1", "main").unwrap().stream,

@@ -40,11 +40,6 @@ struct SessionState {
     /// one that fell behind just then may not start again. Forgotten when
     /// that one shows it no more.
     stopped: Vec<Owner>,
-    /// The windows that asked about reading along, each with the first
-    /// stream it may still watch under: a watch under an earlier one was
-    /// asked for before its last word, and only overtook that on its way.
-    /// Forgotten when the window leaves.
-    watches_from: Vec<(Owner, StreamId)>,
     owner: SessionOwner,
     /// Whom whoever shows it took it from, while that still matters.
     taken_from: Option<TakenFrom>,
@@ -134,17 +129,12 @@ pub(crate) enum Watched {
     ShowsItself,
     /// Whoever shows the session stopped the window from reading along.
     Stopped,
-    /// The window asked later already: to read along under a later stream,
-    /// or to read along no more.
-    Superseded,
 }
 
 /// What became of a piece of output.
 pub(crate) struct TakenIn {
     /// Who is to get it now.
     pub attachment: Option<Attachment>,
-    /// Who reads along.
-    pub watchers: Vec<Attachment>,
     /// What it said to the session.
     pub noticed: Vec<Noticed>,
 }
@@ -187,7 +177,6 @@ impl SharedSession {
                 watchers: Vec::new(),
                 readers: Vec::new(),
                 stopped: Vec::new(),
-                watches_from: Vec::new(),
                 owner,
                 taken_from: None,
                 placement: SessionPlacement::default(),
@@ -279,14 +268,23 @@ impl SharedSession {
             .map_or(0, Attachment::in_flight)
     }
 
-    /// Keeps the next piece of output and says who is to get it now, and
-    /// what it said to the session.
+    /// Keeps the next piece of output, gives it to who reads along, and says
+    /// who else is to get it now, and what it said to the session.
     pub fn take_in(&self, bytes: &[u8]) -> TakenIn {
         let mut state = self.state();
         let noticed = state.kept.push(bytes);
+        // Who reads along gets it at once, under the lock as a new size is:
+        // both reach it in the order they came. One that falls behind gets
+        // nothing more: it watches again, from what is kept.
+        let (keeping, behind): (Vec<_>, Vec<_>) = std::mem::take(&mut state.watchers)
+            .into_iter()
+            .partition(|watcher| watcher.send_without_waiting(bytes));
+        state.watchers = keeping;
+        for watcher in behind {
+            watcher.end();
+        }
         TakenIn {
             attachment: state.attached.clone(),
-            watchers: state.watchers.clone(),
             noticed,
         }
     }
@@ -407,9 +405,6 @@ impl SharedSession {
         {
             return Some(Watched::ShowsItself);
         }
-        if !may_watch_from(&mut state, &window, watcher.stream()) {
-            return Some(Watched::Superseded);
-        }
         if state.stopped.contains(&window) {
             return Some(Watched::Stopped);
         }
@@ -438,11 +433,9 @@ impl SharedSession {
         })
     }
 
-    /// `window` reads along no more, under no stream before `before`: what
-    /// it read along under is returned.
-    pub fn unwatch(&self, window: &Owner, before: StreamId) -> Option<Attachment> {
+    /// `window` reads along no more: what it read along under is returned.
+    pub fn unwatch(&self, window: &Owner) -> Option<Attachment> {
         let mut state = self.state();
-        may_watch_from(&mut state, window, before);
         self.leave_reading(&mut state, |leaves| leaves == window)
             .pop()
     }
@@ -470,13 +463,10 @@ impl SharedSession {
         true
     }
 
-    /// Takes off `watcher`, if it still reads along: it fell behind. Its
-    /// window still counts as reading along: it watches again at once.
-    pub fn stop_watching(&self, watcher: &Attachment) -> bool {
-        let mut state = self.state();
-        let before = state.watchers.len();
-        state.watchers.retain(|watching| !watching.is_same(watcher));
-        before != state.watchers.len()
+    /// How many read along under a stream now.
+    #[cfg(test)]
+    pub fn watching(&self) -> usize {
+        self.state().watchers.len()
     }
 
     /// Detaches `window`, if it is the one that shows the session, and takes
@@ -507,9 +497,6 @@ impl SharedSession {
         {
             state.taken_from = None;
         }
-        state
-            .watches_from
-            .retain(|(window, _)| !departure.takes_along(window));
         let leaving = self.leave_reading(&mut state, |window| departure.takes_along(window));
         let borrowed = state
             .attached
@@ -698,27 +685,6 @@ fn said_status(state: &SessionState, terminal_id: &TerminalId) -> Option<Program
 
 fn names_of(readers: &[Reader]) -> Vec<Option<String>> {
     readers.iter().map(|reader| reader.name.clone()).collect()
-}
-
-/// Whether `window` may still watch under `stream`, which it asked about
-/// now: not if it asked later already. If it may, it watches under no
-/// earlier one from now on.
-fn may_watch_from(state: &mut SessionState, window: &Owner, stream: StreamId) -> bool {
-    match state
-        .watches_from
-        .iter_mut()
-        .find(|(known, _)| known == window)
-    {
-        Some((_, from)) if stream < *from => false,
-        Some((_, from)) => {
-            *from = stream;
-            true
-        }
-        None => {
-            state.watches_from.push((window.clone(), stream));
-            true
-        }
-    }
 }
 
 /// Takes off what `window` reads along under, if anything.

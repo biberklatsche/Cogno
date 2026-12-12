@@ -371,8 +371,8 @@ export class PtyTransport {
   }
 
   /**
-   * This window reads the shell along no more: it fell behind, or the
-   * connection ended. It may watch again.
+   * This window reads the shell along no more: it fell behind. It may
+   * watch again. When the connection ends, it hears the exit instead.
    */
   onWatchEnded(terminalId: string, listener: () => void): Promise<() => void> {
     return listenInThisWindow<void>(terminalEvent(PTY_WATCH_ENDED_EVENT, terminalId), () =>
@@ -382,8 +382,8 @@ export class PtyTransport {
 
   /**
    * This window reads the shell along no more; the host is told, also when
-   * nothing is read along now, as after falling behind. A watch still on its
-   * way then rejects with `watchSuperseded`.
+   * nothing is read along now, as after falling behind. Asked for only once
+   * the watch before was answered.
    */
   unwatch(options: PtyAttachOptionsContract): Promise<void> {
     return invokeHost("pty_unwatch", {

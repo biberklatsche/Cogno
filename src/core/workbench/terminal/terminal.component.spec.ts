@@ -108,6 +108,18 @@ describe("TerminalComponent (failed start)", () => {
     expect(component.readsAlong()).toBe(true);
   });
 
+  it("stays stopped when the same takeover is said again, tries when another one takes over", () => {
+    const component = createComponent();
+    runtime$.next({ status: "takenOver", takenBy: "Superpower" });
+    component.canReadAlong.set(false);
+
+    runtime$.next({ status: "takenOver", takenBy: "Superpower" });
+    expect(component.readsAlong()).toBe(false);
+
+    runtime$.next({ status: "takenOver", takenBy: "laptop" });
+    expect(component.readsAlong()).toBe(true);
+  });
+
   it("detaches on destroy and never closes the session itself", () => {
     createComponent();
 

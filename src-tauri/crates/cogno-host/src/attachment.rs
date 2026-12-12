@@ -85,6 +85,7 @@ impl Attachment {
     }
 
     /// Whether `other` is this very attachment, not only of the same window.
+    #[cfg(test)]
     pub fn is_same(&self, other: &Attachment) -> bool {
         Arc::ptr_eq(&self.flow, &other.flow)
     }

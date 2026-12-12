@@ -574,10 +574,6 @@ impl Sessions {
                 HostErrorCode::ReadAlongStopped,
                 format!("Reading {terminal_id} along was stopped"),
             )),
-            Watched::Superseded => Err(HostError::new(
-                HostErrorCode::WatchSuperseded,
-                format!("The window asked about reading {terminal_id} along since"),
-            )),
         }
     }
 
@@ -734,10 +730,10 @@ impl Sessions {
     }
 
     /// `owner` reads the session along no more (`SharedSession::unwatch`).
-    pub fn unwatch(&self, owner: &Owner, terminal_id: &TerminalId, before: StreamId) {
+    pub fn unwatch(&self, owner: &Owner, terminal_id: &TerminalId) {
         if let Some(watcher) = self
             .shared(terminal_id)
-            .and_then(|shared| shared.unwatch(owner, before))
+            .and_then(|shared| shared.unwatch(owner))
         {
             watcher.stop();
         }
@@ -1177,13 +1173,6 @@ fn pump_output(
             // hold up the answer a program waits for.
             take_noticed(taken.noticed);
         }
-        // Before whoever shows it, who may hold the reader up. One that falls
-        // behind gets nothing more: it watches again, from what is kept.
-        for watcher in taken.watchers {
-            if !watcher.send_without_waiting(&buffer[..read]) && shared.stop_watching(&watcher) {
-                watcher.end();
-            }
-        }
         let Some(attachment) = taken.attachment else {
             continue;
         };
@@ -1553,7 +1542,7 @@ mod windows_tests {
 /// Output and who gets it, without a shell.
 #[cfg(test)]
 mod output_tests {
-    use super::test_support::{attached_session, client, owner, profile, SIZE};
+    use super::test_support::{attached_session, client, client_id, owner, profile, SIZE};
     use super::*;
     use crate::flow_control::FlowControl;
     use crate::protocol::ShellType;
@@ -1608,7 +1597,54 @@ mod output_tests {
     }
 
     fn watchers(shared: &SharedSession) -> usize {
-        shared.take_in(b"").watchers.len()
+        shared.watching()
+    }
+
+    /// What a client was sent, in its order: output, and new sizes.
+    #[derive(Default)]
+    struct Records(std::sync::Mutex<Vec<String>>);
+    impl crate::host::EventSink for Records {
+        fn reply(&self, _id: u64, _reply: crate::protocol::Reply) {}
+
+        fn event(&self, event: crate::protocol::Event) {
+            if let crate::protocol::Event::PtyWatchedResized { size, .. } = event {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push(format!("{}x{}", size.cols, size.rows));
+            }
+        }
+        fn output(&self, output: crate::wire::Output) -> bool {
+            if output.replayed.is_none() {
+                let text = String::from_utf8_lossy(&output.bytes).to_string();
+                self.0.lock().unwrap().push(text);
+            }
+            true
+        }
+    }
+
+    #[test]
+    fn a_watcher_hears_output_and_sizes_in_the_order_they_came() {
+        let shared = attached_session(FlowControl::new());
+        let records = Arc::new(Records::default());
+        let reader = Client {
+            id: client_id(2),
+            origin: crate::host::Origin::ThisMachine,
+            name: None,
+            sink: records.clone(),
+        };
+        shared.watch(Attachment::new(&reader, "office".to_string(), StreamId(1)));
+
+        // Sent while the session takes it in, before a new size can come.
+        shared.take_in(b"narrow");
+        assert_eq!(*records.0.lock().unwrap(), ["narrow"]);
+        shared.resized(TerminalSize {
+            cols: 120,
+            rows: 40,
+        });
+        shared.take_in(b"wide");
+
+        assert_eq!(*records.0.lock().unwrap(), ["narrow", "120x40", "wide"]);
     }
 
     #[test]
@@ -1681,7 +1717,10 @@ mod output_tests {
         let shower = owner("test");
         let watcher = Attachment::new(&client(2), "office".to_string(), StreamId(1));
         shared.watch(watcher.clone()).unwrap();
-        assert!(shared.stop_watching(&watcher));
+        // It falls behind: the next piece takes it off.
+        watcher.stop();
+        shared.take_in(b"x");
+        assert_eq!(watchers(&shared), 0);
 
         assert!(shared.stop_read_along(&shower));
 

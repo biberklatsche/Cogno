@@ -364,15 +364,12 @@ pub enum Request {
         window: WindowLabel,
         stream: StreamId,
     },
-    /// The caller's `window` reads the session along no more (`PtyWatch`),
-    /// under no stream before `before`: a `PtyWatch` under one of those that
-    /// is still on its way is refused (`WatchSuperseded`). The client opens
-    /// its streams in ascending order. A host before this request refuses it
-    /// (`UnknownRequest`): it takes the window off once it falls behind.
+    /// The caller's `window` reads the session along no more (`PtyWatch`).
+    /// A window asks to watch and to unwatch one after the other: each once
+    /// the one before was answered.
     PtyUnwatch {
         terminal_id: TerminalId,
         window: WindowLabel,
-        before: StreamId,
     },
     /// Whoever shows the session in `window` ends reading along: each window
     /// that does hears `PtyReadAlongStopped` and does not start again by
@@ -730,9 +727,6 @@ pub enum HostErrorCode {
     NoAnswer,
     /// Whoever shows the session stopped the window from reading it along.
     ReadAlongStopped,
-    /// The window asked about reading along again since, under a later
-    /// stream: this watch counts for nothing.
-    WatchSuperseded,
     /// A code of a later version.
     #[serde(other)]
     Unknown,
