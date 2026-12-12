@@ -796,10 +796,10 @@ describe("Pty", () => {
         expect(watchHandle().closeOutput).toHaveBeenCalled();
       });
 
-      it("gives up what it read along when the host cannot do it", async () => {
+      it("gives up what it read along when the watch fails", async () => {
         await pty.watchShownElsewhere(terminalId, "laptop");
         vi.mocked(transport.watch).mockReturnValueOnce({
-          ready: Promise.reject(new HostError("unknownRequest", "unknown")),
+          ready: Promise.reject(new HostError("io", "broken pipe")),
           channel: 2,
           closeOutput: vi.fn(),
         });

@@ -12,8 +12,6 @@ const NO_OUTPUT = new Uint8Array();
 
 /** What the view that reads along hears. */
 export type ReadAlongListener = {
-  /** The shell's host cannot be read along: the pane only says where the shell is shown. */
-  readonly onUnavailable: () => void;
   /** Reading along failed for another reason than the end of the session. */
   readonly onFailed: (error: unknown) => void;
   /** Whoever shows the shell ended reading along: it does not start again. */
@@ -89,10 +87,6 @@ export class ReadAlong implements IDisposable {
       .readAlong((chunk) => this.onChunk(chunk, start))
       .catch((error: unknown) => {
         if (start !== this._starts || this._disposed) return;
-        if (isHostError(error, "unknownRequest")) {
-          this._listener.onUnavailable();
-          return;
-        }
         // Stopped while it fell behind: it hears so when it comes again.
         if (isHostError(error, "readAlongStopped")) {
           this._listener.onStopped();

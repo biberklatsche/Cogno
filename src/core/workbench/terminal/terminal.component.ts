@@ -126,7 +126,6 @@ export class TerminalComponent implements AfterViewInit {
       // Untracked: what it reads on the way must not open it anew.
       const readAlong = untracked(() =>
         this.host.readAlong(terminal, {
-          onUnavailable: () => this.canReadAlong.set(false),
           onFailed: (error) => {
             ErrorReporter.reportException({
               error,

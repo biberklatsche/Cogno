@@ -651,7 +651,6 @@ describe("SessionHost read along", () => {
     const facts: string[] = [];
     host.facts$.subscribe((fact) => facts.push(fact.type));
     const readAlong = host.readAlong(document.createElement("div"), {
-      onUnavailable: vi.fn(),
       onFailed: vi.fn(),
       onStopped: vi.fn(),
     });

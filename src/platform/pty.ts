@@ -354,8 +354,7 @@ export class PtyTransport {
   /**
    * Reads along a shell that another Cogno shows: what its host kept of the
    * output comes first, then what the shell writes, and its size whenever
-   * that changes. Nothing is typed or sized through it. Rejects with
-   * `unknownRequest` from a host that cannot do this yet.
+   * that changes. Nothing is typed or sized through it.
    */
   watch(
     options: PtyAttachOptionsContract,

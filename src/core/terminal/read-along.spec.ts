@@ -50,7 +50,7 @@ describe("ReadAlong", () => {
       setOptions: vi.fn(),
       dispose: vi.fn(),
     } as unknown as IRenderer;
-    listener = { onUnavailable: vi.fn(), onFailed: vi.fn(), onStopped: vi.fn() };
+    listener = { onFailed: vi.fn(), onStopped: vi.fn() };
     readAlong = new ReadAlong(pty, renderer, listener, () => false);
     readAlong.open(document.createElement("div"), false);
   });
@@ -124,16 +124,6 @@ describe("ReadAlong", () => {
     readAlongEnded();
     await vi.waitFor(() => expect(pty.readAlong).toHaveBeenCalledTimes(2));
     await Promise.resolve();
-
-    expect(listener.onFailed).not.toHaveBeenCalled();
-    expect(listener.onUnavailable).not.toHaveBeenCalled();
-  });
-
-  it("says when the shell's host cannot be read along", async () => {
-    vi.mocked(pty.readAlong).mockRejectedValueOnce(new HostError("unknownRequest", "unknown"));
-
-    readAlongEnded();
-    await vi.waitFor(() => expect(listener.onUnavailable).toHaveBeenCalledOnce());
 
     expect(listener.onFailed).not.toHaveBeenCalled();
   });

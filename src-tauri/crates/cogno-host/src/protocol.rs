@@ -356,9 +356,7 @@ pub enum Request {
     /// the shell writes, and the size whenever it changes
     /// (`PtyWatchedResized`). It types nothing and sizes nothing, and it never
     /// holds the shell up: one that falls behind hears `PtyStreamEnded` and
-    /// may watch again. Attaching ends it. A host before this request
-    /// refuses it (`UnknownRequest`): the window then only says where the
-    /// session is shown. Answered with `Attached`.
+    /// may watch again. Attaching ends it. Answered with `Attached`.
     PtyWatch {
         terminal_id: TerminalId,
         window: WindowLabel,
@@ -373,7 +371,7 @@ pub enum Request {
     },
     /// Whoever shows the session in `window` ends reading along: each window
     /// that does hears `PtyReadAlongStopped` and does not start again by
-    /// itself. A host before this request refuses it (`UnknownRequest`).
+    /// itself.
     PtyStopReadAlong {
         terminal_id: TerminalId,
         window: WindowLabel,

@@ -1326,9 +1326,7 @@ Im Host ist eine Sitzung eine Shell mit ihrer PTY; ein Client ist höchstens
   Reihenfolge, in der sie entstanden. Endet die Sitzung, hört er `PtyExit`,
   außer er ist das Fenster, dem sie genommen wurde – das hört es als
   solches. Endet die Verbindung, über die er mitliest, hört er das wie ein
-  Terminal, das sie zeigt (`connectionLost` bzw. `hungUp`). Ein Host vor diesen Anfragen lehnt sie ab
-  (`UnknownRequest`): Ohne `PtyWatch` sagt das Pane nur, wo die Shell
-  gezeigt wird, sonst meldet er niemanden. `PaneClosed`
+  Terminal, das sie zeigt (`connectionLost` bzw. `hungUp`). `PaneClosed`
   eines Clients, der sie nur geliehen hat, hängt ihn ab, die Sitzung läuft
   weiter und gehört weiter ihrem Besitzer. Übernommen wird auch zwischen zwei Fenstern derselben App: Ein
   Fenster ist Client **und** Name; nur dasselbe Fenster dockt ohne
