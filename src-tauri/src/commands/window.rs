@@ -246,12 +246,17 @@ pub async fn window_prepare_quit(
     app: tauri::AppHandle,
     state: State<'_, QuitState>,
 ) -> Result<bool, String> {
-    let Some(quit) = state.prepare(&app).await else {
-        return Ok(false);
+    Ok(quit(&app, &state).await)
+}
+
+/// Quits once every window agreed and saved; false when a user said no.
+pub async fn quit(app: &tauri::AppHandle, state: &QuitState) -> bool {
+    let Some(quit) = state.prepare(app).await else {
+        return false;
     };
     quit.commit();
     app.exit(0);
-    Ok(true)
+    true
 }
 
 /// A window got a quit request and is working on it.
@@ -275,16 +280,27 @@ pub fn window_answer_quit(
 }
 
 #[tauri::command]
-pub async fn new_window(app: tauri::AppHandle, state: State<'_, QuitState>) -> Result<(), String> {
-    state.refuse_while_quitting()?;
-    // Generate a unique label for the new window
+pub async fn new_window(app: tauri::AppHandle) -> Result<(), String> {
+    spawn_window(&app)
+}
+
+/// Opens a new window and shows it. None while quitting: it would miss the
+/// confirmation.
+pub fn spawn_window(app: &tauri::AppHandle) -> Result<(), String> {
+    app.state::<QuitState>().refuse_while_quitting()?;
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|e| e.to_string())?
-        .as_millis();
-    let label = format!("win-{}", millis);
+        .map(|since| since.as_millis())
+        .unwrap_or_default();
+    let window = open_window(app, &format!("win-{}", millis)).map_err(|e| e.to_string())?;
+    reveal(&window);
+    Ok(())
+}
 
-    let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::default())
+/// Builds a window, hidden: it loads and runs all the same and waits for
+/// `reveal`.
+pub fn open_window(app: &tauri::AppHandle, label: &str) -> tauri::Result<tauri::WebviewWindow> {
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::default())
         .title("")
         .inner_size(800.0, 600.0)
         .background_color(Color(0x0e, 0x19, 0x25, 0xff))
@@ -296,10 +312,57 @@ pub async fn new_window(app: tauri::AppHandle, state: State<'_, QuitState>) -> R
     #[cfg(not(target_os = "macos"))]
     let win_builder = builder.decorations(false);
 
-    let window = win_builder.build().map_err(|e| e.to_string())?;
-    window.show().map_err(|e| e.to_string())?;
+    win_builder.build()
+}
 
-    Ok(())
+/// Shows the window in front, Cogno in the Dock with it.
+pub fn reveal(window: &tauri::WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    sync_dock(window.app_handle(), None);
+}
+
+/// Brings Cogno to the front: the window the user last worked in, or any, or
+/// a new one when there is none.
+pub fn bring_to_front(app: &tauri::AppHandle) {
+    let window = app
+        .state::<WindowRegistry>()
+        .last_focused()
+        .and_then(|label| app.get_webview_window(&label))
+        .or_else(|| app.webview_windows().into_values().next());
+    match window {
+        Some(window) => reveal(&window),
+        None => {
+            if let Err(error) = spawn_window(app) {
+                log::warn!(target: "window", "Window could not be opened: {error}");
+            }
+        }
+    }
+}
+
+/// Whether a window other than `except` can be seen.
+pub fn has_visible_window(app: &tauri::AppHandle, except: Option<&str>) -> bool {
+    app.webview_windows().into_iter().any(|(label, window)| {
+        Some(label.as_str()) != except && window.is_visible().unwrap_or(false)
+    })
+}
+
+/// macOS: Cogno is in the Dock while a window other than `except` can be
+/// seen. Elsewhere an app without windows has no place to leave.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub fn sync_dock(app: &tauri::AppHandle, except: Option<&str>) {
+    #[cfg(target_os = "macos")]
+    {
+        let policy = if has_visible_window(app, except) {
+            tauri::ActivationPolicy::Regular
+        } else {
+            tauri::ActivationPolicy::Accessory
+        };
+        if let Err(error) = app.set_activation_policy(policy) {
+            log::warn!(target: "window", "Dock icon could not be changed: {error}");
+        }
+    }
 }
 
 /// Claim a workspace for this window. If another window already holds it, that
@@ -316,9 +379,7 @@ pub fn window_claim_workspace(
         .claim_workspace(&workspace_id, window.label())
         .err()?;
     if let Some(other) = window.app_handle().get_webview_window(&holder) {
-        let _ = other.show();
-        let _ = other.unminimize();
-        let _ = other.set_focus();
+        reveal(&other);
     }
     Some(holder)
 }

@@ -11,6 +11,10 @@ pub struct Cli {
     #[arg(long = "set", global = true, action = ArgAction::Append, value_name = "k=v")]
     pub config_set_overrides: Vec<String>,
 
+    /// Start without a window, as a start at login does.
+    #[arg(long, global = true, hide = true)]
+    pub background: bool,
+
     /// Command to execute. Defaults to starting the app when omitted.
     #[command(subcommand)]
     pub command: Option<CliCommand>,

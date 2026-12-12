@@ -44,9 +44,7 @@ fn focus_window_and_emit_click(app: &tauri::AppHandle, window_label: &str, targe
         target_workspace_window(app, target).unwrap_or_else(|| window_label.to_string());
 
     if let Some(webview_window) = app.get_webview_window(&effective_label) {
-        let _ = webview_window.show();
-        let _ = webview_window.unminimize();
-        let _ = webview_window.set_focus();
+        crate::commands::window::reveal(&webview_window);
     }
     let _ = app.emit_to(
         &effective_label,

@@ -71,6 +71,7 @@ import { TerminalActionHandlers } from "@cogno/core/workbench/terminal/+state/ke
 import { SessionActionHandlers } from "@cogno/core/workbench/terminal/+state/session-action-handlers";
 import { TerminalInputDispatcher } from "@cogno/core/workbench/terminal/+state/terminal-input.dispatcher";
 import { UpdaterPanelService } from "@cogno/core/workbench/updater/updater-panel.service";
+import { AppLifetimeService } from "@cogno/core/workbench/window/app-lifetime.service";
 import { WindowService } from "@cogno/core/workbench/window/window.service";
 import { WorkspaceHostApplicationService } from "@cogno/core/workbench/workspace/workspace-host-application.service";
 import { WorkspaceShortcutActionService } from "@cogno/core/workbench/workspace/workspace-shortcut-action.service";
@@ -159,6 +160,8 @@ export const appConfig: ApplicationConfig = {
         eager(SettingsPanelService);
         eager(UpdaterPanelService);
         eager(WindowService);
+        // Background and keep-awake, as the config says, from its first load on.
+        eager(AppLifetimeService);
         eager(SideMenuStatePersistenceService);
         eager(TerminalSearchApiService);
         eager(WorkspaceShortcutActionService);

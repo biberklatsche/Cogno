@@ -29,6 +29,18 @@ How Cogno keeps itself up to date. `background` downloads a new version as soon 
 
 **Type:** `background` | `ask`, **Default:** `background`
 
+### `general.keep_awake`
+
+Keep this computer from going to sleep when idle, while Cogno runs. Paired machines can still reach it. The display may turn off and the session may lock.
+
+**Type:** boolean, **Default:** `false`
+
+### `general.background`
+
+Start Cogno at login without a window and keep it running in the tray when the last window closes. Paired machines can reach this computer all the time.
+
+**Type:** boolean, **Default:** `false`
+
 ### `general.session_restore.enabled`
 
 Bring back your workspaces, tabs, panes and terminal output when Cogno starts. Off starts fresh each time, and you save workspaces by hand instead.
@@ -999,7 +1011,7 @@ Position in the side menu. Lower numbers come first.
 
 ### `feature.remote.mode`
 
-Turn the feature on or off. Off removes it entirely, including its side-menu entry and actions.
+Turn the feature on or off. Off removes it entirely, including its side-menu entry and actions. To reach this computer whenever it is on, also turn on `general.background` (Cogno starts at login and stays in the tray) and `general.keep_awake` (the computer does not go to sleep).
 
 **Type:** `off` | `on`, **Default:** `on`
 
@@ -1008,12 +1020,6 @@ Turn the feature on or off. Off removes it entirely, including its side-menu ent
 Position in the side menu. Lower numbers come first.
 
 **Type:** integer, **Default:** `90`
-
-### `feature.remote.keep_awake`
-
-Keep this machine from going to sleep when idle, so paired machines can still reach it. The display may turn off and the session may lock.
-
-**Type:** `on` | `off`, **Default:** `off`
 
 ### `feature.remote.new_shells`
 

@@ -65,14 +65,12 @@ export const FeatureProcessInfoSchema = z.strictObject({
 export const NO_RELAY = "off";
 
 export const FeatureRemoteSchema = z.strictObject({
-  mode: featureModeSchema.optional().describe(featureModeDescription),
-  order: featureOrderSchema,
-  keep_awake: z
-    .enum(["on", "off"])
+  mode: featureModeSchema
     .optional()
     .describe(
-      "Keep this machine from going to sleep when idle, so paired machines can still reach it. The display may turn off and the session may lock.",
+      `${featureModeDescription} To reach this computer whenever it is on, also turn on \`general.background\` (Cogno starts at login and stays in the tray) and \`general.keep_awake\` (the computer does not go to sleep).`,
     ),
+  order: featureOrderSchema,
   new_shells: z
     .enum(["on", "off"])
     .optional()

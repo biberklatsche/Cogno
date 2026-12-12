@@ -7,6 +7,8 @@ export const defaultSettings = {
     enable_watch_config: "true",
     update_check: "false",
     update_install: "background",
+    keep_awake: "false",
+    background: "false",
     session_restore: {
       enabled: "true",
       scrollback: "true",
@@ -245,7 +247,6 @@ export const defaultSettings = {
     remote: {
       mode: "on",
       order: "90",
-      keep_awake: "off",
       new_shells: "off",
       relay: "https://relay.cogno.rocks",
     },
