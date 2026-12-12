@@ -1183,6 +1183,36 @@ Entscheidungen:
    SQLite über Rust; WAL und die Einzeltransaktionen des Recorders reichen.
    Side-Menu- und Workspace-Zustand sind pro Fenster gespeichert
    (`windowId` als Spalte, „letztes Fenster" als Default beim Start).
+8. **Wie lange Cogno und der Rechner bleiben** steht in `general` und
+   gehört der Workbench, nicht einem Feature: Ein Feature, das aus ist,
+   führt nichts aus und könnte Rust nichts sagen. `AppLifetimeService`
+   (`core/workbench/window/`) sagt beide Schalter aus jedem Fenster, ab dem
+   ersten Laden der Config, jede Änderung einmal und in Reihenfolge, über
+   `platform` (`Background`, `KeepAwake`). Rust hält je Schalter einen
+   Zustand für die ganze App; derselbe Wert ein zweites Mal ändert nichts.
+   - **`general.background`:** Cogno startet bei der Anmeldung mit
+     `--background` (Plugin `autostart`, unter macOS ein Launch Agent) und
+     baut dann das erste Fenster unsichtbar: es lädt und läuft wie jedes
+     andere, ohne Fenster im Dock. Das Tray-Symbol (`background.rs`) hat nur
+     „Open Cogno“ und „Quit Cogno“, ohne Status. Schließt das letzte
+     Fenster, verhindert Rust das Ende (`ExitRequested` ohne Code; ein
+     Beenden über `QuitState::prepare` hat einen Code und endet). Das
+     Schließen behält seine Bedeutung: die Shells des Fensters enden. Host,
+     Kopplung und Wachhalten sind Rust-Zustand und laufen weiter. „Open“ und
+     ein zweiter Start holen das zuletzt benutzte Fenster nach vorn oder
+     bauen eines. Ist der Schalter aus, entfernt Rust Tray und Autostart.
+     Gibt es kein Tray (aus oder fehlgeschlagen) und kein sichtbares
+     Fenster, zeigt es eines, damit Cogno nie unerreichbar im Hintergrund
+     bleibt. Ob Cogno im Dock steht, folgt an einer Stelle den sichtbaren
+     Fenstern (`commands/window.rs`: `reveal`, `sync_dock`). Solange kein Fenster offen ist,
+     liest niemand die Config; eine Änderung gilt mit dem nächsten Fenster.
+   - **`general.keep_awake`:** Cogno verhindert den Ruhezustand bei
+     Inaktivität, solange es läuft. Der Bildschirm darf ausgehen und die
+     Sitzung darf gesperrt sein. Die App hält pro Prozess höchstens eine
+     Anforderung (`keep_awake.rs`, Bibliothek `keepawake`), in einem eigenen
+     Thread, weil Windows sie an den Thread bindet, der sie gesetzt hat. Der
+     Schalter aus gibt sie frei, beim Beenden gibt das System sie mit dem
+     Prozess frei.
 
 ---
 
@@ -1937,15 +1967,9 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Programm-Status.
   Die App nimmt Verbindungen gekoppelter Rechner an, solange Cogno mit dem
   Remote-Feature läuft. Ist es aus oder kein Rechner gekoppelt, gibt es
   keinen Endpunkt und keinen offenen Port.
-- **Wachhalten.** Mit `feature.remote.keep_awake = on` verhindert Cogno den
-  Ruhezustand bei Inaktivität, solange das Remote-Feature an ist, auch vor
-  der ersten Verbindung. Der Bildschirm darf ausgehen und die Sitzung darf
-  gesperrt sein. Das Feature (`RemoteKeepAwake`) sagt der App nur an oder
-  aus, über `platform` (`KeepAwake`). Die App hält pro Prozess höchstens
-  eine Anforderung (`keep_awake.rs`, Bibliothek `keepawake`), in einem
-  eigenen Thread, weil Windows sie an den Thread bindet, der sie gesetzt hat.
-  Feature aus oder Schalter aus geben sie frei, beim Beenden gibt das System
-  sie mit dem Prozess frei.
+- **Erreichbar bleiben.** Dass Cogno ohne Fenster weiterläuft und der
+  Rechner nicht einschläft, sagen `general.background` und
+  `general.keep_awake` (2.6, Entscheidung 8), nicht das Remote-Feature.
 - **Am gekoppelten Rechner** lässt sich nur der Name ändern, und er lässt
   sich entkoppeln. Der Name ist Anzeige: Panes, Verbindung und Historie
   hängen an der ID und bleiben beim Umbenennen, was sie sind. Wird ein

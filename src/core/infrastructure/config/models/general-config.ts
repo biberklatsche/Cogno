@@ -17,6 +17,18 @@ export const GeneralConfigSchema = z.strictObject({
     .describe(
       "How Cogno keeps itself up to date. `background` downloads a new version as soon as it is found and offers a restart. `ask` only announces it and downloads when you choose to update.",
     ),
+  keep_awake: z
+    .boolean()
+    .optional()
+    .describe(
+      "Keep this computer from going to sleep when idle, while Cogno runs. Paired machines can still reach it. The display may turn off and the session may lock.",
+    ),
+  background: z
+    .boolean()
+    .optional()
+    .describe(
+      "Start Cogno at login without a window and keep it running in the tray when the last window closes. Paired machines can reach this computer all the time.",
+    ),
   session_restore: z
     .strictObject({
       enabled: z

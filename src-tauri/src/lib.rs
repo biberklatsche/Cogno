@@ -3,6 +3,7 @@ pub mod actions_generated;
 mod agent_questions;
 mod ancestor_environment;
 mod app_identity;
+mod background;
 pub mod cli;
 mod command_error;
 pub mod commands;
@@ -27,8 +28,7 @@ use commands::window_registry::{route, WindowRegistry};
 use db::Db;
 use hosts::HostState;
 use runnable_actions::RunnableActionsState;
-use tauri::window::Color;
-use tauri::{Builder, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{Builder, Manager, RunEvent, WindowEvent};
 
 /// The log plugin's default is 40 KB, less than one busy session writes. A
 /// few MB hold the last sessions, and the two full files before stay for a
@@ -72,7 +72,19 @@ pub fn run(cli: Cli) {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Whether a window is shown is Cogno's to say: a start at login shows none.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        - tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        )
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![crate::background::BACKGROUND_ARG]),
+        ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             use clap::Parser;
@@ -94,14 +106,9 @@ pub fn run(cli: Cli) {
                 );
             }
             // A second start means "show me Cogno": the window the user last
-            // worked in comes to the front.
-            if let Some(window) = app
-                .state::<WindowRegistry>()
-                .last_focused()
-                .and_then(|label| app.get_webview_window(&label))
-            {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
+            // worked in comes to the front, or a new one when none is open.
+            if !cli.background {
+                crate::commands::window::bring_to_front(app);
             }
         }))
         .manage(crate::commands::window::QuitState::default())
@@ -126,6 +133,7 @@ pub fn run(cli: Cli) {
                     pairing.window_closed(window.label());
                 }
                 app.state::<WindowRegistry>().on_destroyed(window.label());
+                crate::commands::window::sync_dock(app, Some(window.label()));
             }
             _ => {}
         })
@@ -166,6 +174,7 @@ pub fn run(cli: Cli) {
             crate::commands::pairing::pairing_rename,
             crate::commands::pairing::pairing_remove,
             crate::keep_awake::keep_awake_set,
+            crate::background::background_set,
             crate::commands::keyboard::get_keyboard_layout,
             crate::commands::pty::pty_spawn,
             crate::commands::pty::pty_attach,
@@ -203,35 +212,26 @@ pub fn run(cli: Cli) {
             app.manage(HostState::new(app.handle().clone()));
             app.manage(crate::commands::pairing::PairingState::new(app.handle()));
             crate::keep_awake::manage(app.handle());
+            crate::background::manage(app.handle());
             crate::updater::manage(app.handle());
             crate::sign_ins::manage(app.handle());
             std::thread::spawn(crate::commands::clipboard_image::remove_leftover_paste_files);
 
-            let webview_window_builder =
-                WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-                    .title("")
-                    .inner_size(800.0, 600.0)
-                    .background_color(Color(0x0e, 0x19, 0x25, 0xff))
-                    .visible(false);
-
-            #[cfg(target_os = "macos")]
-            let win_builder = webview_window_builder.title_bar_style(tauri::TitleBarStyle::Overlay);
-
-            #[cfg(not(target_os = "macos"))]
-            let win_builder = webview_window_builder.decorations(false);
-
+            // A start at login shows no window: the window loads all the
+            // same, so this machine is reachable, and waits in the tray.
             // A failure here ends the start with Tauri's setup error, not a panic.
-            let window = win_builder.build()?;
-            window.show()?;
+            let window = crate::commands::window::open_window(app.handle(), "main")?;
+            if cli.background {
+                crate::commands::window::sync_dock(app.handle(), None);
+            } else {
+                crate::commands::window::reveal(&window);
+                #[cfg(debug_assertions)] // only include this code on debug builds
+                window.open_devtools();
+            }
 
             // Run the requested command on first launch when present.
             if let Some(action_payload) = cli.action_payload() {
                 route(app.handle(), cli::CLI_ACTION_EVENT, &action_payload, None);
-            }
-
-            #[cfg(debug_assertions)] // only include this code on debug builds
-            {
-                window.open_devtools();
             }
 
             Ok(())
@@ -239,6 +239,16 @@ pub fn run(cli: Cli) {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
+            // The last window closed (`code` is `None`; a quit has one):
+            // running in the background, Cogno goes on without it.
+            if let RunEvent::ExitRequested {
+                code: None, api, ..
+            } = &event
+            {
+                if crate::background::keeps_running(app) {
+                    api.prevent_exit();
+                }
+            }
             if let RunEvent::Exit = event {
                 // Nothing is reachable any more, and this machine's shells
                 // end with the app. A start that failed in `setup` never got

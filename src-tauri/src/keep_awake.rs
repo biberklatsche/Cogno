@@ -1,6 +1,6 @@
-//! Keeps this machine from sleeping when idle, while the Remote feature asks
-//! for it (`feature.remote.keep_awake`), so paired machines can still reach
-//! it. The display may turn off and the session may lock.
+//! Keeps this machine from sleeping when idle, while the config asks for it
+//! (`general.keep_awake`), so paired machines can still reach it. The
+//! display may turn off and the session may lock.
 //!
 //! One guard per process at most, held by a thread of its own: on Windows
 //! the request belongs to the thread that made it and must be ended there.
