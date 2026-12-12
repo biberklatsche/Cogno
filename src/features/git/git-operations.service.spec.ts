@@ -5,6 +5,7 @@ import { GitOperationsService } from "./git-operations.service";
 import type { GitProcessPromptService } from "./git-process-prompt.service";
 import type { GitRemoteAccessService } from "./git-remote-access.service";
 import type { GitRepositoryService } from "./git-repository.service";
+import type { GitBranch, GitRemoteBranch } from "./model/git-model";
 
 describe("GitOperationsService", () => {
   let answer: CommandRunnerResultContract | null;
@@ -24,6 +25,9 @@ describe("GitOperationsService", () => {
   let refused: boolean;
   /** The stages `ls-files -u` reports for a conflicted path. */
   let stages: Map<1 | 2 | 3, { mode: string; blob: string }>;
+  /** The local branches and the one checked out. */
+  let localBranches: Array<Pick<GitBranch, "name" | "upstream" | "ahead" | "behind">>;
+  let headBranch: string | null;
 
   beforeEach(() => {
     answer = { stdout: "", stderr: "", exitCode: 0 };
@@ -37,6 +41,8 @@ describe("GitOperationsService", () => {
     refused = false;
     rejectedFor = null;
     stages = new Map();
+    localBranches = [{ name: "main", upstream: "origin/main", ahead: 0, behind: 0 }];
+    headBranch = "dev";
     const repository = {
       run,
       loadConflictStages: () => Promise.resolve(stages),
@@ -49,11 +55,8 @@ describe("GitOperationsService", () => {
           ...(wslDistroName ? { wslDistroName } : {}),
         },
       }),
-      refs: () => ({
-        branches: [{ name: "main" }],
-        remoteBranches: [],
-        tags: [],
-      }),
+      refs: () => ({ branches: localBranches, remoteBranches: [], tags: [] }),
+      head: () => ({ branch: headBranch }),
     } as unknown as GitRepositoryService;
     service = new GitOperationsService(
       repository,
@@ -66,6 +69,13 @@ describe("GitOperationsService", () => {
   });
 
   const argsOfLastRun = () => run.mock.calls.at(-1)?.[0];
+  const origin = (shortName: string): GitRemoteBranch => ({
+    name: `origin/${shortName}`,
+    remote: "origin",
+    shortName,
+    sha: "c1",
+    lastCommitAt: 0,
+  });
   const ran = (stdout: string, exitCode = 0, stderr = ""): CommandRunnerResultContract => ({
     stdout,
     stderr,
@@ -346,23 +356,47 @@ describe("GitOperationsService", () => {
   });
 
   it("checks out an existing local branch for a remote branch of the same name", async () => {
-    await service.checkoutRemoteBranch({
-      name: "origin/main",
-      remote: "origin",
-      shortName: "main",
-      sha: "c1",
-      lastCommitAt: 0,
-    });
-    expect(argsOfLastRun()).toEqual(["switch", "main"]);
+    await service.checkoutRemoteBranch(origin("main"));
+    expect(run.mock.calls.map(([args]) => args)).toEqual([["switch", "main"]]);
 
-    await service.checkoutRemoteBranch({
-      name: "origin/dev",
-      remote: "origin",
-      shortName: "dev",
-      sha: "c2",
-      lastCommitAt: 0,
-    });
+    await service.checkoutRemoteBranch(origin("dev"));
     expect(argsOfLastRun()).toEqual(["switch", "--track", "origin/dev"]);
+  });
+
+  it("moves the local branch forward to the remote branch it tracks and is behind", async () => {
+    localBranches = [{ name: "main", upstream: "origin/main", ahead: 0, behind: 2 }];
+
+    await service.checkoutRemoteBranch(origin("main"));
+
+    expect(run.mock.calls.map(([args]) => args)).toEqual([
+      ["switch", "main"],
+      ["merge", "--ff-only", "origin/main"],
+    ]);
+  });
+
+  it("moves the checked-out branch forward without switching", async () => {
+    localBranches = [{ name: "main", upstream: "origin/main", ahead: 0, behind: 2 }];
+    headBranch = "main";
+
+    await service.checkoutRemoteBranch(origin("main"));
+
+    expect(run.mock.calls.map(([args]) => args)).toEqual([["merge", "--ff-only", "origin/main"]]);
+  });
+
+  it("leaves the branch where it was when the checkout is refused", async () => {
+    localBranches = [{ name: "main", upstream: "origin/main", ahead: 0, behind: 2 }];
+    answer = ran("", 1, "error: your local changes would be overwritten");
+
+    expect(await service.checkoutRemoteBranch(origin("main"))).toBe("failed");
+    expect(run.mock.calls.map(([args]) => args)).toEqual([["switch", "main"]]);
+  });
+
+  it("only switches to a local branch that has commits of its own", async () => {
+    localBranches = [{ name: "main", upstream: "origin/main", ahead: 1, behind: 2 }];
+
+    await service.checkoutRemoteBranch(origin("main"));
+
+    expect(run.mock.calls.map(([args]) => args)).toEqual([["switch", "main"]]);
   });
 
   it("continues an operation without waiting for an editor", async () => {

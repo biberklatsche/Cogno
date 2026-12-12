@@ -232,11 +232,24 @@ export class GitOperationsService {
     return this.git(["switch", name], "Checkout failed");
   }
 
-  /** A local branch tracking the remote branch, or the existing one of that name. */
-  checkoutRemoteBranch(remoteBranch: GitRemoteBranch): Promise<GitOperationOutcome> {
-    return localBranchOf(remoteBranch, this.repository.refs())
-      ? this.git(["switch", remoteBranch.shortName], "Checkout failed")
-      : this.git(["switch", "--track", remoteBranch.name], "Checkout failed");
+  /**
+   * A local branch tracking the remote branch, or the existing one of that
+   * name. When the existing one tracks it and is only behind, it is moved
+   * forward to it.
+   */
+  async checkoutRemoteBranch(remoteBranch: GitRemoteBranch): Promise<GitOperationOutcome> {
+    const local = localBranchOf(remoteBranch, this.repository.refs());
+    if (!local) return this.git(["switch", "--track", remoteBranch.name], "Checkout failed");
+    if (local.name !== this.repository.head().branch) {
+      // Switch first: a refused checkout must leave the branch where it was.
+      const switched = await this.git(["switch", local.name], "Checkout failed");
+      if (switched !== "ok") return switched;
+    }
+    const behindOnly =
+      local.upstream === remoteBranch.name && local.ahead === 0 && local.behind > 0;
+    return behindOnly
+      ? this.git(["merge", "--ff-only", remoteBranch.name], "Fast-forward failed")
+      : "ok";
   }
 
   checkoutCommit(ref: string): Promise<GitOperationOutcome> {
