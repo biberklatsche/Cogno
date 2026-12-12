@@ -4,7 +4,7 @@ import { ShellSessionCapabilitiesContract } from "@cogno/core/session/shells/she
 import { OsType } from "@cogno/platform/os";
 import { IPathAdapter, ResolvedShellContextContract, TerminalId } from "@cogno/shared/domain";
 import { BehaviorSubject, map, Observable, Subject } from "rxjs";
-import { CommandRecorder } from "../recorder/command-recorder";
+import type { CommandRecording } from "../recorder/command-recorder";
 import type { SessionFact } from "../session-facts";
 import { createPathAdapter } from "../shells/shell-definitions";
 import { Command, CommandData } from "./command.model";
@@ -93,7 +93,7 @@ export class SessionModel {
   constructor(
     backendOs: OsType,
     private readonly _historyStore: TerminalCommandHistoryStore,
-    private readonly _recorder: CommandRecorder,
+    private readonly _recorder: CommandRecording,
   ) {
     this._state = new BehaviorSubject<SessionModelSnapshot>(createInitialSessionState(backendOs));
   }

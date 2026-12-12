@@ -40,6 +40,11 @@ vi.mock("@cogno/core/terminal/pty", () => {
     onTakenOver = vi.fn().mockReturnValue({ dispose: vi.fn() });
     onHandedBack = vi.fn().mockReturnValue({ dispose: vi.fn() });
     attach = vi.fn().mockResolvedValue(undefined);
+    readAlong = vi.fn().mockResolvedValue(undefined);
+    ackReadAlong = vi.fn();
+    onReadAlongEnded = vi.fn().mockReturnValue({ dispose: vi.fn() });
+    onReadAlongStopped = vi.fn().mockReturnValue({ dispose: vi.fn() });
+    stopReadingAlong = vi.fn();
     watchShownElsewhere = vi.fn().mockResolvedValue(undefined);
     replayed = vi.fn();
     isLive = true;
@@ -60,12 +65,18 @@ function configStub(config: Record<string, unknown>): ConfigService {
   } as unknown as ConfigService;
 }
 
-function createHost(config: Record<string, unknown> = { font: { enable_ligatures: false } }) {
-  const recorder = {
+function createRecorder() {
+  return {
     initialize: vi.fn(),
     onCwdChanged: vi.fn(),
     onCommandExecuted: vi.fn(),
   } as unknown as CommandRecorder;
+}
+
+function createHost(
+  config: Record<string, unknown> = { font: { enable_ligatures: false } },
+  recorder: CommandRecorder = createRecorder(),
+) {
   return new SessionHost(
     osStub,
     clipboardStub,
@@ -619,5 +630,73 @@ describe("SessionHost lifecycle (ARCHITECTURE.md 2.3)", () => {
     expect(host.display).toBe("detached");
     expect(parent.querySelector(".session-host")).toBeNull();
     expect(lastRenderer().dispose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SessionHost read along", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  async function readingAlong(enableShellIntegration: boolean) {
+    const recorder = createRecorder();
+    const host = createHost(undefined, recorder);
+    host.initialize("terminal-1", {
+      ...bashProfile,
+      enable_shell_integration: enableShellIntegration,
+    });
+    host.showRunning("token");
+    host.startShownElsewhere("laptop");
+    await settle();
+    const facts: string[] = [];
+    host.facts$.subscribe((fact) => facts.push(fact.type));
+    const readAlong = host.readAlong(document.createElement("div"), {
+      onFailed: vi.fn(),
+      onStopped: vi.fn(),
+    });
+    return { host, recorder, facts, readAlong, renderer: lastRenderer() };
+  }
+
+  it("draws the prompts it reads along, as this Cogno draws its own", async () => {
+    const { renderer } = await readingAlong(true);
+
+    expect(renderer.terminal.parser.registerOscHandler).toHaveBeenCalledWith(
+      733,
+      expect.any(Function),
+    );
+  });
+
+  it("draws no prompts for a shell without the integration", async () => {
+    const { renderer } = await readingAlong(false);
+
+    expect(renderer.terminal.parser.registerOscHandler).not.toHaveBeenCalled();
+  });
+
+  it("records nothing of what it reads along, and tells the session nothing", async () => {
+    const { recorder, facts, renderer } = await readingAlong(true);
+    const osc = vi.mocked(renderer.terminal.parser.registerOscHandler).mock.calls[0][1] as (
+      data: string,
+    ) => boolean;
+
+    osc(
+      "COGNO:PROMPT;token=token;returnCode=0;user=dev;machine=box;directory=/home/dev;id=1;command=;",
+    );
+    osc(
+      "COGNO:PROMPT;token=token;returnCode=0;user=dev;machine=box;directory=/tmp;id=2;command=ls;",
+    );
+
+    expect(recorder.onCommandExecuted).not.toHaveBeenCalled();
+    expect(recorder.onCwdChanged).not.toHaveBeenCalled();
+    expect(facts).toEqual([]);
+  });
+
+  it("lets the prompts go with the read-along", async () => {
+    const { readAlong, renderer } = await readingAlong(true);
+    const handler = vi.mocked(renderer.terminal.parser.registerOscHandler).mock.results[0].value;
+
+    readAlong.dispose();
+
+    expect(handler.dispose).toHaveBeenCalled();
+    expect(renderer.dispose).toHaveBeenCalled();
   });
 });

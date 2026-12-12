@@ -79,6 +79,19 @@ impl FlowControl {
         true
     }
 
+    /// Registers chunk `seq` like `acquire`, but never waits: false while
+    /// more than the high watermark is unparsed, or once the flow is closed.
+    /// For a client that must never hold the shell up.
+    pub(super) fn try_acquire(&self, seq: u32, bytes: usize) -> bool {
+        let mut state = lock(&self.state);
+        if self.is_closed() || state.in_flight_bytes > self.high_watermark {
+            return false;
+        }
+        state.in_flight_bytes = state.in_flight_bytes.saturating_add(bytes);
+        state.sent.push_back((seq, bytes));
+        true
+    }
+
     /// Frontend has parsed every chunk up to and including `seq`: releases
     /// those bytes, including the bytes of chunks lost in transit before
     /// `seq`, which the frontend skipped.
@@ -186,6 +199,20 @@ mod tests {
         flow.close();
         assert!(!waiter.join().unwrap());
         assert!(flow.is_closed());
+    }
+
+    #[test]
+    fn try_acquire_refuses_instead_of_waiting_while_the_client_is_behind() {
+        let flow = FlowControl::with_watermarks(100, 50);
+        assert!(flow.try_acquire(0, 150));
+        let start = Instant::now();
+        assert!(!flow.try_acquire(1, 1));
+        assert!(start.elapsed() < short());
+        assert_eq!(flow.in_flight(), 150);
+        flow.ack_through(0);
+        assert!(flow.try_acquire(1, 1));
+        flow.close();
+        assert!(!flow.try_acquire(2, 1));
     }
 
     #[test]

@@ -724,7 +724,7 @@ mod tests {
         write_frame(
             &mut bytes,
             KIND_MESSAGE,
-            &[br#"{"type":"event","event":{"type":"ptyExit","terminal_id":"t1","window":7}}"#],
+            &[br#"{"type":"event","event":{"type":"ptyStreamEnded","stream":"seven"}}"#],
         )
         .unwrap();
         write_host_message(

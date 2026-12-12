@@ -27,7 +27,8 @@ export class CommandLineObserver implements ITerminalHandler {
   constructor(
     private readonly model: SessionModel,
     promptSegments: PromptSegment[],
-    contextMenuOverlayService: ContextMenuOverlayPort,
+    /** None: the prompts have no menu, as while a shell is read along. */
+    contextMenuOverlayService: ContextMenuOverlayPort | undefined,
     clipboard: ClipboardAccess,
     private readonly _markerRegistry: PromptMarkerRegistry,
     private readonly _commandLineBuffer: CommandLineBuffer,

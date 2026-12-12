@@ -16,11 +16,8 @@ class TestableRemoteSide extends RemoteSideComponent {
   override menuOf(host: RemoteHost) {
     return super.menuOf(host);
   }
-  override letsNobody(host: RemoteHost): boolean {
-    return super.letsNobody(host);
-  }
-  override newShellHint(host: RemoteHost): string {
-    return super.newShellHint(host);
+  override letsOpenShells(host: RemoteHost): boolean {
+    return super.letsOpenShells(host);
   }
   override pair(): Promise<void> {
     return super.pair();
@@ -87,24 +84,20 @@ describe("RemoteSideComponent", () => {
       .menuOf(host)
       .find((item) => item.label === label)
       ?.action?.();
-  const failed = (worthRetrying: boolean) =>
-    office({ connection: "failed", failure: { message: "No", worthRetrying } });
 
   it("connects a machine with a click, and folds one that is connected", () => {
     const toggle = vi.fn();
 
     component.onHost(office({ connection: "disconnected" }), toggle);
-    component.onHost(failed(true), toggle);
-    expect(panel.connect).toHaveBeenCalledTimes(2);
+    expect(panel.connect).toHaveBeenCalledOnce();
     expect(toggle).not.toHaveBeenCalled();
 
     component.onHost(office(), toggle);
     expect(toggle).toHaveBeenCalledOnce();
 
-    // On its way already, or paired no more: nothing to connect.
+    // On its way already: nothing to connect.
     component.onHost(office({ connection: "connecting" }), toggle);
-    component.onHost(failed(false), toggle);
-    expect(panel.connect).toHaveBeenCalledTimes(2);
+    expect(panel.connect).toHaveBeenCalledOnce();
     expect(toggle).toHaveBeenCalledOnce();
   });
 
@@ -116,7 +109,9 @@ describe("RemoteSideComponent", () => {
     expect(component.unconnected(on)).toBe(false);
 
     component.connect(off);
-    expect(panel.connect).toHaveBeenCalledExactlyOnceWith("office-id");
+    expect(panel.connect).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "office-id" }),
+    );
   });
 
   it("says of a connection that stands which way it takes, once that is known", () => {
@@ -133,8 +128,6 @@ describe("RemoteSideComponent", () => {
     expect(labels(office())).toEqual(["Disconnect", "Rename", "Remove"]);
     expect(labels(office({ connection: "connecting" }))).toEqual(["Cancel", "Rename", "Remove"]);
     expect(labels(office({ connection: "disconnected" }))).toEqual(["Connect", "Rename", "Remove"]);
-    expect(labels(failed(true))).toEqual(["Connect", "Rename", "Remove"]);
-    expect(labels(failed(false))).toEqual(["Rename", "Remove"]);
   });
 
   it("offers new shells by the profiles of the machine", () => {
@@ -149,17 +142,10 @@ describe("RemoteSideComponent", () => {
     expect(panel.openShell).toHaveBeenCalledWith("office-id", "bash");
   });
 
-  it("offers no new shell on a machine that is known to let nobody", () => {
-    expect(component.letsNobody(office())).toBe(true);
-    expect(component.newShellHint(office())).toBe(
-      "New shells are off on office. Switch on feature.remote.new_shells there.",
-    );
-
-    expect(component.letsNobody(office({ profiles: ["zsh"] }))).toBe(false);
-    // It has not said yet: a new shell connects it first.
-    const off = office({ connection: "disconnected" });
-    expect(component.letsNobody(off)).toBe(false);
-    expect(component.newShellHint(off)).toBe("New shell on office");
+  it("offers a new shell only where the machine said that it lets this one", () => {
+    expect(component.letsOpenShells(office({ profiles: ["zsh"] }))).toBe(true);
+    // It lets nobody, or has not said: it offers no profile.
+    expect(component.letsOpenShells(office())).toBe(false);
   });
 
   it("says under a machine what did not work there, and above them what is about none", () => {

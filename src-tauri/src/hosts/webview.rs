@@ -7,7 +7,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use cogno_host::protocol::{Event, ExitReason, StreamId, WindowLabel};
+use cogno_host::protocol::{
+    Event, ExitReason, SessionView, Shown, StreamId, TerminalSize, WindowLabel,
+};
 use cogno_host::sync::lock;
 use cogno_host::wire::{Output, Replayed};
 use serde::Serialize;
@@ -47,13 +49,22 @@ const CHUNK_LIVE: u8 = 0;
 const CHUNK_REPLAYED: u8 = 1;
 /// The last one that is played back.
 const CHUNK_REPLAYED_LAST: u8 = 2;
+/// No output: the session read along has this size now (columns and rows,
+/// u16, little endian).
+const CHUNK_RESIZED: u8 = 3;
 /// Sequence numbers wrap; one is at or before another within this distance.
 const HALF_SEQ_RANGE: u32 = 1 << 31;
 
 /// The events of one terminal, as `<name>:<terminal id>`.
+/// The connection to the terminal's host ended: so did the terminal, for
+/// this window.
 pub const PTY_EXIT_EVENT: &str = "pty-exit";
-pub const PTY_HANDED_BACK_EVENT: &str = "pty-handed-back";
-pub const PTY_TAKEN_OVER_EVENT: &str = "pty-taken-over";
+/// How the terminal stands for the window, whole (`SessionView`).
+pub const PTY_SESSION_STATE_EVENT: &str = "pty-session-state";
+/// The window reads the terminal along no more: it fell behind, the
+/// connection ended, or whoever shows it stopped that (the session state
+/// says which).
+pub const PTY_WATCH_ENDED_EVENT: &str = "pty-watch-ended";
 /// To every window: how far the connection to a machine is changed.
 pub const HOST_CONNECTIONS_CHANGED_EVENT: &str = "host-connections-changed";
 /// To every window: the sessions of a host are others than were read; with
@@ -95,9 +106,28 @@ struct ExitPayload {
     reason: TerminalExit,
 }
 
-#[derive(Clone, Serialize)]
-struct TakenOverPayload {
-    by: Option<String>,
+/// How a terminal stands for a window, as the webview receives it: the
+/// host's view, with the end as this app tells it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionState {
+    pub version: u64,
+    pub shown: Shown,
+    pub readers: Vec<Option<String>>,
+    pub stopped: bool,
+    pub ended: Option<TerminalExit>,
+}
+
+impl From<SessionView> for SessionState {
+    fn from(view: SessionView) -> Self {
+        Self {
+            version: view.version,
+            shown: view.shown,
+            readers: view.readers,
+            stopped: view.stopped,
+            ended: view.ended.map(TerminalExit::from),
+        }
+    }
 }
 
 /// A session's output on its way to the webview.
@@ -139,6 +169,24 @@ impl Streams {
         lock(&self.open).remove(&stream);
     }
 
+    /// The session read along under `stream` of `host` has `size` now: said
+    /// in its order with the output.
+    fn resized(&self, host: Option<&str>, stream: StreamId, size: TerminalSize) {
+        let (channel, chunk) = {
+            let mut open = lock(&self.open);
+            let Some(stream) = open
+                .get_mut(&stream)
+                .filter(|stream| stream.host.as_deref() == host)
+            else {
+                return;
+            };
+            let chunk = frame_chunk(stream.next_chunk, Framed::Resized(size), &[]);
+            stream.next_chunk = stream.next_chunk.wrapping_add(1);
+            (stream.channel.clone(), chunk)
+        };
+        let _ = channel.send(InvokeResponseBody::Raw(chunk));
+    }
+
     /// `host` says that its stream ended.
     fn ended(&self, host: Option<&str>, stream: StreamId) {
         lock(&self.open).retain(|id, open| *id != stream || open.host.as_deref() != host);
@@ -166,11 +214,14 @@ impl Streams {
                 .into_iter()
                 .enumerate()
                 .map(|(index, chunk)| {
-                    let replayed = output.replayed.map(|replayed| Replayed {
-                        last: replayed.last && index == last,
-                        ..replayed
-                    });
-                    let framed = frame_chunk(stream.next_chunk, replayed, chunk);
+                    let kind = match output.replayed {
+                        None => Framed::Live,
+                        Some(replayed) => Framed::Replayed(Replayed {
+                            last: replayed.last && index == last,
+                            ..replayed
+                        }),
+                    };
+                    let framed = frame_chunk(stream.next_chunk, kind, chunk);
                     stream.next_chunk = stream.next_chunk.wrapping_add(1);
                     framed
                 })
@@ -212,17 +263,35 @@ impl Streams {
     }
 }
 
-fn frame_chunk(seq: u32, replayed: Option<Replayed>, data: &[u8]) -> Vec<u8> {
+/// What a chunk is, as its header says.
+enum Framed {
+    Live,
+    Replayed(Replayed),
+    /// The session read along has this size now; the chunk has no output.
+    Resized(TerminalSize),
+}
+
+fn frame_chunk(seq: u32, kind: Framed, data: &[u8]) -> Vec<u8> {
     let mut frame = Vec::with_capacity(CHUNK_HEADER_LEN + 5 + data.len());
     frame.extend_from_slice(&seq.to_le_bytes());
-    match replayed {
-        None => frame.push(CHUNK_LIVE),
-        Some(Replayed { size, last }) => {
+    let size = match kind {
+        Framed::Live => None,
+        Framed::Replayed(Replayed { size, last }) => {
             frame.push(if last {
                 CHUNK_REPLAYED_LAST
             } else {
                 CHUNK_REPLAYED
             });
+            Some(size)
+        }
+        Framed::Resized(size) => {
+            frame.push(CHUNK_RESIZED);
+            Some(size)
+        }
+    };
+    match size {
+        None => frame.push(CHUNK_LIVE),
+        Some(size) => {
             frame.extend_from_slice(&size.cols.to_le_bytes());
             frame.extend_from_slice(&size.rows.to_le_bytes());
         }
@@ -280,6 +349,34 @@ impl WebviewEvents {
         })
     }
 
+    /// Nothing more comes under `stream` of `host`; a window that read a
+    /// terminal along under it hears `event`.
+    fn watch_closed(&self, host: Option<&str>, stream: StreamId, event: &str) {
+        self.streams.ended(host, stream);
+        if let Some((terminal_id, watch)) = self.routes.end_watch_of(host, stream) {
+            let _ = self.app.emit_to(
+                watch.window.as_str(),
+                &terminal_event(event, &terminal_id),
+                (),
+            );
+        }
+    }
+
+    /// Tells the window how its terminal stands. An ended one goes, and one
+    /// another Cogno shows is not the window's to reach any more.
+    fn session_state(&self, view: SessionView) {
+        if view.ended.is_some() {
+            self.routes.remove(&view.terminal_id);
+        } else if matches!(view.shown, Shown::Other { .. }) {
+            self.routes.lost_to_another(&view.terminal_id, &view.window);
+        }
+        let event = terminal_event(PTY_SESSION_STATE_EVENT, &view.terminal_id);
+        let window = view.window.clone();
+        let _ = self
+            .app
+            .emit_to(window.as_str(), &event, SessionState::from(view));
+    }
+
     /// Tells `window` that its terminal ended.
     pub fn exit(&self, window: &str, terminal_id: &str, reason: TerminalExit) {
         let _ = self.app.emit_to(
@@ -301,12 +398,11 @@ pub struct EventsOf {
 /// The terminal an event is about, if it is about one.
 fn terminal_of(event: &Event) -> Option<&str> {
     match event {
-        Event::PtyExit { terminal_id, .. }
-        | Event::PtyHandedBack { terminal_id, .. }
-        | Event::PtyTakenOver { terminal_id, .. } => Some(terminal_id),
+        Event::PtySessionState { view } => Some(&view.terminal_id),
         Event::ProgramStatus { status, .. } => Some(&status.terminal_id),
         // Streams and questions are judged where they are taken.
         Event::PtyStreamEnded { .. }
+        | Event::PtyWatchedResized { .. }
         | Event::SessionsChanged
         | Event::StatusShared { .. }
         | Event::ProfilesOffered { .. }
@@ -347,41 +443,11 @@ impl WebviewEvents {
     /// Takes in what `host` reports.
     fn take(&self, host: Option<&str>, event: Event, answers: &Answers) {
         match event {
-            Event::PtyStreamEnded { stream } => self.streams.ended(host, stream),
-            Event::PtyExit {
-                terminal_id,
-                window,
-                reason,
-            } => {
-                self.routes.remove(&terminal_id);
-                self.exit(&window, &terminal_id, reason.into());
+            Event::PtyStreamEnded { stream } => {
+                self.watch_closed(host, stream, PTY_WATCH_ENDED_EVENT);
             }
-            // The Cogno that took the session let it go: the window that
-            // showed it before may show it again.
-            Event::PtyHandedBack {
-                terminal_id,
-                window,
-            } => {
-                let _ = self.app.emit_to(
-                    window.as_str(),
-                    &terminal_event(PTY_HANDED_BACK_EVENT, &terminal_id),
-                    (),
-                );
-            }
-            // Another Cogno shows the session now: it is not this window's
-            // any more, and the window is told.
-            Event::PtyTakenOver {
-                terminal_id,
-                window,
-                by,
-            } => {
-                self.routes.lost_to_another(&terminal_id, &window);
-                let _ = self.app.emit_to(
-                    window.as_str(),
-                    &terminal_event(PTY_TAKEN_OVER_EVENT, &terminal_id),
-                    TakenOverPayload { by },
-                );
-            }
+            Event::PtyWatchedResized { stream, size } => self.streams.resized(host, stream, size),
+            Event::PtySessionState { view } => self.session_state(*view),
             Event::SessionsChanged => {
                 let _ = self.app.emit(HOST_SESSIONS_CHANGED_EVENT, host);
             }
@@ -538,7 +604,7 @@ mod tests {
     fn chunks_are_cut_to_the_size_the_webview_takes_reliably() {
         let framed = frame_chunk(
             0x0102_0304,
-            Some(replayed(300, 24, true)),
+            Framed::Replayed(replayed(300, 24, true)),
             &[b'x'; MAX_CHUNK_LEN],
         );
         assert_eq!(&framed[..CHUNK_HEADER_LEN], &[0x04, 0x03, 0x02, 0x01]);

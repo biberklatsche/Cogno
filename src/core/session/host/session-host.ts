@@ -15,6 +15,7 @@ import { ScrollStateHandler } from "@cogno/core/terminal/handlers/scroll-state.h
 import { SelectionHandler } from "@cogno/core/terminal/handlers/selection.handler";
 import { MachineState, MachineStateSnapshot } from "@cogno/core/terminal/machine-state";
 import { IPty, Pty } from "@cogno/core/terminal/pty";
+import { ReadAlong, ReadAlongListener } from "@cogno/core/terminal/read-along";
 import { IRenderer, Renderer } from "@cogno/core/terminal/renderer";
 import {
   isHostError,
@@ -63,7 +64,7 @@ import { TerminalCommandHistoryStore } from "../model/command-history.store";
 import { CommandLineBuffer } from "../model/command-line.buffer";
 import { CommandLineObserver } from "../model/command-line.observer";
 import { SessionModel, SessionModelSnapshot, TerminalInput } from "../model/session-model";
-import { CommandRecorder } from "../recorder/command-recorder";
+import { CommandRecorder, RECORDS_NOTHING } from "../recorder/command-recorder";
 import { SessionFact } from "../session-facts";
 import { shellDefinitions } from "../shells/shell-definitions";
 import { INTEGRATION_VERSION } from "../shells/shell-integration.writer";
@@ -616,6 +617,92 @@ export class SessionHost {
       this.focusHandler?.focus();
     }
     this.scheduleRestoreIfPending();
+  }
+
+  /**
+   * While another Cogno shows the shell: shows it in `container` as it is
+   * shown there, read only, in a terminal of its own. Ends with the returned
+   * handle, and by itself when the shell comes back or ends.
+   */
+  readAlong(container: HTMLDivElement, listener: ReadAlongListener): IDisposable {
+    const config = this.configService.config;
+    const renderer = new Renderer(toTerminalMachineOptions(config), this.backend.os);
+    // Before it opens: what was kept is played back at once, its prompts with it.
+    const prompts = this.showPromptsReadAlong(renderer);
+    const readAlong = new ReadAlong(this.pty, renderer, listener);
+    readAlong.open(container, config.font?.enable_ligatures ?? false);
+    const configChanges = this.configService.config$.subscribe((changed) =>
+      readAlong.setOptions(toTerminalMachineOptions(changed)),
+    );
+    return {
+      dispose: () => {
+        configChanges.unsubscribe();
+        prompts?.dispose();
+        readAlong.dispose();
+      },
+    };
+  }
+
+  /**
+   * The prompts read along, as this Cogno draws its own. They come from a
+   * model of their own, which records nothing and which nothing listens to:
+   * what runs there is the other Cogno's, its log and its notifications too.
+   * Without a menu: what it offers acts on this session.
+   */
+  private showPromptsReadAlong(renderer: IRenderer): IDisposable | undefined {
+    const shellProfile = this._shellProfile;
+    const terminalId = this._terminalId;
+    if (!shellProfile?.enable_shell_integration || !terminalId) return undefined;
+    const model = new SessionModel(
+      this.backend.os,
+      new TerminalCommandHistoryStore(),
+      RECORDS_NOTHING,
+    );
+    model.initialize(
+      terminalId,
+      shellProfile.shell_type,
+      shellProfile,
+      this.backend.os,
+      this.backend.host,
+    );
+    // The shell's prompts carry the token it was started with.
+    const sessionToken = this.model.sessionToken;
+    if (sessionToken !== undefined) model.setSessionToken(sessionToken);
+    const markerRegistry = new PromptMarkerRegistry();
+    const observer = renderer.register(
+      new CommandLineObserver(
+        model,
+        this.configService.getPromptSegments(),
+        undefined,
+        this.clipboard,
+        markerRegistry,
+        new CommandLineBuffer(markerRegistry),
+        this.configService.getPromptSeparator(),
+      ),
+    );
+    return {
+      dispose: () => {
+        observer.dispose();
+        markerRegistry.dispose();
+        model.dispose();
+      },
+    };
+  }
+
+  /**
+   * Who reads along the shell this session shows, each by what its machine
+   * is called, when it said; none while it shows nothing.
+   */
+  get readers$(): Observable<readonly (string | undefined)[]> {
+    return new Observable((subscriber) => {
+      const readers = this.pty.onReaders((names) => subscriber.next(names));
+      return () => readers.dispose();
+    });
+  }
+
+  /** Ends everybody reading along the shell this session shows. */
+  stopReadAlong(): void {
+    this.pty.stopReadAlong();
   }
 
   /** Takes the terminal off screen; the shell and the model carry on. */

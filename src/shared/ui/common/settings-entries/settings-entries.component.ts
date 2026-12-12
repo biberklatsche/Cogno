@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, input } from "@angular/core";
+import { StatusDotComponent } from "../status-dot/status-dot.component";
 
 /**
  * A list a feature shows in the settings for what is no config key (its
@@ -51,10 +52,11 @@ export class SettingsEntriesComponent {
 @Component({
   selector: "app-settings-entry",
   standalone: true,
+  imports: [StatusDotComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { role: "listitem" },
   template: `
-    <span class="dot" [class.on]="on()"></span>
+    <app-status-dot class="dot" [state]="on() ? 'on' : 'off'"></app-status-dot>
     <span class="name">{{ name() }}</span>
     @if (failure(); as failure) {
       <span class="failure">{{ failure }}</span>
@@ -71,15 +73,7 @@ export class SettingsEntriesComponent {
       min-height: 2rem;
     }
     .dot {
-      flex: none;
-      width: 0.45rem;
-      height: 0.45rem;
       margin-right: -0.25rem;
-      border-radius: 50%;
-      background: color-mix(in srgb, var(--foreground-color) var(--opacity-subtle), transparent);
-    }
-    .dot.on {
-      background: var(--color-success);
     }
     .name {
       flex: 1;

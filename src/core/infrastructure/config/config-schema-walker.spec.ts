@@ -100,10 +100,16 @@ describe("describeSettings", () => {
   });
 
   it("resolves the default per platform", () => {
-    const webgl = setting("terminal.webgl");
+    // No setting differs per platform now: the overrides are the test's own.
+    const [webgl] = describeSettings(schema.shape, {
+      defaults: composeDefaultSettings(notificationSourcesFixture),
+      platformOverrides: { linux: { terminal: { webgl: "false" } }, macos: {} },
+    }).filter(({ key }) => key === "terminal.webgl");
+    if (!webgl) throw new Error("terminal.webgl is no setting");
     expect(defaultOn(webgl, "windows")).toBe("true");
     expect(defaultOn(webgl, "linux")).toBe("false");
     expect(webgl.default.perOs).toEqual({ linux: "false" });
+    expect(setting("terminal.webgl").default.perOs).toEqual({});
   });
 });
 

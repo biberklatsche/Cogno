@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use portable_pty::CommandBuilder;
 
+use crate::attachment::Follower;
 use crate::attachment::{Attachment, Owner, SessionOwner};
 use crate::env_vars;
 use crate::followers::Followers;
@@ -22,9 +23,9 @@ use crate::line_editor::LineEditorTarget;
 use crate::program_status::{self, ProgramRecords, Said};
 use crate::protocol::{
     Event, ExitReason, HostError, HostErrorCode, ProgramStatus, SessionInfo, SessionPlacement,
-    SpawnOptions, StreamId, TerminalId, TerminalSize, WindowLabel,
+    SessionView, SpawnOptions, StreamId, TerminalId, TerminalSize, WindowLabel,
 };
-use crate::shared_session::{Departure, Ended, Left, SharedSession};
+use crate::shared_session::{Departure, Left, SharedSession, Watched};
 use crate::shell_process::{ShellInput, ShellProcess, StartedShell};
 use crate::shell_spawner::{PreparedSpawn, ShellSpawner};
 use crate::sync::lock;
@@ -50,13 +51,14 @@ struct Session {
 impl Session {
     /// Ends the session and its shell. Can block until the PTY is drained
     /// (closing a ConPTY): never call this while holding the table's lock.
-    fn shut_down(self) -> Ended {
-        let ended = self.shared.end();
+    ///
+    /// Every window that follows it hears why, but those `knows` names.
+    fn shut_down(self, reason: ExitReason, knows: impl Fn(&Owner) -> bool) {
+        self.shared.end(reason, knows);
         if let Some(line_editor) = &self.line_editor {
             line_editor.remove();
         }
         self.shell.shut_down();
-        ended
     }
 }
 
@@ -291,8 +293,7 @@ impl SessionHandle {
         let Some(session) = removed else {
             return;
         };
-        let ended = session.shut_down();
-        tell_ended(&self.terminal_id, ended, reason, |_| false);
+        session.shut_down(reason, |_| false);
         self.readers.tell();
     }
 }
@@ -305,25 +306,6 @@ fn tell_followers(followers: &Followers, status: &ProgramStatus, shown_by: Optio
             follower.sink.program_status(status.clone(), false);
         }
     });
-}
-
-/// Tells whoever showed an ended session, and whom it was taken from, that
-/// it ended - except the windows that `knows` it already.
-fn tell_ended(
-    terminal_id: &TerminalId,
-    ended: Ended,
-    reason: ExitReason,
-    knows: impl Fn(&Owner) -> bool,
-) {
-    if let Some(attachment) = ended.attachment {
-        if !knows(&attachment.owner()) {
-            attachment.tell_exit(terminal_id, reason);
-        }
-        attachment.end();
-    }
-    if let Some(taken_from) = ended.taken_from.filter(|waiting| !knows(&waiting.owner)) {
-        taken_from.tell_exit(terminal_id, reason);
-    }
 }
 
 #[derive(Default)]
@@ -384,7 +366,13 @@ impl Sessions {
             starter,
             attachment,
         } = new;
-        let shared = SharedSession::new(options.profile, owner.clone(), options.size, attachment);
+        let shared = SharedSession::new(
+            terminal_id.clone(),
+            options.profile,
+            owner.clone(),
+            options.size,
+            attachment,
+        );
         let session = Session {
             shared: shared.clone(),
             shell: process,
@@ -397,7 +385,7 @@ impl Sessions {
                 // Nobody shows this shell, but its output must still be read
                 // before it is shut down: closing a ConPTY waits for its pipe.
                 std::thread::spawn(move || drain(output));
-                session.shut_down();
+                session.shut_down(ExitReason::KilledByAnotherClient, |_| true);
                 // Waited for like any shell: on Unix one that ended stays
                 // in the process table until then.
                 std::thread::spawn(move || {
@@ -459,7 +447,7 @@ impl Sessions {
         // spawn that registered first is shut down by the departure instead.
         if let Some(session) = abandoned {
             // After the reader started: closing a ConPTY waits for its pipe.
-            session.shut_down();
+            session.shut_down(ExitReason::KilledByAnotherClient, |_| true);
             return Err(HostError::new(
                 HostErrorCode::WindowClosed,
                 "The window closed while the shell was starting",
@@ -498,17 +486,56 @@ impl Sessions {
             let session = table.get(terminal_id)?;
             session
                 .shared
-                .attach(terminal_id, Attachment::new(client, owner.window, stream))
-                .ok_or_else(|| HostError::session_not_found(terminal_id))?
+                .attach(terminal_id, Attachment::new(client, owner.window, stream))?
         };
-        if let Some(previous) = attached.previous {
-            previous.end();
-            if attached.passed_on {
-                previous.tell_taken_over(terminal_id, client.name.clone());
-            }
-        }
         self.readers.tell();
         Ok(attached.info)
+    }
+
+    /// Lets `client`'s `window` read along while another one shows the
+    /// session (`SharedSession::watch`). Refused while that window shows it
+    /// itself: it has the output already.
+    pub fn watch(
+        &self,
+        client: &Client,
+        terminal_id: &TerminalId,
+        window: WindowLabel,
+        stream: StreamId,
+    ) -> Result<SessionInfo, HostError> {
+        let watched = {
+            let table = self.table();
+            let owner = Owner {
+                client: client.id,
+                window,
+            };
+            if table.is_gone(&owner) {
+                return Err(HostError::new(
+                    HostErrorCode::WindowClosed,
+                    "The window closed meanwhile",
+                ));
+            }
+            table
+                .get(terminal_id)?
+                .shared
+                .watch(Attachment::new(client, owner.window, stream))
+                .ok_or_else(|| HostError::session_not_found(terminal_id))?
+        };
+        match watched {
+            Watched::Reading { info, before } => {
+                if let Some(before) = before {
+                    before.end();
+                }
+                Ok(*info)
+            }
+            Watched::ShowsItself => Err(HostError::new(
+                HostErrorCode::AttachedElsewhere,
+                format!("The window shows {terminal_id} itself"),
+            )),
+            Watched::Stopped => Err(HostError::new(
+                HostErrorCode::ReadAlongStopped,
+                format!("Reading {terminal_id} along was stopped"),
+            )),
+        }
     }
 
     /// Notes where the session sits in the Cogno it belongs to. Whom it
@@ -606,9 +633,9 @@ impl Sessions {
         Ok(())
     }
 
-    /// Ends the session at `client`'s request. The client that asked hears
-    /// nothing; another one that shows the session, or waits for it to be
-    /// let go, hears that it ended.
+    /// Ends the session at `client`'s request. Its window that shows the
+    /// session hears nothing; every other window that follows it hears that
+    /// it ended.
     ///
     /// Shutting a session down can block (closing a ConPTY waits for its
     /// output pipe): never call this on a thread that must not block.
@@ -618,19 +645,14 @@ impl Sessions {
             .live
             .remove(terminal_id)
             .ok_or_else(|| HostError::session_not_found(terminal_id))?;
-        let ended = session.shut_down();
         // The client that asked knows, where it shows the session itself.
-        let asked = ended
-            .attachment
-            .as_ref()
-            .map(Attachment::owner)
+        let asked = session
+            .shared
+            .shower()
             .filter(|shows| shows.client == client);
-        tell_ended(
-            terminal_id,
-            ended,
-            ExitReason::KilledByAnotherClient,
-            |owner| asked.as_ref() == Some(owner),
-        );
+        session.shut_down(ExitReason::KilledByAnotherClient, |owner| {
+            asked.as_ref() == Some(owner)
+        });
         self.readers.tell();
         Ok(())
     }
@@ -650,35 +672,74 @@ impl Sessions {
             owned.then(|| table.live.remove(terminal_id)).flatten()
         };
         let Some(session) = session else {
-            self.let_go(owner, terminal_id);
+            let showed = self
+                .shared(terminal_id)
+                .is_some_and(|shared| shared.pane_closed(owner));
+            if showed {
+                self.readers.tell();
+            }
             return;
         };
-        // The window that asked may show it, or be the one it was taken from.
-        tell_ended(
-            terminal_id,
-            session.shut_down(),
-            ExitReason::KilledByAnotherClient,
-            |window| window == owner,
-        );
+        session.shut_down(ExitReason::KilledByAnotherClient, |window| window == owner);
         self.readers.tell();
     }
 
-    /// `owner` shows the session no more, if it did: it goes on, and whoever it
-    /// was taken from is told that it is free again.
-    pub fn let_go(&self, owner: &Owner, terminal_id: &TerminalId) {
-        let shared = self
-            .table()
-            .live
-            .get(terminal_id)
-            .map(|session| session.shared.clone());
-        let Some((attachment, taken_from)) = shared.and_then(|shared| shared.detach(owner)) else {
-            return;
-        };
-        attachment.end();
-        if let Some(taken_from) = taken_from {
-            taken_from.tell_handed_back(terminal_id);
+    /// `owner` reads the session along no more (`SharedSession::unwatch`).
+    pub fn unwatch(&self, owner: &Owner, terminal_id: &TerminalId) {
+        if let Some(watcher) = self
+            .shared(terminal_id)
+            .and_then(|shared| shared.unwatch(owner))
+        {
+            watcher.stop();
         }
-        self.readers.tell();
+    }
+
+    /// Whoever shows the session in `owner` ends reading along
+    /// (`SharedSession::stop_read_along`). Refused from a window that does
+    /// not show it.
+    pub fn stop_read_along(
+        &self,
+        owner: &Owner,
+        terminal_id: &TerminalId,
+    ) -> Result<(), HostError> {
+        let shared = self
+            .shared(terminal_id)
+            .ok_or_else(|| HostError::session_not_found(terminal_id))?;
+        if shared.stop_read_along(owner) {
+            Ok(())
+        } else {
+            Err(HostError::new(
+                HostErrorCode::AttachedElsewhere,
+                format!("The window does not show {terminal_id}"),
+            ))
+        }
+    }
+
+    /// `owner` follows the session from now on (`SharedSession::follow`):
+    /// how it stands now, for that window.
+    pub fn follow(
+        &self,
+        client: &Client,
+        terminal_id: &TerminalId,
+        window: WindowLabel,
+    ) -> Result<SessionView, HostError> {
+        let shared = {
+            let table = self.table();
+            let owner = Owner {
+                client: client.id,
+                window: window.clone(),
+            };
+            if table.is_gone(&owner) {
+                return Err(HostError::new(
+                    HostErrorCode::WindowClosed,
+                    "The window closed meanwhile",
+                ));
+            }
+            table.get(terminal_id)?.shared.clone()
+        };
+        shared
+            .follow(Follower::of(client, window))
+            .ok_or_else(|| HostError::session_not_found(terminal_id))
     }
 
     /// The client has taken in every piece of output of `stream` up to and
@@ -701,20 +762,44 @@ impl Sessions {
         stream: StreamId,
         size: Option<TerminalSize>,
     ) {
+        let Some(shared) = self.shared(terminal_id) else {
+            return;
+        };
+        // Only under the stream it is shown by: a window of the same client
+        // that reads along sizes nothing.
+        if !shared.is_shown_under(client, stream) {
+            return;
+        }
         if let Some(size) = size {
             // Not the client's to size: it learns nothing from it either.
             let _ = self.resize(client, terminal_id, size);
         }
-        let Some(size) = self
-            .shared(terminal_id)
-            .and_then(|shared| shared.replayed(client, stream))
-        else {
+        let Some(size) = shared.replayed(client, stream) else {
             return;
         };
         if let Some(session) = self.table().live.get(terminal_id) {
             if let Err(error) = session.shell.ask_for_redraw(size) {
                 log::debug!(target: "pty", "terminal_id={terminal_id}: {error}");
             }
+        }
+    }
+
+    /// `owner` shows the session no more, and follows it no more, as when
+    /// its pane closes - also where the session is its own.
+    #[cfg(test)]
+    pub fn let_go_for_test(&self, owner: &Owner, terminal_id: &TerminalId) {
+        if self
+            .shared(terminal_id)
+            .is_some_and(|shared| shared.pane_closed(owner))
+        {
+            self.readers.tell();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn fall_behind_for_test(&self, terminal_id: &str, client: ClientId) {
+        if let Some(shared) = self.shared(terminal_id) {
+            shared.fall_behind(client);
         }
     }
 
@@ -735,7 +820,7 @@ impl Sessions {
         if let Departure::Client(client) = &departure {
             self.readers.gone(*client);
         }
-        let (ended, left) = {
+        let (ended, let_go) = {
             let mut table = self.table();
             // Gone for good: a spawn or attach of it that has not registered
             // yet never will.
@@ -752,7 +837,9 @@ impl Sessions {
                 }
             }
             let mut ended = Vec::new();
-            let mut left = Vec::new();
+            let mut let_go = false;
+            // What it says to the sessions it only borrowed or read along is
+            // told there, under each session's lock.
             let decisions: Vec<(TerminalId, Left)> = table
                 .live
                 .iter()
@@ -768,21 +855,12 @@ impl Sessions {
                             ended.push((terminal_id, session));
                         }
                     }
-                    Left::LetGo {
-                        attachment,
-                        taken_from,
-                    } => left.push((terminal_id, attachment, taken_from)),
+                    Left::LetGo => let_go = true,
                 }
             }
-            (ended, left)
+            (ended, let_go)
         };
-        let changed = !(ended.is_empty() && left.is_empty());
-        for (terminal_id, attachment, taken_from) in left {
-            attachment.end();
-            if let Some(taken_from) = taken_from {
-                taken_from.tell_handed_back(&terminal_id);
-            }
-        }
+        let changed = let_go || !ended.is_empty();
         self.shut_down_apart(ended, departure);
         if changed {
             self.readers.tell();
@@ -794,16 +872,13 @@ impl Sessions {
             return;
         }
         let shut_down = std::thread::spawn(move || {
-            for (terminal_id, session) in sessions {
+            for (_, session) in sessions {
                 // Who is gone hears nothing but the stream's end; a Cogno
                 // that borrowed the session, or waits for it, hears that it
                 // ended.
-                tell_ended(
-                    &terminal_id,
-                    session.shut_down(),
-                    ExitReason::KilledByAnotherClient,
-                    |owner| departure.takes_along(owner),
-                );
+                session.shut_down(ExitReason::KilledByAnotherClient, |owner| {
+                    departure.takes_along(owner)
+                });
             }
         });
         let mut shut_downs = lock(&self.shut_downs);
@@ -830,8 +905,10 @@ impl Sessions {
             .drain()
             .map(|(_, session)| session)
             .collect();
+        // The app ends with them: who is connected hears that the
+        // connection ends.
         for session in sessions {
-            session.shut_down();
+            session.shut_down(ExitReason::KilledByAnotherClient, |_| true);
         }
     }
 
@@ -1137,6 +1214,7 @@ pub(crate) mod test_support {
     /// A session shared with client 1 attached.
     pub fn attached_session(flow: crate::flow_control::FlowControl) -> Arc<SharedSession> {
         SharedSession::new(
+            "t1".to_string(),
             profile(ShellType::Bash),
             SessionOwner::Window(owner("test")),
             SIZE,
@@ -1233,6 +1311,7 @@ pub(crate) mod test_support {
         // As in a spawn: a PTY whose input is closed stops talking (ConPTY).
         input.spawn(|_| {});
         let shared = SharedSession::new(
+            "t1".to_string(),
             profile(ShellType::Bash),
             SessionOwner::Window(owner(window)),
             SIZE,
@@ -1330,7 +1409,7 @@ mod window_tests {
         );
         let handed_back = matches!(registered, Registered::OwnerGone(_));
         if let Registered::OwnerGone(session) = registered {
-            session.shut_down();
+            session.shut_down(ExitReason::KilledByAnotherClient, |_| true);
         }
         let of_gone_client = Owner {
             client: client_id(7),
@@ -1378,6 +1457,7 @@ mod window_tests {
 #[cfg(all(test, windows))]
 mod windows_tests {
     use super::test_support::{assert_finishes, stalling_command, started_session, STALL_UNIT};
+    use crate::protocol::ExitReason;
     use std::time::{Duration, Instant};
 
     /// Pane closed while the shell is still printing: the output pipe is
@@ -1388,7 +1468,7 @@ mod windows_tests {
         let (shared, reader, session) = started_session(command, flow, "test");
         wait_for_the_stall(&shared);
         let shut_down = std::thread::spawn(move || {
-            session.shut_down();
+            session.shut_down(ExitReason::KilledByAnotherClient, |_| true);
         });
         assert_finishes(shut_down, "shut_down");
         assert_finishes(reader, "reader thread");
@@ -1405,7 +1485,7 @@ mod windows_tests {
         // The shell's 500 lines fit; give it time to exit.
         std::thread::sleep(Duration::from_millis(500));
         let shut_down = std::thread::spawn(move || {
-            session.shut_down();
+            session.shut_down(ExitReason::KilledByAnotherClient, |_| true);
         });
         assert_finishes(shut_down, "shut_down");
         assert_finishes(reader, "reader thread");
@@ -1429,7 +1509,7 @@ mod windows_tests {
 /// Output and who gets it, without a shell.
 #[cfg(test)]
 mod output_tests {
-    use super::test_support::{attached_session, client, owner, profile, SIZE};
+    use super::test_support::{attached_session, client, client_id, owner, profile, SIZE};
     use super::*;
     use crate::flow_control::FlowControl;
     use crate::protocol::ShellType;
@@ -1437,6 +1517,7 @@ mod output_tests {
     #[test]
     fn output_nobody_shows_is_kept_without_waiting_for_anyone() {
         let shared = SharedSession::new(
+            "t1".to_string(),
             profile(ShellType::Bash),
             SessionOwner::Window(owner("test")),
             SIZE,
@@ -1449,7 +1530,7 @@ mod output_tests {
         pump_output(Box::new(std::io::Cursor::new(written)), &shared, |_| {});
 
         let late = Attachment::new(&client(2), "late".to_string(), StreamId(1));
-        shared.attach(&"t1".to_string(), late.clone());
+        shared.attach(&"t1".to_string(), late.clone()).unwrap();
         // One replay, of what was kept.
         assert_eq!(late.sent_pieces(), 1);
     }
@@ -1478,11 +1559,188 @@ mod output_tests {
         assert_eq!(second.sent_pieces(), 2);
     }
 
+    fn piece(bytes: &[u8]) -> Box<dyn Read + Send> {
+        Box::new(std::io::Cursor::new(bytes.to_vec()))
+    }
+
+    fn watchers(shared: &SharedSession) -> usize {
+        shared.watching()
+    }
+
+    /// What a client was sent, in its order: output, and new sizes.
+    #[derive(Default)]
+    struct Records(std::sync::Mutex<Vec<String>>);
+    impl crate::host::EventSink for Records {
+        fn reply(&self, _id: u64, _reply: crate::protocol::Reply) {}
+
+        fn event(&self, event: crate::protocol::Event) {
+            if let crate::protocol::Event::PtyWatchedResized { size, .. } = event {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push(format!("{}x{}", size.cols, size.rows));
+            }
+        }
+        fn output(&self, output: crate::wire::Output) -> bool {
+            if output.replayed.is_none() {
+                let text = String::from_utf8_lossy(&output.bytes).to_string();
+                self.0.lock().unwrap().push(text);
+            }
+            true
+        }
+    }
+
+    #[test]
+    fn a_watcher_hears_output_and_sizes_in_the_order_they_came() {
+        let shared = attached_session(FlowControl::new());
+        let records = Arc::new(Records::default());
+        let reader = Client {
+            id: client_id(2),
+            origin: crate::host::Origin::ThisMachine,
+            name: None,
+            sink: records.clone(),
+        };
+        shared.watch(Attachment::new(&reader, "office".to_string(), StreamId(1)));
+
+        // Sent while the session takes it in, before a new size can come.
+        shared.take_in(b"narrow");
+        assert_eq!(*records.0.lock().unwrap(), ["narrow"]);
+        shared.resized(TerminalSize {
+            cols: 120,
+            rows: 40,
+        });
+        shared.take_in(b"wide");
+
+        assert_eq!(*records.0.lock().unwrap(), ["narrow", "120x40", "wide"]);
+    }
+
+    #[test]
+    fn a_watcher_gets_what_was_kept_then_what_comes() {
+        let shared = attached_session(FlowControl::new());
+        pump_output(piece(b"before\n"), &shared, |_| {});
+
+        let watcher = Attachment::new(&client(2), "office".to_string(), StreamId(1));
+        assert!(matches!(
+            shared.watch(watcher.clone()),
+            Some(Watched::Reading { .. })
+        ));
+        assert_eq!(watcher.sent_pieces(), 1);
+        pump_output(piece(b"after\n"), &shared, |_| {});
+
+        assert_eq!(watcher.sent_pieces(), 2);
+    }
+
+    #[test]
+    fn a_watcher_that_falls_behind_is_taken_off_and_holds_nothing_up() {
+        let shared = attached_session(FlowControl::new());
+        let watcher = Attachment::with_flow(
+            &client(2),
+            "office".to_string(),
+            StreamId(1),
+            FlowControl::with_watermarks(10, 5),
+        );
+        shared.watch(watcher.clone()).unwrap();
+
+        let replayed = watcher.sent_pieces();
+        // It acknowledges nothing: the second piece finds it behind.
+        pump_output(piece(&[b'x'; 20]), &shared, |_| {});
+        assert_eq!(watchers(&shared), 1);
+        pump_output(piece(&[b'y'; 20]), &shared, |_| {});
+
+        assert_eq!(watchers(&shared), 0);
+        assert_eq!(watcher.sent_pieces(), replayed + 1);
+    }
+
+    #[test]
+    fn a_window_reads_along_only_while_it_does_not_show_the_session_itself() {
+        let shared = attached_session(FlowControl::new());
+        let same_window = Attachment::new(&client(1), "test".to_string(), StreamId(1));
+
+        assert!(matches!(
+            shared.watch(same_window),
+            Some(Watched::ShowsItself)
+        ));
+        assert_eq!(watchers(&shared), 0);
+    }
+
+    #[test]
+    fn a_window_that_watches_again_does_so_under_its_new_stream_only() {
+        let shared = attached_session(FlowControl::new());
+        let first = Attachment::new(&client(2), "office".to_string(), StreamId(1));
+        let second = Attachment::new(&client(2), "office".to_string(), StreamId(2));
+        shared.watch(first.clone()).unwrap();
+
+        let Some(Watched::Reading { before, .. }) = shared.watch(second) else {
+            panic!("the window reads along");
+        };
+
+        assert!(before.unwrap().is_same(&first));
+        assert_eq!(watchers(&shared), 1);
+    }
+
+    #[test]
+    fn a_window_stopped_while_it_fell_behind_reads_along_no_more() {
+        let shared = attached_session(FlowControl::new());
+        let shower = owner("test");
+        let watcher = Attachment::new(&client(2), "office".to_string(), StreamId(1));
+        shared.watch(watcher.clone()).unwrap();
+        // It falls behind: the next piece takes it off.
+        watcher.stop();
+        shared.take_in(b"x");
+        assert_eq!(watchers(&shared), 0);
+
+        assert!(shared.stop_read_along(&shower));
+
+        let again = Attachment::new(&client(2), "office".to_string(), StreamId(2));
+        assert!(matches!(shared.watch(again), Some(Watched::Stopped)));
+        assert_eq!(watchers(&shared), 0);
+    }
+
+    #[test]
+    fn whom_another_shows_the_session_to_may_read_along_again() {
+        let shared = attached_session(FlowControl::new());
+        let shower = owner("test");
+        let watcher = Attachment::new(&client(2), "office".to_string(), StreamId(1));
+        shared.watch(watcher).unwrap();
+        assert!(shared.stop_read_along(&shower));
+
+        let laptop = Attachment::new(&client(3), "laptop".to_string(), StreamId(1));
+        shared.attach(&"t1".to_string(), laptop).unwrap();
+
+        let again = Attachment::new(&client(2), "office".to_string(), StreamId(2));
+        assert!(matches!(shared.watch(again), Some(Watched::Reading { .. })));
+    }
+
+    #[test]
+    fn a_window_that_attaches_reads_along_no_more() {
+        let shared = attached_session(FlowControl::new());
+        let watcher = Attachment::new(&client(2), "office".to_string(), StreamId(1));
+        shared.watch(watcher.clone()).unwrap();
+
+        let shown = Attachment::new(&client(2), "office".to_string(), StreamId(2));
+        let attached = shared.attach(&"t1".to_string(), shown).unwrap();
+
+        assert!(attached.watched.unwrap().is_same(&watcher));
+        assert_eq!(watchers(&shared), 0);
+    }
+
+    #[test]
+    fn an_ended_session_lets_its_watchers_go_and_takes_no_new_ones() {
+        let shared = attached_session(FlowControl::new());
+        let watcher = Attachment::new(&client(2), "office".to_string(), StreamId(1));
+        shared.watch(watcher).unwrap();
+
+        shared.end(ExitReason::KilledByAnotherClient, |_| false);
+        assert_eq!(watchers(&shared), 0);
+        let late = Attachment::new(&client(3), "late".to_string(), StreamId(1));
+        assert!(shared.watch(late).is_none());
+    }
+
     #[test]
     fn a_session_that_has_ended_takes_no_client() {
         let shared = attached_session(FlowControl::new());
-        shared.end();
+        shared.end(ExitReason::KilledByAnotherClient, |_| false);
         let late = Attachment::new(&client(2), "late".to_string(), StreamId(1));
-        assert!(shared.attach(&"t1".to_string(), late).is_none());
+        assert!(shared.attach(&"t1".to_string(), late).is_err());
     }
 }
