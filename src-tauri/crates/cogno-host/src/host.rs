@@ -639,6 +639,13 @@ pub(crate) mod test_support {
     #[cfg(unix)]
     pub(crate) const TWO_LINES: &str = "echo first; sleep 1; echo second; read line";
 
+    /// Like `WAITING`, but what is typed comes back as the terminal shows
+    /// it: `pause` shows nothing of it.
+    #[cfg(windows)]
+    pub(crate) const ECHOING: &str = "echo ready & set /p line= & pause >nul";
+    #[cfg(unix)]
+    pub(crate) const ECHOING: &str = WAITING;
+
     pub(crate) const WINDOW: &str = "window-1";
 
     /// A spawn of the platform's plain shell running `script`, without
@@ -672,7 +679,7 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
-    use super::test_support::{spawn_request, TWO_LINES, WAITING, WINDOW};
+    use super::test_support::{spawn_request, ECHOING, TWO_LINES, WAITING, WINDOW};
     use super::*;
     use crate::protocol::{
         Attached, ExitReason, PlacedSplit, PlacedTab, PlacedWorkspace, RelayId, SessionPlacement,
@@ -1641,12 +1648,12 @@ mod tests {
         on_the_laptop: Arc<RecordingSink>,
     }
 
-    /// The office's shell, borrowed by the laptop.
+    /// The office's shell, borrowed by the laptop. It shows what is typed.
     fn taken_over_by_the_laptop() -> TakenOver {
         let (office, at_the_office) = client(1);
         let (laptop, on_the_laptop) = other_machine(2, None);
         let host = host();
-        host.handle(&office, spawn_request("t1", 1, WAITING))
+        host.handle(&office, spawn_request("t1", 1, ECHOING))
             .unwrap();
         host.handle(&laptop, attach_request("t1", 5)).unwrap();
         wait_until("the laptop has the output", || {
