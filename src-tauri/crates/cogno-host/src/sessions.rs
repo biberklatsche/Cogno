@@ -1457,6 +1457,7 @@ mod window_tests {
 #[cfg(all(test, windows))]
 mod windows_tests {
     use super::test_support::{assert_finishes, stalling_command, started_session, STALL_UNIT};
+    use crate::protocol::ExitReason;
     use std::time::{Duration, Instant};
 
     /// Pane closed while the shell is still printing: the output pipe is
