@@ -125,7 +125,7 @@ export class RemotePanelService {
       if (await this.port.removeHost(host.id)) return;
       this.notifications.dispatch({
         header: `Removed ${host.name} here only`,
-        body: `${host.name} could not be reached to remove this machine too. It is refused the next time it connects and can remove this machine then.`,
+        body: `${host.name} could not be reached to remove this machine too. This machine now refuses connections from it. To revoke access in both directions, remove this machine on ${host.name} too.`,
         type: "warning",
         timestamp: new Date(),
       });

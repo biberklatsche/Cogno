@@ -430,7 +430,7 @@ export class RemoteSideComponent {
     const dialog = this.dialogs.open<ConfirmDialogData, boolean>(ConfirmDialogComponent, {
       title: "Remote Machines",
       data: {
-        message: `Remove ${host.name}? To reach it again, the two machines have to be paired anew.`,
+        message: `Remove ${host.name}? This disconnects it and ends the shells it started here. To reconnect, pair again.`,
         confirmLabel: "Remove",
         cancelLabel: "Cancel",
       },

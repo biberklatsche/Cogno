@@ -1526,6 +1526,34 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn local_revocation_disconnects_only_the_removed_machine() {
+        let (office, laptop, office_id) = paired_pair().await;
+        let (desktop, desktop_told) = machine().await;
+        asked_to_pair(&desktop, &desktop_told, &office, true)
+            .await
+            .unwrap();
+        let laptop_connection = dial(&laptop, &office_id).await.unwrap();
+        let desktop_connection = dial(&desktop, &office_id).await.unwrap();
+
+        // Local revocation alone, before the laptop knows about it.
+        assert!(office.forget(laptop.endpoint().unwrap().id()));
+        let refused = dial(&laptop, &office_id).await;
+        assert!(refused.err().unwrap().is(AppErrorCode::NotPaired));
+        tokio::task::block_in_place(|| {
+            use cogno_host::protocol::{Request, Response};
+            assert!(laptop_connection.request(Request::ListSessions).is_err());
+            assert!(matches!(
+                desktop_connection.request(Request::ListSessions),
+                Ok(Response::Sessions { .. })
+            ));
+            desktop_connection.hang_up();
+        });
+        laptop.disable().await;
+        desktop.disable().await;
+        office.disable().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn unpairing_removes_the_pairing_on_both_machines() {
         let (office, office_told) = machine().await;
         let (laptop, laptop_told) = machine().await;

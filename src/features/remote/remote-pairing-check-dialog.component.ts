@@ -19,12 +19,16 @@ export type RemotePairingCheckDialogData = {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pairing-check">
-      <p>Does {{ data.name }} show this number?</p>
+      <p>Does <bdi>{{ data.name }}</bdi> show this exact number?</p>
+      <p>
+        Pair only if you trust both machines. Each can see all terminals on the other
+        and run commands as that user without asking again.
+      </p>
       <div class="check">{{ data.check }}</div>
       <div class="actions">
         <button type="button" class="button" (click)="dialogRef.close(false)">No</button>
         <button type="button" class="button primary" (click)="dialogRef.close(true)">
-          They match
+          Pair machines
         </button>
       </div>
     </div>
@@ -39,6 +43,7 @@ export type RemotePairingCheckDialogData = {
     }
 
     p {
+      overflow-wrap: anywhere;
       margin: 0;
     }
 
