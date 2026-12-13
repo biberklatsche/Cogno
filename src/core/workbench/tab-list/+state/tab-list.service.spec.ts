@@ -556,7 +556,6 @@ describe("TabListService", () => {
       const configs = [
         {
           tabId: "c1",
-          systemTitle: "C:\\repo",
           userTitle: "Conf 1",
           isActive: true,
           color: "blue" as const,
@@ -570,7 +569,8 @@ describe("TabListService", () => {
       expect(currentTabs.length).toBe(1);
       expect(currentTabs[0].id).toBe("c1");
       expect(currentTabs[0].color).toBe("blue");
-      expect(currentTabs[0].systemTitle).toBe("C:\\repo");
+      // Named by its focused pane once the grid is restored; nothing stored.
+      expect(currentTabs[0].systemTitle).toBe("Shell");
       expect(currentTabs[0].userTitle).toBe("Conf 1");
     });
 
@@ -589,7 +589,7 @@ describe("TabListService", () => {
       expect(configs.length).toBe(1);
       expect(configs[0].tabId).toBe("t1");
       expect(configs[0].color).toBe("green");
-      expect(configs[0].systemTitle).toBe("C:\\repo");
+      expect(configs[0]).not.toHaveProperty("systemTitle");
       expect(configs[0].userTitle).toBe("T1");
     });
   });

@@ -45,7 +45,6 @@ describe("WorkspaceRepository", () => {
           tab_id: "TB-1",
           is_active: 1,
           color: "blue",
-          system_title: "C:\\repo",
           user_title: "Tab 1",
           stack_id: "TS-1",
         },
@@ -54,7 +53,6 @@ describe("WorkspaceRepository", () => {
           tab_id: "TB-2",
           is_active: 0,
           color: null,
-          system_title: null,
           user_title: null,
           stack_id: null,
         },
@@ -88,7 +86,6 @@ describe("WorkspaceRepository", () => {
         {
           tabId: "TB-1",
           isActive: true,
-          systemTitle: "C:\\repo",
           userTitle: "Tab 1",
           stackId: "TS-1",
         },
@@ -102,7 +99,12 @@ describe("WorkspaceRepository", () => {
     expect(workspaces[1].tabs[0].stackId).toBeUndefined();
     expect(workspaces[1].stacks).toEqual([]);
     expect(workspaces[1]).toMatchObject({ isOpen: false, isActive: false });
-    expect(workspaces[1].tabs[0]).toMatchObject({ isActive: false, systemTitle: "Shell" });
+    expect(workspaces[1].tabs[0]).toEqual({
+      tabId: "TB-2",
+      isActive: false,
+      userTitle: undefined,
+      stackId: undefined,
+    });
     expect(workspaces[1].grids[0].pane).toEqual({});
   });
 
@@ -137,7 +139,6 @@ describe("WorkspaceRepository", () => {
         {
           tabId: "TB-1",
           isActive: true,
-          systemTitle: "C:\\repo",
           userTitle: "Tab 1",
           color: "green",
           stackId: "TS-1",
@@ -184,17 +185,8 @@ describe("WorkspaceRepository", () => {
     });
     expect(statements[3].sql).toContain("INSERT INTO workspace_tab_stack");
     expect(statements[3].params).toEqual(["TS-1", "ws1", "backend", "green", "TB-2", 1]);
-    expect(statements[4].params).toEqual([
-      "ws1",
-      "TB-1",
-      1,
-      "green",
-      "C:\\repo",
-      "Tab 1",
-      "TS-1",
-      0,
-    ]);
-    expect(statements[5].params).toEqual(["ws1", "TB-2", 0, null, null, null, "TS-1", 1]);
+    expect(statements[4].params).toEqual(["ws1", "TB-1", 1, "green", "Tab 1", "TS-1", 0]);
+    expect(statements[5].params).toEqual(["ws1", "TB-2", 0, null, null, "TS-1", 1]);
     expect(statements[6].sql).toContain("INSERT INTO workspace_grid");
     expect(statements[6].params).toEqual(["ws1", "TB-1", JSON.stringify({ terminalId: "TE-1" })]);
   });
@@ -205,7 +197,7 @@ describe("WorkspaceRepository", () => {
       name: "Updated",
       color: "red",
       position: 4,
-      tabs: [{ tabId: "TB-2", isActive: true, systemTitle: "Tab 2", color: "red" }],
+      tabs: [{ tabId: "TB-2", isActive: true, color: "red" }],
       stacks: [],
       grids: [{ tabId: "TB-2", pane: { terminalId: "TE-2" } }],
     };
@@ -229,7 +221,7 @@ describe("WorkspaceRepository", () => {
     });
     expect(statements[2].sql).toContain("DELETE FROM workspace_tab_stack");
     expect(statements[3].sql).toContain("INSERT INTO workspace_tab");
-    expect(statements[3].params).toEqual(["ws1", "TB-2", 1, "red", "Tab 2", null, null, 0]);
+    expect(statements[3].params).toEqual(["ws1", "TB-2", 1, "red", null, null, 0]);
     expect(statements[4].sql).toContain("INSERT INTO workspace_grid");
   });
 

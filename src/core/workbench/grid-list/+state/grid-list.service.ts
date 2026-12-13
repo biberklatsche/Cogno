@@ -22,7 +22,15 @@ import { IdCreator } from "@cogno/core/workbench/id-creator";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
 import { defaultWorkspaceIdContract } from "@cogno/core/workbench/workspace/workspace-entry";
 import { TerminalId } from "@cogno/shared/domain";
-import { BehaviorSubject, distinctUntilChanged, map, Observable } from "rxjs";
+import {
+  BehaviorSubject,
+  defer,
+  distinctUntilChanged,
+  filter,
+  map,
+  Observable,
+  startWith,
+} from "rxjs";
 import { Grid, GridList, Pane, PaneSplit, SplitDirection } from "../+model/model";
 
 /** What one workspace owns here. It is activated, moved and removed as one. */
@@ -112,6 +120,22 @@ export class GridListService implements PaneLayoutLookup {
       const direction = data?.splitDirection;
       return direction ? [{ direction, ratio: data.ratio ?? 0.5, second }] : [];
     });
+  }
+
+  /** The title the program running in the terminal set; its session holds it. */
+  findProgramTitleByTerminalId(terminalId: TerminalId): string | undefined {
+    return this.sessionRegistry.get(terminalId)?.host.state.title;
+  }
+
+  /** `findProgramTitleByTerminalId`, now and whenever the program retitles. */
+  programTitle$(terminalId: TerminalId): Observable<string | undefined> {
+    return defer(() =>
+      this.sessionRegistry.facts$.pipe(
+        filter((said) => said.terminalId === terminalId && said.fact.type === "titleChanged"),
+        startWith(undefined),
+        map(() => this.findProgramTitleByTerminalId(terminalId)),
+      ),
+    );
   }
 
   /** What the terminal's pane is called: its program's title, else its directory. */
@@ -222,7 +246,7 @@ export class GridListService implements PaneLayoutLookup {
       .subscribe(({ terminalId, fact }) => {
         switch (fact.type) {
           case "titleChanged":
-            this.applyPaneTitle(terminalId, fact.title);
+            this.applyPaneTitle(terminalId);
             break;
           case "cwdReported":
             this.applyPaneCwd(terminalId, fact.cwd);
@@ -440,6 +464,7 @@ export class GridListService implements PaneLayoutLookup {
     }
     this.stateByWorkspaceIdentifier.set(workspaceIdentifier, { ...state, grids: restoredGridList });
     this.ensureSessions(restoredGridList);
+    this.titleTabs(restoredGridList);
     if (this.activeWorkspaceIdentifier === workspaceIdentifier) {
       this.notify(true);
     }
@@ -455,6 +480,14 @@ export class GridListService implements PaneLayoutLookup {
       for (const node of grid.tree.find((node) => node.isLeaf)) {
         if (node.data?.terminalId) this.paneSessionManager.ensureSession(node.data);
       }
+    }
+  }
+
+  /** A restored tab is called what its first pane says; no title is stored with it. */
+  private titleTabs(gridList: GridList): void {
+    for (const grid of Object.values(gridList)) {
+      const pane = grid.tree.first((node) => node.isLeaf)?.data;
+      if (pane) this.publishPaneTitleToTab(grid.tabId, pane);
     }
   }
 
@@ -533,7 +566,6 @@ export class GridListService implements PaneLayoutLookup {
       parent.data = {
         shellName: leaf.shellName,
         workingDir: leaf.workingDir,
-        title: leaf.title,
         terminalId,
         host: leaf.host,
       };
@@ -546,7 +578,6 @@ export class GridListService implements PaneLayoutLookup {
       return {
         shellName: node.data?.shellName,
         workingDir: node.data?.workingDir,
-        title: node.data?.title,
         // Persisted so a restored pane keeps its terminal id and its scrollback
         // snapshot (keyed by it) can be replayed.
         terminalId: node.data?.terminalId,
@@ -635,14 +666,10 @@ export class GridListService implements PaneLayoutLookup {
     this.publishPaneTitleToTab(focused.tabId, focused.node.data);
   }
 
-  /** `undefined` clears the program's title; the pane falls back to its cwd. */
-  private applyPaneTitle(terminalId: TerminalId, title: string | undefined): void {
+  /** The program retitled the terminal, or handed the title back: its tab says so, if it shows the pane. */
+  private applyPaneTitle(terminalId: TerminalId): void {
     const location = this.locate(terminalId);
-    // Every command end clears the title; a pane without one stays untouched.
-    if (!location?.node.data || location.node.data.title === title) return;
-    location.node.data = { ...location.node.data, title };
-    this.storeWorkspaceGridListOf(location.workspaceIdentifier);
-    if (location.node.data.isFocused) {
+    if (location?.node.data?.isFocused) {
       this.publishPaneTitleToTab(location.tabId, location.node.data);
     }
   }
@@ -653,7 +680,7 @@ export class GridListService implements PaneLayoutLookup {
     if (!location?.node.data) return;
     location.node.data = { ...location.node.data, workingDir: cwd };
     this.storeWorkspaceGridListOf(location.workspaceIdentifier);
-    if (location.node.data.isFocused && !location.node.data.title) {
+    if (location.node.data.isFocused && !this.programTitleOf(location.node.data)) {
       this.publishPaneTitleToTab(location.tabId, location.node.data);
     }
   }
@@ -801,7 +828,11 @@ export class GridListService implements PaneLayoutLookup {
   }
 
   private resolvePaneTitle(pane: Pane): string {
-    return pane.title ?? pane.workingDir ?? "Shell";
+    return this.programTitleOf(pane) ?? pane.workingDir ?? "Shell";
+  }
+
+  private programTitleOf(pane: Pane): string | undefined {
+    return pane.terminalId && this.findProgramTitleByTerminalId(pane.terminalId);
   }
 
   private getRequiredActiveWorkspaceIdentifier(): string {

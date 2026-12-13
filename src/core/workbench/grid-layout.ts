@@ -16,7 +16,6 @@ export interface PersistedPaneConfigurationContract {
   rightChild?: PersistedPaneConfigurationContract;
   shellName?: string;
   workingDir?: string;
-  title?: string;
   terminalId?: string;
   host?: string;
 }
@@ -25,7 +24,6 @@ export interface PersistedTabConfigurationContract {
   readonly tabId: TabIdentifierContract;
   readonly isActive?: boolean;
   readonly color?: string;
-  readonly systemTitle?: string;
   readonly userTitle?: string;
   /** The stack this tab is a member of; members of one stack are stored next to each other. */
   readonly stackId?: StackIdentifierContract;

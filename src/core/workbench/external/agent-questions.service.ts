@@ -89,14 +89,14 @@ export class AgentQuestionsService {
       const paneByTab = new Map(
         this.grids.getGridConfigs(workspace.id).map((grid) => [grid.tabId, grid.pane]),
       );
-      const tabs = this.tabs.getTabConfigs(workspace.id).map((tab) => {
-        const pane = paneByTab.get(tab.tabId);
+      const tabs = this.tabs.getTabs(workspace.id).map((tab) => {
+        const pane = paneByTab.get(tab.id);
         return {
-          title: tab.userTitle || tab.systemTitle || "",
-          active: tab.isActive ?? false,
+          title: tab.userTitle || tab.systemTitle,
+          active: tab.isActive,
           panes: (pane ? paneLeavesOf(pane) : []).map((leaf) => ({
             folder: leaf.workingDir,
-            title: leaf.title,
+            title: leaf.terminalId && this.grids.findProgramTitleByTerminalId(leaf.terminalId),
             shell: leaf.shellName,
             own: leaf.terminalId === ownTerminalId,
           })),

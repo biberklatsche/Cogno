@@ -92,9 +92,13 @@ export function emitSessionFact(terminalId: TerminalId, fact: SessionFact): void
       {
         facts$: subject.asObservable(),
         runtime$: NEVER,
+        state: { title: undefined },
       } as unknown as SessionHost,
     );
   }
+  // As the session model does: the title is its state before it is reported.
+  const host = registry.get(terminalId)?.host;
+  if (fact.type === "titleChanged" && host) (host.state as { title?: string }).title = fact.title;
   subject.next(fact);
 }
 

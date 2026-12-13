@@ -542,7 +542,11 @@ begonnen/beendet mit Dauer und Exit-Code, Shell-Kontext gewechselt,
 OSC-9-/OSC-777-Nachricht empfangen, Fortschritt (OSC 9;4), Prozess beendet. Die
 Workbench abonniert das und entscheidet selbst: Tab-Titel und Busy-Indikator
 aktualisieren, bei Prozessende Pane und — wenn es das letzte Pane war — Tab
-entfernen. Auch Benachrichtigungen entstehen so: die Session meldet „Kommando
+entfernen. Was ein Fakt meldet, das das Modell hält (cwd, Titel), liest jeder
+aus dem Modell; niemand führt eine eigene Kopie davon. Den Titel, den das
+laufende Programm gesetzt hat, hält allein das Modell: der Tab-Titel der
+Workbench und, über den `TerminalMonitorPort`, die Features leiten das Ihre
+daraus ab. Auch Benachrichtigungen entstehen so: die Session meldet „Kommando
 endete nach 90 s" oder „OSC 9 kam", der Notification-Dispatch der Workbench
 entscheidet Schwelle und Kanäle (für lange Kommandos
 `completed-command-notification.handler` in `core/workbench/terminal/`).
@@ -984,7 +988,7 @@ laufendes Kommando **nicht mehr**. Drei Dinge sind zu unterscheiden:
 |---|---|---|
 | **Neue Shell-Runtime** | Profil, Start-cwd, Titel-Override | neu gestartet — ein frischer Prozess mit frischer Umgebung, frischem Token, neuem Handshake |
 | **Wiederhergestellte Darstellung** | Scrollback als Text | eingespielt, sichtbar als Vergangenheit |
-| **Nicht wiederherstellbarer alter Prozess** | Kontext-Zeitachse, Capabilities, unterbrochenes Kommando, Umgebung | **nicht** wiederhergestellt; das unterbrochene Kommando steht als abgebrochen im Command-Log |
+| **Nicht wiederherstellbarer alter Prozess** | Kontext-Zeitachse, Capabilities, unterbrochenes Kommando, Umgebung, Programmtitel | **nicht** wiederhergestellt; das unterbrochene Kommando steht als abgebrochen im Command-Log |
 
 Die neue Shell-Runtime startet aus dem Pane-Layout der Workbench (Profil,
 Start-cwd, Titel-Override). Einen Remote-Kontext der beendeten Sitzung stellt sie nie

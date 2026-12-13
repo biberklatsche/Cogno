@@ -434,9 +434,6 @@ describe("GridListService", () => {
 
       emitSessionFact(initialTerminalId, { type: "titleChanged", title: "New Title" });
 
-      let grids: Grid[] = [];
-      service.grids$.subscribe((g) => (grids = g));
-      expect(grids[0].tree.root.data?.title).toBe("New Title");
       expect(publishSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "ChangeTabTitle",
@@ -453,9 +450,6 @@ describe("GridListService", () => {
 
       emitSessionFact(initialTerminalId, { type: "titleChanged", title: undefined });
 
-      let grids: Grid[] = [];
-      service.grids$.subscribe((g) => (grids = g));
-      expect(grids[0].tree.root.data?.title).toBeUndefined();
       expect(publishSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "ChangeTabTitle",
@@ -464,18 +458,7 @@ describe("GridListService", () => {
       );
     });
 
-    it("leaves a pane without a title untouched when the title is cleared", () => {
-      emitSessionFact(initialTerminalId, { type: "focusChanged", focused: true });
-      const publishSpy = vi.spyOn(bus, "publish");
-
-      emitSessionFact(initialTerminalId, { type: "titleChanged", title: undefined });
-
-      expect(publishSpy).not.toHaveBeenCalledWith(
-        expect.objectContaining({ type: "ChangeTabTitle" }),
-      );
-    });
-
-    it("should update pane title without changing tab title when pane is not focused", () => {
+    it("leaves the tab title when a pane it does not show is retitled", () => {
       vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-2");
       service.split(initialTerminalId, "vertical", "r");
       emitSessionFact(initialTerminalId, { type: "focusChanged", focused: true });
@@ -483,9 +466,6 @@ describe("GridListService", () => {
       const publishSpy = vi.spyOn(bus, "publish");
       emitSessionFact("term-2", { type: "titleChanged", title: "Second Pane" });
 
-      let grids: Grid[] = [];
-      service.grids$.subscribe((g) => (grids = g));
-      expect(grids[0].tree.root.right?.data?.title).toBe("Second Pane");
       expect(publishSpy).not.toHaveBeenCalledWith(
         expect.objectContaining({
           type: "ChangeTabTitle",
@@ -555,7 +535,6 @@ describe("GridListService", () => {
       expect(configs.length).toBe(1);
       expect(configs[0].tabId).toBe(tabId);
       expect((configs[0].pane as TerminalConfig).workingDir).toBe("/home");
-      expect((configs[0].pane as TerminalConfig).title).toBeUndefined();
 
       service.removeGrid(tabId);
       service.restoreGridsForWorkspace(configs, defaultWorkspaceIdContract);
@@ -566,25 +545,31 @@ describe("GridListService", () => {
       expect(grids[0].tabId).toBe(tabId);
     });
 
-    it("should serialize and restore pane titles", () => {
-      const tabId = "tab-1";
+    it("stores no program title", () => {
       vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-1");
       bus.publish({
         type: "TabAdded",
-        payload: { tabId, isActive: true },
+        payload: { tabId: "tab-1", pane: { workingDir: "/home" }, isActive: true },
       } as TabAddedEvent);
-      emitSessionFact("term-1", { type: "titleChanged", title: "Pane Title" });
+      emitSessionFact("term-1", { type: "titleChanged", title: "vim" });
 
-      const configs = service.getGridConfigs();
-      expect((configs[0].pane as TerminalConfig).title).toBe("Pane Title");
+      expect(service.getGridConfigs()[0].pane).not.toHaveProperty("title");
+    });
 
-      service.removeGrid(tabId);
-      vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-restored");
-      service.restoreGridsForWorkspace(configs, defaultWorkspaceIdContract);
+    it("names a restored tab after its first pane: no program runs there yet", () => {
+      const publishSpy = vi.spyOn(bus, "publish");
 
-      let grids: Grid[] = [];
-      service.grids$.subscribe((g) => (grids = g));
-      expect(grids[0].tree.root.data?.title).toBe("Pane Title");
+      service.restoreGridsForWorkspace(
+        [{ tabId: "tab-1", pane: { terminalId: "term-9", workingDir: "/home" } }],
+        defaultWorkspaceIdContract,
+      );
+
+      expect(publishSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "ChangeTabTitle",
+          payload: { tabId: "tab-1", title: "/home" },
+        }),
+      );
     });
   });
 

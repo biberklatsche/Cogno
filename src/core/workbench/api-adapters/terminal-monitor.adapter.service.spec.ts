@@ -9,13 +9,14 @@ describe("TerminalMonitorAdapterService, for other machines", () => {
   let openHere: Map<string, string | undefined>;
   let ended$: Subject<{ host: string; terminalId: string }>;
   let terminated: string[];
+  let titlesHere: Map<string, string | undefined>;
   let monitor: TerminalMonitorAdapterService;
 
   const loaded = (...ids: string[]): KnownSessions => ({
     status: "loaded",
     sessions: ids.map((terminalId) => ({
       terminalId,
-      placement: { directory: `/${terminalId}`, splits: [] },
+      placement: { directory: `/${terminalId}`, title: `${terminalId} works`, splits: [] },
     })) as never,
   });
   const says = (known?: KnownSessions) =>
@@ -25,6 +26,7 @@ describe("TerminalMonitorAdapterService, for other machines", () => {
     sessions$ = new BehaviorSubject<ReadonlyMap<string, KnownSessions>>(new Map());
     openHere = new Map();
     ended$ = new Subject();
+    titlesHere = new Map();
     const sessionOf = (host: string, id: string) => {
       const known = sessions$.value.get(host);
       return known?.status === "loaded"
@@ -34,7 +36,12 @@ describe("TerminalMonitorAdapterService, for other machines", () => {
     monitor = new TerminalMonitorAdapterService(
       { on$: () => NEVER } as never,
       { onDestroy: () => () => undefined } as unknown as DestroyRef,
-      { facts$: NEVER, has: (id: string) => openHere.has(id), get: () => undefined } as never,
+      {
+        facts$: NEVER,
+        has: (id: string) => openHere.has(id),
+        get: (id: string) =>
+          titlesHere.has(id) ? { host: { state: { title: titlesHere.get(id) } } } : undefined,
+      } as never,
       {
         sessions$,
         ended$,
@@ -54,6 +61,17 @@ describe("TerminalMonitorAdapterService, for other machines", () => {
     says(loaded("r1"));
 
     expect(monitor.getCwd("r1")).toBe("/r1");
+  });
+
+  it("knows the title a program here set, else the one its machine says, and none it cleared", () => {
+    says(loaded("r1", "r2"));
+    titlesHere.set("r2", "r2 here");
+
+    expect(monitor.getTitle("r1")).toBe("r1 works");
+    expect(monitor.getTitle("r2")).toBe("r2 here");
+
+    titlesHere.set("r2", undefined);
+    expect(monitor.getTitle("r2")).toBe("r2 works");
   });
 
   it("says that a terminal is gone when it ended on its machine", () => {

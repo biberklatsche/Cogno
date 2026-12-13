@@ -14,7 +14,6 @@ export type Pane = {
   ratio?: number;
   shellName?: string;
   workingDir?: string;
-  title?: string;
   terminalId?: TerminalId;
   /**
    * The machine from `remote.hosts` the pane's shell runs on; left out for

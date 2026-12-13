@@ -452,7 +452,8 @@ export class TabListService {
       const tab: Tab = {
         id: config.tabId,
         color: config.color as ColorName | undefined,
-        systemTitle: config.systemTitle ?? "Shell",
+        // What its focused pane says, once the grid is restored.
+        systemTitle: "Shell",
         userTitle: config.userTitle,
         isActive: config.isActive ?? false,
         activeShellType: "unknown",
@@ -510,12 +511,18 @@ export class TabListService {
       tabId: tab.id,
       isActive: tab.isActive,
       color: tab.color,
-      systemTitle: tab.systemTitle,
       userTitle: tab.userTitle,
       stackId,
     });
     return this.getTabListForWorkspace(targetWorkspaceIdentifier).flatMap((slot) =>
       isStack(slot) ? slot.tabs.map((tab) => toConfig(tab, slot.id)) : [toConfig(slot)],
+    );
+  }
+
+  /** The tabs as the bar shows them, in its order; a stack's members count in its place. */
+  getTabs(workspaceIdentifier: string): Tab[] {
+    return this.getTabListForWorkspace(workspaceIdentifier).flatMap((slot) =>
+      isStack(slot) ? slot.tabs : [slot],
     );
   }
 

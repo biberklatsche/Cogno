@@ -4,6 +4,7 @@ import {
   TerminalActivityEvent,
   TerminalCwdChangeEvent,
   TerminalMonitorPort,
+  TerminalTitleChangeEvent,
 } from "@cogno/core/api/terminal-monitor-port";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
@@ -20,6 +21,7 @@ export class TerminalMonitorAdapterService extends TerminalMonitorPort {
   readonly activity$: Observable<TerminalActivityEvent> = this._activity$.asObservable();
   readonly terminated$: Observable<TerminalId> = this._terminated$.asObservable();
   readonly cwdChanges$: Observable<TerminalCwdChangeEvent>;
+  readonly titleChanges$: Observable<TerminalTitleChangeEvent>;
 
   constructor(
     bus: AppBus,
@@ -56,6 +58,13 @@ export class TerminalMonitorAdapterService extends TerminalMonitorPort {
       ),
       filter((change): change is TerminalCwdChangeEvent => change !== undefined),
     );
+
+    this.titleChanges$ = this.sessionRegistry.facts$.pipe(
+      map(({ terminalId, fact }) =>
+        fact.type === "titleChanged" ? { terminalId, title: fact.title } : undefined,
+      ),
+      filter((change): change is TerminalTitleChangeEvent => change !== undefined),
+    );
   }
 
   /** Whether a pane in this window has the terminal. */
@@ -69,5 +78,13 @@ export class TerminalMonitorAdapterService extends TerminalMonitorPort {
     const host = this.remoteTerminals.hostOf(terminalId);
     if (host === undefined) return undefined;
     return this.remoteTerminals.sessionOf(host, terminalId)?.placement.directory ?? undefined;
+  }
+
+  getTitle(terminalId: TerminalId): string | undefined {
+    const here = this.sessionRegistry.get(terminalId)?.host.state.title;
+    if (here) return here;
+    const host = this.remoteTerminals.hostOf(terminalId);
+    if (host === undefined) return undefined;
+    return this.remoteTerminals.sessionOf(host, terminalId)?.placement.title ?? undefined;
   }
 }

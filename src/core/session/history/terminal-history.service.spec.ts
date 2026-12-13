@@ -35,6 +35,7 @@ class FakeStateManager {
     commandStartTime: undefined,
     input: { text: "", cursorIndex: 0, maxCursorIndex: 0 },
     cwd: "/Users/larswolfram/projects",
+    title: undefined,
   });
 
   get state$() {

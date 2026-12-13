@@ -1,6 +1,6 @@
 import { DestroyRef, Injectable } from "@angular/core";
 import { TerminalPlacement, TerminalPlacementPort } from "@cogno/core/api/terminal-placement-port";
-import type { SessionRuntime } from "@cogno/core/session/host/session-host";
+import type { SessionRuntime, SessionState } from "@cogno/core/session/host/session-host";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { PtyTransport, SessionPlacementContract } from "@cogno/platform";
 import { TerminalId } from "@cogno/shared/domain";
@@ -23,7 +23,6 @@ const SETTLE_MS = 250;
  */
 @Injectable({ providedIn: "root" })
 export class SessionPlacementPublisher {
-  private readonly titles = new Map<TerminalId, string | undefined>();
   private readonly published = new Map<TerminalId, string>();
   private readonly changed = new Subject<void>();
 
@@ -50,8 +49,7 @@ export class SessionPlacementPublisher {
       }),
     );
     subscription.add(
-      this.sessions.facts$.subscribe(({ terminalId, fact }) => {
-        if (fact.type === "titleChanged") this.titles.set(terminalId, fact.title);
+      this.sessions.facts$.subscribe(({ fact }) => {
         if (fact.type === "titleChanged" || fact.type === "cwdReported") this.changed.next();
       }),
     );
@@ -60,11 +58,8 @@ export class SessionPlacementPublisher {
 
   /** Lets go of what was said about sessions that are gone. */
   private forgetGoneSessions(): void {
-    // A title is kept for every session, also one that is never placed.
-    for (const known of [this.titles, this.published]) {
-      for (const terminalId of known.keys()) {
-        if (!this.sessions.has(terminalId)) known.delete(terminalId);
-      }
+    for (const terminalId of this.published.keys()) {
+      if (!this.sessions.has(terminalId)) this.published.delete(terminalId);
     }
   }
 
@@ -74,10 +69,10 @@ export class SessionPlacementPublisher {
 
   private placementOf(
     terminalId: TerminalId,
-    cwd: string,
+    { cwd, title }: Pick<SessionState, "cwd" | "title">,
     host: string | undefined,
   ): SessionPlacementContract {
-    const said = { title: this.titles.get(terminalId), directory: cwd || undefined };
+    const said = { title, directory: cwd || undefined };
     // The workspaces and tabs of this Cogno say nothing on its machine.
     if (host !== undefined) return { splits: [], ...said };
     const placed = this.placement.getPlacement(terminalId);
@@ -109,7 +104,7 @@ export class SessionPlacementPublisher {
       if (!isKnownToHost(session.runtime.status)) continue;
       const { host } = session.state.shellContext;
       if (host !== undefined && !this.wasOpenedFromHere(host, terminalId)) continue;
-      const placement = this.placementOf(terminalId, session.state.cwd, host);
+      const placement = this.placementOf(terminalId, session.state, host);
       const rendered = JSON.stringify(placement);
       if (this.published.get(terminalId) === rendered) continue;
       this.published.set(terminalId, rendered);

@@ -50,9 +50,10 @@ describe("AgentQuestionsService", () => {
           },
         },
       ],
+      findProgramTitleByTerminalId: (id: string) => (id === "b" ? "claude" : undefined),
     } as unknown as GridListService;
     const tabs = {
-      getTabConfigs: () => [{ tabId: "t1", isActive: true, systemTitle: "claude" }],
+      getTabs: () => [{ id: "t1", isActive: true, systemTitle: "claude" }],
     } as unknown as TabListService;
     service = new AgentQuestionsService(
       {
@@ -84,7 +85,7 @@ describe("AgentQuestionsService", () => {
               active: true,
               panes: [
                 { folder: "/repo", shell: "zsh", own: false },
-                { folder: "/repo/docs", shell: "zsh", own: true },
+                { folder: "/repo/docs", title: "claude", shell: "zsh", own: true },
               ],
             },
           ],

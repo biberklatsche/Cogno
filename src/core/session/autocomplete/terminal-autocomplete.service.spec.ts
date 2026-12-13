@@ -36,6 +36,7 @@ class FakeStateManager {
     commandStartTime: undefined,
     input: { text: "git s", cursorIndex: 5, maxCursorIndex: 5 },
     cwd: "/Users/larswolfram/projects",
+    title: undefined,
   });
 
   get state$() {

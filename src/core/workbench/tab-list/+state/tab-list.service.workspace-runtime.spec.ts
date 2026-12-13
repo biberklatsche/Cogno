@@ -82,7 +82,7 @@ describe("TabListService workspace runtime", () => {
 
     bus.publish({ type: "ChangeTabTitle", payload: { tabId: "t1", title: "vim" } });
 
-    expect(service.getTabConfigs(defaultWorkspaceIdContract)[0]?.systemTitle).toBe("vim");
+    expect(service.getTabs(defaultWorkspaceIdContract)[0]?.systemTitle).toBe("vim");
   });
 
   it("closes an open rename when a workspace is activated", () => {
@@ -132,7 +132,7 @@ describe("TabListService workspace runtime", () => {
     handedOver.systemTitle = "changed afterwards";
 
     expect(tabs[0].systemTitle).toBe("t1");
-    expect(service.getTabConfigs()[0].systemTitle).toBe("t1");
+    expect(service.getTabs(defaultWorkspaceIdContract)[0].systemTitle).toBe("t1");
   });
 
   it("emits a new list on every write", () => {

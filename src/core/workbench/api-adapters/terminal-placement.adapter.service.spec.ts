@@ -52,9 +52,9 @@ describe("TerminalPlacementAdapterService", () => {
     };
     const tabListService = {
       slots$: tabs$,
-      getTabConfigs: vi.fn(() => [
-        { tabId: "tab-1", systemTitle: "first" },
-        { tabId: "tab-2", systemTitle: "zsh", userTitle: "Agent", color: "red" },
+      getTabs: vi.fn(() => [
+        { id: "tab-1", systemTitle: "first" },
+        { id: "tab-2", systemTitle: "zsh", userTitle: "Agent", color: "red" },
       ]),
     };
 

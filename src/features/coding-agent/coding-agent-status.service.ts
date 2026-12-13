@@ -27,6 +27,8 @@ export type ActiveAgent = {
   /** Where its terminal is; none while no tab here shows it and no machine names it. */
   readonly placement?: TerminalPlacement;
   readonly cwd?: string;
+  /** What it works on: what it reports, else the title it gave its terminal. */
+  readonly task?: string;
 };
 
 export type AgentAttention = "error" | "blocked" | undefined;
@@ -77,6 +79,11 @@ export class CodingAgentStatusService {
     this.following.add(this.programs.statuses$.subscribe((statuses) => this.take(statuses)));
     this.following.add(this.placement.changes$.subscribe(() => this.locate()));
     this.following.add(this.monitor.cwdChanges$.subscribe(() => this.locate()));
+    this.following.add(
+      this.monitor.titleChanges$.subscribe(({ terminalId, title }) =>
+        this.retitle(terminalId, title),
+      ),
+    );
   }
 
   /** The feature is off: no agent is shown anywhere. */
@@ -122,7 +129,7 @@ export class CodingAgentStatusService {
       report,
       others,
       since: known && !changed ? known.since : Date.now(),
-      ...this.whereIs(status.terminalId),
+      ...this.whereIs(status.terminalId, report),
     };
     if (changed) {
       this.animation.register(
@@ -135,7 +142,7 @@ export class CodingAgentStatusService {
     return agent;
   }
 
-  /** A tab was moved or renamed, a shell changed its folder. */
+  /** A tab was moved or renamed, a shell changed its folder, one on another machine its title. */
   private locate(): void {
     if (this.agents().length === 0) return;
     this.agents.update((agents) =>
@@ -143,15 +150,35 @@ export class CodingAgentStatusService {
         ...agent,
         placement: undefined,
         cwd: undefined,
-        ...this.whereIs(agent.terminalId),
+        task: undefined,
+        ...this.whereIs(agent.terminalId, agent.report),
       })),
     );
   }
 
-  private whereIs(terminalId: TerminalId): Pick<ActiveAgent, "placement" | "cwd"> {
+  /** The agent retitled its terminal; agents spin their titles, most of them change nothing. */
+  private retitle(terminalId: TerminalId, title: string | undefined): void {
+    const retitled = this.agents().find((agent) => agent.terminalId === terminalId);
+    if (!retitled) return;
+    const task = retitled.report.title || title;
+    if (task === retitled.task) return;
+    this.agents.update((agents) =>
+      agents.map((agent) => (agent === retitled ? { ...agent, task } : agent)),
+    );
+  }
+
+  private whereIs(
+    terminalId: TerminalId,
+    report: ProgramRecord,
+  ): Pick<ActiveAgent, "placement" | "cwd" | "task"> {
     const placement = this.placement.getPlacement(terminalId);
     const cwd = this.monitor.getCwd(terminalId);
-    return { ...(placement ? { placement } : {}), ...(cwd ? { cwd } : {}) };
+    const task = report.title || this.monitor.getTitle(terminalId);
+    return {
+      ...(placement ? { placement } : {}),
+      ...(cwd ? { cwd } : {}),
+      ...(task ? { task } : {}),
+    };
   }
 
   private hide(terminalId: TerminalId): void {
