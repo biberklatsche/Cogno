@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed } from "@angular/core";
 import { IconComponent, SpinnerComponent, TooltipDirective } from "@cogno/shared/ui";
+import { GitCommitDraft } from "../git-commit-draft.service";
 import { GitOperationsService } from "../git-operations.service";
 import { GitRepositoriesOverviewService } from "../git-repositories-overview.service";
 import { GitRepositoryService } from "../git-repository.service";
@@ -58,7 +59,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
         <span class="label">Branch</span>
         <app-icon class="tool-icon" name="mdiSourceBranch"></app-icon>
       </button>
-      <button type="button" class="tool" appTooltip="Stash all changes" [disabled]="repository.changeCount() === 0"
+      <button type="button" class="tool" [appTooltip]="stashTooltip()" [disabled]="repository.changeCount() === 0"
               (click)="actions.stash()">
         <span class="label">Stash</span>
         <app-icon class="tool-icon" name="mdiArchiveArrowDownOutline"></app-icon>
@@ -181,6 +182,11 @@ export class GitToolbarComponent {
     return upstream ? `Push to ${upstream}` : "Publish this branch";
   });
 
+  readonly stashTooltip = computed(() => {
+    const name = this.draft.stashName();
+    return name ? `Stash all changes as "${name}"` : "Stash all changes";
+  });
+
   readonly toggle = (visible: boolean) => !visible;
 
   /** The running network operation shows as a spinner in its own button. */
@@ -194,6 +200,7 @@ export class GitToolbarComponent {
     readonly actions: GitUiActions,
     readonly view: GitViewState,
     private readonly overview: GitRepositoriesOverviewService,
+    private readonly draft: GitCommitDraft,
   ) {}
 
   /** The bound repository and the tiles of all open terminals, both asked again. */

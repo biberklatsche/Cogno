@@ -14,6 +14,7 @@ import {
   parseTrack,
   parseUnmergedStages,
   parseWorktrees,
+  splitCommitMessage,
   withWorktrees,
 } from "./git-parsers";
 
@@ -459,5 +460,18 @@ describe("withWorktrees", () => {
     );
 
     expect(refs.branches.every((b) => b.worktree === undefined)).toBe(true);
+  });
+});
+
+describe("splitCommitMessage", () => {
+  it("takes the first line as summary and the rest, without blank lines around it, as description", () => {
+    expect(splitCommitMessage("Fix bug\n\nDetails\nmore\n\n")).toEqual({
+      summary: "Fix bug",
+      description: "Details\nmore",
+    });
+    expect(splitCommitMessage("Only a summary\n")).toEqual({
+      summary: "Only a summary",
+      description: "",
+    });
   });
 });

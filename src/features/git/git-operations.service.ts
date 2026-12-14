@@ -214,11 +214,14 @@ export class GitOperationsService {
     return "failed";
   }
 
-  commit(summary: string, description: string): Promise<GitOperationOutcome> {
+  /** `amend` replaces the last commit: its message, and its files with what is staged. */
+  commit(summary: string, description: string, amend = false): Promise<GitOperationOutcome> {
     const message = description.trim()
       ? `${summary.trim()}\n\n${description.trim()}`
       : summary.trim();
-    return this.git(["commit", "-m", message], "Commit failed", { success: "Committed" });
+    return amend
+      ? this.git(["commit", "--amend", "-m", message], "Amend failed", { success: "Amended" })
+      : this.git(["commit", "-m", message], "Commit failed", { success: "Committed" });
   }
 
   /** Put a file back the way it is in `ref`, in the working tree and the index. */
