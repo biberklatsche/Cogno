@@ -45,6 +45,7 @@ function hostStub() {
     cut: vi.fn(),
     runEditorAction: vi.fn(),
     runtime: { status: "running" },
+    state: { title: undefined },
     writeRaw: vi.fn(),
     terminateForegroundJob: vi.fn(async () => undefined),
   };
