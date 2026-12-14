@@ -1,4 +1,3 @@
-import { signal } from "@angular/core";
 import type { SideMenuFeatureHandleContract } from "@cogno/core/api/contributions";
 import { describe, expect, it, vi } from "vitest";
 import type { GitArrowKeys } from "./git-arrow-keys.service";
@@ -9,12 +8,7 @@ import { GitSideMenuLifecycle } from "./git-side-menu.lifecycle";
 import type { GitViewState } from "./git-view-state.service";
 
 describe("GitSideMenuLifecycle", () => {
-  function setUp(state: {
-    marks: boolean;
-    diff: boolean;
-    newBranchAt?: string;
-    refsFilter?: string;
-  }) {
+  function setUp(steps: number) {
     let onEscape: () => void = () => {};
     const handle = {
       registerKeybindListener: (keys: string[], handler: () => void) => {
@@ -23,18 +17,8 @@ describe("GitSideMenuLifecycle", () => {
       dismiss: vi.fn(),
       expand: vi.fn(),
     } as unknown as SideMenuFeatureHandleContract;
-    const view = {
-      newBranchAt: signal<string | null>(state.newBranchAt ?? null),
-      refsFilter: signal(state.refsFilter ?? ""),
-      hasMarks: () => state.marks,
-      clearMarks: vi.fn(() => {
-        state.marks = false;
-      }),
-      diff: () => (state.diff ? {} : null),
-      closeDiff: vi.fn(() => {
-        state.diff = false;
-      }),
-    };
+    let left = steps;
+    const view = { back: vi.fn(() => left-- > 0) };
     const host = new GitPanelHost();
     const lifecycle = new GitSideMenuLifecycle(
       {} as GitRepositoryService,
@@ -47,44 +31,19 @@ describe("GitSideMenuLifecycle", () => {
     return { pressEscape: () => onEscape(), view, handle, host };
   }
 
-  it("lets Escape clear marked branches, then close the diff, then the panel", () => {
-    const { pressEscape, view, handle } = setUp({ marks: true, diff: true });
+  it("lets Escape undo what the view has open, then dismiss the panel", () => {
+    const { pressEscape, view, handle } = setUp(1);
 
     pressEscape();
-    expect(view.clearMarks).toHaveBeenCalled();
-    expect(view.closeDiff).not.toHaveBeenCalled();
-
-    pressEscape();
-    expect(view.closeDiff).toHaveBeenCalled();
+    expect(view.back).toHaveBeenCalledTimes(1);
     expect(handle.dismiss).not.toHaveBeenCalled();
 
     pressEscape();
     expect(handle.dismiss).toHaveBeenCalled();
   });
 
-  it("lets Escape first end the branch name being typed, then clear the filter", () => {
-    const { pressEscape, view, handle } = setUp({
-      marks: true,
-      diff: false,
-      newBranchAt: "c1",
-      refsFilter: "feat",
-    });
-
-    pressEscape();
-    expect(view.newBranchAt()).toBeNull();
-    expect(view.refsFilter()).toBe("feat");
-
-    pressEscape();
-    expect(view.refsFilter()).toBe("");
-    expect(view.clearMarks).not.toHaveBeenCalled();
-
-    pressEscape();
-    expect(view.clearMarks).toHaveBeenCalled();
-    expect(handle.dismiss).not.toHaveBeenCalled();
-  });
-
   it("gives the git view its panel to spread", () => {
-    const { handle, host } = setUp({ marks: false, diff: false });
+    const { handle, host } = setUp(0);
 
     host.expand();
 

@@ -18,7 +18,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
   template: `
     <div class="start">
       <button type="button" class="button icon-button wide-only" appTooltip="Toggle branches panel"
-              (click)="view.refsVisible.update(toggle)">
+              (click)="view.toggleRefs()">
         <app-icon name="mdiFormatListBulleted"></app-icon>
       </button>
       <div class="repo ellipsis" [appTooltip]="repository.root() ?? ''">
@@ -195,8 +195,6 @@ export class GitToolbarComponent {
   });
 
   readonly compact = computed(() => this.view.layout() === "compact");
-
-  readonly toggle = (visible: boolean) => !visible;
 
   /** The running network operation shows as a spinner in its own button. */
   readonly pulling = computed(() => this.operations.busy()?.kind === "pull");

@@ -44,6 +44,13 @@ describe("GitViewState", () => {
     expect(view.selection()).toEqual({ kind: "commit", sha: "abc123" });
   });
 
+  it("keeps to the changes when compact, also with nothing to commit", () => {
+    changeCount.set(0);
+    view.setLayout("compact");
+
+    expect(view.selection()).toEqual({ kind: "wip" });
+  });
+
   it("is back on the row as soon as there are changes again", () => {
     changeCount.set(0);
     changeCount.set(1);
@@ -124,7 +131,7 @@ describe("GitViewState", () => {
     view.columnWidths.update((widths) => ({ ...widths, author: 200 }));
     view.closedSections.update((closed) => new Set([...closed, "tags"]));
     view.diffMode.set("split");
-    view.refsVisible.set(false);
+    view.toggleRefs();
 
     const restarted = restart();
 
@@ -162,17 +169,82 @@ describe("GitViewState", () => {
     });
   });
 
-  it("shows the branches only in the full layout and closes the diff when compact", () => {
-    view.openDiff({ kind: "unstaged", file: { path: "a.txt", status: "M", isDirectory: false } });
+  it("shows the branches as the user wants in the full layout, as a closed drawer narrow, not compact", () => {
+    view.toggleRefs();
+    expect(view.refsVisible()).toBe(false);
 
     view.setLayout("narrow");
     expect(view.refsVisible()).toBe(false);
+    view.toggleRefs();
+    expect(view.refsVisible()).toBe(true);
+
+    view.setLayout("compact");
+    expect(view.refsVisible()).toBe(false);
+
+    view.setLayout("narrow");
+    expect(view.refsVisible()).toBe(false);
+    view.setLayout("full");
+    expect(view.refsVisible()).toBe(false);
+  });
+
+  it("keeps the user's branches choice through layout changes", () => {
+    view.toggleRefs();
+    view.setLayout("compact");
+    view.setLayout("full");
+    TestBed.tick();
+
+    expect(JSON.parse(window.localStorage.getItem("cogno.git.view") ?? "{}")).toMatchObject({
+      refsVisible: false,
+    });
+  });
+
+  it("is back at the changes when compact again: no diff, commit or branch name left unseen", () => {
+    view.revealCommit("def456");
+    view.openDiff({ kind: "unstaged", file: { path: "a.txt", status: "M", isDirectory: false } });
+    view.newBranchAt.set("def456");
+
+    view.setLayout("narrow");
     expect(view.diff()).not.toBeNull();
 
     view.setLayout("compact");
     expect(view.diff()).toBeNull();
+    expect(view.choice()).toEqual({ kind: "wip" });
+    expect(view.newBranchAt()).toBeNull();
+    expect(view.reveal()).toBeNull();
+  });
 
-    view.setLayout("full");
-    expect(view.refsVisible()).toBe(true);
+  it("goes back one thing at a time: branch name, filter, marks, diff, then nothing", () => {
+    view.openDiff({ kind: "unstaged", file: { path: "a.txt", status: "M", isDirectory: false } });
+    view.localMarks.names.set(new Set(["main"]));
+    view.refsFilter.set("feat");
+    view.newBranchAt.set("abc123");
+
+    expect(view.back()).toBe(true);
+    expect(view.newBranchAt()).toBeNull();
+    expect(view.refsFilter()).toBe("feat");
+
+    expect(view.back()).toBe(true);
+    expect(view.refsFilter()).toBe("");
+    expect(view.localMarks.names().size).toBe(1);
+
+    expect(view.back()).toBe(true);
+    expect(view.localMarks.names().size).toBe(0);
+    expect(view.diff()).not.toBeNull();
+
+    expect(view.back()).toBe(true);
+    expect(view.diff()).toBeNull();
+
+    expect(view.back()).toBe(false);
+  });
+
+  it("goes back from a commit to the changes when compact, not in the wide panel", () => {
+    view.select({ kind: "commit", sha: "def456" });
+    expect(view.back()).toBe(false);
+
+    view.setLayout("compact");
+    view.select({ kind: "commit", sha: "def456" });
+    expect(view.back()).toBe(true);
+    expect(view.selection()).toEqual({ kind: "wip" });
+    expect(view.back()).toBe(false);
   });
 });

@@ -31,15 +31,10 @@ export class GitSideMenuLifecycle {
         this.overview.stop();
       },
       onFocus: () => {
-        // Escape undoes one thing at a time, the nearest first: the branch name being typed,
-        // the filter, the marked branches, an open diff as in GitKraken, then the panel. It
-        // comes here before the fields themselves see it, so their part is done here too.
+        // Escape undoes one thing at a time, then the panel goes. It comes here before the
+        // fields themselves see it, so their part is done here too.
         sideMenuFeatureHandle.registerKeybindListener(["Escape"], () => {
-          if (this.view.newBranchAt()) this.view.newBranchAt.set(null);
-          else if (this.view.refsFilter()) this.view.refsFilter.set("");
-          else if (this.view.hasMarks()) this.view.clearMarks();
-          else if (this.view.diff()) this.view.closeDiff();
-          else sideMenuFeatureHandle.dismiss();
+          if (!this.view.back()) sideMenuFeatureHandle.dismiss();
         });
         // The arrow keys walk the tree and the files, but only where they
         // are the panel's: a field keeps its own.
