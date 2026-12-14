@@ -1,13 +1,11 @@
+import { ChangeDetectionStrategy, Component, computed, signal, viewChildren } from "@angular/core";
 import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  effect,
-  signal,
-  untracked,
-  viewChildren,
-} from "@angular/core";
-import { IconComponent, SpinnerComponent, TooltipDirective } from "@cogno/shared/ui";
+  IconComponent,
+  SpinnerComponent,
+  ToggleSwitchComponent,
+  TooltipDirective,
+} from "@cogno/shared/ui";
+import { GitCommitDraft } from "../git-commit-draft.service";
 import { GitOperationsService } from "../git-operations.service";
 import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
@@ -29,7 +27,13 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
 @Component({
   selector: "app-git-wip-panel",
   standalone: true,
-  imports: [IconComponent, SpinnerComponent, TooltipDirective, GitFileListComponent],
+  imports: [
+    IconComponent,
+    SpinnerComponent,
+    ToggleSwitchComponent,
+    TooltipDirective,
+    GitFileListComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="panel-header" [class.stopped]="operation()">
@@ -133,10 +137,17 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
     <form class="commit" (submit)="$event.preventDefault(); commit()">
       <div class="message">
         <input class="summary" type="text" placeholder="Commit summary" spellcheck="false"
-               [value]="summary()" (input)="summary.set(value($event))" />
+               [value]="draft.summary()" (input)="draft.summary.set(value($event))" />
         <textarea class="description" placeholder="Description"
-                  [value]="description()" (input)="description.set(value($event))"></textarea>
+                  [value]="draft.description()" (input)="draft.description.set(value($event))"></textarea>
       </div>
+      @if (draft.canAmend()) {
+        <button type="button" class="amend" [disabled]="committing()"
+                (click)="draft.setAmending(!draft.amending())">
+          <app-toggle-switch [checked]="draft.amending()"></app-toggle-switch>
+          Amend previous commit
+        </button>
+      }
       <div class="commit-actions">
         <button type="submit" class="button commit commit-button" [disabled]="!canCommit() || committing()">
           @if (committing()) {
@@ -205,6 +216,18 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         resize: none;
       }
       .commit-actions { display: flex; gap: 0.4rem; }
+      .amend {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        align-self: flex-start;
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--git-subtle);
+        font: inherit;
+      }
+      .amend:hover:not(:disabled) { color: var(--foreground-color); }
       .commit-actions .button { flex: 1 1 0; }
       .panel-header.stopped { padding-top: 0.3rem; padding-bottom: 0.3rem; }
       .merge-title { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
@@ -233,28 +256,25 @@ export class GitWipPanelComponent {
   readonly status = this.repository.status;
   readonly unstaged = computed(() => [...this.status().unstaged, ...this.status().untracked]);
 
-  readonly summary = signal("");
-  readonly description = signal("");
   /** The commit and the re-read after it are running; the button waits for both. */
   readonly committing = signal(false);
-  /** The message git prepared, as last put in the form. */
-  private prepared: { readonly summary: string; readonly description: string } | null = null;
-
-  /** Git's prepared message, compared by text: a refresh with the same message changes nothing. */
-  private readonly preparedMessage = computed(() => this.repository.incoming()?.message ?? null);
 
   /** The merge, rebase, cherry pick or revert git stopped in. */
   readonly operation = this.repository.operation;
   readonly operationName = computed(() => OPERATION_NAMES[this.operation() ?? "merge"]);
   readonly hasConflicts = computed(() => this.status().conflicted.length > 0);
-  /** A merge commits even with nothing staged: taking the current side everywhere is a merge too. */
+  /**
+   * A merge commits even with nothing staged: taking the current side everywhere
+   * is a merge too. An amend may change only the message.
+   */
   readonly canCommit = computed(
     () =>
-      this.summary().trim().length > 0 &&
+      this.draft.summary().trim().length > 0 &&
       !this.hasConflicts() &&
-      (this.status().staged.length > 0 || this.operation() === "merge"),
+      (this.status().staged.length > 0 || this.operation() === "merge" || this.draft.amending()),
   );
   readonly commitLabel = computed(() => {
+    if (this.draft.amending()) return "Amend Previous Commit";
     if (this.operation() && this.hasConflicts()) return "Resolve Conflicts First";
     if (this.operation() === "merge") return "Commit and Merge";
     const staged = this.status().staged.length;
@@ -268,15 +288,8 @@ export class GitWipPanelComponent {
     readonly operations: GitOperationsService,
     readonly actions: GitUiActions,
     readonly view: GitViewState,
-  ) {
-    // A merge, cherry pick or revert that stopped has its message ready; the
-    // form shows it, as `git commit` in a terminal would - again for each
-    // stop (the next commit of a cherry pick), and gone once the operation ends.
-    effect(() => {
-      const message = this.preparedMessage();
-      untracked(() => this.syncPreparedMessage(message));
-    });
-  }
+    readonly draft: GitCommitDraft,
+  ) {}
 
   isOpen(group: GitWipFileGroup): boolean {
     return !this.view.closedWipGroups().has(group);
@@ -318,32 +331,14 @@ export class GitWipPanelComponent {
     return this.actions.markResolved(this.status().conflicted.map((file) => file.path));
   }
 
-  /** Puts git's prepared message in the form, or takes it out; what the person typed stays. */
-  private syncPreparedMessage(message: string | null): void {
-    if (!this.formIsPrepared()) return;
-    const [summary = "", ...rest] = (message ?? "").split("\n");
-    const description = rest.join("\n").trim();
-    this.prepared = message ? { summary, description } : null;
-    this.summary.set(summary);
-    this.description.set(description);
-  }
-
-  /** The form is empty or still holds the prepared message unchanged. */
-  private formIsPrepared(): boolean {
-    const summary = this.summary();
-    const description = this.description();
-    if (!summary && !description) return true;
-    return this.prepared?.summary === summary && this.prepared.description === description;
-  }
-
   async commit(): Promise<void> {
     if (!this.canCommit() || this.committing()) return;
     this.committing.set(true);
     try {
-      const outcome = await this.operations.commit(this.summary(), this.description());
+      const { summary, description, amending } = this.draft;
+      const outcome = await this.operations.commit(summary(), description(), amending());
       if (outcome !== "ok") return;
-      this.summary.set("");
-      this.description.set("");
+      this.draft.clear();
       this.view.closeDiff();
     } finally {
       this.committing.set(false);

@@ -244,6 +244,12 @@ export class GitRepositoryService {
     return runGit(session, args, timeoutMs, stdin, answers);
   }
 
+  /** The full message of a commit, as written; null when git cannot say. */
+  async loadCommitMessage(ref: string): Promise<string | null> {
+    const result = await this.run(["log", "-1", "--format=%B", ref]);
+    return result?.exitCode === 0 ? result.stdout.trimEnd() : null;
+  }
+
   async loadCommitDetail(sha: string): Promise<GitCommitDetail | null> {
     const show = await this.run(["show", "-s", `--format=${COMMIT_DETAIL_FORMAT}`, sha]);
     if (!show || show.exitCode !== 0) return null;

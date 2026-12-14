@@ -9,6 +9,7 @@ import {
   ContextMenuOverlayService,
   DialogService,
 } from "@cogno/shared/ui";
+import { GitCommitDraft } from "./git-commit-draft.service";
 import { GitDiffService, GitDiffSource } from "./git-diff.service";
 import {
   CONFLICT_STAGE,
@@ -80,6 +81,7 @@ export class GitUiActions {
     private readonly diffs: GitDiffService,
     private readonly navigator: TerminalNavigator,
     private readonly overview: GitRepositoriesOverviewService,
+    private readonly draft: GitCommitDraft,
   ) {}
 
   // Several branches
@@ -159,8 +161,11 @@ export class GitUiActions {
     this.view.newBranchAt.set(null);
   }
 
-  stash(): void {
-    void this.operations.stash("");
+  /** Stash all changes, named after the commit summary as in GitKraken; a used name leaves the form. */
+  async stash(): Promise<void> {
+    const name = this.draft.stashName();
+    const outcome = await this.operations.stash(name);
+    if (outcome === "ok" && name) this.draft.clear();
   }
 
   popLatestStash(): void {
@@ -911,8 +916,8 @@ export class GitUiActions {
   }
 
   private async copyCommitMessage(sha: string): Promise<void> {
-    const result = await this.repository.run(["log", "-1", "--format=%B", sha]);
-    if (result?.exitCode === 0) await this.clipboard.writeText(result.stdout.trimEnd());
+    const message = await this.repository.loadCommitMessage(sha);
+    if (message !== null) await this.clipboard.writeText(message);
   }
 
   private openMenu(event: MouseEvent, items: ContextMenuItem[]): void {

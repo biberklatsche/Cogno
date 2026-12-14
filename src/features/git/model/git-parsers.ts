@@ -396,3 +396,12 @@ export function mergeSourceOf(message: string): string | null {
   );
   return names.length > 0 ? names.join(", ") : null;
 }
+
+/** A commit message as summary line and description, the description without surrounding blank lines. */
+export function splitCommitMessage(message: string): {
+  readonly summary: string;
+  readonly description: string;
+} {
+  const [summary = "", ...rest] = message.trimEnd().split("\n");
+  return { summary, description: rest.join("\n").trim() };
+}

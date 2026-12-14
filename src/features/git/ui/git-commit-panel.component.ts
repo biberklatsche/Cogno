@@ -15,6 +15,7 @@ import { GitUiActions } from "../git-ui-actions.service";
 import { GitViewState } from "../git-view-state.service";
 import { nextStop } from "../model/git-list-walk";
 import { GitCommitDetail, GitFile } from "../model/git-model";
+import { splitCommitMessage } from "../model/git-parsers";
 import { GitFileListComponent } from "./git-file-list.component";
 import { authorInitials, formatCommitTime } from "./git-format";
 import { GIT_SHARED_STYLES } from "./git-styles";
@@ -165,10 +166,9 @@ export class GitCommitPanelComponent {
   readonly detail = signal<GitCommitDetail | null>(null);
   readonly loading = signal(false);
 
-  readonly subject = computed(() => this.detail()?.message.split("\n")[0] ?? "");
-  readonly body = computed(
-    () => this.detail()?.message.split("\n").slice(1).join("\n").trim() ?? "",
-  );
+  private readonly message = computed(() => splitCommitMessage(this.detail()?.message ?? ""));
+  readonly subject = computed(() => this.message().summary);
+  readonly body = computed(() => this.message().description);
   readonly summary = computed(() => {
     const files = this.detail()?.files ?? [];
     const count = (statuses: string[]) =>

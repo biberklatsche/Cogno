@@ -89,6 +89,20 @@ describe("GitOperationsService", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it("amends the last commit with the new message", async () => {
+    await service.commit("Fix bug", "", true);
+
+    expect(argsOfLastRun()).toEqual(["commit", "--amend", "-m", "Fix bug"]);
+  });
+
+  it("stashes with a name, and without one under git's own", async () => {
+    await service.stash(" Half done ");
+    expect(argsOfLastRun()).toEqual(["stash", "push", "--include-untracked", "-m", "Half done"]);
+
+    await service.stash("");
+    expect(argsOfLastRun()).toEqual(["stash", "push", "--include-untracked"]);
+  });
+
   describe("conflicts", () => {
     beforeEach(() => {
       stages = new Map([
