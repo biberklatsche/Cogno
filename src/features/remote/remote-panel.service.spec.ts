@@ -151,7 +151,9 @@ describe("RemotePanelService", () => {
       expect.objectContaining({
         type: "warning",
         header: "Removed office here only",
-        body: expect.stringMatching(/^office could not be reached.*refused/),
+        body: expect.stringMatching(
+          /^office could not be reached.*refuses connections.*remove this machine on office too/,
+        ),
       }),
     );
   });

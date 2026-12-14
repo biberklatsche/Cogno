@@ -23,6 +23,8 @@ export type SessionModelSnapshot = {
   terminalId: string;
   shellContext: ResolvedShellContextContract;
   cwd: string;
+  /** The title the running program gave its terminal (OSC 0/2); none at the prompt. */
+  title: string | undefined;
   input: TerminalInput;
   isCommandRunning: boolean;
   commandStartTime: number | undefined;
@@ -48,6 +50,7 @@ const createInitialSessionState = (backendOs: OsType): SessionModelSnapshot => (
   terminalId: "",
   shellContext: { shellType: "Bash", backendOs },
   cwd: "",
+  title: undefined,
   input: { cursorIndex: 0, maxCursorIndex: 0, text: "" },
   isCommandRunning: false,
   commandStartTime: undefined,
@@ -331,7 +334,14 @@ export class SessionModel {
   endCommand(): void {
     this.update({ isCommandRunning: false, commandStartTime: undefined });
     this.report({ type: "busyChanged", isBusy: false });
-    this.report({ type: "titleChanged", title: undefined });
+    this.setTitle(undefined);
+  }
+
+  /** The running program titled its terminal; `undefined` hands the title back. */
+  setTitle(title: string | undefined): void {
+    if (title === this._state.value.title) return;
+    this.update({ title });
+    this.report({ type: "titleChanged", title });
   }
 
   getCommandDuration(): number | undefined {

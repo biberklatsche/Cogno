@@ -40,14 +40,17 @@ describe("PaneComponent handle of what it shows", () => {
         { mount: vi.fn() } as unknown as PaneSessionManager,
         {
           maximizedTerminalId$: of(undefined),
+          programTitle$: () => of("zsh"),
           focusActiveTerminal: vi.fn(),
         } as unknown as GridListService,
         { start, dragged: () => undefined } as unknown as DragDropService,
         new ElementRef(document.createElement("app-pane")),
       );
-      setInput(created.pane, { terminalId: "p1", title: "zsh" } as Pane);
+      setInput(created.pane, { terminalId: "p1", workingDir: "/repo" } as Pane);
       return created;
     });
+    // The program's title follows the pane's terminal once effects ran.
+    TestBed.tick();
     handle = document.createElement("div");
     handle.setAttribute("data-drags-pane", "");
     const label = document.createElement("span");

@@ -23,7 +23,6 @@ interface WorkspaceTabEntity {
   tab_id: string;
   is_active: number;
   color: string | null;
-  system_title: string | null;
   user_title: string | null;
   stack_id: string | null;
 }
@@ -62,7 +61,7 @@ export class WorkspaceRepository {
         "SELECT id, name, color, position, is_open, is_active FROM workspace ORDER BY position, created_at, id",
       ),
       this.databaseAccess.select<WorkspaceTabEntity[]>(
-        "SELECT workspace_id, tab_id, is_active, color, system_title, user_title, stack_id FROM workspace_tab ORDER BY workspace_id, position",
+        "SELECT workspace_id, tab_id, is_active, color, user_title, stack_id FROM workspace_tab ORDER BY workspace_id, position",
       ),
       this.databaseAccess.select<WorkspaceTabStackEntity[]>(
         "SELECT stack_id, workspace_id, name, color, current_tab_id, is_expanded FROM workspace_tab_stack",
@@ -90,7 +89,6 @@ export class WorkspaceRepository {
           tabId: tabEntity.tab_id,
           isActive: tabEntity.is_active === 1,
           color: tabEntity.color ?? undefined,
-          systemTitle: tabEntity.system_title ?? "Shell",
           userTitle: tabEntity.user_title ?? undefined,
           stackId: tabEntity.stack_id ?? undefined,
         })),
@@ -269,13 +267,12 @@ export class WorkspaceRepository {
     position: number,
   ): DatabaseStatement {
     return {
-      sql: "INSERT INTO workspace_tab (workspace_id, tab_id, is_active, color, system_title, user_title, stack_id, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      sql: "INSERT INTO workspace_tab (workspace_id, tab_id, is_active, color, user_title, stack_id, position) VALUES (?, ?, ?, ?, ?, ?, ?)",
       params: [
         workspaceId,
         tabConfiguration.tabId,
         tabConfiguration.isActive ? 1 : 0,
         tabConfiguration.color ?? null,
-        tabConfiguration.systemTitle ?? null,
         tabConfiguration.userTitle ?? null,
         tabConfiguration.stackId ?? null,
         position,

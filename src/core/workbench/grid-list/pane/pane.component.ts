@@ -8,11 +8,12 @@ import {
   signal,
   ViewChild,
 } from "@angular/core";
-import { toSignal } from "@angular/core/rxjs-interop";
+import { toObservable, toSignal } from "@angular/core/rxjs-interop";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
 import { paneLanding, paneZone } from "@cogno/core/workbench/drag-drop/drop-target";
 import { PaneSessionManager } from "@cogno/core/workbench/grid-list/+state/pane-session-manager";
 import { TerminalId } from "@cogno/shared/domain";
+import { of, switchMap } from "rxjs";
 import { Pane } from "../+model/model";
 import { GridListService } from "../+state/grid-list.service";
 import { startPaneDrag } from "./pane-drag";
@@ -82,7 +83,12 @@ export class PaneComponent implements AfterViewInit {
     initialValue: undefined,
   });
 
-  title = computed(() => this.pane().title ?? this.pane().workingDir ?? "");
+  private readonly programTitle = toSignal(
+    toObservable(computed(() => this.pane().terminalId)).pipe(
+      switchMap((id) => (id ? this.gridListService.programTitle$(id) : of(undefined))),
+    ),
+  );
+  title = computed(() => this.programTitle() ?? this.pane().workingDir ?? "");
   isMaximizedPane = computed(() => this.maximizedTerminalId() === this.pane().terminalId);
   isHiddenDuringMaximize = computed(() => {
     const maximizedTerminalId = this.maximizedTerminalId();

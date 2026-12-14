@@ -49,8 +49,8 @@ export class TerminalPlacementAdapterService extends TerminalPlacementPort {
     const workspace = workspaces[workspacePosition];
     if (!workspace) return undefined;
 
-    const tabs = this.tabListService.getTabConfigs(workspaceId);
-    const tabIndex = tabs.findIndex((tab) => tab.tabId === tabId);
+    const tabs = this.tabListService.getTabs(workspaceId);
+    const tabIndex = tabs.findIndex((tab) => tab.id === tabId);
     const tab = tabs[tabIndex];
     if (!tab) return undefined;
 
@@ -59,8 +59,7 @@ export class TerminalPlacementAdapterService extends TerminalPlacementPort {
       workspaceName: workspace.name,
       workspaceColor: workspace.color ?? DEFAULT_WORKSPACE_COLOR,
       workspacePosition,
-      // A persisted tab may lack a system title; the card then shows the user title or nothing.
-      tabTitle: tab.userTitle || tab.systemTitle || "",
+      tabTitle: tab.userTitle || tab.systemTitle,
       tabColor: tab.color,
       tabIndex,
       ...this.machineOf(this.gridListService.findHostByTerminalId(terminalId)),

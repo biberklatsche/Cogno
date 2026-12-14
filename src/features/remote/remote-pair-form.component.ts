@@ -82,11 +82,15 @@ function minutesAndSeconds(ms: number): string {
           </div>
         }
         @case ("comparing") {
-          <div class="status">Does {{ machineName() }} show this number?</div>
+          <div class="status">Does <bdi>{{ machineName() }}</bdi> show this exact number?</div>
+          <div class="status">
+            Pair only if you trust both machines. Each can see all terminals on the other
+            and run commands as that user without asking again.
+          </div>
           <div class="check">{{ check() }}</div>
           <div class="form-actions">
             <button type="button" class="button" (click)="answer(false)">No</button>
-            <button type="button" class="button" (click)="answer(true)">They match</button>
+            <button type="button" class="button" (click)="answer(true)">Pair machines</button>
           </div>
         }
         @case ("confirmed") {

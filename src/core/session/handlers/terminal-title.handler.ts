@@ -32,7 +32,7 @@ export class TerminalTitleHandler implements ITerminalHandler {
     this._disposables = TITLE_OSC_CODES.map((code) =>
       terminal.parser.registerOscHandler(code, (title: string) => {
         if (this.model.isCommandRunning) {
-          this.model.report({ type: "titleChanged", title: meaningfulTitle(title) });
+          this.model.setTitle(meaningfulTitle(title));
         }
         return true;
       }),

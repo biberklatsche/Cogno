@@ -29,6 +29,7 @@ function baseState(input: string, cursorIndex: number): SessionState {
     commandStartTime: undefined,
     input: { text: input, cursorIndex, maxCursorIndex: cursorIndex },
     cwd: "/Users/larswolfram/projects",
+    title: undefined,
   };
 }
 

@@ -10,7 +10,7 @@ type FakeSession = {
     runtime$: BehaviorSubject<{ status: string }>;
     runtime: { status: string };
     facts$: Subject<SessionFact>;
-    state: { cwd?: string; shellContext: { host?: string } };
+    state: { cwd?: string; title?: string; shellContext: { host?: string } };
   };
 };
 
@@ -24,7 +24,7 @@ function fakeSession(terminalId: string, remoteHost?: string): FakeSession {
         return runtime$.value;
       },
       facts$: new Subject<SessionFact>(),
-      state: { cwd: undefined, shellContext: { host: remoteHost } },
+      state: { cwd: undefined, title: undefined, shellContext: { host: remoteHost } },
     },
   };
 }
@@ -125,6 +125,7 @@ describe("SessionPlacementPublisher", () => {
     vi.advanceTimersByTime(1000);
     place.mockClear();
 
+    session.host.state.title = "vim";
     registryFacts.next({ terminalId: "t1", fact: { type: "titleChanged", title: "vim" } });
     vi.advanceTimersByTime(1000);
     expect(place).toHaveBeenLastCalledWith(

@@ -115,6 +115,26 @@ integration on a host and want it to work through SSH, forward the token
 explicitly: `SendEnv COGNO_SESSION_TOKEN` in your `ssh_config` (and
 `AcceptEnv COGNO_SESSION_TOKEN` in the host's `sshd_config`).
 
+### Remote access
+
+Pair only machines you trust with your account. Compare the number on both
+screens before confirming. A machine name alone does not establish identity.
+
+Pairing grants access in **both directions**. While Remote is enabled, a paired
+machine can see terminal sessions and their profile environment variables,
+run commands in existing shells and end sessions without another prompt.
+The default `feature.remote.new_shells = off` prevents starting new shells
+through Cogno. Existing shells remain accessible.
+
+- To stop remote access on this machine, set `feature.remote.mode = off`.
+  Turning it back on restores access for machines that are still paired.
+- To revoke a device's access, remove it in **Remote Machines** on the
+  computer you want to protect. If the other device was offline, remove
+  the pairing there too when possible. Closing a window does not revoke access.
+- Keep `pairing-key` private. Copying the whole Cogno home can duplicate
+  a machine's identity. If a device or key is lost, remove that device
+  from every computer it was paired with before pairing a replacement.
+
 ## CLI
 
 ```bash

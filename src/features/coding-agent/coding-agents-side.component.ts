@@ -90,7 +90,7 @@ function summaryLabel(state: ProgramState, count: number): string {
               appTile
               class="agent-card"
               [class]="agent.report.state"
-              [class.untitled]="!agent.report.title"
+              [class.untitled]="!agent.task"
               [focused]="agent.terminalId === focusedTerminalId()"
               [tint]="needsYou(agent) ? 'var(--agent-state-color)' : undefined"
               (click)="navigateTo(agent)"
@@ -117,7 +117,7 @@ function summaryLabel(state: ProgramState, count: number): string {
                 </span>
                 <span class="agent-name">{{ agent.name }}</span>
               </div>
-              <span class="agent-task" [appTooltip]="agent.report.title ?? ''">{{ agent.report.title }}</span>
+              <span class="agent-task" [appTooltip]="agent.task ?? ''">{{ agent.task }}</span>
               <span class="agent-detail" [appTooltip]="agent.report.msg ?? ''">{{ agent.report.msg }}</span>
               <div class="agent-footer">
                 @if (agent.report.state === "working") {
@@ -125,7 +125,7 @@ function summaryLabel(state: ProgramState, count: number): string {
                 }
                 <app-tab-chip
                   class="agent-tab"
-                  [title]="agent.placement?.tabTitle ?? agent.cwd ?? ''"
+                  [title]="tabLabel(agent)"
                   [color]="agent.placement?.tabColor"
                   [tooltip]="agent.cwd ?? ''"
                 ></app-tab-chip>
@@ -407,6 +407,13 @@ export class CodingAgentsSideComponent {
   }
 
   readonly stateLabel = stateLabel;
+
+  /** The tab, by its title; by the folder when the title says what the card already does. */
+  tabLabel(agent: ActiveAgent): string {
+    const tabTitle = agent.placement?.tabTitle;
+    if (tabTitle && tabTitle !== agent.task) return tabTitle;
+    return agent.cwd ?? tabTitle ?? "";
+  }
 
   /** "Explore: Working 40%". */
   otherLabel(other: ProgramRecord): string {

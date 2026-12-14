@@ -10,6 +10,8 @@ describe("CodingAgentStatusService", () => {
   let placements: Map<string, { tabTitle: string; machine?: string }>;
   let animation: { register: ReturnType<typeof vi.fn>; unregister: ReturnType<typeof vi.fn> };
   let dispatch: ReturnType<typeof vi.fn>;
+  let titles: Map<string, string>;
+  let titleChanges$: Subject<{ terminalId: string; title: string | undefined }>;
   let service: CodingAgentStatusService;
 
   const status = (
@@ -32,10 +34,17 @@ describe("CodingAgentStatusService", () => {
     placements = new Map([["t1", { tabTitle: "api" }]]);
     animation = { register: vi.fn(), unregister: vi.fn() };
     dispatch = vi.fn();
+    titles = new Map();
+    titleChanges$ = new Subject();
     service = new CodingAgentStatusService(
       { statuses$ } as never,
       animation as never,
-      { cwdChanges$: new Subject(), getCwd: (id: string) => `/work/${id}` } as never,
+      {
+        cwdChanges$: new Subject(),
+        getCwd: (id: string) => `/work/${id}`,
+        titleChanges$,
+        getTitle: (id: string) => titles.get(id),
+      } as never,
       { changes$: placements$, getPlacement: (id: string) => placements.get(id) } as never,
       { dispatch } as never,
     );
@@ -64,6 +73,22 @@ describe("CodingAgentStatusService", () => {
       indicator: { motif: "face", mood: "busy" },
       priority: 50,
     });
+  });
+
+  it("works on what the agent reports, else on the title it gave its terminal, and follows it", () => {
+    titles.set("t1", "✳ Fix the tests");
+    reported(status("t1", [codex("working")]));
+    expect(service.activeAgents()[0].task).toBe("✳ Fix the tests");
+
+    titleChanges$.next({ terminalId: "t1", title: "Write the docs" });
+    expect(service.activeAgents()[0].task).toBe("Write the docs");
+
+    titleChanges$.next({ terminalId: "t1", title: undefined });
+    expect(service.activeAgents()[0].task).toBeUndefined();
+
+    reported(status("t1", [codex("working", { title: "Its own words" })]));
+    titleChanges$.next({ terminalId: "t1", title: "Write the docs" });
+    expect(service.activeAgents()[0].task).toBe("Its own words");
   });
 
   it("lists what else is reported with what needs the user most first", () => {

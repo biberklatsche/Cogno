@@ -100,11 +100,13 @@ describe("SessionModel", () => {
     model.initialize("terminal-1", "Bash", undefined, "linux");
     const facts: SessionFact[] = [];
     model.startCommand("vim");
+    model.setTitle("vim");
     model.facts$.subscribe((fact) => facts.push(fact));
 
     model.endCommand();
 
     expect(facts).toContainEqual({ type: "titleChanged", title: undefined });
+    expect(model.state.title).toBeUndefined();
   });
 
   it("hands an executed command to the recorder and states it as a fact", () => {

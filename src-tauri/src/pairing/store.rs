@@ -168,6 +168,43 @@ mod tests {
         )
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn only_the_owner_can_read_the_pairing_files_even_after_an_update() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let store = store();
+        store.key().unwrap();
+        store
+            .change(|paired| {
+                paired.push(PairedMachine {
+                    name: "office".into(),
+                    endpoint_id: SecretKey::generate().public(),
+                })
+            })
+            .unwrap();
+        store.change(|paired| paired.clear()).unwrap();
+
+        for path in [store.home.join(KEY_FILE_NAME), store.paired_path()] {
+            let mode = path.metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o077, 0);
+        }
+    }
+
+    #[test]
+    fn damaged_pairing_files_are_never_silently_replaced() {
+        let store = store();
+        let key = store.home.join(KEY_FILE_NAME);
+        for path in [&key, &store.paired_path()] {
+            private_file::write_atomically(path, b"incomplete").unwrap();
+        }
+
+        assert!(matches!(store.key(), Err(e) if e.kind() == io::ErrorKind::InvalidData));
+        assert!(store.change(|paired| paired.clear()).is_err());
+        assert_eq!(std::fs::read(key).unwrap(), b"incomplete");
+        assert_eq!(std::fs::read(store.paired_path()).unwrap(), b"incomplete");
+    }
+
     #[test]
     fn the_key_is_made_once_and_kept() {
         let store = store();

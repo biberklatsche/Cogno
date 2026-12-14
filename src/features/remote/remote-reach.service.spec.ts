@@ -52,6 +52,19 @@ describe("RemoteReach", () => {
     await vi.waitFor(() => expect(pairing.disable).toHaveBeenCalledOnce());
   });
 
+  it("withdraws the offer as soon as the setting is missing or invalid", () => {
+    const { configuration$, shells, service } = reach();
+    service.start();
+
+    for (const setting of [undefined, "off", "true", true, 1, null]) {
+      configuration$.next(configured({ new_shells: "on" }));
+      expect(shells.offerNewShells).toHaveBeenLastCalledWith(true);
+      configuration$.next({ feature: { remote: { new_shells: setting } } });
+      expect(shells.offerNewShells).toHaveBeenLastCalledWith(false);
+    }
+    service.stop();
+  });
+
   it("lets paired machines open new shells as the config says, and none once stopped", () => {
     const { configuration$, shells, service } = reach();
     service.start();

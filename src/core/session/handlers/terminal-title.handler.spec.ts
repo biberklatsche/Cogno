@@ -82,23 +82,27 @@ describe("TerminalTitleHandler", () => {
   it("states a cleared title when a program hands the title back", () => {
     handler.registerTerminal(mockTerminal);
 
+    oscHandlerFor(2)("vim");
     oscHandlerFor(2)("");
     oscHandlerFor(0)("   ");
 
+    // Once: a title already handed back changes nothing.
     expect(facts).toEqual([
-      { type: "titleChanged", title: undefined },
+      { type: "titleChanged", title: "vim" },
       { type: "titleChanged", title: undefined },
     ]);
+    expect(model.state.title).toBeUndefined();
   });
 
   it("states no title when ConPTY reports the shell executable path", () => {
     handler.registerTerminal(mockTerminal);
 
+    oscHandlerFor(0)("vim");
     oscHandlerFor(0)("C:\\Program Files\\PowerShell\\7\\pwsh.exe");
     oscHandlerFor(0)("C:\\WINDOWS\\system32\\cmd.exe");
 
     expect(facts).toEqual([
-      { type: "titleChanged", title: undefined },
+      { type: "titleChanged", title: "vim" },
       { type: "titleChanged", title: undefined },
     ]);
   });
