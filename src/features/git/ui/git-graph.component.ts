@@ -204,7 +204,7 @@ type TreeRow =
           <ng-container *ngTemplateOutlet="wipGraph; context: { $implicit: item.graph }"></ng-container>
         }
         <span class="col-message ellipsis">
-          <app-icon class="small-icon subtle" name="mdiFolderMultipleOutline"></app-icon>
+          <app-icon class="small-icon subtle" name="mdiPineTreeVariantOutline"></app-icon>
           Work in progress in {{ folder(item.worktree.path) }}
           <span class="wip-count subtle">
             {{ item.changes }} uncommitted {{ item.changes === 1 ? "change" : "changes" }}
@@ -230,12 +230,14 @@ type TreeRow =
             <span class="label small" [class.head-label]="item.labels[0].isHead"
                   (dblclick)="$event.stopPropagation(); actions.goToLabel(item.labels[0])"
                   (contextmenu)="openLabelMenu($event, item.labels[0])">
-              <app-icon class="label-icon" [name]="labelIcon(item.labels[0])"
-                        [appTooltip]="labelIconTooltip(item.labels[0])"></app-icon>
+              <app-icon class="label-icon" [name]="labelIcon(item.labels[0])"></app-icon>
               @if (item.labels[0].remotes.length > 0) {
                 <app-icon class="label-icon" name="mdiCloudOutline" [appTooltip]="item.labels[0].remotes.join(', ')"></app-icon>
               }
               <span class="ellipsis">{{ item.labels[0].name }}</span>
+              @if (worktreeTooltip(item.labels[0]); as tooltip) {
+                <app-icon class="label-icon" name="mdiPineTreeVariantOutline" [appTooltip]="tooltip"></app-icon>
+              }
             </span>
             @if (item.labels.length > 1) {
               <span class="more small subtle">+{{ item.labels.length - 1 }}</span>
@@ -301,11 +303,14 @@ type TreeRow =
         @for (label of popover.labels; track label.kind + label.name) {
           <span class="label small stacked" [class.head-label]="label.isHead"
                 (dblclick)="actions.goToLabel(label)" (contextmenu)="openLabelMenu($event, label)">
-            <app-icon class="label-icon" [name]="labelIcon(label)" [appTooltip]="labelIconTooltip(label)"></app-icon>
+            <app-icon class="label-icon" [name]="labelIcon(label)"></app-icon>
             @if (label.remotes.length > 0) {
               <app-icon class="label-icon" name="mdiCloudOutline" [appTooltip]="label.remotes.join(', ')"></app-icon>
             }
             <span class="ellipsis">{{ label.name }}</span>
+            @if (worktreeTooltip(label); as tooltip) {
+              <app-icon class="label-icon" name="mdiPineTreeVariantOutline" [appTooltip]="tooltip"></app-icon>
+            }
             @if (label.isHead) {
               <app-icon class="label-icon head-check" name="mdiCheck"></app-icon>
             }
@@ -739,17 +744,19 @@ export class GitGraphComponent {
     return authorInitials(author);
   }
 
-  /**
-   * A branch a linked worktree has checked out shows that instead of the local
-   * mark: another worktree's, and this tab's own branch when the tab stands in one.
-   */
+  /** What the label is: a local branch, a remote one or a tag. */
   labelIcon(label: GitRefLabel): Icon {
     if (label.kind === "tag") return "mdiTagOutline";
     if (label.kind === "remote") return "mdiCloudOutline";
-    return this.worktreeOf(label) ? "mdiFolderMultipleOutline" : "mdiLaptop";
+    return "mdiLaptop";
   }
 
-  labelIconTooltip(label: GitRefLabel): string {
+  /**
+   * A branch a linked worktree has checked out carries a tree after its name,
+   * as in GitKraken: another worktree's, and this tab's own branch when the tab
+   * stands in one. Empty for any other label.
+   */
+  worktreeTooltip(label: GitRefLabel): string {
     const worktree = this.worktreeOf(label);
     if (!worktree) return "";
     return label.isHead
