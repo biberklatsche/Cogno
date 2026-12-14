@@ -16,6 +16,11 @@ export type GitDiffMode = "hunks" | "split" | "unified";
 /** The graph columns the user can resize; the message column takes the rest. */
 export type GitGraphColumn = "refs" | "graph" | "author" | "date" | "sha";
 export type GitFileListMode = "path" | "tree";
+/**
+ * How the panel lays itself out for its width: everything side by side, the
+ * graph above the detail, or compact - the changes and the latest commits only.
+ */
+export type GitLayout = "full" | "narrow" | "compact";
 /** The side panels of the git view the user can resize. */
 export type GitSidePanel = "refs" | "detail" | "repositories";
 /** Which list a working-tree file is in. */
@@ -73,6 +78,9 @@ export class GitViewState {
       ? { kind: "commit", sha: head }
       : chosen;
   });
+  private readonly layoutSignal = signal<GitLayout>("full");
+  /** Set by the panel from its width (`setLayout`). */
+  readonly layout = this.layoutSignal.asReadonly();
   /** The open diff; while set, it takes the graph's place. */
   readonly diff = signal<GitDiffSource | null>(null);
   private readonly stored = readStored();
@@ -116,6 +124,18 @@ export class GitViewState {
   constructor(private readonly repository: GitRepositoryService) {
     // Every change to the arrangement is written to storage; save() reads exactly what it stores.
     effect(() => this.save());
+  }
+
+  /**
+   * The panel's width changed its layout. The branches are a column when there
+   * is room and a drawer when there is not. Compact shows no diff: one left
+   * open would only wait unseen for Escape.
+   */
+  setLayout(layout: GitLayout): void {
+    if (layout === this.layoutSignal()) return;
+    this.layoutSignal.set(layout);
+    this.refsVisible.set(layout === "full");
+    if (layout === "compact") this.closeDiff();
   }
 
   select(selection: GitSelection): void {

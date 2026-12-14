@@ -23,6 +23,11 @@ export function localBranchOf(remoteBranch: GitRemoteBranch, refs: GitRefs): Git
   return refs.branches.find((branch) => branch.name === remoteBranch.shortName);
 }
 
+/** The remote branch `branch` tracks, while the remote still has it. */
+export function upstreamOf(branch: GitBranch, refs: GitRefs): GitRemoteBranch | undefined {
+  return refs.remoteBranches.find((remoteBranch) => remoteBranch.name === branch.upstream);
+}
+
 /** A branch a remote's `HEAD` points at, or one named `main` or `master`. */
 export function isDefaultBranch(branch: GitBranch | GitRemoteBranch, refs: GitRefs): boolean {
   const name = shortName(branch);

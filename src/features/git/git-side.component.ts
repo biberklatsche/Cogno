@@ -5,7 +5,6 @@ import {
   ElementRef,
   effect,
   OnDestroy,
-  signal,
   viewChild,
 } from "@angular/core";
 import { IconComponent } from "@cogno/shared/ui";
@@ -13,11 +12,12 @@ import { GitArrowKeys } from "./git-arrow-keys.service";
 import { GitOperationsService } from "./git-operations.service";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitUiActions } from "./git-ui-actions.service";
-import { GitSidePanel, GitViewState } from "./git-view-state.service";
+import { GitLayout, GitSidePanel, GitViewState } from "./git-view-state.service";
 import { GitFile } from "./model/git-model";
 import { GitCommitPanelComponent } from "./ui/git-commit-panel.component";
 import { GitDiffPanelComponent } from "./ui/git-diff-panel.component";
 import { GitGraphComponent } from "./ui/git-graph.component";
+import { GitRecentCommitsComponent } from "./ui/git-recent-commits.component";
 import { GitRefsPanelComponent } from "./ui/git-refs-panel.component";
 import { GitRepositoriesPanelComponent } from "./ui/git-repositories-panel.component";
 import { GIT_SHARED_STYLES } from "./ui/git-styles";
@@ -27,6 +27,8 @@ import { PointerResize } from "./ui/pointer-resize";
 
 /** Below this panel width the branches panel becomes a drawer over the graph. */
 const NARROW_WIDTH_PX = 760;
+/** Below this width the panel shows only the changes and the latest commits. */
+const COMPACT_WIDTH_PX = 560;
 const MIN_PANEL_WIDTH = 160;
 /** What the graph in the middle keeps at least while a side panel is dragged wider. */
 const MIN_CENTER_WIDTH = 240;
@@ -53,6 +55,7 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
     GitGraphComponent,
     GitDiffPanelComponent,
     GitWipPanelComponent,
+    GitRecentCommitsComponent,
     GitCommitPanelComponent,
     GitRepositoriesPanelComponent,
   ],
@@ -83,6 +86,12 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
         </div>
       }
 
+      @if (view.layout() === "compact") {
+        <div class="compact">
+          <app-git-wip-panel class="compact-changes"></app-git-wip-panel>
+          <app-git-recent-commits class="compact-history"></app-git-recent-commits>
+        </div>
+      } @else {
       <div class="body" [class.narrow]="narrow()" [class.with-refs]="view.refsVisible()"
            [class.with-repositories]="!narrow()">
         @if (view.refsVisible()) {
@@ -126,6 +135,7 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
                 (dblclick)="resetWidth('repositories')"></span>
         }
       </div>
+      }
     } @else {
       <div class="unavailable">
         @switch (repository.error()) {
@@ -188,6 +198,10 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
         border-bottom: 1px solid var(--git-border);
       }
       .button.small { padding: 0.1rem 0.6rem; font-size: 0.85em; }
+      /* Compact: the changes and the commit form take the height, the latest commits a fixed part below. */
+      .compact { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+      .compact-changes { flex: 1 1 auto; min-height: 0; }
+      .compact-history { flex: 0 0 11rem; }
       /* The side panels follow the available width until the user drags them. */
       .body {
         --refs-width: var(--git-refs-width, clamp(11rem, 18%, 16rem));
@@ -286,7 +300,7 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
   ],
 })
 export class GitSideComponent implements OnDestroy {
-  readonly narrow = signal(false);
+  readonly narrow = computed(() => this.view.layout() === "narrow");
   readonly selectedSha = computed(() => {
     const selection = this.view.selection();
     return selection.kind === "wip" ? "" : selection.sha;
@@ -326,13 +340,9 @@ export class GitSideComponent implements OnDestroy {
   ) {
     // The arrow keys reach the files through whichever panel lists them.
     effect(() => this.arrowKeys.walkFilesWith(this.commitPanel() ?? this.wipPanel() ?? null));
-    this.resizeObserver = new ResizeObserver(([entry]) => {
-      const narrow = (entry?.contentRect.width ?? 0) < NARROW_WIDTH_PX;
-      if (narrow === this.narrow()) return;
-      this.narrow.set(narrow);
-      // The branches are a column when there is room and a drawer when there is not.
-      this.view.refsVisible.set(!narrow);
-    });
+    this.resizeObserver = new ResizeObserver(([entry]) =>
+      this.view.setLayout(layoutFor(entry?.contentRect.width ?? 0)),
+    );
     this.resizeObserver.observe(host.nativeElement);
   }
 
@@ -392,4 +402,9 @@ export class GitSideComponent implements OnDestroy {
   resetWidth(panel: GitSidePanel): void {
     this.view.panelWidths.update(({ [panel]: _dropped, ...rest }) => rest);
   }
+}
+
+function layoutFor(width: number): GitLayout {
+  if (width < COMPACT_WIDTH_PX) return "compact";
+  return width < NARROW_WIDTH_PX ? "narrow" : "full";
 }

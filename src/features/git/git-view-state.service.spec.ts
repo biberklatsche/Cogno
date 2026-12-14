@@ -161,4 +161,18 @@ describe("GitViewState", () => {
       pullMode: "rebase",
     });
   });
+
+  it("shows the branches only in the full layout and closes the diff when compact", () => {
+    view.openDiff({ kind: "unstaged", file: { path: "a.txt", status: "M", isDirectory: false } });
+
+    view.setLayout("narrow");
+    expect(view.refsVisible()).toBe(false);
+    expect(view.diff()).not.toBeNull();
+
+    view.setLayout("compact");
+    expect(view.diff()).toBeNull();
+
+    view.setLayout("full");
+    expect(view.refsVisible()).toBe(true);
+  });
 });

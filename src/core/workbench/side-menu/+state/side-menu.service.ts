@@ -53,6 +53,8 @@ export class SideMenuService {
   private readonly _pinnedLabels = signal<ReadonlySet<string>>(new Set());
   /** Expanding panels: set to span the whole area, the terminals and the other panels, while they have the keyboard. */
   private readonly _expandingLabels = signal<ReadonlySet<string>>(new Set());
+  /** The panel with the keyboard asked to span the whole area until it loses it (`expandOnce`). */
+  private readonly _expandedOnce = signal(false);
 
   readonly focusedLabel: Signal<string | undefined> = this._focusedLabel.asReadonly();
   readonly panelWidths: Signal<ReadonlyMap<string, number>> = this._panelWidths.asReadonly();
@@ -166,7 +168,19 @@ export class SideMenuService {
   }
 
   isExpanded(label: string): boolean {
-    return this._expandingLabels().has(label) && this._focusedLabel() === label;
+    const expanding = this._expandingLabels().has(label) || this._expandedOnce();
+    return expanding && this._focusedLabel() === label;
+  }
+
+  /**
+   * The panel asks to span the whole area, as a panel set to expand does, until
+   * it loses the keyboard; it takes the keyboard for that. Not kept: the next
+   * time it has the keyboard it stands at its size again.
+   */
+  expandOnce(label: string): void {
+    if (!this.isOpen(label)) return;
+    this.focus(label);
+    this._expandedOnce.set(true);
   }
 
   panelWidthInPixels(label: string): number {
@@ -274,6 +288,7 @@ export class SideMenuService {
     const label = this._focusedLabel();
     if (label === undefined) return;
     this._focusedLabel.set(undefined);
+    this._expandedOnce.set(false);
     this.keybinds.unregisterListener(SideMenuService.dismissKeyListenerId);
     this.bus.publish({ type: "SideMenuViewBlurred", payload: { label } });
   }

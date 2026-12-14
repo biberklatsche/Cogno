@@ -25,6 +25,7 @@ describe("NotificationSideMenuLifecycle", () => {
     stateService = { unread, start: vi.fn(), stop: vi.fn(), markRead: vi.fn() };
     handle = {
       dismiss: vi.fn(),
+      expand: vi.fn(),
       registerKeybindListener: vi.fn(),
       updateBadgeColor: vi.fn(),
     };

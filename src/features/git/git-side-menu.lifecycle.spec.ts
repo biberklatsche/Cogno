@@ -2,6 +2,7 @@ import { signal } from "@angular/core";
 import type { SideMenuFeatureHandleContract } from "@cogno/core/api/contributions";
 import { describe, expect, it, vi } from "vitest";
 import type { GitArrowKeys } from "./git-arrow-keys.service";
+import { GitPanelHost } from "./git-panel-host.service";
 import type { GitRepositoriesOverviewService } from "./git-repositories-overview.service";
 import type { GitRepositoryService } from "./git-repository.service";
 import { GitSideMenuLifecycle } from "./git-side-menu.lifecycle";
@@ -20,6 +21,7 @@ describe("GitSideMenuLifecycle", () => {
         if (keys.includes("Escape")) onEscape = handler;
       },
       dismiss: vi.fn(),
+      expand: vi.fn(),
     } as unknown as SideMenuFeatureHandleContract;
     const view = {
       newBranchAt: signal<string | null>(state.newBranchAt ?? null),
@@ -33,14 +35,16 @@ describe("GitSideMenuLifecycle", () => {
         state.diff = false;
       }),
     };
+    const host = new GitPanelHost();
     const lifecycle = new GitSideMenuLifecycle(
       {} as GitRepositoryService,
       {} as GitRepositoriesOverviewService,
       view as unknown as GitViewState,
       {} as GitArrowKeys,
+      host,
     ).create(handle);
     lifecycle.onFocus?.();
-    return { pressEscape: () => onEscape(), view, handle };
+    return { pressEscape: () => onEscape(), view, handle, host };
   }
 
   it("lets Escape clear marked branches, then close the diff, then the panel", () => {
@@ -77,5 +81,13 @@ describe("GitSideMenuLifecycle", () => {
     pressEscape();
     expect(view.clearMarks).toHaveBeenCalled();
     expect(handle.dismiss).not.toHaveBeenCalled();
+  });
+
+  it("gives the git view its panel to spread", () => {
+    const { handle, host } = setUp({ marks: false, diff: false });
+
+    host.expand();
+
+    expect(handle.expand).toHaveBeenCalled();
   });
 });

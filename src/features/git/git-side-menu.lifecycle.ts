@@ -4,6 +4,7 @@ import {
   SideMenuFeatureLifecycleContract,
 } from "@cogno/core/api/contributions";
 import { GitArrowKeys } from "./git-arrow-keys.service";
+import { GitPanelHost } from "./git-panel-host.service";
 import { GitRepositoriesOverviewService } from "./git-repositories-overview.service";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitViewState } from "./git-view-state.service";
@@ -15,9 +16,11 @@ export class GitSideMenuLifecycle {
     private readonly overview: GitRepositoriesOverviewService,
     private readonly view: GitViewState,
     private readonly arrowKeys: GitArrowKeys,
+    private readonly host: GitPanelHost,
   ) {}
 
   create(sideMenuFeatureHandle: SideMenuFeatureHandleContract): SideMenuFeatureLifecycleContract {
+    this.host.attach(sideMenuFeatureHandle);
     return {
       onOpen: () => {
         this.repository.start();
