@@ -15,7 +15,6 @@ import {
   GitHead,
   GitIncoming,
   GitOperation,
-  GitRecentCommit,
   GitRefs,
   GitRemote,
   GitStash,
@@ -249,30 +248,6 @@ export class GitRepositoryService {
   async loadCommitMessage(ref: string): Promise<string | null> {
     const result = await this.run(["log", "-1", "--format=%B", ref]);
     return result?.exitCode === 0 ? result.stdout.trimEnd() : null;
-  }
-
-  /**
-   * The newest `limit` commits of HEAD, each marked when `upstreamSha` does not
-   * reach it. Asked of git, not taken from the graph: its log is shared by all
-   * branches and may not reach back to HEAD or the upstream. Null when git
-   * could not tell.
-   */
-  async loadRecentCommits(
-    upstreamSha: string | null,
-    limit: number,
-  ): Promise<GitRecentCommit[] | null> {
-    const [log, unpushed] = await Promise.all([
-      this.run(["log", `-n${limit}`, `--format=${LOG_FORMAT}`, "HEAD"]),
-      // Both lists come newest first, so an unpushed commit among the first
-      // `limit` of HEAD is among the first `limit` unpushed ones too.
-      upstreamSha ? this.run(["rev-list", `-n${limit}`, `${upstreamSha}..HEAD`]) : null,
-    ]);
-    if (log?.exitCode !== 0 || (unpushed && unpushed.exitCode !== 0)) return null;
-    const notPushed = new Set(unpushed?.stdout.split("\n").filter(Boolean) ?? []);
-    return parseLog(log.stdout).map((commit) => ({
-      commit,
-      unpushed: notPushed.has(commit.sha),
-    }));
   }
 
   async loadCommitDetail(sha: string): Promise<GitCommitDetail | null> {

@@ -35,7 +35,6 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
     GitFileListComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { "[class.compact]": "view.compact()" },
   template: `
     <header class="panel-header" [class.stopped]="operation()">
       @if (operation(); as operation) {
@@ -89,7 +88,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         </section>
       }
 
-      <section class="section" [class.open]="isOpen('unstaged')" [class.without-files]="unstaged().length === 0">
+      <section class="section" [class.open]="isOpen('unstaged')">
       <div class="section-header">
         <button type="button" class="toggle" (click)="toggle('unstaged')">
           <app-icon class="small-icon" [name]="isOpen('unstaged') ? 'mdiChevronDown' : 'mdiChevronRight'"></app-icon>
@@ -114,7 +113,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
       }
       </section>
 
-      <section class="section" [class.open]="isOpen('staged')" [class.without-files]="status().staged.length === 0">
+      <section class="section" [class.open]="isOpen('staged')">
       <div class="section-header">
         <button type="button" class="toggle" (click)="toggle('staged')">
           <app-icon class="small-icon" [name]="isOpen('staged') ? 'mdiChevronDown' : 'mdiChevronRight'"></app-icon>
@@ -179,8 +178,6 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
       .lists { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
       .section { display: flex; flex-direction: column; flex: 0 0 auto; min-height: 0; }
       .section.open { flex: 1 1 0; }
-      /* Compact, height is scarce: an empty list leaves its share to the other one. */
-      :host(.compact) .section.without-files { flex: 0 0 auto; }
       .section-header { flex: 0 0 auto; border-top: 1px solid var(--git-border); }
       .section-header .toggle { overflow: hidden; white-space: nowrap; }
       .section:first-child .section-header { border-top: none; }
