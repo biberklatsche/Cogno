@@ -465,7 +465,7 @@ export class GitOperationsService {
     if (mode === "fetch") return this.fetch(null);
     const flag = { merge: "--no-rebase", "ff-only": "--ff-only", rebase: "--rebase" }[mode];
     return this.network(
-      [...NO_EDITOR, "pull", "--progress", flag],
+      [...NO_EDITOR, "pull", "--progress", "--prune", flag],
       { kind: "pull", label: "Pulling" },
       "Pulling failed",
       "Pulled",
