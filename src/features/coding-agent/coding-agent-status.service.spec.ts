@@ -2,7 +2,6 @@ import type { TerminalProgramStatus } from "@cogno/core/api/program-status-port"
 import type { ProgramRecord } from "@cogno/shared/domain";
 import { BehaviorSubject, Subject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AGENT_ICONS } from "./agent-icons";
 import { CodingAgentStatusService } from "./coding-agent-status.service";
 
 describe("CodingAgentStatusService", () => {
@@ -64,7 +63,7 @@ describe("CodingAgentStatusService", () => {
       expect.objectContaining({
         terminalId: "t1",
         name: "Codex",
-        icon: AGENT_ICONS.codex,
+        icon: "codex",
         report: expect.objectContaining({ state: "working", title: "Fix the tests", progress: 40 }),
         others: [expect.objectContaining({ id: "explore", state: "done" })],
         placement: { tabTitle: "api" },

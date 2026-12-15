@@ -90,4 +90,6 @@ export const AGENT_ICONS = {
     },
   ],
   docker: [{ d: mdiDocker }],
-} as const satisfies Record<string, AgentIcon>;
+} satisfies Record<string, AgentIcon>;
+
+export type AgentIconName = keyof typeof AGENT_ICONS;

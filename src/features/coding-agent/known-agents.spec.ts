@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_ICONS } from "./agent-icons";
 import { KNOWN_AGENTS, knownAgent } from "./known-agents";
 
 describe("knownAgent", () => {
@@ -13,7 +12,7 @@ describe("knownAgent", () => {
   });
 
   it("has a logo for an agent, and none where only the name can stand for it", () => {
-    expect(knownAgent("claude-code")?.icon).toBe(AGENT_ICONS.claudecode);
+    expect(knownAgent("claude-code")?.icon).toBe("claudecode");
     expect(knownAgent("droid")?.icon).toBeUndefined();
   });
 

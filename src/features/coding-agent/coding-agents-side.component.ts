@@ -14,6 +14,7 @@ import {
   WorkspaceGroupComponent,
 } from "@cogno/shared/ui";
 import { interval } from "rxjs";
+import { AGENT_ICONS, AgentIcon, AgentIconName } from "./agent-icons";
 import { AGENT_STATUS_SPECS } from "./coding-agent-animation";
 import { ActiveAgent, CodingAgentStatusService } from "./coding-agent-status.service";
 
@@ -116,13 +117,17 @@ function summaryLabel(state: ProgramState, count: number): string {
                   }
                 </span>
                 @if (agent.icon; as icon) {
-                  <span class="agent-icon" role="img" [attr.aria-label]="agent.name" [appTooltip]="agent.name">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      @for (path of icon; track $index) {
-                        <path fill-rule="evenodd" [attr.d]="path.d" [attr.opacity]="path.opacity" />
-                      }
-                    </svg>
-                  </span>
+                  <svg
+                    class="agent-icon"
+                    viewBox="0 0 24 24"
+                    role="img"
+                    [attr.aria-label]="agent.name"
+                    [appTooltip]="agent.name"
+                  >
+                    @for (path of icons[icon]; track $index) {
+                      <path fill-rule="evenodd" [attr.d]="path.d" [attr.opacity]="path.opacity" />
+                    }
+                  </svg>
                 } @else {
                   <span class="agent-name">{{ agent.name }}</span>
                 }
@@ -269,6 +274,7 @@ function summaryLabel(state: ProgramState, count: number): string {
 
     /* What is said quietly: the state is what counts. */
     .agent-name,
+    .agent-icon,
     .agent-elapsed,
     .agent-others-more {
       font-size: 0.75rem;
@@ -300,19 +306,11 @@ function summaryLabel(state: ProgramState, count: number): string {
       flex-shrink: 0;
     }
 
-    /* The agent's logo in the text colour, as large as the face and as quiet as a name. */
+    /* The agent's logo, as large as the face. */
     .agent-icon {
       flex-shrink: 0;
       width: 22px;
       height: 22px;
-      color: var(--foreground-color);
-      opacity: 0.65;
-    }
-
-    .agent-icon svg {
-      display: block;
-      width: 100%;
-      height: 100%;
       fill: currentColor;
     }
 
@@ -457,5 +455,6 @@ export class CodingAgentsSideComponent {
     return AGENT_STATUS_SPECS[state].indicator;
   }
 
+  readonly icons: Readonly<Record<AgentIconName, AgentIcon>> = AGENT_ICONS;
   readonly maxShownOthers = MAX_SHOWN_OTHERS;
 }
