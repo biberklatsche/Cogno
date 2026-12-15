@@ -14,7 +14,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
   standalone: true,
   imports: [IconComponent, SpinnerComponent, TooltipDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { "[class.compact]": "compact()" },
+  host: { "[class.compact]": "view.compact()" },
   template: `
     <div class="start">
       <button type="button" class="button icon-button wide-only" appTooltip="Toggle branches panel"
@@ -197,8 +197,6 @@ export class GitToolbarComponent {
     const name = this.draft.stashName();
     return name ? `Stash all changes as "${name}"` : "Stash all changes";
   });
-
-  readonly compact = computed(() => this.view.layout() === "compact");
 
   /** The running network operation shows as a spinner in its own button. */
   readonly pulling = computed(() => this.operations.busy()?.kind === "pull");

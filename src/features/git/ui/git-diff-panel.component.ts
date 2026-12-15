@@ -22,7 +22,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
 import { PacedLoad } from "./paced-load";
 
 /**
- * A file's diff in the middle of the panel, in place of the graph: hunk by
+ * A file's diff in place of the graph, or beside the compact panel: hunk by
  * hunk with stage, unstage and discard down to single lines, or split or
  * inline for reading. It follows the file when it moves between the unstaged
  * and staged lists.

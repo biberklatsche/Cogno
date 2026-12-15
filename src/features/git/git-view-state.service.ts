@@ -47,7 +47,7 @@ type StoredView = {
 
 /**
  * The panel's view state, shared by its parts: what is selected, which file
- * diff replaces the graph in the middle, and how files and diffs are shown.
+ * diff is open, and how files and diffs are shown.
  * It outlives the panel component, so closing and reopening the panel keeps
  * the user's place.
  */
@@ -57,6 +57,7 @@ export class GitViewState {
   private readonly layoutSignal = signal<GitLayout>("full");
   /** Set by the panel from its width (`setLayout`). */
   readonly layout = this.layoutSignal.asReadonly();
+  readonly compact = computed(() => this.layoutSignal() === "compact");
   /**
    * The "Work in progress" row is only shown while there is something to
    * commit, as in GitKraken. An empty repository keeps it: there is no commit
@@ -78,12 +79,11 @@ export class GitViewState {
   readonly selection = computed<GitSelection>(() => {
     const chosen = this.chosen();
     const head = this.repository.head().sha;
-    const compact = this.layoutSignal() === "compact";
-    return chosen.kind === "wip" && head !== null && !this.wipVisible() && !compact
+    return chosen.kind === "wip" && head !== null && !this.wipVisible() && !this.compact()
       ? { kind: "commit", sha: head }
       : chosen;
   });
-  /** The open diff; while set, it takes the graph's place. */
+  /** The open diff; while set, it takes the graph's place, or stands beside the compact panel. */
   readonly diff = signal<GitDiffSource | null>(null);
   private readonly stored = readStored();
   readonly diffMode = signal<GitDiffMode>(this.stored.diffMode ?? "hunks");
@@ -201,8 +201,7 @@ export class GitViewState {
     else if (this.refsFilter()) this.refsFilter.set("");
     else if (this.hasMarks()) this.clearMarks();
     else if (this.diff()) this.closeDiff();
-    else if (this.layout() === "compact" && this.selection().kind !== "wip")
-      this.select({ kind: "wip" });
+    else if (this.compact() && this.selection().kind !== "wip") this.select({ kind: "wip" });
     else return false;
     return true;
   }

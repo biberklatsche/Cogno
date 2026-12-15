@@ -8,7 +8,7 @@ import { GitSideMenuLifecycle } from "./git-side-menu.lifecycle";
 import type { GitViewState } from "./git-view-state.service";
 
 describe("GitSideMenuLifecycle", () => {
-  function setUp(steps: number, layout = "compact") {
+  function setUp(steps: number, compact = true) {
     let onEscape: () => void = () => {};
     const handle = {
       registerKeybindListener: (keys: string[], handler: () => void) => {
@@ -19,7 +19,7 @@ describe("GitSideMenuLifecycle", () => {
       showBeside: vi.fn(),
     } as unknown as SideMenuFeatureHandleContract;
     let left = steps;
-    const view = { back: vi.fn(() => left-- > 0), layout: () => layout, closeDiff: vi.fn() };
+    const view = { back: vi.fn(() => left-- > 0), compact: () => compact, closeDiff: vi.fn() };
     const host = new GitPanelHost();
     const lifecycle = new GitSideMenuLifecycle(
       {} as GitRepositoryService,
@@ -52,11 +52,11 @@ describe("GitSideMenuLifecycle", () => {
   });
 
   it("closes the diff beside the compact panel with the keyboard, not the one in the wide panel", () => {
-    const compact = setUp(0);
-    compact.lifecycle.onBlur?.();
-    expect(compact.view.closeDiff).toHaveBeenCalled();
+    const narrow = setUp(0);
+    narrow.lifecycle.onBlur?.();
+    expect(narrow.view.closeDiff).toHaveBeenCalled();
 
-    const full = setUp(0, "full");
+    const full = setUp(0, false);
     full.lifecycle.onBlur?.();
     expect(full.view.closeDiff).not.toHaveBeenCalled();
   });

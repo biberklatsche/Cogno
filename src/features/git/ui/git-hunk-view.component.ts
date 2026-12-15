@@ -109,7 +109,6 @@ type GitHunkSelection = {
       .heading { flex: 0 1 auto; }
       .line {
         --line-color: transparent;
-        position: relative;
         display: flex;
         align-items: stretch;
         min-height: 1.45em;
@@ -122,6 +121,7 @@ type GitHunkSelection = {
       .line.selectable.del:not(.selected):hover { --line-color: color-mix(in srgb, var(--color-red) 22%, transparent); }
       .line.selected.add { --line-color: color-mix(in srgb, var(--color-green) 30%, transparent); }
       .line.selected.del { --line-color: color-mix(in srgb, var(--color-red) 30%, transparent); }
+      .line.selected { position: relative; }
       .line.selected::after {
         content: "";
         position: absolute;

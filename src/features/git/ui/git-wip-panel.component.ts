@@ -35,7 +35,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
     GitFileListComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { "[class.compact]": "compact()" },
+  host: { "[class.compact]": "view.compact()" },
   template: `
     <header class="panel-header" [class.stopped]="operation()">
       @if (operation(); as operation) {
@@ -101,7 +101,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
           <app-icon name="mdiTrashCanOutline"></app-icon>
         </button>
         <button type="button" class="button small" [disabled]="unstaged().length === 0" (click)="operations.stageAll()">
-          {{ compact() ? "Stage All" : "Stage All Changes" }}
+          {{ view.compact() ? "Stage All" : "Stage All Changes" }}
         </button>
       </div>
       @if (isOpen("unstaged")) {
@@ -122,7 +122,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         </button>
         <span class="grow"></span>
         <button type="button" class="button small" [disabled]="status().staged.length === 0" (click)="operations.unstageAll()">
-          {{ compact() ? "Unstage All" : "Unstage All Changes" }}
+          {{ view.compact() ? "Unstage All" : "Unstage All Changes" }}
         </button>
       </div>
       @if (isOpen("staged")) {
@@ -259,8 +259,6 @@ export class GitWipPanelComponent {
 
   readonly status = this.repository.status;
   readonly unstaged = computed(() => [...this.status().unstaged, ...this.status().untracked]);
-
-  readonly compact = computed(() => this.view.layout() === "compact");
 
   /** The commit and the re-read after it are running; the button waits for both. */
   readonly committing = signal(false);

@@ -22,9 +22,6 @@ export type SideMenuItem = {
   defaultPanelWidthInPixels?: number;
 };
 
-/** A component a panel shows beside itself. */
-type SideMenuBeside = { readonly label: string; readonly component: Type<unknown> };
-
 /**
  * The side panels: pinned ones stand beside the terminals, side by side in the
  * rail's order, until each is closed with X; one floating panel at a time lies
@@ -59,10 +56,10 @@ export class SideMenuService {
   /** The panel with the keyboard asked to span the whole area until it loses it (`expandOnce`). */
   private readonly _expandedOnce = signal(false);
   /** What the panel with the keyboard shows beside itself until it loses it (`showBeside`). */
-  private readonly _beside = signal<SideMenuBeside | undefined>(undefined);
+  private readonly _beside = signal<Type<unknown> | undefined>(undefined);
 
   readonly focusedLabel: Signal<string | undefined> = this._focusedLabel.asReadonly();
-  readonly beside: Signal<SideMenuBeside | undefined> = this._beside.asReadonly();
+  readonly beside: Signal<Type<unknown> | undefined> = this._beside.asReadonly();
   readonly panelWidths: Signal<ReadonlyMap<string, number>> = this._panelWidths.asReadonly();
   readonly pinnedLabels: Signal<ReadonlySet<string>> = this._pinnedLabels.asReadonly();
   readonly expandingLabels: Signal<ReadonlySet<string>> = this._expandingLabels.asReadonly();
@@ -196,12 +193,12 @@ export class SideMenuService {
    */
   showBeside(label: string, component: Type<unknown> | null): void {
     if (component === null) {
-      this._beside.update((beside) => (beside?.label === label ? undefined : beside));
+      if (this._focusedLabel() === label) this._beside.set(undefined);
       return;
     }
     if (!this.isOpen(label)) return;
     this.focus(label);
-    this._beside.set({ label, component });
+    this._beside.set(component);
   }
 
   panelWidthInPixels(label: string): number {

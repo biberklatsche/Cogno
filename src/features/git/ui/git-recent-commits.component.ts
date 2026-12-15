@@ -9,6 +9,7 @@ import {
 import { TooltipDirective } from "@cogno/shared/ui";
 import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
+import { GitViewState } from "../git-view-state.service";
 import { upstreamOf } from "../model/git-branch-sort";
 import { GitRecentCommit } from "../model/git-model";
 import { authorInitials, formatCommitTime } from "./git-format";
@@ -39,7 +40,7 @@ const RECENT_COMMITS = 8;
       @for (entry of commits() ?? []; track entry.commit.sha) {
         <div class="row" [class.unpushed]="entry.unpushed"
              [appTooltip]="entry.commit.subject" [appTooltipSecondary]="entry.unpushed ? 'Not pushed yet' : ''"
-             (click)="actions.showCommit(entry.commit.sha)"
+             (click)="view.revealCommit(entry.commit.sha)"
              (contextmenu)="actions.openCommitMenu($event, entry.commit)">
           <span class="mark"></span>
           <span class="ellipsis grow">{{ entry.commit.subject }}</span>
@@ -80,6 +81,7 @@ export class GitRecentCommitsComponent {
   constructor(
     readonly repository: GitRepositoryService,
     readonly actions: GitUiActions,
+    readonly view: GitViewState,
   ) {
     effect(() => {
       const source = this.source();

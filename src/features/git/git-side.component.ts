@@ -84,7 +84,7 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
 
       <app-git-operation-banner></app-git-operation-banner>
 
-      @if (view.layout() === "compact") {
+      @if (view.compact()) {
         <!-- A commit takes the changes' place; a diff stands beside the panel. -->
         <div class="compact-body" [class.clean]="clean()">
           <div class="compact-changes">
@@ -192,7 +192,7 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
       .compact-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
       .compact-changes { flex: 1 0 20rem; min-height: 0; display: flex; flex-direction: column; }
       .compact-changes > :not(.section-header) { flex: 1 1 0; min-height: 0; }
-      .compact-history { flex: 0 1 11rem; min-height: 0; overflow: hidden; }
+      .compact-history { flex: 0 1 11rem; overflow: hidden; }
       /* Nothing to commit: the changes need no height, the commits follow right below. */
       .clean .compact-changes, .clean .compact-changes > * { flex: 0 1 auto; }
       .clean .compact-history { flex: 1 1 11rem; }
@@ -324,7 +324,7 @@ export class GitSideComponent implements OnDestroy {
     panel: GitPanelHost,
   ) {
     effect(() => {
-      const beside = this.view.layout() === "compact" && this.view.diff() !== null;
+      const beside = this.view.compact() && this.view.diff() !== null;
       untracked(() => panel.showBeside(beside ? GitDiffPanelComponent : null));
     });
     // The arrow keys reach the files through whichever panel lists them.

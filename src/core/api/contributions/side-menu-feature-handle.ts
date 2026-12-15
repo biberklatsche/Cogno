@@ -26,7 +26,8 @@ export interface SideMenuFeatureHandleContract {
    * Show a component beside the panel, over the terminals, or take it away
    * with `null`. The panel stays as it is and takes the keyboard; it goes
    * with the keyboard. What lies beside the panel belongs to it: a press or a
-   * key there is the panel's.
+   * key there is the panel's. A feature that keeps what it shows there lets
+   * go of it in `onBlur`.
    */
   showBeside(component: Type<unknown> | null): void;
   /** Colour the dot on the menu entry, or clear it with `undefined`. */

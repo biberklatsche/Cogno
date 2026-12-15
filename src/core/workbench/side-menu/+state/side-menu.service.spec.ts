@@ -548,7 +548,7 @@ describe("SideMenuService", () => {
 
       service.showBeside("Git", Diff);
 
-      expect(service.beside()).toEqual({ label: "Git", component: Diff });
+      expect(service.beside()).toBe(Diff);
       expect(service.focusedLabel()).toBe("Git");
       expect(service.isExpanded("Git")).toBe(false);
     });

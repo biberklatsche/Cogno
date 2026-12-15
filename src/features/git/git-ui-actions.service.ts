@@ -147,7 +147,8 @@ export class GitUiActions {
   /** Open the name field in the commit's graph row, as GitKraken does. */
   beginBranch(sha: string | null): void {
     if (!sha) return;
-    this.expandIfCompact();
+    // The name is typed in the graph, which the compact panel does not have.
+    if (this.view.compact()) this.panel.expand();
     this.view.revealCommit(sha);
     this.view.newBranchAt.set(sha);
   }
@@ -619,11 +620,6 @@ export class GitUiActions {
     this.view.openDiff(source);
   }
 
-  /** A commit with its files: in the graph, or compact in the changes' place. */
-  showCommit(sha: string): void {
-    this.view.revealCommit(sha);
-  }
-
   /** The bound repository and the tiles of all open terminals, both asked again. */
   refresh(): void {
     void this.repository.refresh();
@@ -640,11 +636,6 @@ export class GitUiActions {
       item("Clone a repository…", () => this.clone(), this.operations.busy()?.kind === "clone"),
       item("Refresh", () => this.refresh(), this.repository.loading()),
     ]);
-  }
-
-  /** A branch is named in the graph, which the compact panel does not have: it spreads over the terminals. */
-  private expandIfCompact(): void {
-    if (this.view.layout() === "compact") this.panel.expand();
   }
 
   /**

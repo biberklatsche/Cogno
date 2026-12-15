@@ -79,9 +79,9 @@ export function besideRight(
         @for (item of openItems(); track item.label) {
             <ng-container *ngTemplateOutlet="panel; context: { $implicit: item, floating: item.label === floatingLabel() }"></ng-container>
         }
-        @if (beside(); as shown) {
-            <section class="beside base-overlay" [attr.data-label]="shown.label" [style.right.px]="besideRight()" tabindex="-1">
-                <ng-container *ngComponentOutlet="shown.component"></ng-container>
+        @if (beside(); as component) {
+            <section class="beside base-overlay" [attr.data-label]="focusedLabel()" [style.right.px]="besideRight()" tabindex="-1">
+                <ng-container *ngComponentOutlet="component"></ng-container>
             </section>
         }
         <menu #menuCol [class.hidden]="railItems().length === 0">
@@ -158,6 +158,8 @@ export function besideRight(
             /* The rail's button and its margins; what a pinned panel adds to its width. */
             --rail-width: 32px;
             --panel-padding: 6px;
+            /* What hides the terminals under it. */
+            --panel-opaque-background: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-1)), var(--background-color));
             /* The width of the frame a pinned panel has (.pane-frame). */
             --panel-border: 1px;
             /* What a pinned panel keeps free on each side, half the gap between two panes. */
@@ -185,7 +187,7 @@ export function besideRight(
             /* The floating panel's entry is a filled button: it is open like a
                dialog and its entry closes it. */
             .button.icon-button.floating {
-                background-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-1)), var(--background-color));
+                background-color: var(--panel-opaque-background);
             }
 
             /* The entry of the panel that has the keyboard is the bright one,
@@ -281,7 +283,7 @@ export function besideRight(
             margin-right: var(--pane-gap);
             overflow: hidden;
             outline: none;
-            background-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-1)), var(--background-color));
+            background-color: var(--panel-opaque-background);
         }
 
         aside {
@@ -331,7 +333,7 @@ export function besideRight(
             /* An expanded panel covers everything - the terminals and the
                other panels - so it is opaque and casts no shadow. */
             &.expanded {
-                background-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-1)), var(--background-color));
+                background-color: var(--panel-opaque-background);
                 box-shadow: none;
                 left: var(--pane-edge);
             }
@@ -411,6 +413,8 @@ export class SideMenuComponent implements OnDestroy {
   readonly openItems = this.menuItemService.openItems;
   readonly beside = this.menuItemService.beside;
   protected readonly besideRight = signal(0);
+  /** The panel that shows something beside itself: the one with the keyboard. */
+  private readonly besideLabel = computed(() => (this.beside() ? this.focusedLabel() : undefined));
   /** The pinned panels, each standing in the row with the terminals or keeping its place there. */
   protected readonly openPinnedPanels = computed(() => {
     const floating = this.floatingLabel();
@@ -453,22 +457,22 @@ export class SideMenuComponent implements OnDestroy {
 
     // Where the panel stands follows from the row's width and the open panels.
     afterRenderEffect({
-      read: (onCleanup) => {
-        const label = this.beside()?.label;
+      read: () => {
+        const label = this.besideLabel();
         if (label === undefined) return;
         this.openItems();
-        this.floatingLabel();
         this.menuItemService.panelWidths();
         this.isExpanded(label);
-        const panel = this.panelElement(label);
-        const row = panel?.offsetParent;
-        if (!panel || !row) return;
-        const place = () =>
-          this.besideRight.set(
-            besideRight(row.clientWidth, { left: panel.offsetLeft, width: panel.offsetWidth }),
-          );
-        place();
-        const observer = new ResizeObserver(place);
+        this.placeBeside(label);
+      },
+    });
+    afterRenderEffect({
+      read: (onCleanup) => {
+        const label = this.besideLabel();
+        if (label === undefined) return;
+        const row = this.panelElement(label)?.offsetParent;
+        if (!row) return;
+        const observer = new ResizeObserver(() => this.placeBeside(label));
         observer.observe(row);
         onCleanup(() => observer.disconnect());
       },
@@ -588,6 +592,15 @@ export class SideMenuComponent implements OnDestroy {
     window.removeEventListener("pointermove", this.onWindowPointerMove, true);
     window.removeEventListener("pointerup", this.onWindowPointerUp, true);
   };
+
+  private placeBeside(label: string): void {
+    const panel = this.panelElement(label);
+    const row = panel?.offsetParent;
+    if (!panel || !row) return;
+    this.besideRight.set(
+      besideRight(row.clientWidth, { left: panel.offsetLeft, width: panel.offsetWidth }),
+    );
+  }
 
   private panelElement(label: string): HTMLElement | undefined {
     return [...this.host.nativeElement.querySelectorAll<HTMLElement>("aside[data-label]")].find(

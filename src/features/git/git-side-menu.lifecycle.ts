@@ -46,7 +46,7 @@ export class GitSideMenuLifecycle {
       },
       // The diff beside the compact panel goes with the keyboard.
       onBlur: () => {
-        if (this.view.layout() === "compact") this.view.closeDiff();
+        if (this.view.compact()) this.view.closeDiff();
       },
     };
   }
