@@ -458,39 +458,6 @@ describe("GitRepositoryService", () => {
     expect(service.worktreeChanges().get("/c/wt")).toBe(1);
   });
 
-  it("reads HEAD's latest commits on their own, marking those the upstream does not reach", async () => {
-    const session = sessionHandle(
-      repo("/c/repo", {
-        "log -n2": ran(
-          `${f("c3", "c2", "Ana", "a@x", "3", "three")}\x1e${f("c2", "c1", "Ana", "a@x", "2", "two")}\x1e`,
-        ),
-        "rev-list -n2": ran("c3\n"),
-      }),
-    );
-    const { service } = makeService(session);
-    service.start();
-    await flush();
-
-    const recent = await service.loadRecentCommits("c2", 2);
-
-    expect(recent?.map(({ commit, unpushed }) => [commit.sha, unpushed])).toEqual([
-      ["c3", true],
-      ["c2", false],
-    ]);
-    const calls = vi.mocked(session.run).mock.calls.map(([request]) => request.args ?? []);
-    expect(calls).toContainEqual(["-C", "/c/repo", "rev-list", "-n2", "c2..HEAD"]);
-  });
-
-  it("marks none of HEAD's latest commits without an upstream", async () => {
-    const { service } = makeService(sessionHandle(repo("/c/repo")));
-    service.start();
-    await flush();
-
-    const recent = await service.loadRecentCommits(null, 8);
-
-    expect(recent?.map(({ commit, unpushed }) => [commit.sha, unpushed])).toEqual([["c1", false]]);
-  });
-
   it("loads a further page of commits on request", async () => {
     const session = sessionHandle(repo("/c/repo"));
     const { service } = makeService(session);

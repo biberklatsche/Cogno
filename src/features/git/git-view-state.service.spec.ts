@@ -4,7 +4,6 @@ import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GitRepositoryService } from "./git-repository.service";
 import { GitViewState } from "./git-view-state.service";
-import type { GitRecentCommit } from "./model/git-model";
 
 TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 
@@ -246,29 +245,20 @@ describe("GitViewState", () => {
     expect(view.reveal()).toBeNull();
   });
 
-  it("steps through the commits it lists when compact, not through the graph's", () => {
+  it("has no commits to step through when compact", () => {
     view.setLayout("compact");
-    changeCount.set(0);
-    const listed = (sha: string) => ({ commit: { sha }, unpushed: false }) as GitRecentCommit;
-    view.recentCommits.set([listed("abc123"), listed("fff999")]);
 
     view.stepSelection(1);
-    view.stepSelection(1);
-    expect(view.selection()).toEqual({ kind: "commit", sha: "fff999" });
 
-    view.stepSelection(-1);
-    view.stepSelection(-1);
-    expect(view.selection()).toEqual({ kind: "wip" });
+    expect(view.choice()).toEqual({ kind: "wip" });
   });
 
-  it("goes back from a commit to the changes when compact, not in the wide panel", () => {
-    view.select({ kind: "commit", sha: "def456" });
-    expect(view.back()).toBe(false);
-
+  it("shows the changes when compact, and the commit chosen there once it is wide", () => {
     view.setLayout("compact");
-    view.select({ kind: "commit", sha: "def456" });
-    expect(view.back()).toBe(true);
+    view.revealCommit("def456");
     expect(view.selection()).toEqual({ kind: "wip" });
-    expect(view.back()).toBe(false);
+
+    view.setLayout("full");
+    expect(view.selection()).toEqual({ kind: "commit", sha: "def456" });
   });
 });
