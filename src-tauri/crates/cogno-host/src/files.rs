@@ -167,13 +167,20 @@ impl Watches {
     pub fn gone(&self, client: ClientId) {
         let mut watching = lock(&self.watching);
         watching.gone.insert(client);
-        watching.watchers.retain(|(of, _), _| *of != client);
+        // Dropped after the lock is released, as in `unwatch`.
+        let (ended, kept) = std::mem::take(&mut watching.watchers)
+            .into_iter()
+            .partition::<HashMap<_, _>, _>(|((of, _), _)| *of == client);
+        watching.watchers = kept;
+        drop(watching);
+        drop(ended);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sessions::test_support::{client_id, TakesEverything};
 
     fn folder() -> std::path::PathBuf {
         let folder = std::env::temp_dir().join(format!("cogno-files-{}", uuid::Uuid::new_v4()));
@@ -252,23 +259,14 @@ mod tests {
 
     #[test]
     fn a_watch_that_stands_only_after_its_client_went_is_not_kept() {
-        struct Deaf;
-        impl EventSink for Deaf {
-            fn event(&self, _: Event) {}
-            fn reply(&self, _: u64, _: crate::protocol::Reply) {}
-            fn output(&self, _: crate::wire::Output) -> bool {
-                false
-            }
-        }
         let folder = folder();
         let path = folder.to_str().unwrap();
-        let client = |id| ClientId(std::num::NonZeroU64::new(id).unwrap());
         let watches = Watches::default();
 
-        watches.gone(client(1));
+        watches.gone(client_id(1));
         for id in [1, 2] {
             watches
-                .watch(client(id), Arc::new(Deaf), path, WatchId(1))
+                .watch(client_id(id), Arc::new(TakesEverything), path, WatchId(1))
                 .unwrap();
         }
 
@@ -277,7 +275,7 @@ mod tests {
             .keys()
             .map(|(client, _)| *client)
             .collect();
-        assert_eq!(kept, vec![client(2)]);
+        assert_eq!(kept, vec![client_id(2)]);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

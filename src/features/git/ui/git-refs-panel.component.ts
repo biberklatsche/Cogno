@@ -46,6 +46,9 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
       <input class="text-input" type="text" placeholder="Filter" spellcheck="false"
              [value]="filter()" (input)="filter.set(value($event))" (keydown.escape)="clearFilter($event)" />
     </div>
+    @if (repository.refsCut()) {
+      <div class="cut-note">Too many branches and tags to show them all</div>
+    }
     <div class="sections">
       <section class="section">
       <div class="section-header">
@@ -104,7 +107,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
                 (click)="stepSort(remoteSort)">
           <app-icon [name]="sortIcon(remoteSort())"></app-icon>
         </button>
-        <button type="button" class="button icon-button header-action" appTooltip="Add a remote" (click)="actions.addRemote(operations.here())">
+        <button type="button" class="button icon-button header-action" appTooltip="Add a remote" (click)="actions.addRemote()">
           <app-icon name="mdiPlus"></app-icon>
         </button>
       </div>

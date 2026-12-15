@@ -4,13 +4,14 @@ import { SessionApi, SessionHandle } from "@cogno/core/api/session-api";
 import { TerminalMonitorPort } from "@cogno/core/api/terminal-monitor-port";
 import { TerminalPlacement, TerminalPlacementPort } from "@cogno/core/api/terminal-placement-port";
 import { AppWindow } from "@cogno/platform";
-import { machineKey, TerminalId } from "@cogno/shared/domain";
+import { TerminalId } from "@cogno/shared/domain";
 import { filter } from "rxjs";
 import { GitAvailability } from "./git-availability";
 import { GitRepositoryService } from "./git-repository.service";
-import { classifyRootFailure, READ_TIMEOUT_MS, runGit } from "./git-run";
+import { answerOf, classifyRootFailure, READ_TIMEOUT_MS, runGit } from "./git-run";
 import { countChanges, GitChangeCounts } from "./model/git-change-counts";
 import { parseGitStatus, samePath } from "./model/git-parsers";
+import { machineKey } from "./model/machine-key";
 
 /** One open terminal that stands in a repository. */
 type TerminalRepository = {
@@ -254,8 +255,8 @@ export class GitRepositoriesOverviewService {
         terminalId,
         machine,
         root,
-        branch: branch.exitCode === 0 ? branch.stdout.trim() || null : null,
-        sha: sha.exitCode === 0 ? sha.stdout.trim() || null : null,
+        branch: answerOf(branch),
+        sha: answerOf(sha),
         counts: countChanges(parseGitStatus(status.stdout)),
         placement: this.placement.getPlacement(terminalId),
       }),
@@ -299,15 +300,14 @@ function mergeSameRepository(repositories: ReadonlyArray<TerminalRepository>): G
       (b.placement?.tabIndex ?? Number.MAX_SAFE_INTEGER),
   );
   for (const { terminalId, ...repository } of inTabOrder) {
-    const { placement: place, machine, root } = repository;
-    const key = [place?.workspaceId ?? "", machine, root].join("\0");
+    const { placement, machine, root } = repository;
+    const key = [placement?.workspaceId ?? "", machine, root].join("\0");
     let tile = byKey.get(key);
     if (!tile) {
       tile = { ...repository, terminalIds: [], tabs: [] };
       byKey.set(key, tile);
     }
     tile.terminalIds.push(terminalId);
-    const placement = repository.placement;
     if (!placement) continue;
     // A tab's index is its own within the workspace, a stack's members included, and the
     // tile is the workspace's: the index tells the tabs apart.

@@ -256,20 +256,32 @@ describe("GitRepositoryService", () => {
     expect(service.error()).toBe("unavailable");
   });
 
-  it("shows an error instead of a part of the refs", async () => {
-    const cut: SessionRunResult = {
+  it("shows what could be read of a repository with too many refs and changes, and says so", async () => {
+    const cut = (stdout: string): SessionRunResult => ({
       status: "ran",
-      result: { stdout: "refs/heads/ma", stderr: "", exitCode: 0, truncated: true },
-    };
+      result: { stdout, stderr: "", exitCode: 0, truncated: true },
+    });
     const { service } = makeService(
-      sessionHandle(repo("/c/repo", { [`for-each-ref --format=${REF_FORMAT}`]: cut })),
+      sessionHandle(
+        repo("/c/repo", {
+          [`for-each-ref --format=${REF_FORMAT}`]: cut(
+            `${f("refs/heads/main", "c1", "", "origin/main", "")}\nrefs/remotes/ori`,
+          ),
+          "status --porcelain=v1": cut(`${z("M  a.ts")} M b`),
+        }),
+      ),
     );
     service.start();
     await flush();
 
-    expect(service.root()).toBeNull();
-    expect(service.error()).toBe("status_failed");
-    expect(service.errorDetail()).toContain("more than Cogno can read");
+    expect(service.root()).toBe("/c/repo");
+    expect(service.error()).toBeNull();
+    expect(service.refs().branches.map((branch) => branch.name)).toEqual(["main"]);
+    expect(service.refs().remoteBranches).toEqual([]);
+    expect(service.refsCut()).toBe(true);
+    expect(service.status().staged.map((file) => file.path)).toEqual(["a.ts"]);
+    expect(service.status().unstaged).toEqual([]);
+    expect(service.statusCut()).toBe(true);
   });
 
   it("runs every repository command in the repository root", async () => {

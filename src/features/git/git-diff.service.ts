@@ -127,11 +127,11 @@ export class GitDiffService {
   /**
    * Which of the files still hold conflict markers, or may: one read only in
    * part may hold them further down, and of one that could not be read (the
-   * connection or the repository shown changed) nobody knows. Read a few at a time: whole files of a
-   * big merge at once would hold up the terminals of the same connection.
+   * connection is gone, or another repository than `key` is shown) nobody
+   * knows. Read a few at a time: whole files of a big merge at once would hold
+   * up the terminals of the same connection.
    */
-  async withConflictMarkers(paths: ReadonlyArray<string>): Promise<string[]> {
-    const key = this.repository.key();
+  async withConflictMarkers(key: string | null, paths: ReadonlyArray<string>): Promise<string[]> {
     const found: string[] = [];
     for (let start = 0; start < paths.length; start += FILES_AT_ONCE) {
       const some = paths.slice(start, start + FILES_AT_ONCE);

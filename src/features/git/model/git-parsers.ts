@@ -225,10 +225,7 @@ export function parseNameStatus(raw: string): GitFile[] {
 }
 
 /** Reads `git show -s` with `COMMIT_DETAIL_FORMAT`; the message is the rest. */
-export function parseCommitDetail(
-  raw: string,
-  files: ReadonlyArray<GitFile>,
-): GitCommitDetail | null {
+export function parseCommitDetail(raw: string): GitCommitDetail | null {
   const parts = raw.split(FIELD);
   if (parts.length < 8) return null;
   const [sha = "", parents = "", author = "", email = "", authorTime = "0", committer = ""] = parts;
@@ -241,7 +238,7 @@ export function parseCommitDetail(
     committer,
     commitTime: Number(parts[6] ?? "0"),
     message: parts.slice(7).join(FIELD).trimEnd(),
-    files,
+    files: [],
   };
 }
 

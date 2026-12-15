@@ -118,8 +118,7 @@ export class GitUiActions {
   // Toolbar
 
   pull(): void {
-    const git = this.operations.here();
-    void git.pull(this.view.pullMode());
+    void this.operations.here().pull(this.view.pullMode());
   }
 
   /** Choose what the Pull button does, and do it. */
@@ -146,10 +145,8 @@ export class GitUiActions {
 
   /** Push the checked-out branch; publish it first if it has no upstream yet. */
   async pushCurrentBranch(): Promise<void> {
-    const git = this.operations.here();
     const branch = this.repository.currentBranch();
-    if (!branch) return;
-    await this.pushBranch(git, branch);
+    if (branch) await this.pushBranch(this.operations.here(), branch);
   }
 
   /** Open the name field in the commit's graph row, as GitKraken does. */
@@ -163,11 +160,10 @@ export class GitUiActions {
 
   /** Create and check out the branch named in the graph row; an empty name just closes it. */
   finishBranch(name: string): void {
-    const git = this.operations.here();
     const sha = this.view.newBranchAt();
     this.view.newBranchAt.set(null);
     if (!sha || !name.trim()) return;
-    void git.createBranch(name.trim(), sha);
+    void this.operations.here().createBranch(name.trim(), sha);
   }
 
   cancelBranch(): void {
@@ -183,9 +179,8 @@ export class GitUiActions {
   }
 
   popLatestStash(): void {
-    const git = this.operations.here();
     const latest = this.repository.stashes()[0];
-    if (latest) void git.popStash(latest.ref);
+    if (latest) void this.operations.here().popStash(latest.ref);
   }
 
   async clone(): Promise<void> {
@@ -230,8 +225,7 @@ export class GitUiActions {
   }
 
   init(): void {
-    const git = this.operations.here();
-    void git.init();
+    void this.operations.here().init();
   }
 
   /** Column settings as GitKraken offers them on the graph header: tick what is shown. */
@@ -283,18 +277,16 @@ export class GitUiActions {
    * branch checked out here is left alone.
    */
   goToBranch(branch: { readonly name: string; readonly worktree?: string }): void {
-    const git = this.operations.here();
     if (branch.name === this.repository.head().branch) return;
     if (branch.worktree) this.goToWorktree(branch.worktree);
-    else void git.checkoutBranch(branch.name);
+    else void this.operations.here().checkoutBranch(branch.name);
   }
 
   /** Go to a remote branch through the local one tracking it. */
   goToRemoteBranch(remoteBranch: GitRemoteBranch): void {
-    const git = this.operations.here();
     const worktree = this.worktreeOfLocal(remoteBranch);
     if (worktree) this.goToWorktree(worktree);
-    else void git.checkoutRemoteBranch(remoteBranch);
+    else void this.operations.here().checkoutRemoteBranch(remoteBranch);
   }
 
   // Context menus
@@ -522,9 +514,8 @@ export class GitUiActions {
     ref: string,
     kind: "branch" | "commit",
   ): Promise<void> {
-    const root = this.repository.root();
+    const { root } = git.place;
     if (!root) return;
-    const before = new Set(this.repository.worktrees().map((worktree) => worktree.path));
     const label = kind === "commit" ? ref.slice(0, 7) : ref;
     const suggested = `../${folderName(root)}-${label.replace(/[\\/\s]+/g, "-")}`;
     const result = await this.prompt(`Create worktree for ${label}`, {
@@ -539,15 +530,14 @@ export class GitUiActions {
     });
     if (!result) return;
     const newBranch = result.values["branch"]?.trim() || undefined;
-    const outcome = await git.addWorktree(result.values["path"]?.trim() ?? "", ref, newBranch);
+    const path = result.values["path"]?.trim() ?? "";
+    const outcome = await git.addWorktree(path, ref, newBranch);
     // Whoever moved on to another repository meanwhile wants no tab in this one.
     if (outcome !== "ok" || !git.isShown()) return;
-    // Git answers with the folder as given; its list has it in full.
-    const worktrees = await this.repository.readWorktrees();
-    const created = worktrees.find((worktree) => !before.has(worktree.path));
-    if (!created || !this.canGoToWorktree(created.path)) return;
-    if (await this.confirm(`Open a tab in ${created.path}?`, "Open tab")) {
-      this.goToWorktree(created.path);
+    const created = await git.worktreeFolder(path);
+    if (!created || !this.canGoToWorktree(created)) return;
+    if (await this.confirm(`Open a tab in ${created}?`, "Open tab")) {
+      this.goToWorktree(created);
     }
   }
 
@@ -597,13 +587,13 @@ export class GitUiActions {
         ? [
             item("Take current (ours)", () => this.takeConflictSide(git, file.path, "ours")),
             item("Take incoming (theirs)", () => this.takeConflictSide(git, file.path, "theirs")),
-            item("Mark resolved", () => this.markResolved(git, [file.path])),
+            item("Mark resolved", () => this.markResolved([file.path], git)),
           ]
         : group === "staged"
           ? [item("Unstage", () => git.unstage([file.path]))]
           : [
               item("Stage", () => git.stage([file.path])),
-              item("Discard changes", () => this.discardFile(git, file)),
+              item("Discard changes", () => this.discardFile(file, git)),
             ];
     this.openMenu(event, [
       ...items,
@@ -634,15 +624,13 @@ export class GitUiActions {
   // Hunks
 
   stageHunk(patch: GitPatch, hunk: GitHunk, lines: ReadonlySet<number>): void {
-    const git = this.operations.here();
     const text = buildHunkPatch(patch, hunk, lines.size > 0 ? lines : undefined);
-    if (text) void git.applyPatch(text, { cached: true, reverse: false });
+    if (text) void this.operations.here().applyPatch(text, { cached: true, reverse: false });
   }
 
   unstageHunk(patch: GitPatch, hunk: GitHunk, lines: ReadonlySet<number>): void {
-    const git = this.operations.here();
     const text = buildHunkPatch(patch, hunk, lines.size > 0 ? lines : undefined);
-    if (text) void git.applyPatch(text, { cached: true, reverse: true });
+    if (text) void this.operations.here().applyPatch(text, { cached: true, reverse: true });
   }
 
   async discardHunk(patch: GitPatch, hunk: GitHunk, lines: ReadonlySet<number>): Promise<void> {
@@ -686,9 +674,12 @@ export class GitUiActions {
    * Stage conflicted files as they are. One that still holds conflict markers
    * would be committed with them, so that is asked first.
    */
-  async markResolved(git: GitOperations, paths: ReadonlyArray<string>): Promise<void> {
+  async markResolved(
+    paths: ReadonlyArray<string>,
+    git: GitOperations = this.operations.here(),
+  ): Promise<void> {
     if (paths.length === 0) return;
-    const withMarkers = await this.diffs.withConflictMarkers(paths);
+    const withMarkers = await this.diffs.withConflictMarkers(git.place.key, paths);
     if (withMarkers.length > 0) {
       const message =
         withMarkers.length === 1
@@ -705,8 +696,12 @@ export class GitUiActions {
    * the file, taking it deletes the file too - asked first, as the other
    * side's changes go with it.
    */
-  async takeConflictSide(git: GitOperations, path: string, side: GitConflictSide): Promise<void> {
-    const stages = await git.conflictStages(path);
+  private async takeConflictSide(
+    git: GitOperations,
+    path: string,
+    side: GitConflictSide,
+  ): Promise<void> {
+    const stages = await git.place.loadConflictStages(path);
     const deletes = stages.size > 0 && !stages.has(CONFLICT_STAGE[side]);
     if (deletes) {
       const which = side === "ours" ? "current" : "incoming";
@@ -719,7 +714,7 @@ export class GitUiActions {
     await git.takeConflictSide(path, side, stages);
   }
 
-  async discardFile(git: GitOperations, file: GitFile): Promise<void> {
+  async discardFile(file: GitFile, git: GitOperations = this.operations.here()): Promise<void> {
     const untracked = file.status === "?";
     await this.confirmThen(
       untracked
@@ -758,13 +753,13 @@ export class GitUiActions {
     if (root && this.onThisMachine) void this.opener.openPath(`${root}/${file.path}`);
   }
 
-  async addRemote(git: GitOperations): Promise<void> {
+  async addRemote(git: GitOperations = this.operations.here()): Promise<void> {
     const result = await this.prompt("Add a remote", {
       fields: [
         {
           key: "name",
           label: "Name",
-          value: this.repository.remotes().length === 0 ? "origin" : "",
+          value: git.place.remotes.length === 0 ? "origin" : "",
           required: true,
         },
         { key: "url", label: "URL", required: true },
@@ -778,12 +773,12 @@ export class GitUiActions {
     let remote: string;
     let remoteBranch: string;
     let setUpstream = false;
-    const upstream = upstreamOf(branch, this.repository.refs());
+    const upstream = upstreamOf(branch, git.place.refs);
     if (upstream && !branch.upstreamGone) {
       remote = upstream.remote;
       remoteBranch = upstream.shortName;
     } else {
-      const remotes = this.repository.remotes();
+      const { remotes } = git.place;
       if (remotes.length === 0) {
         await this.addRemote(git);
         return;
@@ -821,7 +816,7 @@ export class GitUiActions {
   }
 
   private async setUpstream(git: GitOperations, branch: GitBranch): Promise<void> {
-    const remote = this.repository.remotes()[0]?.name ?? "origin";
+    const remote = git.place.remotes[0]?.name ?? "origin";
     const result = await this.prompt(`Set upstream of ${branch.name}`, {
       fields: [
         {
@@ -846,7 +841,7 @@ export class GitUiActions {
   }
 
   private async deleteBranch(git: GitOperations, branch: GitBranch): Promise<void> {
-    const current = this.repository.head().branch ?? "HEAD";
+    const current = git.place.head.branch ?? "HEAD";
     const unmerged = await git.unmergedBranches([branch]);
     const confirmed =
       unmerged.length > 0
@@ -877,8 +872,7 @@ export class GitUiActions {
     git: GitOperations,
     shown: ReadonlyArray<GitBranch>,
   ): Promise<void> {
-    const refs = this.repository.refs();
-    const head = this.repository.head();
+    const { refs, head } = git.place;
     const reference = ageReference(refs);
     const result = await this.chooseBranches({
       message: "Delete these local branches?",
@@ -932,8 +926,7 @@ export class GitUiActions {
     git: GitOperations,
     shown: ReadonlyArray<GitRemoteBranch>,
   ): Promise<void> {
-    const refs = this.repository.refs();
-    const head = this.repository.head();
+    const { refs, head } = git.place;
     const reference = ageReference(refs);
     const result = await this.chooseBranches({
       message: "Delete these branches on the remote? They are gone for everyone who works with it.",

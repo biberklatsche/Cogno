@@ -73,3 +73,8 @@ export function classifyRootFailure(exitCode: number, stderr: string): GitError 
   if (exitCode !== 128) return "not_installed";
   return /not a git repository/i.test(stderr) ? "no_repo" : "repo_unreadable";
 }
+
+/** The one line git answered with; null when it had no answer. */
+export function answerOf(result: CommandRunnerResultContract): string | null {
+  return result.exitCode === 0 ? result.stdout.trim() || null : null;
+}

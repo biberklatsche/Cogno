@@ -68,6 +68,9 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
       </button>
     </header>
 
+    @if (repository.statusCut()) {
+      <div class="cut-note">Too many changes to show them all</div>
+    }
     <div class="lists">
       @if (hasConflicts()) {
         <section class="section" [class.open]="isOpen('conflicted')">
@@ -83,7 +86,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
           <app-git-file-list class="body" kind="conflicted" [files]="status().conflicted" [mode]="view.fileListMode()"
                              [selectedPath]="selectedPath('conflicted')"
                              (open)="openDiff($event, 'conflicted')"
-                             (primary)="actions.markResolved(operations.here(), $event)"
+                             (primary)="actions.markResolved($event)"
                              (menu)="actions.openWipFileMenu($event.event, $event.file, 'conflicted')"></app-git-file-list>
         }
         </section>
@@ -109,7 +112,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
                            [selectedPath]="selectedPath('unstaged')"
                            (open)="openDiff($event, 'unstaged')"
                            (primary)="operations.here().stage($event)"
-                           (discard)="actions.discardFile(operations.here(), $event)"
+                           (discard)="actions.discardFile($event)"
                            (menu)="actions.openWipFileMenu($event.event, $event.file, 'unstaged')"></app-git-file-list>
       }
       </section>
@@ -275,12 +278,17 @@ export class GitWipPanelComponent {
     () =>
       this.draft.summary().trim().length > 0 &&
       !this.hasConflicts() &&
-      (this.status().staged.length > 0 || this.operation() === "merge" || this.draft.amending()),
+      (this.status().staged.length > 0 ||
+        // The staged ones may be among those not shown.
+        this.repository.statusCut() ||
+        this.operation() === "merge" ||
+        this.draft.amending()),
   );
   readonly commitLabel = computed(() => {
     if (this.draft.amending()) return "Amend Previous Commit";
     if (this.operation() && this.hasConflicts()) return "Resolve Conflicts First";
     if (this.operation() === "merge") return "Commit and Merge";
+    if (this.repository.statusCut()) return "Commit Staged Changes";
     const staged = this.status().staged.length;
     return staged === 0
       ? "Stage Changes to Commit"
@@ -332,10 +340,7 @@ export class GitWipPanelComponent {
   }
 
   markAllResolved(): Promise<void> {
-    return this.actions.markResolved(
-      this.operations.here(),
-      this.status().conflicted.map((file) => file.path),
-    );
+    return this.actions.markResolved(this.status().conflicted.map((file) => file.path));
   }
 
   async commit(): Promise<void> {

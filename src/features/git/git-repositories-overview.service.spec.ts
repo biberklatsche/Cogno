@@ -8,12 +8,12 @@ import type {
 } from "@cogno/core/api/terminal-monitor-port";
 import type { TerminalPlacementPort } from "@cogno/core/api/terminal-placement-port";
 import type { AppWindow } from "@cogno/platform";
-import { machineKey } from "@cogno/shared/domain";
 import { BehaviorSubject, Subject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GitAvailability } from "./git-availability";
 import { GitRepositoriesOverviewService } from "./git-repositories-overview.service";
 import type { GitRepositoryService } from "./git-repository.service";
+import { machineKey } from "./model/machine-key";
 
 type Run = (request: SessionRunRequest) => Promise<SessionRunResult>;
 

@@ -110,14 +110,8 @@ export class FilesystemHostService extends Filesystem {
         continue;
       }
 
-      const entryNameLower = entry.name.toLowerCase();
-      if (entryNameLower.startsWith(query)) {
-        prefixMatches.push(candidate);
-        continue;
-      }
-      if (entryNameLower.includes(query)) {
-        containsMatches.push(candidate);
-      }
+      const startsWithQuery = entry.name.toLowerCase().startsWith(query);
+      (startsWithQuery ? prefixMatches : containsMatches).push(candidate);
     }
 
     if (!query) {

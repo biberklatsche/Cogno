@@ -35,6 +35,7 @@ import {
   Observable,
   shareReplay,
   startWith,
+  switchMap,
 } from "rxjs";
 import { BoundRuntimeStatus, BoundSessionTracker } from "./bound-session.tracker";
 
@@ -244,12 +245,18 @@ export class TerminalGatewayService implements SessionApi {
     return { terminalId, sessionToken: entry.host.model.sessionToken };
   }
 
+  /**
+   * The runtime of the terminal's session, and of the one that takes its
+   * place: a terminal on another machine gets a new session when that machine
+   * is back. One taken from the registry is followed on until it has ended.
+   */
   private runtimeOf(terminalId: TerminalId): Observable<BoundRuntimeStatus> {
-    const entry = this.terminalSessionRegistry.get(terminalId);
-    if (!entry) {
-      return new Observable<BoundRuntimeStatus>((subscriber) => subscriber.next("closed"));
-    }
-    return entry.host.runtime$.pipe(
+    return this.terminalSessionRegistry.changes$.pipe(
+      startWith(undefined),
+      map(() => this.terminalSessionRegistry.get(terminalId)?.host),
+      filter((host) => host !== undefined),
+      distinctUntilChanged(),
+      switchMap((host) => host.runtime$),
       map((runtime): BoundRuntimeStatus => {
         if (runtime.status === "closing") {
           return "closing";

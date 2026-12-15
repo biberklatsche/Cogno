@@ -107,7 +107,7 @@ describe("GitCommitDraft", () => {
   it("empties the form after a commit", async () => {
     await draft.setAmending(true);
 
-    draft.clear();
+    draft.used("/repo");
 
     expect(draft.amending()).toBe(false);
     expect([draft.summary(), draft.description()]).toEqual(["", ""]);

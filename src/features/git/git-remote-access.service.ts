@@ -1,7 +1,7 @@
 import { Injectable } from "@angular/core";
 import { RemoteShellsPort } from "@cogno/core/api/remote-shells-port";
 import { TerminalNavigator } from "@cogno/core/api/terminal-navigator-port";
-import { isWslShellContext, machineKey, ShellContextContract } from "@cogno/shared/domain";
+import { isWslShellContext, ShellContextContract } from "@cogno/shared/domain";
 import { DialogService } from "@cogno/shared/ui";
 import { firstValueFrom } from "rxjs";
 import { GitPlace, GitRepositoryService } from "./git-repository.service";
@@ -9,6 +9,7 @@ import { GitSignIns } from "./git-sign-ins.service";
 import { GitViewState } from "./git-view-state.service";
 import { GitAccessPlatform, GitAccessSituation, gitHostFor, knownGitHost } from "./hosts/git-hosts";
 import { hostOf, isSshUrl } from "./model/git-remote-url";
+import { machineKey } from "./model/machine-key";
 import { GitAccessDialogComponent, GitAccessDialogData } from "./ui/git-access-dialog.component";
 
 /** `git config` reads a few lines of config; no network. */

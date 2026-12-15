@@ -12,14 +12,16 @@ use std::time::{Duration, Instant};
 
 use crate::process_group::GroupChild;
 use crate::protocol::RunResult;
+use crate::sync::lock;
 
 /// How long output may still arrive after the process ended. A grandchild that
 /// inherited the pipes (ssh or a credential helper started by git) keeps them
 /// open; the result must not wait for it.
 const PIPE_GRACE: Duration = Duration::from_millis(500);
 
-/// The most a run keeps of what its process prints, and of what it prints as
-/// errors, there the end of it, where the reason stands: the reply is one frame, and a frame holds 16 MiB after escaping.
+/// The most a run keeps of what its process prints, and of its errors: the
+/// reply is one frame, and a frame holds 16 MiB after escaping. Of the errors
+/// the end is kept: the reason stands there.
 const MAX_STDOUT_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_STDERR_BYTES: u64 = 256 * 1024;
 /// Stands where the start of the errors is missing.
@@ -197,12 +199,7 @@ impl Drain {
     /// itself when the pipe finally closes.
     fn collect(self, grace: Duration) -> (String, bool) {
         let _ = self.finished.recv_timeout(grace);
-        let bytes = std::mem::take(
-            &mut *self
-                .buffer
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        );
+        let bytes = std::mem::take(&mut *lock(&self.buffer));
         let cut = self.received() > self.limit;
         let text = match self.keep {
             Keep::Start => text_of(&bytes, cut),
@@ -247,9 +244,7 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>, limit: u64, keep: Keep) -> D
                     Ok(0) | Err(_) => break,
                     Ok(read) => {
                         let before = counted.fetch_add(read as u64, Ordering::Relaxed);
-                        let mut kept = shared
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        let mut kept = lock(&shared);
                         match keep {
                             Keep::Start => {
                                 let room = limit.saturating_sub(before).min(read as u64);
@@ -392,6 +387,15 @@ mod tests {
             false
         });
         assert!(gone, "the background sleep outlived the timeout");
+    }
+
+    #[test]
+    fn a_command_leads_a_session_of_its_own_and_so_has_no_terminal() {
+        let mut group = GroupChild::spawn(&mut shell("sleep 5")).unwrap();
+        let pid = group.child.id() as i32;
+
+        assert_eq!(unsafe { libc::getsid(pid) }, pid);
+        group.end();
     }
 
     #[test]

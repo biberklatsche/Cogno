@@ -145,7 +145,7 @@ describe("GitDiffService", () => {
 
     const paths = Array.from({ length: 10 }, (_, index) => `${index}`);
 
-    expect(await service.withConflictMarkers(paths)).toEqual(["3", "7"]);
+    expect(await service.withConflictMarkers(key, paths)).toEqual(["3", "7"]);
     expect(most).toBeLessThanOrEqual(4);
   });
 
@@ -154,7 +154,7 @@ describe("GitDiffService", () => {
       Promise.reject(new HostError(path.endsWith("/gone") ? "io" : "connectionLost", "no")),
     );
 
-    expect(await service.withConflictMarkers(["gone", "unread"])).toEqual(["unread"]);
+    expect(await service.withConflictMarkers(key, ["gone", "unread"])).toEqual(["unread"]);
   });
 
   it("reads no file of the repository that is shown next", async () => {
@@ -165,7 +165,7 @@ describe("GitDiffService", () => {
     });
     const paths = ["1", "2", "3", "4", "5"];
 
-    expect(await service.withConflictMarkers(paths)).toEqual(["5"]);
+    expect(await service.withConflictMarkers(key, paths)).toEqual(["5"]);
     expect(readTextFile).toHaveBeenCalledTimes(4);
   });
 

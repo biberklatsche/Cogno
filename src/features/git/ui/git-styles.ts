@@ -68,6 +68,12 @@ export const GIT_SHARED_STYLES = `
     min-width: 0;
   }
   .subtle { color: var(--git-subtle); }
+  /* Above a list that does not show everything. */
+  .cut-note {
+    padding: 0.25rem var(--git-gutter);
+    font-size: var(--git-font-small);
+    color: var(--git-subtle);
+  }
   .small { font-size: var(--git-font-small); }
   .mono { font-family: var(--font-mono, monospace); font-size: var(--git-font-small); }
 

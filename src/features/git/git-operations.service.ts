@@ -4,6 +4,7 @@ import { NotificationCenterPort } from "@cogno/core/api/notification-center-port
 import { GitProcessPromptService, GitRunPrompts } from "./git-process-prompt.service";
 import { GitRemoteAccessService } from "./git-remote-access.service";
 import { GitPlace, GitRepositoryService } from "./git-repository.service";
+import { answerOf } from "./git-run";
 import { localBranchOf } from "./model/git-branch-sort";
 import { GitConflictSide } from "./model/git-conflict";
 import { GitBranch, GitOperation, GitPullMode, GitRemoteBranch } from "./model/git-model";
@@ -116,8 +117,8 @@ export class GitOperationsService {
 /**
  * Every git command that changes a repository, run where `place` says. Each
  * one reports a failure with git's own message and re-reads the repository
- * shown afterwards, whatever the outcome - a failed merge still leaves
- * conflicts behind.
+ * afterwards, whatever the outcome - a failed merge still leaves conflicts
+ * behind.
  */
 export class GitOperations {
   constructor(
@@ -128,11 +129,6 @@ export class GitOperations {
   /** Whether the panel still shows the repository these operations are for. */
   isShown(): boolean {
     return this.place.key === this.context.repository.key();
-  }
-
-  /** The versions of a conflicted path in the index; empty when git cannot say. */
-  conflictStages(path: string): Promise<GitConflictStages> {
-    return this.place.loadConflictStages(path);
   }
 
   // Working tree
@@ -225,7 +221,7 @@ export class GitOperations {
     ]);
     if (stages.size === 0) return this.notConflicted(path);
     if (!this.report(hashed, "Resolve failed") || !hashed) {
-      await this.context.repository.refresh();
+      await this.refresh();
       return "failed";
     }
     // Keep the file's mode (an executable stays executable).
@@ -252,7 +248,7 @@ export class GitOperations {
       LOCAL_TIMEOUT_MS,
     );
     if (!this.report(staged, "Resolve failed")) {
-      await this.context.repository.refresh();
+      await this.refresh();
       return "failed";
     }
     return this.git(["checkout", "--", path], "Resolve failed");
@@ -264,7 +260,7 @@ export class GitOperations {
    */
   private async notConflicted(path: string): Promise<GitOperationOutcome> {
     this.toast("Resolve failed", `${path} is not conflicted (any more).`, "error");
-    await this.context.repository.refresh();
+    await this.refresh();
     return "failed";
   }
 
@@ -340,6 +336,15 @@ export class GitOperations {
     return this.git(["worktree", "remove", ...forced, "--", path], "Remove worktree failed");
   }
 
+  /** The folder of the worktree at `path`, in full as git names it; null without an answer. */
+  async worktreeFolder(path: string): Promise<string | null> {
+    const result = await this.place.run(
+      ["-C", path, "rev-parse", "--show-toplevel"],
+      LOCAL_TIMEOUT_MS,
+    );
+    return result && answerOf(result);
+  }
+
   /** Whether the worktree has changes or untracked files that removing it would lose. */
   async worktreeHasChanges(path: string): Promise<boolean> {
     const result = await this.place.run(
@@ -404,7 +409,7 @@ export class GitOperations {
       ["for-each-ref", "--format=%(refname)", ...names.map((name) => `refs/heads/${name}`)],
       LOCAL_TIMEOUT_MS,
     );
-    await this.context.repository.refresh();
+    await this.refresh();
     // Without an answer nothing counts as deleted, so no remote branch goes with it.
     if (listed?.exitCode !== 0) return names;
     const existing = new Set(listed.stdout.split("\n"));
@@ -680,12 +685,12 @@ export class GitOperations {
       : null;
     const { prompts, result } = await this.runUntilSignedIn(args, options);
     if (wasRefused(result, options)) {
-      await this.context.repository.refresh();
+      await this.refresh();
       return "rejected";
     }
     const ok = this.report(result, errorHeader, prompts, options.success, options.machineOutput);
     if (!ok && result && machine) this.hintAtLogin(machine);
-    await this.context.repository.refresh();
+    await this.refresh();
     return ok ? "ok" : "failed";
   }
 
@@ -724,6 +729,11 @@ export class GitOperations {
       ? await this.place.runInCwd(args, timeoutMs, run)
       : await this.place.run(args, timeoutMs, run);
     return { prompts, result };
+  }
+
+  /** Re-reads the repository after git changed it; one no longer shown is read when it is again. */
+  private async refresh(): Promise<void> {
+    if (this.isShown()) await this.context.repository.refresh();
   }
 
   /** Toast the outcome; false when git failed or did not run. `prompts` is the run's, when it could ask. */

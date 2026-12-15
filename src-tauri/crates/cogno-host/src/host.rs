@@ -484,6 +484,10 @@ impl Host {
         let mut command = std::process::Command::new(&run.program);
         command.current_dir(&run.cwd).args(&run.args);
         crate::console::without_console_window(&mut command);
+        // Those of a run or terminal this app itself was started in.
+        for name in crate::sessions::inherited_from_a_cogno() {
+            command.env_remove(name);
+        }
         // Bounded like the shell spawn: the login shell is normally captured
         // long before the first run; if it hangs, run with the process PATH.
         let login_path =
@@ -524,10 +528,6 @@ impl Host {
                 command.env_remove(env_vars::SSH_ASKPASS);
                 command.env(env_vars::SSH_ASKPASS_REQUIRE, "never");
                 command.env(env_vars::GCM_INTERACTIVE, "never");
-                // Those of a run or terminal this app itself was started in.
-                command.env_remove(env_vars::COGNO_RUN_SESSION);
-                command.env_remove(env_vars::COGNO_RUN_TOKEN);
-                command.env_remove(env_vars::COGNO_TERMINAL_ID);
                 command.env(env_vars::COGNO_RUN_TERMINAL, terminal_id);
                 shared.extend([
                     env_vars::GIT_ASKPASS.to_string(),

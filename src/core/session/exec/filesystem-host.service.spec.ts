@@ -42,11 +42,11 @@ describe("FilesystemHostService", () => {
     expect(service.resolvePath("/workspace", "\0", shellContext)).toBe("/workspace/\0");
   });
 
-  it("lists entries with query prioritization and filtering", async () => {
+  it("lists entries that start with the query before those that contain it", async () => {
     vi.mocked(files.list).mockResolvedValue([
+      { name: "snapple", isDirectory: false, isFile: true },
       { name: "apple", isDirectory: true, isFile: false },
       { name: "application.log", isDirectory: false, isFile: true },
-      { name: "grape", isDirectory: false, isFile: true },
       { name: "unknown", isDirectory: false, isFile: false },
     ]);
 
@@ -58,6 +58,7 @@ describe("FilesystemHostService", () => {
     ).resolves.toEqual([
       { name: "apple", path: "/workspace/apple", kind: "directory" },
       { name: "application.log", path: "/workspace/application.log", kind: "file" },
+      { name: "snapple", path: "/workspace/snapple", kind: "file" },
     ]);
     // The host leaves out what does not match: it never goes over the line.
     expect(files.list).toHaveBeenCalledWith("t1", "/workspace", "app", undefined);

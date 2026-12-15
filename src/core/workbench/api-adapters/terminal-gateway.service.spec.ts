@@ -97,6 +97,35 @@ describe("TerminalGatewayService", () => {
     }
   });
 
+  it("binds to the session a focused terminal gets when its machine is back", () => {
+    const sessionWith = (sessionToken: string) => ({
+      runtime$: new BehaviorSubject({ status: "running" }),
+      model: { sessionToken },
+      state: { contextRevision: 0 },
+    });
+    const lost = sessionWith("token-lost");
+    vi.mocked(terminalSessionRegistry.get).mockReturnValue({ host: lost } as never);
+    const seen: BoundSession[] = [];
+    const subscription = service.boundSession$.subscribe((bound) => seen.push(bound));
+    sessionFacts.next({ terminalId: "t1", fact: { type: "focusChanged", focused: true } });
+
+    lost.runtime$.next({ status: "exited" });
+    vi.mocked(terminalSessionRegistry.get).mockReturnValue(undefined);
+    registryChanges.next();
+    expect(seen.at(-1)?.status).toBe("closed");
+
+    vi.mocked(terminalSessionRegistry.get).mockReturnValue({
+      host: sessionWith("token-back"),
+    } as never);
+    registryChanges.next();
+    subscription.unsubscribe();
+
+    expect(seen.at(-1)).toMatchObject({
+      status: "active",
+      session: { identity: { terminalId: "t1", sessionToken: "token-back" } },
+    });
+  });
+
   describe("context-bound run", () => {
     const identity = { terminalId: "t1", sessionToken: "token-1" };
 

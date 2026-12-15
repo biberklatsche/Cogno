@@ -15,14 +15,18 @@ function setup() {
     }
     return subject;
   };
+  const tokens = new Map<TerminalId, string>();
   const tracker = new BoundSessionTracker(
     focus$,
-    (terminalId) => ({ terminalId, sessionToken: `token-${terminalId}` }),
+    (terminalId) => ({
+      terminalId,
+      sessionToken: tokens.get(terminalId) ?? `token-${terminalId}`,
+    }),
     runtimeOf,
   );
   const emissions: SessionBinding[] = [];
   tracker.binding$.subscribe((boundSession) => emissions.push(boundSession));
-  return { focus$, runtimeOf, tracker, emissions };
+  return { focus$, runtimeOf, tokens, tracker, emissions };
 }
 
 describe("BoundSessionTracker", () => {
@@ -104,6 +108,35 @@ describe("BoundSessionTracker", () => {
       "closed",
       "active",
     ]);
+  });
+
+  it.each([
+    "following",
+    "held",
+  ])("binds to the new session of the focused terminal, when %s before", (mode) => {
+    const { focus$, runtimeOf, tokens, tracker, emissions } = setup();
+    focus$.next("t1");
+    if (mode === "held") tracker.hold();
+    runtimeOf("t1").next("closed");
+
+    tokens.set("t1", "token-new");
+    runtimeOf("t1").next("active");
+
+    expect(emissions.at(-1)).toEqual({
+      status: "active",
+      identity: { terminalId: "t1", sessionToken: "token-new" },
+      mode: "following",
+    });
+  });
+
+  it("tells of the token a session gets when it starts", () => {
+    const { focus$, runtimeOf, tokens, emissions } = setup();
+    focus$.next("t1");
+
+    tokens.set("t1", "token-started");
+    runtimeOf("t1").next("active");
+
+    expect(emissions.at(-1)).toMatchObject({ identity: { sessionToken: "token-started" } });
   });
 
   it("falls back to unbound when a held session closes", () => {

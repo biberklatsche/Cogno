@@ -14,7 +14,9 @@ export type BoundRuntimeStatus = "active" | "closing" | "closed";
  * Tracks which session the API is bound to. It follows focus until `hold()`
  * pins it; `release()` returns to following the current focus. When the bound
  * session ends it surfaces `closing` then `closed`; a following binding then
- * moves on with the next focus, a held one falls back to `unbound`.
+ * moves on with the next focus, a held one falls back to `unbound`. When the
+ * focused terminal gets a new session (its machine is back), the binding
+ * follows to that one: the focus does not change then.
  *
  * Framework-light on purpose: it takes the focus stream and two lookups so it
  * can be tested without Angular or a live registry.
@@ -33,6 +35,7 @@ export class BoundSessionTracker {
   constructor(
     focusedTerminalId$: Observable<TerminalId | undefined>,
     private readonly identityOf: (terminalId: TerminalId) => BoundSessionIdentity | undefined,
+    /** The runtime of whatever session the terminal has, also of a later one. */
     private readonly runtimeOf: (terminalId: TerminalId) => Observable<BoundRuntimeStatus>,
   ) {
     focusedTerminalId$.subscribe((terminalId) => {
@@ -67,17 +70,19 @@ export class BoundSessionTracker {
     this.runtimeSubscription?.unsubscribe();
     this.runtimeSubscription = undefined;
 
-    const identity = terminalId === undefined ? undefined : this.identityOf(terminalId);
-    if (terminalId === undefined || identity === undefined) {
-      this.state.next({ status: "unbound" });
-      return;
-    }
+    let identity = terminalId === undefined ? undefined : this.identityOf(terminalId);
+    if (identity === undefined) this.state.next({ status: "unbound" });
+    if (terminalId === undefined) return;
 
     this.runtimeSubscription = this.runtimeOf(terminalId).subscribe((status) => {
       // A late tick from a session we already left must not steer the binding.
       if (this.boundId !== terminalId) {
         return;
       }
+      // Read anew: a session gets its token only when it starts. One that is
+      // ending may be gone already and keeps the identity it had.
+      identity = this.identityOf(terminalId) ?? identity;
+      if (identity === undefined) return;
       if (status === "active") {
         this.state.next({ status: "active", identity, mode: this.mode });
       } else if (status === "closing") {
@@ -88,10 +93,12 @@ export class BoundSessionTracker {
           // A held session that ends releases the hold and goes unbound; the
           // next focus binds again through following.
           this.mode = "following";
+          this.state.next({ status: "unbound" });
+          // Still focused, it is followed on: it may get a new session.
+          if (this.lastFocus === terminalId) return;
           this.boundId = undefined;
           this.runtimeSubscription?.unsubscribe();
           this.runtimeSubscription = undefined;
-          this.state.next({ status: "unbound" });
         }
         // Following: the closed pane's removal focuses another session, which
         // rebinds us through the focus subscription.
@@ -107,8 +114,10 @@ function sessionBindingsEqual(left: SessionBinding, right: SessionBinding): bool
   if (left.status === "unbound" || right.status === "unbound") {
     return true;
   }
-  const sameTerminal = left.identity.terminalId === right.identity.terminalId;
+  const sameSession =
+    left.identity.terminalId === right.identity.terminalId &&
+    left.identity.sessionToken === right.identity.sessionToken;
   const sameMode =
     left.status === "active" && right.status === "active" ? left.mode === right.mode : true;
-  return sameTerminal && sameMode;
+  return sameSession && sameMode;
 }

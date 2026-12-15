@@ -4,10 +4,17 @@ import { CommandRunnerResultContract } from "@cogno/core/api/command-runner-port
 import { BoundSessionHandle, SessionApi, SessionHandle } from "@cogno/core/api/session-api";
 import { TerminalMonitorPort } from "@cogno/core/api/terminal-monitor-port";
 import { AppWindow } from "@cogno/platform";
-import { machineKey, ShellContextContract } from "@cogno/shared/domain";
+import { ShellContextContract } from "@cogno/shared/domain";
 import { catchError, EMPTY, filter, merge, Observable, Subject, Subscription } from "rxjs";
 import { GitAvailability } from "./git-availability";
-import { classifyRootFailure, GitError, GitRunOptions, READ_TIMEOUT_MS, runGit } from "./git-run";
+import {
+  answerOf,
+  classifyRootFailure,
+  GitError,
+  GitRunOptions,
+  READ_TIMEOUT_MS,
+  runGit,
+} from "./git-run";
 import { countChanges } from "./model/git-change-counts";
 import { layoutGraph } from "./model/git-graph";
 import {
@@ -42,6 +49,7 @@ import {
   STASH_FORMAT,
   withWorktrees,
 } from "./model/git-parsers";
+import { machineKey } from "./model/machine-key";
 
 type StoppedOperation = {
   readonly operation: GitOperation;
@@ -63,8 +71,11 @@ const OPERATION_MARKERS: ReadonlyArray<readonly [string, GitOperation]> = [
   ["REVERT_HEAD", "revert"],
 ];
 
-/** The most of the log that is read: what a reply holds, some ten thousand commits. */
-const LOG_OUTPUT_BYTES = 2 * 1024 * 1024;
+/**
+ * The most that is read of the log, the changes and the refs: what a reply
+ * holds, some ten thousand of each. The rest is left out and said.
+ */
+const LIST_OUTPUT_BYTES = 2 * 1024 * 1024;
 
 type GitRunner = (
   args: ReadonlyArray<string>,
@@ -80,11 +91,13 @@ type GitRunner = (
 export interface GitPlace {
   /** The repository's `key`; null without one. */
   readonly key: string | null;
+  readonly root: string | null;
   /** Where git runs; undefined without a terminal. */
   readonly shellContext: ShellContextContract | undefined;
   /** What was known of it when the action started. */
   readonly refs: GitRefs;
   readonly head: GitHead;
+  readonly remotes: ReadonlyArray<GitRemote>;
   /** Git in the repository root; null when there is none or its terminal is gone. */
   readonly run: GitRunner;
   /** Git in the terminal's cwd, without a repository (clone, init). */
@@ -104,10 +117,13 @@ export interface GitPlace {
  */
 @Injectable({ providedIn: "root" })
 export class GitRepositoryService {
-  private readonly rootSignal = signal<string | null>(null);
+  /** The repository shown: its root, and the machine (`machineKey`) it lies on. */
+  private readonly shownSignal = signal<{ root: string; machine: string } | null>(null);
   private readonly headSignal = signal<GitHead>({ sha: null, branch: null });
   private readonly statusSignal = signal<GitStatus>(EMPTY_STATUS);
+  private readonly statusCutSignal = signal(false);
   private readonly refsSignal = signal<GitRefs>(EMPTY_REFS);
+  private readonly refsCutSignal = signal(false);
   private readonly remotesSignal = signal<ReadonlyArray<GitRemote>>([]);
   private readonly stashesSignal = signal<ReadonlyArray<GitStash>>([]);
   private readonly worktreesSignal = signal<ReadonlyArray<GitWorktree>>([]);
@@ -122,22 +138,24 @@ export class GitRepositoryService {
   private readonly errorDetailSignal = signal<string | null>(null);
   private readonly logErrorSignal = signal<string | null>(null);
   private readonly loadingSignal = signal(false);
-  /** The machine the root lies on (`machineKey`). */
-  private readonly machineSignal = signal<string | null>(null);
   /** The repository at the root was read once; a refresh after that is not a first read. */
   private readonly readOnceSignal = signal(false);
   private readonly logLimitSignal = signal(GIT_LOG_PAGE_SIZE);
   private readonly hasMoreCommitsSignal = signal(false);
 
-  readonly root = this.rootSignal.asReadonly();
+  readonly root = computed(() => this.shownSignal()?.root ?? null);
   /** Tells repositories apart: the same root on another machine is another one. */
   readonly key = computed(() => {
-    const root = this.rootSignal();
-    return root === null ? null : `${this.machineSignal()}\0${root}`;
+    const shown = this.shownSignal();
+    return shown && keyOf(shown);
   });
   readonly head = this.headSignal.asReadonly();
   readonly status = this.statusSignal.asReadonly();
+  /** There are more changes than `status` holds. */
+  readonly statusCut = this.statusCutSignal.asReadonly();
   readonly refs = this.refsSignal.asReadonly();
+  /** There are more refs than `refs` holds; git lists branches first and tags last. */
+  readonly refsCut = this.refsCutSignal.asReadonly();
   readonly remotes = this.remotesSignal.asReadonly();
   readonly stashes = this.stashesSignal.asReadonly();
   /** All worktrees of the repository, the main one first; this one is `isCurrent`. */
@@ -202,7 +220,7 @@ export class GitRepositoryService {
       this.boundSession = boundSession.status === "active" ? boundSession.session : null;
       // What is shown stays until the next repository is read, but never
       // across machines: what is clicked there would happen on the new one.
-      if (this.boundSession && this.rootSignal() && !this.isOnRootsMachine(this.boundSession)) {
+      if (this.boundSession && this.root() && !this.isOnRootsMachine(this.boundSession)) {
         this.clear(null);
       }
       this.requestAutomaticRefresh(true);
@@ -261,8 +279,7 @@ export class GitRepositoryService {
 
   /** The repository shown right now, to act on (`GitPlace`). */
   here(): GitPlace {
-    const root = this.rootSignal();
-    const machine = this.machineSignal();
+    const shown = this.shownSignal();
     const terminalId = this.boundSession?.identity.terminalId;
     // From the directory: the bound handle refuses once the focus moved on.
     const session = this.sessions.find((each) => each.terminalId === terminalId);
@@ -270,14 +287,16 @@ export class GitRepositoryService {
       session ? runGit(session, args, timeoutMs, options) : null;
     const run: GitRunner = async (args, timeoutMs, options) => {
       // The terminal may have gone to another machine meanwhile (`ssh`, WSL).
-      if (!root || !session || machineKey(session.shellContext) !== machine) return null;
-      return runInCwd(["-C", root, ...args], timeoutMs, options);
+      if (!shown || !session || machineKey(session.shellContext) !== shown.machine) return null;
+      return runInCwd(["-C", shown.root, ...args], timeoutMs, options);
     };
     return {
       key: this.key(),
+      root: shown?.root ?? null,
       shellContext: session?.shellContext,
       refs: this.refsSignal(),
       head: this.headSignal(),
+      remotes: this.remotesSignal(),
       run,
       runInCwd,
       loadConflictStages: (path) => conflictStagesOf(run, path),
@@ -299,25 +318,14 @@ export class GitRepositoryService {
     timeoutMs = READ_TIMEOUT_MS,
     options?: GitRunOptions,
   ): Promise<CommandRunnerResultContract | null> {
-    const root = this.rootSignal();
+    const root = this.root();
     const session = this.boundSession;
     if (!session || !root || !this.isOnRootsMachine(session)) return null;
     return runGit(session, ["-C", root, ...args], timeoutMs, options);
   }
 
   private isOnRootsMachine(session: BoundSessionHandle): boolean {
-    return machineKey(session.shellContext) === this.machineSignal();
-  }
-
-  /** Run git in the bound session's cwd, without a repository (clone, init). */
-  async runInCwd(
-    args: ReadonlyArray<string>,
-    timeoutMs: number,
-    options?: GitRunOptions,
-  ): Promise<CommandRunnerResultContract | null> {
-    const session = this.boundSession;
-    if (!session) return null;
-    return runGit(session, args, timeoutMs, options);
+    return machineKey(session.shellContext) === this.shownSignal()?.machine;
   }
 
   /** The full message of a commit, as written; null when git cannot say. */
@@ -358,7 +366,7 @@ export class GitRepositoryService {
     const diffArgs = firstParent
       ? ["diff-tree", "-r", "-z", "--name-status", "-M", firstParent, sha]
       : ["diff-tree", "-r", "-z", "--name-status", "--root", "--no-commit-id", sha];
-    return withFiles(parseCommitDetail(show.stdout, []), await this.run(diffArgs));
+    return withFiles(parseCommitDetail(show.stdout), await this.run(diffArgs));
   }
 
   /** The versions of a conflicted path in the index; empty when git cannot say. */
@@ -371,7 +379,7 @@ export class GitRepositoryService {
     const session = this.boundSession;
     if (session && this.availability.isMissing(machineKey(session.shellContext))) {
       // Not asked again, but said: what is shown may be of another machine.
-      if (!this.rootSignal()) this.clear("not_installed");
+      if (!this.root()) this.clear("not_installed");
       return;
     }
     this.requestRefresh(resolveContext);
@@ -409,7 +417,7 @@ export class GitRepositoryService {
     }
     this.loadingSignal.set(true);
     try {
-      if (resolveContext || !this.rootSignal()) {
+      if (resolveContext || !this.root()) {
         const resolved = await this.resolveRoot(session);
         if (!resolved || session !== this.boundSession) return;
       }
@@ -445,13 +453,13 @@ export class GitRepositoryService {
       this.clear(error, error === "no_repo" ? null : stderr.trim() || null);
       return false;
     }
-    if (root !== this.rootSignal()) {
+    const resolved = { root, machine };
+    if (keyOf(resolved) !== this.key()) {
       this.logLimitSignal.set(GIT_LOG_PAGE_SIZE);
       this.commitsSignal.set([]);
       this.readOnceSignal.set(false);
     }
-    this.rootSignal.set(root);
-    this.machineSignal.set(machine);
+    this.shownSignal.set(resolved);
     this.gitDir = gitDir;
     this.watchGitDirs(session, dirsToWatch(gitDir, commonDir ?? ""));
     return true;
@@ -478,18 +486,23 @@ export class GitRepositoryService {
   }
 
   private async loadRepository(session: BoundSessionHandle): Promise<void> {
-    const root = this.rootSignal();
+    const root = this.root();
     if (!root) return;
+    const key = this.key();
     const git = (args: ReadonlyArray<string>, options?: GitRunOptions) =>
       runGit(session, ["-C", root, ...args], READ_TIMEOUT_MS, options);
 
     const [status, sha, branch, refs, remotes, stashes, stopped, listed] = await Promise.all([
       // Untracked directories as one entry each, as git shows them: listing
       // every file under an untracked build output took longer than the rest.
-      git(["status", "--porcelain=v1", "-z", "--untracked-files=normal"]),
+      git(["status", "--porcelain=v1", "-z", "--untracked-files=normal"], {
+        maxOutputBytes: LIST_OUTPUT_BYTES,
+      }),
       git(["rev-parse", "-q", "--verify", "HEAD"]),
       git(["symbolic-ref", "-q", "--short", "HEAD"]),
-      git(["for-each-ref", `--format=${REF_FORMAT}`, "refs/heads", "refs/remotes", "refs/tags"]),
+      git(["for-each-ref", `--format=${REF_FORMAT}`, "refs/heads", "refs/remotes", "refs/tags"], {
+        maxOutputBytes: LIST_OUTPUT_BYTES,
+      }),
       this.loadRemotes(git),
       git(["stash", "list", `--format=${STASH_FORMAT}`]),
       this.readOperation(session),
@@ -498,18 +511,22 @@ export class GitRepositoryService {
     // A rejection (focus moved, remote) keeps the last state; the refresh that the binding
     // change triggered reads the new one.
     if (session !== this.boundSession || !status || !sha || !branch || !refs) return;
-    if (this.reportUnreadable(status, refs)) return;
+    if (status.exitCode !== 0) {
+      this.errorSignal.set("status_failed");
+      this.errorDetailSignal.set(status.stderr.trim() || null);
+      return;
+    }
 
     const head: GitHead = { sha: answerOf(sha), branch: answerOf(branch) };
     const worktrees = listed ?? [];
     const parsedRefs =
       refs.exitCode === 0
-        ? withWorktrees(parseRefs(refs.stdout), worktrees, head.branch)
+        ? withWorktrees(parseRefs(wholeEntries(refs, "\n")), worktrees, head.branch)
         : EMPTY_REFS;
     this.readWorktreeChanges(async () => {
       const changes = await this.loadWorktreeChanges(git, worktrees);
       // A newer read waiting, another repository or another session: this one is out of date.
-      if (this.worktreeChangesNext || session !== this.boundSession || this.rootSignal() !== root) {
+      if (this.worktreeChangesNext || session !== this.boundSession || this.key() !== key) {
         return;
       }
       this.worktreeChangesSignal.set(changes);
@@ -519,9 +536,11 @@ export class GitRepositoryService {
 
     this.errorSignal.set(null);
     this.errorDetailSignal.set(null);
-    this.statusSignal.set(parseGitStatus(status.stdout));
+    this.statusSignal.set(parseGitStatus(wholeEntries(status, "\0")));
+    this.statusCutSignal.set(status.truncated === true);
     this.headSignal.set(head);
     this.refsSignal.set(parsedRefs);
+    this.refsCutSignal.set(refs.truncated === true);
     this.remotesSignal.set(remotes);
     this.stashesSignal.set(stashes?.exitCode === 0 ? parseStashes(stashes.stdout) : []);
     this.worktreesSignal.set(worktrees);
@@ -532,23 +551,6 @@ export class GitRepositoryService {
       this.hasMoreCommitsSignal.set(log.hasMore);
     }
     this.readOnceSignal.set(true);
-  }
-
-  /** Says why the repository cannot be shown, when it cannot. */
-  private reportUnreadable(
-    status: CommandRunnerResultContract,
-    refs: CommandRunnerResultContract,
-  ): boolean {
-    // Too much to read stays so: said in place of the repository.
-    const cut = [status, refs].find((result) => result.truncated);
-    if (cut) {
-      this.clear("status_failed", cut.stderr);
-      return true;
-    }
-    if (status.exitCode === 0) return false;
-    this.errorSignal.set("status_failed");
-    this.errorDetailSignal.set(status.stderr.trim() || null);
-    return true;
   }
 
   /**
@@ -569,16 +571,6 @@ export class GitRepositoryService {
       const url = urls[index];
       return { name, url: url?.exitCode === 0 ? url.stdout.trim() : "" };
     });
-  }
-
-  /**
-   * The worktrees as git lists them now, asked of git rather than taken from
-   * the last refresh, which may still be on its way; empty without an answer.
-   */
-  async readWorktrees(): Promise<GitWorktree[]> {
-    const root = this.rootSignal();
-    if (!root) return [];
-    return (await listWorktrees((args) => this.run(args), root)) ?? [];
   }
 
   /**
@@ -660,7 +652,7 @@ export class GitRepositoryService {
       `-n${limit}`,
       `--format=${LOG_FORMAT}`,
     ];
-    const result = await git(args, { maxOutputBytes: LOG_OUTPUT_BYTES });
+    const result = await git(args, { maxOutputBytes: LIST_OUTPUT_BYTES });
     if (!result) return null;
     if (result.exitCode !== 0) {
       // Said, not shown as an empty graph: a graph with no commits in a
@@ -701,11 +693,13 @@ export class GitRepositoryService {
 
   private clear(error: GitError | null, detail: string | null = null): void {
     this.unwatchGitDir();
-    this.rootSignal.set(null);
+    this.shownSignal.set(null);
     this.gitDir = null;
     this.headSignal.set({ sha: null, branch: null });
     this.statusSignal.set(EMPTY_STATUS);
+    this.statusCutSignal.set(false);
     this.refsSignal.set(EMPTY_REFS);
+    this.refsCutSignal.set(false);
     this.remotesSignal.set([]);
     this.stashesSignal.set([]);
     this.worktreesSignal.set([]);
@@ -756,11 +750,6 @@ async function listWorktrees(
   return listed?.exitCode === 0 ? parseWorktrees(listed.stdout, root) : null;
 }
 
-/** The one line git answered with; null when it had no answer. */
-function answerOf(result: CommandRunnerResultContract): string | null {
-  return result.exitCode === 0 ? result.stdout.trim() || null : null;
-}
-
 /** The commit with the files git listed, or with why it did not: never as one without files. */
 function withFiles(
   detail: GitCommitDetail | null,
@@ -774,4 +763,14 @@ function withFiles(
 async function conflictStagesOf(run: GitRunner, path: string): Promise<GitConflictStages> {
   const result = await run(["ls-files", "-u", "-z", "--", path]);
   return parseUnmergedStages(result?.exitCode === 0 ? result.stdout : "");
+}
+
+/** The output up to its last whole entry; a cut one ends in the middle of the next. */
+function wholeEntries(result: CommandRunnerResultContract, end: "\n" | "\0"): string {
+  if (!result.truncated) return result.stdout;
+  return result.stdout.slice(0, result.stdout.lastIndexOf(end) + 1);
+}
+
+function keyOf({ root, machine }: { root: string; machine: string }): string {
+  return `${machine}\0${root}`;
 }

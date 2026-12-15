@@ -33,7 +33,11 @@ describe("GitOperationsService", () => {
   /** The other machine the session runs on, as the person calls it. */
   let machine: string | null;
 
+  /** The `key` of the repository the panel shows. */
+  let shownKey: string;
+
   beforeEach(() => {
+    shownKey = "/repo";
     machine = null;
     answer = { stdout: "", stderr: "", exitCode: 0 };
     run = vi.fn(() => Promise.resolve(answer));
@@ -57,7 +61,7 @@ describe("GitOperationsService", () => {
     headBranch = "dev";
     const repository = {
       refresh,
-      key: () => "/repo",
+      key: () => shownKey,
       here: () => ({
         key: "/repo",
         run,
@@ -108,6 +112,14 @@ describe("GitOperationsService", () => {
 
     expect(argsOfLastRun()).toEqual(["commit", "-m", "Fix bug\n\nDetails\nmore"]);
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("reads no repository again that git did not change", async () => {
+    shownKey = "/other";
+
+    expect(await service.stageAll()).toBe("ok");
+
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("amends the last commit with the new message", async () => {
@@ -518,6 +530,15 @@ describe("GitOperationsService", () => {
 
     await service.addWorktree("../app-y", "c1", "feature/y");
     expect(argsOfLastRun()).toEqual(["worktree", "add", "-b", "feature/y", "--", "../app-y", "c1"]);
+  });
+
+  it("asks git for the full folder of a worktree given as a relative one", async () => {
+    answer = ran("/c/app-x\n", 0);
+    expect(await service.worktreeFolder("../app-x")).toBe("/c/app-x");
+    expect(argsOfLastRun()).toEqual(["-C", "../app-x", "rev-parse", "--show-toplevel"]);
+
+    answer = ran("", 128, "fatal: not a git repository");
+    expect(await service.worktreeFolder("../app-x")).toBeNull();
   });
 
   it("removes a worktree, forced only when asked", async () => {

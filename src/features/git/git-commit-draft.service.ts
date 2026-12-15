@@ -84,7 +84,7 @@ export class GitCommitDraft {
     if (key === this.draftOf) this.clear();
   }
 
-  clear(): void {
+  private clear(): void {
     this.amending.set(false);
     this.show(EMPTY);
   }

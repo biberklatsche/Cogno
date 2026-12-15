@@ -1060,10 +1060,8 @@ fn shell_command(
     // A shell starts from the host's own environment. What a Cogno told the
     // process that started the host - its terminal, its port - is not this
     // shell's: Cogno's variables come only from here.
-    for (name, _) in std::env::vars_os() {
-        if is_cognos_own(&name) {
-            command.env_remove(name);
-        }
+    for name in inherited_from_a_cogno() {
+        command.env_remove(name);
     }
     for (key, value) in prepared.env {
         command.env(key, value);
@@ -1075,6 +1073,13 @@ fn shell_command(
     command.env(env_vars::COGNO_TERMINAL_ID, terminal_id);
     command.cwd(expand_home(&prepared.working_dir));
     command
+}
+
+/// The variables a Cogno set for the process that started this one.
+pub(crate) fn inherited_from_a_cogno() -> impl Iterator<Item = std::ffi::OsString> {
+    std::env::vars_os()
+        .map(|(name, _)| name)
+        .filter(|name| is_cognos_own(name))
 }
 
 /// Whether an environment variable is one of those Cogno sets for a shell
