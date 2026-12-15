@@ -6,6 +6,7 @@ import {
 } from "@cogno/core/api/command-runner-port";
 import { DialogService } from "@cogno/shared/ui";
 import { GitRemoteAccessService } from "./git-remote-access.service";
+import { GitPlace } from "./git-repository.service";
 import { GitViewState } from "./git-view-state.service";
 import { browserSignIn, gitHostFor, tokenPage } from "./hosts/git-hosts";
 import { classifyGitPrompt, GitPrompt } from "./model/git-process-prompt";
@@ -45,11 +46,11 @@ export class GitProcessPromptService {
   ) {}
 
   /**
-   * Answers for one run; each run gets its own, so nothing is charged to
+   * Answers for one run at `place`; each run gets its own, so nothing is charged to
    * another. `rejectedBefore` is the origin that just rejected the login of
    * the same command: its dialog says so.
    */
-  forRun(rejectedBefore: string | null): GitRunPrompts {
+  forRun(place: GitPlace, rejectedBefore: string | null): GitRunPrompts {
     let refused = false;
     let asked = false;
     let rejectedFor: string | null = null;
@@ -60,7 +61,7 @@ export class GitProcessPromptService {
           asked = true;
           const result = await this.askCredential(request, request.origin === rejectedBefore);
           if (request.closed.aborted) return null;
-          if (result === "other") void this.access.open(request.origin);
+          if (result === "other") void this.access.open(request.origin, place);
           if (result === undefined || result === "other") {
             refused = true;
             return null;

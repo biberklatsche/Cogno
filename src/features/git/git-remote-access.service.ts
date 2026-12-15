@@ -1,10 +1,10 @@
 import { Injectable } from "@angular/core";
 import { RemoteShellsPort } from "@cogno/core/api/remote-shells-port";
 import { TerminalNavigator } from "@cogno/core/api/terminal-navigator-port";
-import { isWslShellContext } from "@cogno/shared/domain";
+import { isWslShellContext, machineKey, ShellContextContract } from "@cogno/shared/domain";
 import { DialogService } from "@cogno/shared/ui";
 import { firstValueFrom } from "rxjs";
-import { GitRepositoryService } from "./git-repository.service";
+import { GitPlace, GitRepositoryService } from "./git-repository.service";
 import { GitSignIns } from "./git-sign-ins.service";
 import { GitViewState } from "./git-view-state.service";
 import { GitAccessPlatform, GitAccessSituation, gitHostFor, knownGitHost } from "./hosts/git-hosts";
@@ -43,26 +43,28 @@ export class GitRemoteAccessService {
 
   /**
    * The dialog for the host `url` names - a remote's url or an origin; nothing
-   * for a local path. `rejected`: git just reported the credential it used
+   * for a local path. It is about git as it runs at `place`, also when another
+   * terminal has the focus by now. `rejected`: git just reported the credential it used
    * there as rejected. `signIn` runs git against the host, which then asks.
    */
   async open(
     url: string,
+    place: GitPlace,
     why: { readonly rejected?: boolean; readonly signIn?: () => void } = {},
   ): Promise<void> {
     const host = hostOf(url);
-    const session = this.repository.currentSession();
-    if (!host || !session) return;
+    const { shellContext } = place;
+    if (!host || !shellContext) return;
     // Null where git asks for no credentials, as over ssh: no helper serves that.
     const origin = await this.signIns.originOf(url);
-    const machine = await this.machine(session.shellContext.host);
+    const machine = await this.machine(shellContext.host);
     const situation: GitAccessSituation = {
       host,
       origin,
       provider: gitHostFor(host, this.view.hosts()).id,
-      platform: platformOf(session.shellContext),
+      platform: platformOf(shellContext),
       ssh: isSshUrl(url),
-      helpers: origin ? await this.helpersFor(origin) : [],
+      helpers: origin ? await this.helpersFor(origin, place) : [],
       machine,
     };
     const data: GitAccessDialogData = {
@@ -71,7 +73,7 @@ export class GitRemoteAccessService {
       askProvider: knownGitHost(host) === null,
       onProvider: (provider) => this.view.hosts.update((hosts) => ({ ...hosts, [host]: provider })),
       onSignIn: why.signIn ?? null,
-      onInsert: (command) => this.insert(command),
+      onInsert: (command) => this.insert(command, shellContext),
     };
     this.dialogs.open<GitAccessDialogData, void>(GitAccessDialogComponent, {
       title: `Access to ${host}`,
@@ -87,8 +89,8 @@ export class GitRemoteAccessService {
    * reaches git through an include and would stand in front of the user's.
    * A helper the user set in a file their config includes is not seen either.
    */
-  private async helpersFor(origin: string): Promise<ReadonlyArray<string>> {
-    const result = await this.repository.runInCwd(
+  private async helpersFor(origin: string, place: GitPlace): Promise<ReadonlyArray<string>> {
+    const result = await place.runInCwd(
       ["config", "--no-includes", "--get-urlmatch", "credential.helper", origin],
       CONFIG_TIMEOUT_MS,
     );
@@ -103,9 +105,12 @@ export class GitRemoteAccessService {
    * Put the command on the bound terminal's input line and bring the terminal
    * into view; the reason when the terminal refused.
    */
-  private async insert(command: string): Promise<string | null> {
+  private async insert(command: string, meantFor: ShellContextContract): Promise<string | null> {
     const session = this.repository.currentSession();
     if (!session) return "No terminal is bound - copy the command and run it yourself.";
+    if (machineKey(session.shellContext) !== machineKey(meantFor)) {
+      return "The current terminal is on another machine. Copy the command and run it in the right one.";
+    }
     const result = await session.insertInput(command, session.contextRevision);
     if (result.status === "rejected") {
       return result.reason === "busy"

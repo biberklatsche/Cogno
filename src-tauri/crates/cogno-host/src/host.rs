@@ -413,9 +413,10 @@ impl Host {
                 terminal_id,
                 path,
                 query,
+                kind,
             } => {
                 self.sessions.runs(&terminal_id)?;
-                files::list(&path, &query).map(|entries| Response::Dir { entries })
+                files::list(&path, &query, kind).map(|entries| Response::Dir { entries })
             }
             Request::WatchPath {
                 terminal_id,
@@ -522,6 +523,7 @@ impl Host {
                 command.env(env_vars::GIT_ASKPASS, "");
                 command.env_remove(env_vars::SSH_ASKPASS);
                 command.env(env_vars::SSH_ASKPASS_REQUIRE, "never");
+                command.env(env_vars::GCM_INTERACTIVE, "never");
                 // Those of a run or terminal this app itself was started in.
                 command.env_remove(env_vars::COGNO_RUN_SESSION);
                 command.env_remove(env_vars::COGNO_RUN_TOKEN);
@@ -530,6 +532,7 @@ impl Host {
                 shared.extend([
                     env_vars::GIT_ASKPASS.to_string(),
                     env_vars::SSH_ASKPASS_REQUIRE.to_string(),
+                    env_vars::GCM_INTERACTIVE.to_string(),
                     env_vars::COGNO_RUN_TERMINAL.to_string(),
                 ]);
             }
@@ -3322,7 +3325,7 @@ mod tests {
     /// What a run prints of the environment the host gave it.
     #[cfg(unix)]
     const ENVIRONMENT: &str = "pwd -P; echo \"session=$COGNO_RUN_SESSION token=$COGNO_RUN_TOKEN \
-terminal=$COGNO_RUN_TERMINAL askpass=${GIT_ASKPASS:+set} ssh=$SSH_ASKPASS_REQUIRE prompt=$GIT_TERMINAL_PROMPT \
+terminal=$COGNO_RUN_TERMINAL askpass=${GIT_ASKPASS:+set} ssh=$SSH_ASKPASS_REQUIRE gcm=$GCM_INTERACTIVE prompt=$GIT_TERMINAL_PROMPT \
 locks=$GIT_OPTIONAL_LOCKS host=${COGNO_HOST:+set}\"";
 
     #[cfg(unix)]
@@ -3363,7 +3366,7 @@ locks=$GIT_OPTIONAL_LOCKS host=${COGNO_HOST:+set}\"";
 
         wait_until("the run ended", || !ran_of(&in_the_app).is_empty());
         let expected = format!(
-            "{}\nsession=run-1 token=secret terminal= askpass=set ssh=force prompt=0 locks=0 host=set\n",
+            "{}\nsession=run-1 token=secret terminal= askpass=set ssh=force gcm= prompt=0 locks=0 host=set\n",
             folder.display()
         );
         assert_eq!(ran_of(&in_the_app), vec![(7, expected, 0)]);
@@ -3385,7 +3388,7 @@ locks=$GIT_OPTIONAL_LOCKS host=${COGNO_HOST:+set}\"";
 
         wait_until("the run ended", || !ran_of(&on_the_laptop).is_empty());
         let expected = format!(
-            "{}\nsession= token= terminal=t1 askpass= ssh=never prompt=0 locks=0 host=set\n",
+            "{}\nsession= token= terminal=t1 askpass= ssh=never gcm=never prompt=0 locks=0 host=set\n",
             folder.display()
         );
         assert_eq!(ran_of(&on_the_laptop), vec![(7, expected, 0)]);
@@ -3417,6 +3420,7 @@ locks=$GIT_OPTIONAL_LOCKS host=${COGNO_HOST:+set}\"";
                 terminal_id: "none".into(),
                 path: path.clone(),
                 query: String::new(),
+                kind: None,
             },
         );
         let watched = host.handle(

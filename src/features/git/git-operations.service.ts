@@ -122,7 +122,7 @@ export class GitOperationsService {
 export class GitOperations {
   constructor(
     private readonly context: GitOperationsContext,
-    private readonly place: GitPlace,
+    readonly place: GitPlace,
   ) {}
 
   /** Whether the panel still shows the repository these operations are for. */
@@ -675,7 +675,9 @@ export class GitOperations {
     options: RunOptions = {},
   ): Promise<GitOperationOutcome> {
     // Asked before the run: it may take minutes, and the focus moves on.
-    const machine = options.network ? await this.context.access.machine(this.place.host) : null;
+    const machine = options.network
+      ? await this.context.access.machine(this.place.shellContext?.host)
+      : null;
     const { prompts, result } = await this.runUntilSignedIn(args, options);
     if (wasRefused(result, options)) {
       await this.context.repository.refresh();
@@ -711,7 +713,7 @@ export class GitOperations {
     rejectedBefore: string | null,
   ): Promise<GitRun> {
     const timeoutMs = options.network ? NETWORK_TIMEOUT_MS : LOCAL_TIMEOUT_MS;
-    const prompts = this.context.prompts.forRun(rejectedBefore);
+    const prompts = this.context.prompts.forRun(this.place, rejectedBefore);
     const { stdin } = options;
     const run = {
       ...(stdin === undefined ? {} : { stdin }),
@@ -743,7 +745,7 @@ export class GitOperations {
       // more than git's message, and no text has to be read to know.
       const rejectedFor = prompts?.rejectedFor();
       if (rejectedFor) {
-        void this.context.access.open(rejectedFor, { rejected: true });
+        void this.context.access.open(rejectedFor, this.place, { rejected: true });
         return false;
       }
       const body =

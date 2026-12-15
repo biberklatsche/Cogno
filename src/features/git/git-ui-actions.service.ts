@@ -179,7 +179,7 @@ export class GitUiActions {
     const git = this.operations.here();
     const name = this.draft.stashName();
     const outcome = await git.stash(name);
-    if (outcome === "ok" && name && git.isShown()) this.draft.clear();
+    if (outcome === "ok" && name) this.draft.used(git.place.key);
   }
 
   popLatestStash(): void {
@@ -411,7 +411,7 @@ export class GitUiActions {
       item(`Fetch ${remote.name}`, () => git.fetch(remote.name)),
       item("Copy remote URL", () => this.clipboard.writeText(remote.url)),
       item("Set up access…", () =>
-        this.access.open(remote.url, {
+        this.access.open(remote.url, git.place, {
           signIn: () => void git.fetch(remote.name),
         }),
       ),

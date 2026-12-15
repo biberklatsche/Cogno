@@ -4,7 +4,7 @@ import { CommandRunnerResultContract } from "@cogno/core/api/command-runner-port
 import { BoundSessionHandle, SessionApi, SessionHandle } from "@cogno/core/api/session-api";
 import { TerminalMonitorPort } from "@cogno/core/api/terminal-monitor-port";
 import { AppWindow } from "@cogno/platform";
-import { machineKey } from "@cogno/shared/domain";
+import { machineKey, ShellContextContract } from "@cogno/shared/domain";
 import { catchError, EMPTY, filter, merge, Observable, Subject, Subscription } from "rxjs";
 import { GitAvailability } from "./git-availability";
 import { classifyRootFailure, GitError, GitRunOptions, READ_TIMEOUT_MS, runGit } from "./git-run";
@@ -30,6 +30,7 @@ import {
   LOG_FORMAT,
   mergeSourceOf,
   parseCommitDetail,
+  parseCutLog,
   parseGitStatus,
   parseLog,
   parseNameStatus,
@@ -62,6 +63,9 @@ const OPERATION_MARKERS: ReadonlyArray<readonly [string, GitOperation]> = [
   ["REVERT_HEAD", "revert"],
 ];
 
+/** The most of the log that is read: what a reply holds, some ten thousand commits. */
+const LOG_OUTPUT_BYTES = 2 * 1024 * 1024;
+
 type GitRunner = (
   args: ReadonlyArray<string>,
   timeoutMs?: number,
@@ -76,8 +80,8 @@ type GitRunner = (
 export interface GitPlace {
   /** The repository's `key`; null without one. */
   readonly key: string | null;
-  /** The other machine it lies on; undefined for this one. */
-  readonly host: string | undefined;
+  /** Where git runs; undefined without a terminal. */
+  readonly shellContext: ShellContextContract | undefined;
   /** What was known of it when the action started. */
   readonly refs: GitRefs;
   readonly head: GitHead;
@@ -271,7 +275,7 @@ export class GitRepositoryService {
     };
     return {
       key: this.key(),
-      host: session?.shellContext.host,
+      shellContext: session?.shellContext,
       refs: this.refsSignal(),
       head: this.headSignal(),
       run,
@@ -476,8 +480,8 @@ export class GitRepositoryService {
   private async loadRepository(session: BoundSessionHandle): Promise<void> {
     const root = this.rootSignal();
     if (!root) return;
-    const git = (args: ReadonlyArray<string>) =>
-      runGit(session, ["-C", root, ...args], READ_TIMEOUT_MS);
+    const git = (args: ReadonlyArray<string>, options?: GitRunOptions) =>
+      runGit(session, ["-C", root, ...args], READ_TIMEOUT_MS, options);
 
     const [status, sha, branch, refs, remotes, stashes, stopped, listed] = await Promise.all([
       // Untracked directories as one entry each, as git shows them: listing
@@ -510,7 +514,7 @@ export class GitRepositoryService {
       }
       this.worktreeChangesSignal.set(changes);
     });
-    const commits = await this.loadLog(git, head, parsedRefs);
+    const log = await this.loadLog(git, head, parsedRefs);
     if (session !== this.boundSession) return;
 
     this.errorSignal.set(null);
@@ -523,9 +527,9 @@ export class GitRepositoryService {
     this.worktreesSignal.set(worktrees);
     this.operationSignal.set(stopped?.operation ?? null);
     this.incomingSignal.set(stopped?.incoming ?? null);
-    if (commits) {
-      this.commitsSignal.set(commits);
-      this.hasMoreCommitsSignal.set(commits.length >= this.logLimitSignal());
+    if (log) {
+      this.commitsSignal.set(log.commits);
+      this.hasMoreCommitsSignal.set(log.hasMore);
     }
     this.readOnceSignal.set(true);
   }
@@ -635,23 +639,28 @@ export class GitRepositoryService {
   }
 
   private async loadLog(
-    git: (args: ReadonlyArray<string>) => Promise<CommandRunnerResultContract | null>,
+    git: (
+      args: ReadonlyArray<string>,
+      options?: GitRunOptions,
+    ) => Promise<CommandRunnerResultContract | null>,
     head: GitHead,
     refs: GitRefs,
-  ): Promise<GitCommit[] | null> {
+  ): Promise<{ commits: GitCommit[]; hasMore: boolean } | null> {
     const hasRefs = refs.branches.length + refs.remoteBranches.length + refs.tags.length > 0;
     // Before the first commit there is nothing to log; `git log` would fail on HEAD.
-    if (!head.sha && !hasRefs) return [];
-    const result = await git([
+    if (!head.sha && !hasRefs) return { commits: [], hasMore: false };
+    const limit = this.logLimitSignal();
+    const args = [
       "log",
       "--branches",
       "--remotes",
       "--tags",
       ...(head.sha ? ["HEAD"] : []),
       "--date-order",
-      `-n${this.logLimitSignal()}`,
+      `-n${limit}`,
       `--format=${LOG_FORMAT}`,
-    ]);
+    ];
+    const result = await git(args, { maxOutputBytes: LOG_OUTPUT_BYTES });
     if (!result) return null;
     if (result.exitCode !== 0) {
       // Said, not shown as an empty graph: a graph with no commits in a
@@ -660,7 +669,11 @@ export class GitRepositoryService {
       return null;
     }
     this.logErrorSignal.set(null);
-    return parseLog(result.stdout);
+    // Newest first, so a log that was cut ends early but has no gaps: the
+    // graph ends there, with the last whole commit.
+    if (result.truncated) return { commits: parseCutLog(result.stdout), hasMore: false };
+    const commits = parseLog(result.stdout);
+    return { commits, hasMore: commits.length >= limit };
   }
 
   /** The operation git stopped in and, but for a rebase, the commit it brings in. */

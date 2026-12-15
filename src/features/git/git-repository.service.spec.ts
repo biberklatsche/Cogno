@@ -644,4 +644,23 @@ describe("GitRepositoryService", () => {
       .map((args) => args.find((arg) => /^-n\d+$/.test(arg)));
     expect(logLimits).toEqual(["-n1000", "-n2000"]);
   });
+
+  it("ends the graph with the last whole commit of a log that is too long to read", async () => {
+    const cut: SessionRunResult = {
+      status: "ran",
+      result: {
+        stdout: `${f("c2", "c1", "Ana", "a@x", "2", "two")}\x1e\n${f("c1", "", "An")}`,
+        stderr: "",
+        exitCode: 0,
+        truncated: true,
+      },
+    };
+    const { service } = makeService(sessionHandle(repo("/c/repo", { "log --branches": cut })));
+    service.start();
+    await flush();
+
+    expect(service.logError()).toBeNull();
+    expect(service.commits().map((commit) => commit.sha)).toEqual(["c2"]);
+    expect(service.hasMoreCommits()).toBe(false);
+  });
 });

@@ -345,10 +345,9 @@ export class GitWipPanelComponent {
       const { summary, description, amending } = this.draft;
       const git = this.operations.here();
       const outcome = await git.commit(summary(), description(), amending());
-      // The form is the one of the repository shown by now.
-      if (outcome !== "ok" || !git.isShown()) return;
-      this.draft.clear();
-      this.view.closeDiff();
+      if (outcome !== "ok") return;
+      this.draft.used(git.place.key);
+      if (git.isShown()) this.view.closeDiff();
     } finally {
       this.committing.set(false);
     }

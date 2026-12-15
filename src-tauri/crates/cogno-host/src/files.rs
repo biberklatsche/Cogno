@@ -13,7 +13,7 @@ use notify::event::{EventKind, ModifyKind};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::host::{ClientId, EventSink};
-use crate::protocol::{DirEntry, Event, HostError, TextFile, WatchId};
+use crate::protocol::{DirEntry, EntryKind, Event, HostError, TextFile, WatchId};
 use crate::runner::text_of;
 use crate::sync::lock;
 
@@ -45,9 +45,14 @@ pub(crate) fn read_text(path: &str, max_bytes: Option<u64>) -> Result<TextFile, 
 }
 
 /// What the folder at `path` holds whose name contains `query`, upper or lower
-/// case, `MAX_DIR_ENTRIES` at most. A folder that is not there holds nothing:
+/// case, of `kind` when named, `MAX_DIR_ENTRIES` at most: the limit counts only
+/// what was asked for. A folder that is not there holds nothing:
 /// while a path is typed that is the usual case, not a failure.
-pub(crate) fn list(path: &str, query: &str) -> Result<Vec<DirEntry>, HostError> {
+pub(crate) fn list(
+    path: &str,
+    query: &str,
+    wanted: Option<EntryKind>,
+) -> Result<Vec<DirEntry>, HostError> {
     let entries = match std::fs::read_dir(path) {
         Ok(entries) => entries,
         Err(_) if !Path::new(path).exists() => return Ok(Vec::new()),
@@ -60,7 +65,6 @@ pub(crate) fn list(path: &str, query: &str) -> Result<Vec<DirEntry>, HostError> 
             let name = entry.file_name();
             name.to_string_lossy().to_lowercase().contains(&query)
         })
-        .take(MAX_DIR_ENTRIES)
         .map(|entry| {
             // What a link points to, as the shell would see it. Only a link
             // is looked up: the listing already says what the rest is.
@@ -76,6 +80,12 @@ pub(crate) fn list(path: &str, query: &str) -> Result<Vec<DirEntry>, HostError> 
                 is_file: kind.as_ref().is_some_and(|kind| kind.is_file()),
             }
         })
+        .filter(|entry| match wanted {
+            None => true,
+            Some(EntryKind::Directory) => entry.is_directory,
+            Some(EntryKind::File) => entry.is_file,
+        })
+        .take(MAX_DIR_ENTRIES)
         .collect())
 }
 
@@ -196,7 +206,7 @@ mod tests {
         std::fs::write(folder.join("file"), "").unwrap();
         std::fs::create_dir(folder.join("sub")).unwrap();
 
-        let mut entries = list(folder.to_str().unwrap(), "").unwrap();
+        let mut entries = list(folder.to_str().unwrap(), "", None).unwrap();
         entries.sort_by(|a, b| a.name.cmp(&b.name));
 
         assert_eq!(
@@ -215,7 +225,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            list(folder.join("none").to_str().unwrap(), "").unwrap(),
+            list(folder.join("none").to_str().unwrap(), "", None).unwrap(),
             vec![]
         );
         std::fs::remove_dir_all(folder).unwrap();
@@ -228,13 +238,15 @@ mod tests {
             std::fs::write(folder.join(format!("file-{index}")), "").unwrap();
         }
         std::fs::write(folder.join("My Notes"), "").unwrap();
-        let names = |query: &str| -> Vec<String> {
-            let entries = list(folder.to_str().unwrap(), query).unwrap();
+        std::fs::create_dir(folder.join("sub")).unwrap();
+        let names = |query: &str, kind: Option<EntryKind>| -> Vec<String> {
+            let entries = list(folder.to_str().unwrap(), query, kind).unwrap();
             entries.into_iter().map(|entry| entry.name).collect()
         };
 
-        assert_eq!(names("note"), vec!["My Notes"]);
-        assert_eq!(names("").len(), MAX_DIR_ENTRIES);
+        assert_eq!(names("note", None), vec!["My Notes"]);
+        assert_eq!(names("", None).len(), MAX_DIR_ENTRIES);
+        assert_eq!(names("", Some(EntryKind::Directory)), vec!["sub"]);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

@@ -19,9 +19,11 @@ use crate::protocol::RunResult;
 const PIPE_GRACE: Duration = Duration::from_millis(500);
 
 /// The most a run keeps of what its process prints, and of what it prints as
-/// errors: the reply is one frame, and a frame holds 16 MiB after escaping.
+/// errors, there the end of it, where the reason stands: the reply is one frame, and a frame holds 16 MiB after escaping.
 const MAX_STDOUT_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_STDERR_BYTES: u64 = 256 * 1024;
+/// Stands where the start of the errors is missing.
+const LEFT_OUT: &str = "[...]\n";
 
 /// What the app of this machine gives every run besides what the host sets
 /// itself: where git finds the sign-ins made in Cogno.
@@ -79,8 +81,8 @@ pub(crate) fn run(
     // Drain both pipes while waiting: a child that writes more than the pipe
     // buffer holds would otherwise block on its write and never exit.
     let max_stdout = max_stdout.unwrap_or(MAX_STDOUT_BYTES).min(MAX_STDOUT_BYTES);
-    let stdout = drain(group.child.stdout.take(), max_stdout);
-    let stderr = drain(group.child.stderr.take(), MAX_STDERR_BYTES);
+    let stdout = drain(group.child.stdout.take(), max_stdout, Keep::Start);
+    let stderr = drain(group.child.stderr.take(), MAX_STDERR_BYTES, Keep::End);
     // Written on its own thread for the same reason: a child that answers
     // before it has read everything must not deadlock against the writer.
     if let (Some(input), Some(mut pipe)) = (stdin, group.child.stdin.take()) {
@@ -109,7 +111,10 @@ pub(crate) fn run(
     };
 
     let (stdout, truncated) = stdout.collect(PIPE_GRACE);
-    let (stderr, _) = stderr.collect(PIPE_GRACE);
+    let (mut stderr, cut) = stderr.collect(PIPE_GRACE);
+    if cut {
+        stderr.insert_str(0, LEFT_OUT);
+    }
 
     Ok(match status {
         Some(status) => RunResult {
@@ -165,14 +170,21 @@ impl IdleDeadline {
 }
 
 /// A pipe being read on its own thread, so a chatty child never blocks on a
-/// full pipe buffer. It is read to its end; only the first `limit` bytes are
-/// kept.
+/// full pipe buffer. It is read to its end; only `limit` bytes are kept.
 struct Drain {
     buffer: Arc<Mutex<Vec<u8>>>,
     /// Bytes read so far; the idle timeout watches it move.
     received: Arc<AtomicU64>,
     limit: u64,
+    keep: Keep,
     finished: mpsc::Receiver<()>,
+}
+
+/// Which part of a longer output is kept.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keep {
+    Start,
+    End,
 }
 
 impl Drain {
@@ -192,7 +204,11 @@ impl Drain {
                 .unwrap_or_else(|poisoned| poisoned.into_inner()),
         );
         let cut = self.received() > self.limit;
-        (text_of(&bytes, cut), cut)
+        let text = match self.keep {
+            Keep::Start => text_of(&bytes, cut),
+            Keep::End => end_of(&bytes, self.limit as usize),
+        };
+        (text, cut)
     }
 }
 
@@ -206,7 +222,18 @@ pub(crate) fn text_of(bytes: &[u8], cut: bool) -> String {
     String::from_utf8_lossy(whole).to_string()
 }
 
-fn drain<R: Read + Send + 'static>(pipe: Option<R>, limit: u64) -> Drain {
+/// The last `limit` of `bytes` as text, from the first whole character on.
+fn end_of(bytes: &[u8], limit: usize) -> String {
+    let mut end = &bytes[bytes.len().saturating_sub(limit)..];
+    if end.len() < bytes.len() {
+        while let [0x80..=0xBF, rest @ ..] = end {
+            end = rest;
+        }
+    }
+    String::from_utf8_lossy(end).to_string()
+}
+
+fn drain<R: Read + Send + 'static>(pipe: Option<R>, limit: u64, keep: Keep) -> Drain {
     let buffer = Arc::new(Mutex::new(Vec::new()));
     let received = Arc::new(AtomicU64::new(0));
     let (finished_sender, finished) = mpsc::channel();
@@ -220,12 +247,23 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>, limit: u64) -> Drain {
                     Ok(0) | Err(_) => break,
                     Ok(read) => {
                         let before = counted.fetch_add(read as u64, Ordering::Relaxed);
-                        let room = limit.saturating_sub(before).min(read as u64) as usize;
-                        if room > 0 {
-                            shared
-                                .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                .extend_from_slice(&chunk[..room]);
+                        let mut kept = shared
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        match keep {
+                            Keep::Start => {
+                                let room = limit.saturating_sub(before).min(read as u64);
+                                kept.extend_from_slice(&chunk[..room as usize]);
+                            }
+                            Keep::End => {
+                                kept.extend_from_slice(&chunk[..read]);
+                                // Twice the limit, so it is not moved for every chunk.
+                                let limit = limit as usize;
+                                if kept.len() > 2 * limit {
+                                    let surplus = kept.len() - limit;
+                                    kept.drain(..surplus);
+                                }
+                            }
                         }
                     }
                 }
@@ -237,6 +275,7 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>, limit: u64) -> Drain {
         buffer,
         received,
         limit,
+        keep,
         finished,
     }
 }
@@ -400,7 +439,25 @@ mod tests {
     }
 
     #[test]
+    fn of_long_errors_the_end_is_kept_where_the_reason_stands() {
+        let result = run(
+            shell("head -c 900000 /dev/zero | tr '\\0' 'x' >&2; echo 'error: no' >&2; exit 1"),
+            Some(5_000),
+        )
+        .unwrap();
+
+        assert!(result.stderr.starts_with(LEFT_OUT));
+        assert!(result.stderr.ends_with("xerror: no\n"));
+        assert_eq!(
+            result.stderr.len(),
+            LEFT_OUT.len() + MAX_STDERR_BYTES as usize
+        );
+        assert!(!result.truncated);
+    }
+
+    #[test]
     fn a_character_the_cut_goes_through_is_left_out() {
+        assert_eq!(end_of("äb".as_bytes(), 2), "b");
         assert_eq!(text_of(&"aä".as_bytes()[..2], true), "a");
         assert_eq!(text_of(&"aä".as_bytes()[..2], false), "a\u{fffd}");
     }

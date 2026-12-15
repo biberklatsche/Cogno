@@ -77,7 +77,8 @@ export class FilesystemHostService extends Filesystem {
     if (!backendPath) return [];
 
     const query = options?.query?.trim().toLowerCase() ?? "";
-    const entries = await this.files.list(terminalId, backendPath, query);
+    const only = options?.directoriesOnly ? "directory" : options?.filesOnly ? "file" : undefined;
+    const entries = await this.files.list(terminalId, backendPath, query, only);
     const prefixMatches: FilesystemEntryContract[] = [];
     const containsMatches: FilesystemEntryContract[] = [];
     const sep = backendPath.includes("\\") ? "\\" : "/";
@@ -86,8 +87,6 @@ export class FilesystemHostService extends Filesystem {
     for (const entry of entries) {
       const kind = entry.isDirectory ? "directory" : entry.isFile ? "file" : undefined;
       if (!kind) continue;
-      if (options?.directoriesOnly && kind !== "directory") continue;
-      if (options?.filesOnly && kind !== "file") continue;
 
       const childBackend = backendPath.endsWith(sep)
         ? `${backendPath}${entry.name}`

@@ -76,7 +76,14 @@ export class GitCommitDraft {
     this.show(splitCommitMessage(message));
   }
 
-  /** After a commit, amend or a stash that took the summary: an empty form. */
+  /**
+   * A commit, amend or stash in the repository `key` took the message: an
+   * empty form, unless the form is another repository's by now.
+   */
+  used(key: string | null): void {
+    if (key === this.draftOf) this.clear();
+  }
+
   clear(): void {
     this.amending.set(false);
     this.show(EMPTY);

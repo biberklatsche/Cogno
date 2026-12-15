@@ -192,6 +192,11 @@ export function parseLog(raw: string): GitCommit[] {
   return commits;
 }
 
+/** Like `parseLog`, for a log that was cut: without the commit the cut went through. */
+export function parseCutLog(raw: string): GitCommit[] {
+  return parseLog(raw.slice(0, raw.lastIndexOf(RECORD) + 1));
+}
+
 /**
  * Reads `git diff-tree -r -z --name-status`: a status token, then the path -
  * two paths (source, target) for a rename or copy, whose token carries a score

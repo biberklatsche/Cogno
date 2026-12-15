@@ -342,6 +342,19 @@ describe("GitRepositoriesOverviewService", () => {
     expect(service.tiles().flatMap((tile) => tile.terminalIds)).toEqual(["t2"]);
   });
 
+  it("asks here one by one although git already answered on another machine", async () => {
+    const missing: Run = () => Promise.resolve(ran("", 127));
+    const first = session("t2", missing);
+    const second = session("t3", missing);
+    sessions$.next([session("t1", repo("/c/app", "main", ""), "office"), first, second]);
+
+    service.start();
+    await flush();
+
+    expect(first.run).toHaveBeenCalledTimes(1);
+    expect(second.run).not.toHaveBeenCalled();
+  });
+
   it("keeps the same folder on two machines apart", async () => {
     sessions$.next([
       session("t1", repo("/c/app", "main", "")),

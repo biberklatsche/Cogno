@@ -41,6 +41,26 @@ describe("GitCommitDraft", () => {
     draft.description.set(description);
   };
 
+  it("is empty after the commit, also when no repository is shown by then", () => {
+    type("Committed");
+    root.set(null);
+    TestBed.tick();
+
+    draft.used("/repo");
+
+    expect(draft.summary()).toBe("");
+  });
+
+  it("stays when a commit ends in the repository shown before", () => {
+    root.set("/other");
+    TestBed.tick();
+    type("For the other");
+
+    draft.used("/repo");
+
+    expect(draft.summary()).toBe("For the other");
+  });
+
   it("names the stash after the summary", () => {
     type(" Half done ", "notes");
 

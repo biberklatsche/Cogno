@@ -3,7 +3,7 @@
 //! (`Request::ReadTextFile`, `ListDir`, `WatchPath`), on this
 //! machine as on another.
 
-use cogno_host::protocol::{DirEntry, Request, Response, TextFile, WatchId};
+use cogno_host::protocol::{DirEntry, EntryKind, Request, Response, TextFile, WatchId};
 use tauri::ipc::Channel;
 use tauri::State;
 
@@ -36,11 +36,13 @@ pub async fn session_list_dir(
     terminal_id: String,
     path: String,
     query: String,
+    kind: Option<EntryKind>,
 ) -> CommandResult<Vec<DirEntry>> {
     let request = Request::ListDir {
         terminal_id,
         path,
         query,
+        kind,
     };
     match hosts.request(window.label().to_string(), request).await? {
         Response::Dir { entries } => Ok(entries),

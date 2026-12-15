@@ -1572,7 +1572,8 @@ Sitzung, und das Dateisystem-Plugin liest nur noch Cognos eigene Dateien
   Der Host antwortet einmal, mit Ausgabe, Fehlerausgabe und Exit-Code, wenn
   der Prozess endete. Gestreamt wird nicht.
 - **Dateien:** eine Textdatei lesen, einen Ordner auflisten: die Einträge,
-  deren Name das Getippte enthält, und höchstens so viele, wie in eine
+  deren Name das Getippte enthält, auf Wunsch nur Ordner oder nur Dateien,
+  und höchstens so viele, wie in eine
   Antwort passen. **Beobachten** ist ein Abo: Der Client nennt Pfad und
   Strom, der Host meldet unter dem Strom, dass sich darunter etwas geändert
   hat, bis der Client abbestellt oder geht. Schließt ein Fenster, bestellt

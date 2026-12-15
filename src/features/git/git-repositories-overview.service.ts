@@ -62,8 +62,8 @@ export class GitRepositoriesOverviewService {
   private sessions = new Map<TerminalId, SessionHandle>();
   private readonly refreshes = new Map<TerminalId, Refresh>();
   private active = false;
-  /** Git answered at least once since the panel opened; see `refreshAll`. */
-  private gitRan = false;
+  /** The machines (`machineKey`) git answered on since the panel opened; see `refreshAll`. */
+  private readonly gitRanOn = new Set<string>();
 
   constructor(
     sessionApi: SessionApi,
@@ -111,7 +111,7 @@ export class GitRepositoriesOverviewService {
   start(): void {
     if (this.active) return;
     this.active = true;
-    this.gitRan = false;
+    this.gitRanOn.clear();
     void this.refreshAll();
   }
 
@@ -180,8 +180,9 @@ export class GitRepositoriesOverviewService {
    */
   private async refreshAll(): Promise<void> {
     const parallel: Promise<void>[] = [];
-    for (const terminalId of this.sessions.keys()) {
-      if (this.gitRan) parallel.push(this.refreshTerminal(terminalId));
+    for (const [terminalId, session] of this.sessions) {
+      if (this.gitRanOn.has(machineKey(session.shellContext)))
+        parallel.push(this.refreshTerminal(terminalId));
       else await this.refreshTerminal(terminalId);
     }
     await Promise.all(parallel);
@@ -227,7 +228,7 @@ export class GitRepositoriesOverviewService {
       this.drop(terminalId);
       return;
     }
-    this.gitRan = true;
+    this.gitRanOn.add(machine);
     const root = toplevel.stdout.trim();
     if (toplevel.exitCode !== 0 || !root) {
       const failure = classifyRootFailure(toplevel.exitCode, toplevel.stderr);

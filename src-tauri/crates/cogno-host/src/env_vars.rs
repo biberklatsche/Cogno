@@ -50,3 +50,5 @@ pub const GIT_ASKPASS: &str = "GIT_ASKPASS";
 pub const SSH_ASKPASS: &str = "SSH_ASKPASS";
 pub const SSH_ASKPASS_REQUIRE: &str = "SSH_ASKPASS_REQUIRE";
 pub const GIT_TERMINAL_PROMPT: &str = "GIT_TERMINAL_PROMPT";
+/// Whether Git Credential Manager may open its own window to ask.
+pub const GCM_INTERACTIVE: &str = "GCM_INTERACTIVE";

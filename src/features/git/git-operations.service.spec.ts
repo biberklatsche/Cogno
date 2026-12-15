@@ -60,7 +60,6 @@ describe("GitOperationsService", () => {
       key: () => "/repo",
       here: () => ({
         key: "/repo",
-        host: undefined,
         run,
         runInCwd,
         loadConflictStages: () => Promise.resolve(stages),
@@ -549,7 +548,9 @@ describe("GitOperationsService", () => {
 
     expect(outcome).toBe("failed");
     expect(run).toHaveBeenCalledTimes(2);
-    expect(openAccess).toHaveBeenCalledWith("https://gitlab.com", { rejected: true });
+    expect(openAccess).toHaveBeenCalledWith("https://gitlab.com", service.place, {
+      rejected: true,
+    });
     expect(dispatch).not.toHaveBeenCalled();
   });
 
@@ -561,7 +562,7 @@ describe("GitOperationsService", () => {
 
     expect(await service.fetch("origin")).toBe("ok");
 
-    expect(forRun.mock.calls.map(([before]) => before)).toEqual([
+    expect(forRun.mock.calls.map(([, before]) => before)).toEqual([
       null,
       "https://gitlab.com",
       "https://gitlab.com",

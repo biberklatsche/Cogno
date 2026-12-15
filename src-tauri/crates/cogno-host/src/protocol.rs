@@ -398,6 +398,14 @@ pub struct RunSpec {
     pub prompt_token: String,
 }
 
+/// What a client looks for in a folder (`Request::ListDir`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EntryKind {
+    Directory,
+    File,
+}
+
 /// One entry of a folder (`Request::ListDir`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -621,12 +629,14 @@ pub enum Request {
         max_bytes: Option<u64>,
     },
     /// What the folder `path` on the host holds whose name contains `query`,
-    /// upper or lower case; nothing when it does not exist. Answered with
-    /// `Dir`, which holds a limited number of entries.
+    /// upper or lower case, only of one `kind` when named; nothing when it
+    /// does not exist. Answered with `Dir`, which holds a limited number of
+    /// entries.
     ListDir {
         terminal_id: TerminalId,
         path: String,
         query: String,
+        kind: Option<EntryKind>,
     },
     /// The caller hears under `watch` whenever something under `path`
     /// changed on the host (`Event::PathChanged`), until it says

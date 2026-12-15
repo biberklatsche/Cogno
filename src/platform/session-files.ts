@@ -30,11 +30,16 @@ export class SessionFiles {
   }
 
   /**
-   * What the folder holds whose name contains `query`, upper or lower case;
-   * nothing when it does not exist. Of a huge folder only a part.
+   * What the folder holds whose name contains `query`, upper or lower case,
+   * only of one `kind` when named; nothing when it does not exist. Of a huge folder only a part.
    */
-  list(terminalId: string, path: string, query: string): Promise<SessionDirEntry[]> {
-    return invokeHost<SessionDirEntry[]>("session_list_dir", { terminalId, path, query });
+  list(
+    terminalId: string,
+    path: string,
+    query: string,
+    kind?: "directory" | "file",
+  ): Promise<SessionDirEntry[]> {
+    return invokeHost<SessionDirEntry[]>("session_list_dir", { terminalId, path, query, kind });
   }
 
   /**

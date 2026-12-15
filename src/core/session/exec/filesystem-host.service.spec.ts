@@ -60,13 +60,10 @@ describe("FilesystemHostService", () => {
       { name: "application.log", path: "/workspace/application.log", kind: "file" },
     ]);
     // The host leaves out what does not match: it never goes over the line.
-    expect(files.list).toHaveBeenCalledWith("t1", "/workspace", "app");
+    expect(files.list).toHaveBeenCalledWith("t1", "/workspace", "app", undefined);
 
-    await expect(
-      service.list("/workspace", "t1", shellContext, {
-        directoriesOnly: true,
-      }),
-    ).resolves.toEqual([{ name: "apple", path: "/workspace/apple", kind: "directory" }]);
+    await service.list("/workspace", "t1", shellContext, { directoriesOnly: true });
+    expect(files.list).toHaveBeenLastCalledWith("t1", "/workspace", "", "directory");
   });
 
   it("returns an empty list when the folder holds nothing", async () => {
@@ -104,7 +101,7 @@ describe("FilesystemHostService", () => {
     ]);
     await firstValueFrom(service.watch$("/etc", "t2", remote));
 
-    expect(files.list).toHaveBeenCalledWith("t2", "/etc", "");
+    expect(files.list).toHaveBeenCalledWith("t2", "/etc", "", undefined);
     expect(files.watchChanges$).toHaveBeenCalledWith("t2", "/etc");
   });
 });
