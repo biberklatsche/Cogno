@@ -39,7 +39,7 @@
         "count": 3
       },
       "crap_moderate": {
-        "count": 12
+        "count": 11
       }
     },
     "src/core/command-log/derive/command-pattern.ts": {
@@ -386,11 +386,6 @@
       }
     },
     "src/core/workbench/terminal/+state/autocomplete-issue-notifier.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "src/core/workbench/updater/updater-side.component.ts": {
       "crap_moderate": {
         "count": 1
       }

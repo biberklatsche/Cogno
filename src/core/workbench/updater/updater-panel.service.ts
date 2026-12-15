@@ -9,7 +9,7 @@ export const UPDATER_PANEL_LABEL = "About Cogno";
 /**
  * The updater's place in the workbench: the About Cogno entry at the bottom of
  * the side menu, next to the settings, and the `open_about` action. The panel
- * says what Cogno is, which version runs and whether a newer one waits.
+ * says which version runs and whether a newer one waits.
  * Keeping Cogno current is the application's own business, not a feature, so
  * it is always on: checks start with the window and the dot on the entry says
  * a new version waits, even while the panel is closed.

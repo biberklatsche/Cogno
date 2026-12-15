@@ -69,15 +69,10 @@ async function main() {
   const releaseSettings = loadReleaseSettings({
     releaseChannel,
   });
-  const releaseNotes = resolveReleaseNotes({
-    parsedArguments,
-    releaseSettings,
-  });
 
   if (parsedArguments.finalize) {
     const finalizedReleaseDirectoryPath = await finalizeRelease({
       releaseChannel,
-      releaseNotes,
       releaseSettings,
       releaseTag,
       releaseVersion,
@@ -194,10 +189,6 @@ function parseCommandLineArguments(commandLineArguments) {
         parsedArguments.channel = requireArgumentValue(currentArgument, nextArgument);
         currentArgumentIndex += 1;
         break;
-      case "--notes-file":
-        parsedArguments.notesFilePath = requireArgumentValue(currentArgument, nextArgument);
-        currentArgumentIndex += 1;
-        break;
       case "--skip-build":
         parsedArguments.skipBuild = true;
         break;
@@ -251,7 +242,6 @@ function printHelp() {
   console.log("  --tag <tag>         Build or finalize metadata for a specific Git tag.");
   console.log("  --test              Local test build without Git tag and without upload.");
   console.log("  --channel <value>   dev | release (default: release)");
-  console.log("  --notes-file <path> Optional release notes file for latest metadata.");
   console.log("  --skip-build        Reuse existing bundle output.");
   console.log("  --skip-upload       Build only, do not upload.");
   console.log("  --finalize          Publish latest metadata.");
@@ -394,8 +384,6 @@ function loadReleaseSettings({ releaseChannel }) {
       signCommand: parsedSettings.windows?.signCommand,
       timestampUrl: parsedSettings.windows?.timestampUrl,
     },
-    // "updater.notesFilePath" is the legacy location of this setting; it feeds latest.json.
-    notesFilePath: parsedSettings.updater?.notesFilePath ?? releaseChannelSettings.notesFilePath,
     requiredPlatforms: normalizeRequiredPlatforms(
       releaseChannelSettings.requiredPlatforms ?? parsedSettings.requiredPlatforms,
     ),
@@ -464,44 +452,6 @@ function expandHomeDirectory(pathValue) {
   }
 
   return pathValue;
-}
-
-function resolveReleaseNotes({ parsedArguments, releaseSettings }) {
-  const explicitNotesFilePath = normalizeOptionalString(parsedArguments.notesFilePath);
-  const configuredNotesFilePath = normalizeOptionalString(releaseSettings.notesFilePath);
-  const releaseNotesFilePath = explicitNotesFilePath ?? configuredNotesFilePath;
-
-  if (releaseNotesFilePath === undefined) {
-    return undefined;
-  }
-
-  const resolvedNotesFilePath = expandHomeDirectory(releaseNotesFilePath);
-
-  if (!existsSync(resolvedNotesFilePath)) {
-    throw new Error(`Release notes file not found: ${resolvedNotesFilePath}`);
-  }
-
-  const releaseNotes = readFileSync(resolvedNotesFilePath, "utf-8").trim();
-
-  if (releaseNotes.length === 0) {
-    return undefined;
-  }
-
-  return releaseNotes;
-}
-
-function normalizeOptionalString(value) {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-
-  const trimmedValue = value.trim();
-
-  if (trimmedValue.length === 0) {
-    return undefined;
-  }
-
-  return trimmedValue;
 }
 
 function resolveValidatedProjectVersion() {
@@ -1212,7 +1162,6 @@ async function uploadStagedArtifacts({
 
 async function finalizeRelease({
   releaseChannel,
-  releaseNotes,
   releaseSettings,
   releaseTag,
   releaseVersion,
@@ -1283,7 +1232,6 @@ async function finalizeRelease({
   const latestManifest = createLatestManifest({
     publishedPlatformManifests,
     releaseChannel,
-    releaseNotes,
     releaseSettings,
     releaseTag,
     releaseVersion,
@@ -1304,7 +1252,6 @@ async function finalizeRelease({
   // Last: from here on, installed apps see the new version.
   const updateManifest = createUpdateManifest({
     publishedPlatformManifests,
-    releaseNotes,
     releaseVersion,
   });
 
@@ -1582,14 +1529,12 @@ function createPublishedPlatformManifest({ releaseSettings, releaseTag, stagedMa
 function createLatestManifest({
   publishedPlatformManifests,
   releaseChannel,
-  releaseNotes,
   releaseSettings,
   releaseTag,
   releaseVersion,
 }) {
   return {
     channel: releaseChannel,
-    notes: releaseNotes,
     platforms: Object.fromEntries(
       publishedPlatformManifests
         .sort((leftManifest, rightManifest) =>
@@ -1614,7 +1559,7 @@ function createLatestManifest({
 }
 
 /** The update feed in the format of the Tauri updater's static JSON. */
-function createUpdateManifest({ publishedPlatformManifests, releaseNotes, releaseVersion }) {
+function createUpdateManifest({ publishedPlatformManifests, releaseVersion }) {
   const platforms = {};
 
   for (const currentManifest of publishedPlatformManifests) {
@@ -1643,7 +1588,6 @@ function createUpdateManifest({ publishedPlatformManifests, releaseNotes, releas
   }
 
   return {
-    notes: releaseNotes ?? "",
     platforms,
     pub_date: new Date().toISOString(),
     version: releaseVersion,

@@ -23,10 +23,8 @@ export interface UpdaterState {
   readonly currentVersion: string;
   /** The version on offer, while one is available, downloading or ready. */
   readonly version: string | null;
-  readonly notes: string | null;
   /** False when this installation cannot replace itself; then only the download page helps. */
   readonly installable: boolean;
-  readonly error: string | null;
 }
 
 @Injectable({ providedIn: "root" })

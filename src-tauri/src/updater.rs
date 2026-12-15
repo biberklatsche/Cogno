@@ -8,6 +8,7 @@ use crate::commands::window::QuitState;
 use crate::commands::window_registry::route;
 use crate::db::Db;
 use serde::Serialize;
+use std::fmt::Display;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -36,12 +37,10 @@ pub struct UpdaterState {
     phase: UpdaterPhase,
     current_version: String,
     version: Option<String>,
-    notes: Option<String>,
     /// False when this installation cannot replace itself: a debug build, or a
     /// Linux package the bundler did not produce. The app then only points to
     /// the download page.
     installable: bool,
-    error: Option<String>,
 }
 
 struct Inner {
@@ -66,9 +65,7 @@ impl Updater {
                     phase: UpdaterPhase::Idle,
                     current_version,
                     version: None,
-                    notes: None,
                     installable: installable(),
-                    error: None,
                 },
                 update: None,
                 bytes: None,
@@ -100,11 +97,10 @@ impl Updater {
         result
     }
 
-    fn fail(&self, app: &AppHandle, error: impl ToString) {
-        self.set(app, |inner| {
-            inner.state.phase = UpdaterPhase::Failed;
-            inner.state.error = Some(error.to_string());
-        });
+    /// The windows only say that it failed; the log says why.
+    fn fail(&self, app: &AppHandle, error: impl Display) {
+        log::error!("[updater] Update failed: {error}");
+        self.set(app, |inner| inner.state.phase = UpdaterPhase::Failed);
     }
 
     /// Waits while a download runs; the state that follows it is settled.
@@ -191,7 +187,6 @@ pub async fn updater_check(
             )
         } else {
             inner.state.phase = UpdaterPhase::Checking;
-            inner.state.error = None;
             inner.last_check = Some(Instant::now());
             None
         }
@@ -229,7 +224,6 @@ async fn run_check(app: &AppHandle, updater: &Updater, download: bool) {
                     UpdaterPhase::Available
                 };
                 inner.state.version = Some(version);
-                inner.state.notes = update.body.clone();
                 if !already_ready {
                     inner.bytes = None;
                 }
@@ -243,15 +237,14 @@ async fn run_check(app: &AppHandle, updater: &Updater, download: bool) {
         Ok(None) => updater.set(app, |inner| {
             inner.state.phase = UpdaterPhase::UpToDate;
             inner.state.version = None;
-            inner.state.notes = None;
             inner.update = None;
             inner.bytes = None;
         }),
         // A version already on offer stays on offer; only the check failed.
         Err(error) => updater.set(app, |inner| {
             if inner.update.is_none() {
+                log::error!("[updater] Check failed: {error}");
                 inner.state.phase = UpdaterPhase::Failed;
-                inner.state.error = Some(error.to_string());
                 return;
             }
             log::warn!("[updater] Check failed, keeping the known update: {error}");
