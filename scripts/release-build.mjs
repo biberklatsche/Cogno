@@ -18,7 +18,7 @@ import { request as createHttpRequest } from "node:http";
 import { request as createHttpsRequest } from "node:https";
 import { homedir, tmpdir } from "node:os";
 import { basename, extname, join, relative, resolve, sep } from "node:path";
-import { URL } from "node:url";
+import { pathToFileURL, URL } from "node:url";
 
 const artifactRootDirectoryPath = "release-artifacts";
 const packageJsonPath = "package.json";
@@ -34,7 +34,20 @@ const supportedPlatforms = {
 };
 const defaultRequiredPlatforms = ["macos", "windows", "linux"];
 
-await main();
+/** Where the version stands; an outdated lock file would change during the build. */
+const versionPlaces = [
+  { path: packageJsonPath, pattern: /^ {2}"version": "([^"]+)"/mu },
+  { path: tauriConfigPath, pattern: /^ {2}"version": "([^"]+)"/mu },
+  { path: tauriCargoTomlPath, pattern: /^version = "([^"]+)"$/mu },
+  { path: "src-tauri/crates/cogno-host/Cargo.toml", pattern: /^version = "([^"]+)"$/mu },
+  { path: "src-tauri/Cargo.lock", pattern: /^name = "cogno"\nversion = "([^"]+)"$/mu },
+  { path: "src-tauri/Cargo.lock", pattern: /^name = "cogno-host"\nversion = "([^"]+)"$/mu },
+];
+
+// Run as a command; `pnpm release` (release.mjs) only imports what it needs.
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main();
+}
 
 async function main() {
   const parsedArguments = parseCommandLineArguments(process.argv.slice(2));
@@ -69,15 +82,10 @@ async function main() {
   const releaseSettings = loadReleaseSettings({
     releaseChannel,
   });
-  const releaseNotes = resolveReleaseNotes({
-    parsedArguments,
-    releaseSettings,
-  });
 
   if (parsedArguments.finalize) {
     const finalizedReleaseDirectoryPath = await finalizeRelease({
       releaseChannel,
-      releaseNotes,
       releaseSettings,
       releaseTag,
       releaseVersion,
@@ -194,10 +202,6 @@ function parseCommandLineArguments(commandLineArguments) {
         parsedArguments.channel = requireArgumentValue(currentArgument, nextArgument);
         currentArgumentIndex += 1;
         break;
-      case "--notes-file":
-        parsedArguments.notesFilePath = requireArgumentValue(currentArgument, nextArgument);
-        currentArgumentIndex += 1;
-        break;
       case "--skip-build":
         parsedArguments.skipBuild = true;
         break;
@@ -238,6 +242,8 @@ function validateCommandLineArguments(parsedArguments) {
 function printHelp() {
   console.log("Local release builder for Cogno");
   console.log("");
+  console.log("A release needs only `pnpm release`; it runs the steps below.");
+  console.log("");
   console.log("Build current platform:");
   console.log("  pnpm run release:build -- --channel release");
   console.log("");
@@ -251,7 +257,6 @@ function printHelp() {
   console.log("  --tag <tag>         Build or finalize metadata for a specific Git tag.");
   console.log("  --test              Local test build without Git tag and without upload.");
   console.log("  --channel <value>   dev | release (default: release)");
-  console.log("  --notes-file <path> Optional release notes file for latest metadata.");
   console.log("  --skip-build        Reuse existing bundle output.");
   console.log("  --skip-upload       Build only, do not upload.");
   console.log("  --finalize          Publish latest metadata.");
@@ -309,7 +314,7 @@ function requireArgumentValue(argumentName, argumentValue) {
   return argumentValue;
 }
 
-function validateChannel(releaseChannel) {
+export function validateChannel(releaseChannel) {
   if (!supportedChannels.includes(releaseChannel)) {
     throw new Error(
       `Unsupported channel "${releaseChannel}". Supported channels: ${supportedChannels.join(", ")}.`,
@@ -317,7 +322,7 @@ function validateChannel(releaseChannel) {
   }
 }
 
-function resolveCurrentPlatformName() {
+export function resolveCurrentPlatformName() {
   const currentPlatformName = supportedPlatforms[process.platform];
 
   if (currentPlatformName === undefined) {
@@ -349,6 +354,10 @@ function resolveHeadTag() {
   return tagsAtHead.sort()[0];
 }
 
+export function resolveHeadCommit() {
+  return runCommandAndCollectOutput("git", ["rev-parse", "HEAD"]);
+}
+
 function normalizeTagToVersion(releaseTag) {
   return releaseTag.startsWith("v") ? releaseTag.slice(1) : releaseTag;
 }
@@ -357,7 +366,7 @@ function createTestBuildTag(projectVersion) {
   return `test-v${projectVersion}`;
 }
 
-function loadReleaseSettings({ releaseChannel }) {
+export function loadReleaseSettings({ releaseChannel }) {
   const settingsFilePath = releaseSettingsFilePath;
   const parsedSettings =
     existsSync(settingsFilePath) && statSync(settingsFilePath).isFile()
@@ -394,8 +403,6 @@ function loadReleaseSettings({ releaseChannel }) {
       signCommand: parsedSettings.windows?.signCommand,
       timestampUrl: parsedSettings.windows?.timestampUrl,
     },
-    // "updater.notesFilePath" is the legacy location of this setting; it feeds latest.json.
-    notesFilePath: parsedSettings.updater?.notesFilePath ?? releaseChannelSettings.notesFilePath,
     requiredPlatforms: normalizeRequiredPlatforms(
       releaseChannelSettings.requiredPlatforms ?? parsedSettings.requiredPlatforms,
     ),
@@ -466,77 +473,28 @@ function expandHomeDirectory(pathValue) {
   return pathValue;
 }
 
-function resolveReleaseNotes({ parsedArguments, releaseSettings }) {
-  const explicitNotesFilePath = normalizeOptionalString(parsedArguments.notesFilePath);
-  const configuredNotesFilePath = normalizeOptionalString(releaseSettings.notesFilePath);
-  const releaseNotesFilePath = explicitNotesFilePath ?? configuredNotesFilePath;
+export function resolveValidatedProjectVersion() {
+  const discoveredVersions = versionPlaces.map(({ path, pattern }) => ({
+    path,
+    version: readFileSync(path, "utf-8").match(pattern)?.[1],
+  }));
+  const [{ version: projectVersion }] = discoveredVersions;
 
-  if (releaseNotesFilePath === undefined) {
-    return undefined;
+  if (discoveredVersions.some(({ version }) => version === undefined || version !== projectVersion)) {
+    throw new Error(
+      `The version must be the same everywhere:\n${discoveredVersions
+        .map(({ path, version }) => `  ${version ?? "none"}  ${path}`)
+        .join("\n")}`,
+    );
   }
 
-  const resolvedNotesFilePath = expandHomeDirectory(releaseNotesFilePath);
-
-  if (!existsSync(resolvedNotesFilePath)) {
-    throw new Error(`Release notes file not found: ${resolvedNotesFilePath}`);
-  }
-
-  const releaseNotes = readFileSync(resolvedNotesFilePath, "utf-8").trim();
-
-  if (releaseNotes.length === 0) {
-    return undefined;
-  }
-
-  return releaseNotes;
+  return projectVersion;
 }
 
-function normalizeOptionalString(value) {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-
-  const trimmedValue = value.trim();
-
-  if (trimmedValue.length === 0) {
-    return undefined;
-  }
-
-  return trimmedValue;
-}
-
-function resolveValidatedProjectVersion() {
-  const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf-8"));
-  const packageVersion = packageJson.version;
-  const cargoTomlContent = readFileSync(tauriCargoTomlPath, "utf-8");
-  const cargoVersionMatch = cargoTomlContent.match(/^version = "([^"]+)"$/mu);
-
-  if (cargoVersionMatch === null) {
-    throw new Error(`Could not read version from ${tauriCargoTomlPath}.`);
-  }
-
-  const discoveredVersions = [
-    { path: packageJsonPath, version: packageVersion },
-    { path: tauriCargoTomlPath, version: cargoVersionMatch[1] },
-    { path: tauriConfigPath, version: JSON.parse(readFileSync(tauriConfigPath, "utf-8")).version },
-  ];
-
-  const [firstVersionRecord] = discoveredVersions;
-
-  for (const currentVersionRecord of discoveredVersions) {
-    if (currentVersionRecord.version !== firstVersionRecord.version) {
-      throw new Error(
-        `Version mismatch between project files: expected "${firstVersionRecord.version}" but ${currentVersionRecord.path} contains "${currentVersionRecord.version}".`,
-      );
-    }
-  }
-
-  return firstVersionRecord.version;
-}
-
-function validateVersionConsistency(releaseVersion, projectVersion) {
+export function validateVersionConsistency(releaseVersion, projectVersion) {
   if (projectVersion !== releaseVersion) {
     throw new Error(
-      `Version mismatch: tag resolves to "${releaseVersion}" but project files contain "${projectVersion}".`,
+      `Version mismatch: tag resolves to "${releaseVersion}" but project files contain "${projectVersion}". Is the tag on the right commit?`,
     );
   }
 }
@@ -728,18 +686,22 @@ function buildMacosReleaseArtifacts({ buildConfig, buildEnvironment }) {
 
   console.log("");
   console.log("Notarizing DMG");
-  runCommand("xcrun", [
-    "notarytool",
-    "submit",
-    discoveredDmgPath,
-    "--apple-id",
-    appleCredentials.appleId,
-    "--team-id",
-    appleCredentials.teamId,
-    "--password",
-    appleCredentials.appleIdPassword,
-    "--wait",
-  ]);
+  runCommand(
+    "xcrun",
+    [
+      "notarytool",
+      "submit",
+      discoveredDmgPath,
+      "--apple-id",
+      appleCredentials.appleId,
+      "--team-id",
+      appleCredentials.teamId,
+      "--password",
+      appleCredentials.appleIdPassword,
+      "--wait",
+    ],
+    { secret: appleCredentials.appleIdPassword },
+  );
 
   console.log("Stapling notarization ticket");
   runCommand("xcrun", ["stapler", "staple", discoveredDmgPath]);
@@ -1139,6 +1101,7 @@ function createManifest({
       updaterTargets: currentArtifact.updaterTargets,
     })),
     channel: releaseChannel,
+    commit: resolveHeadCommit(),
     createdAt: new Date().toISOString(),
     platform: currentPlatformName,
     preferredDownloadArtifactFileName: preferredDownloadArtifact?.fileName,
@@ -1212,7 +1175,6 @@ async function uploadStagedArtifacts({
 
 async function finalizeRelease({
   releaseChannel,
-  releaseNotes,
   releaseSettings,
   releaseTag,
   releaseVersion,
@@ -1224,6 +1186,7 @@ async function finalizeRelease({
     releaseChannel,
     releaseTag,
   );
+  const expectedCommit = runCommandAndCollectOutput("git", ["rev-parse", `${releaseTag}^{commit}`]);
   const publishedPlatformManifests = [];
 
   recreateDirectory(finalizedReleaseDirectoryPath);
@@ -1239,6 +1202,7 @@ async function finalizeRelease({
     validateStagedManifest({
       currentPlatformName,
       expectedChannel: releaseChannel,
+      expectedCommit,
       expectedTag: releaseTag,
       expectedVersion: releaseVersion,
       stagedManifest,
@@ -1283,7 +1247,6 @@ async function finalizeRelease({
   const latestManifest = createLatestManifest({
     publishedPlatformManifests,
     releaseChannel,
-    releaseNotes,
     releaseSettings,
     releaseTag,
     releaseVersion,
@@ -1304,7 +1267,6 @@ async function finalizeRelease({
   // Last: from here on, installed apps see the new version.
   const updateManifest = createUpdateManifest({
     publishedPlatformManifests,
-    releaseNotes,
     releaseVersion,
   });
 
@@ -1316,11 +1278,10 @@ async function finalizeRelease({
   await uploadJsonDocument({
     documentContent: updateManifest,
     releaseSettings,
-    targetRelativePath: joinRemotePathSegments([
-      remoteStorageSettings.basePath,
+    targetRelativePath: createUpdateManifestRelativePath({
       releaseChannel,
-      "update.json",
-    ]),
+      remoteStorageSettings,
+    }),
   });
 
   return finalizedReleaseDirectoryPath;
@@ -1427,6 +1388,10 @@ function createLatestReleaseRelativePath({ releaseChannel, remoteStorageSettings
   return joinRemotePathSegments([remoteStorageSettings.basePath, releaseChannel, "latest.json"]);
 }
 
+function createUpdateManifestRelativePath({ releaseChannel, remoteStorageSettings }) {
+  return joinRemotePathSegments([remoteStorageSettings.basePath, releaseChannel, "update.json"]);
+}
+
 function normalizeRemotePathSegment(pathValue) {
   return String(pathValue).replace(/^\/+/u, "").replace(/\/+$/u, "");
 }
@@ -1436,6 +1401,52 @@ function joinRemotePathSegments(pathSegments) {
     .filter((currentPathSegment) => currentPathSegment !== undefined && currentPathSegment !== "")
     .map((currentPathSegment) => normalizeRemotePathSegment(currentPathSegment))
     .join("/");
+}
+
+/** The required platforms without an uploaded build of the commit checked out. */
+export async function findMissingPlatforms({ releaseChannel, releaseSettings, releaseTag }) {
+  const commit = resolveHeadCommit();
+  const missingPlatforms = [];
+
+  for (const currentPlatformName of releaseSettings.requiredPlatforms) {
+    const stagedManifest = await undefinedWhenNotFound(
+      downloadStagedManifest({ currentPlatformName, releaseChannel, releaseSettings, releaseTag }),
+    );
+
+    if (stagedManifest?.commit !== commit) {
+      missingPlatforms.push(currentPlatformName);
+    }
+  }
+
+  return missingPlatforms;
+}
+
+/**
+ * The version installed apps are offered; undefined before the first release.
+ * The update feed is written last, so a publish that broke off does not count.
+ */
+export async function readPublishedVersion({ releaseChannel, releaseSettings }) {
+  const remoteStorageSettings = resolveRemoteStorageSettings(releaseSettings);
+  const updateManifestText = await undefinedWhenNotFound(
+    downloadTextFromS3({
+      objectKey: createUpdateManifestRelativePath({ releaseChannel, remoteStorageSettings }),
+      remoteStorageSettings,
+    }),
+  );
+
+  return updateManifestText === undefined ? undefined : JSON.parse(updateManifestText).version;
+}
+
+async function undefinedWhenNotFound(download) {
+  try {
+    return await download;
+  } catch (error) {
+    if (error.statusCode === 404) {
+      return undefined;
+    }
+
+    throw error;
+  }
 }
 
 async function downloadStagedManifest({
@@ -1471,6 +1482,7 @@ async function downloadStagedManifest({
 function validateStagedManifest({
   currentPlatformName,
   expectedChannel,
+  expectedCommit,
   expectedTag,
   expectedVersion,
   stagedManifest,
@@ -1490,6 +1502,13 @@ function validateStagedManifest({
   if (stagedManifest.tag !== expectedTag) {
     throw new Error(
       `Staged manifest for "${currentPlatformName}" belongs to tag "${stagedManifest.tag}" instead of "${expectedTag}".`,
+    );
+  }
+
+  // A tag deleted and set anew leaves the builds of the old one in staging.
+  if (stagedManifest.commit !== expectedCommit) {
+    throw new Error(
+      `Staged build for "${currentPlatformName}" comes from commit "${stagedManifest.commit}" instead of "${expectedCommit}". Build it again.`,
     );
   }
 
@@ -1582,14 +1601,12 @@ function createPublishedPlatformManifest({ releaseSettings, releaseTag, stagedMa
 function createLatestManifest({
   publishedPlatformManifests,
   releaseChannel,
-  releaseNotes,
   releaseSettings,
   releaseTag,
   releaseVersion,
 }) {
   return {
     channel: releaseChannel,
-    notes: releaseNotes,
     platforms: Object.fromEntries(
       publishedPlatformManifests
         .sort((leftManifest, rightManifest) =>
@@ -1614,7 +1631,7 @@ function createLatestManifest({
 }
 
 /** The update feed in the format of the Tauri updater's static JSON. */
-function createUpdateManifest({ publishedPlatformManifests, releaseNotes, releaseVersion }) {
+function createUpdateManifest({ publishedPlatformManifests, releaseVersion }) {
   const platforms = {};
 
   for (const currentManifest of publishedPlatformManifests) {
@@ -1643,7 +1660,6 @@ function createUpdateManifest({ publishedPlatformManifests, releaseNotes, releas
   }
 
   return {
-    notes: releaseNotes ?? "",
     platforms,
     pub_date: new Date().toISOString(),
     version: releaseVersion,
@@ -1911,11 +1927,11 @@ async function performHttpRequest({ bodyBuffer, headers, method, requestPath, ur
             response.statusCode < 200 ||
             response.statusCode >= 300
           ) {
-            rejectRequest(
-              new Error(
-                `S3 request failed with status ${response.statusCode ?? "unknown"} for ${method} ${url.toString()}: ${responseBodyBuffer.toString("utf-8")}`,
-              ),
+            const error = new Error(
+              `S3 request failed with status ${response.statusCode ?? "unknown"} for ${method} ${url.toString()}: ${responseBodyBuffer.toString("utf-8")}`,
             );
+            error.statusCode = response.statusCode;
+            rejectRequest(error);
             return;
           }
 
@@ -1932,23 +1948,32 @@ async function performHttpRequest({ bodyBuffer, headers, method, requestPath, ur
   });
 }
 
-function runCommand(commandName, commandArguments, options = {}) {
-  const { environmentVariables } = options;
+/** Shows the command and its output; `secret` is an argument that must not be seen. */
+export function runCommand(commandName, commandArguments, options = {}) {
+  const { environmentVariables, secret } = options;
   const { resolvedCommandName, resolvedArguments, useShell } = resolveCommand(
     commandName,
     commandArguments,
     options,
   );
+  const shownCommand = [resolvedCommandName, ...resolvedArguments]
+    .map((argument) => (argument === secret ? "***" : argument))
+    .join(" ");
 
-  console.log(`> ${[resolvedCommandName, ...resolvedArguments].join(" ")}`);
-  execFileSync(resolvedCommandName, resolvedArguments, {
-    env: environmentVariables,
-    shell: useShell,
-    stdio: "inherit",
-  });
+  console.log(`> ${shownCommand}`);
+  try {
+    execFileSync(resolvedCommandName, resolvedArguments, {
+      env: environmentVariables,
+      shell: useShell,
+      stdio: "inherit",
+    });
+  } catch (error) {
+    // Node's own error names every argument, so it is not passed on.
+    throw new Error(`Command failed (${error.code ?? error.signal ?? error.status}): ${shownCommand}`);
+  }
 }
 
-function runCommandAndCollectOutput(commandName, commandArguments, options = {}) {
+export function runCommandAndCollectOutput(commandName, commandArguments, options = {}) {
   const { environmentVariables } = options;
   const { resolvedCommandName, resolvedArguments, useShell } = resolveCommand(
     commandName,

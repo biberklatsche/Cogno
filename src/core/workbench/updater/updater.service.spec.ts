@@ -14,9 +14,7 @@ function state(overrides: Partial<UpdaterState>): UpdaterState {
     phase: "idle",
     currentVersion: "0.5.0",
     version: null,
-    notes: null,
     installable: true,
-    error: null,
     ...overrides,
   };
 }
