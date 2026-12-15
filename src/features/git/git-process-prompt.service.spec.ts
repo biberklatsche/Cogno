@@ -32,6 +32,7 @@ describe("GitProcessPromptService", () => {
 
   const request = (origin: string, closed = new AbortController()) => ({
     origin,
+    username: null,
     closed: closed.signal,
   });
 

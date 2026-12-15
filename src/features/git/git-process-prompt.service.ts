@@ -90,6 +90,7 @@ export class GitProcessPromptService {
         title: `Sign in to ${host}`,
         data: {
           origin: request.origin,
+          username: request.username,
           rejected,
           label: definition.label,
           provider: browserSignIn(definition, host, request.origin),

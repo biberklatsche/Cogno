@@ -413,12 +413,14 @@ Helper. Der Runner und jede Shell bekommen sie über
 `GIT_CONFIG_COUNT`/`include.path` mit; die Config des Nutzers wird nie
 angefasst. Daraus folgen die Regeln:
 
-1. **Ein angemeldeter Origin wird nur von Cogno bedient.** Kein anderer
+1. **Ein im Browser angemeldeter Origin wird nur von Cogno bedient.** Kein anderer
    Helper bekommt `get`, `store` oder `erase` dafür, also liegt nirgends
    eine Kopie des Tokens, die ihre Ablaufzeit verliert und später einen
    Push scheitern lässt.
 2. **Jeder andere Origin läuft über die Helper des Nutzers** (`gh`, `glab`,
-   Keychain, Credential Manager), Cogno zuletzt.
+   Keychain, Credential Manager), Cogno zuletzt — auch einer, dessen
+   getippte Anmeldung Cogno sich merkt: Die Helper des Nutzers können dort
+   Anmeldungen anderer Benutzer haben, und eine abgelehnte meldet git allen.
 3. **Der Helper ist das Binary selbst** (`cogno git-credential
    get|store|erase`), wie bei Askpass, und fragt über den Host seines
    Rechners (`Question::Credential`) den Cogno, der gestartet hat, worin
@@ -444,17 +446,19 @@ angefasst. Daraus folgen die Regeln:
    Ein `git push`, das der Nutzer im Terminal tippt, bekommt
    nur für angemeldete Origins eine Antwort: sonst fragt git im Terminal,
    wo es hingehört.
-4. **Getipptes merkt sich das Backend auf Wunsch dauerhaft** („Remember me"
-   im Dialog): als Anmeldung wie eine aus dem Browser, das Passwort im
-   Schlüsselbund, der Name im Index. Für sie gilt dasselbe — nur über
-   `https`, und Cogno ist der einzige Helper des Origins, auch im Terminal —,
-   nur erneuern lässt sie sich nicht. Nennt git einen anderen Benutzer,
-   bekommt es sie nicht. Ohne den Wunsch bleibt Getipptes eine Stunde im
-   Speicher, nur für die Läufe, damit ein Push nicht für jeden Fetch danach
-   neu fragt. Nach einem erfolgreichen Zugriff ruft git auch die Helper des
-   Nutzers zum Speichern, solange der Origin nicht angemeldet ist; Cogno
-   ignoriert `store`, im Helper wie in der App: sie antwortet nur auf
-   `get` und `erase`.
+4. **Getipptes gilt, sobald git meldet, dass es funktioniert hat** (`store`).
+   Bis dahin bekommt es nur der Lauf, in dem es getippt wurde: Einen Token
+   ohne die nötigen Rechte lehnt der Server ab, ohne dass git ihn als
+   abgelehnt meldet, und der nächste Lauf muss neu fragen können. Danach
+   bleibt es eine Stunde im Speicher, nur für die Läufe, oder auf Wunsch
+   („Remember me" im Dialog) dauerhaft: als Anmeldung, das Passwort im
+   Schlüsselbund, der Name im Index, auch für git im Terminal und nur über
+   `https`. Gemerkt wird es für das, wonach git gefragt hat: nennt die
+   Adresse des Remotes einen Benutzer, für diesen (`https://name@host`),
+   auch wenn ein anderer Name getippt wurde, sonst für den Origin. So stehen
+   mehrere Benutzer eines Origins nebeneinander. Die Helper des Nutzers ruft
+   git nach einem erfolgreichen Zugriff ebenfalls zum Speichern, mit oder
+   ohne „Remember me"; der Dialog sagt das.
 5. **Ein abgelehntes Token meldet git mit `erase`.** Das Backend erneuert
    einmal; gelingt das nicht, ist der Origin abgemeldet, die Datei neu
    geschrieben und die Fenster benachrichtigt (`sign-ins-changed`). Kommt
@@ -466,8 +470,9 @@ angefasst. Daraus folgen die Regeln:
    ist zugleich das Signal, dass ein Lauf an den Zugangsdaten gescheitert
    ist: der Lauf erfährt den Origin als Frage der Art `credential_rejected`,
    bevor git endet, und das Feature startet ihn neu, ohne gits Text zu
-   lesen: git fragt dann nach einer anderen Anmeldung. Gibt ein Helper des
-   Nutzers die abgelehnte wieder heraus, öffnet es den Zugangsdialog. Das Ergebnis eines Laufs
+   lesen: git fragt dann nach einer anderen Anmeldung. Das bleibt in dem
+   Repository, in dem der Lauf begann. Gibt ein Helper des Nutzers immer
+   wieder eine abgelehnte heraus, öffnet es den Zugangsdialog. Das Ergebnis eines Laufs
    trägt deshalb nichts über git.
 
 Angemeldet wird, wenn git fragt (der Zugangsdialog), oder vorab in den

@@ -568,7 +568,7 @@ describe("GitOperationsService", () => {
     const outcome = await service.fetch("origin");
 
     expect(outcome).toBe("failed");
-    expect(run).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenCalledTimes(3);
     expect(openAccess).toHaveBeenCalledWith("https://gitlab.com", service.place, {
       rejected: true,
     });
@@ -589,6 +589,20 @@ describe("GitOperationsService", () => {
       "https://gitlab.com",
     ]);
     expect(openAccess).not.toHaveBeenCalled();
+  });
+
+  it("does not run again once the repository it started in is out of reach", async () => {
+    asked = true;
+    rejectedFor = "https://gitlab.com";
+    run
+      .mockResolvedValueOnce(ran("", 128, "fatal: Authentication failed"))
+      .mockResolvedValueOnce(null);
+
+    expect(await service.push("main", "origin", "main", { setUpstream: false, force: true })).toBe(
+      "failed",
+    );
+
+    expect(run).toHaveBeenCalledTimes(2);
   });
 
   it("shows no error for a run whose credential request the person dismissed", async () => {

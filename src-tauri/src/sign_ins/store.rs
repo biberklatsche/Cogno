@@ -9,6 +9,7 @@
 //! a sign-in the keychain did not take (Linux without a Secret Service) is
 //! held in memory until Cogno exits and never reaches the index.
 
+use super::SignInStatus;
 use crate::keychain::Secrets;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -84,6 +85,7 @@ struct Held {
 pub struct Store {
     index_path: PathBuf,
     keychain: Box<dyn Secrets>,
+    /// By origin; a login typed for one user of it by its `login_key`.
     held: Mutex<BTreeMap<String, Held>>,
     /// One write of the index at a time, each with what is held then: an
     /// older state never lands on top of a newer one.
@@ -111,13 +113,13 @@ impl Store {
             // What `sign_in` would not have stored is no sign-in: an index
             // somebody wrote by hand, or one from before a rule was there.
             .filter(|(origin, sign_in)| {
-                let kept = super::git_config::sign_in_origin(origin).as_ref() == Some(origin)
-                    && match &sign_in.made {
-                        Made::InBrowser { provider } => {
-                            super::oauth::endpoints_are_protected(provider)
-                        }
-                        Made::Typed { .. } => true,
-                    };
+                let kept = match &sign_in.made {
+                    Made::InBrowser { provider } => {
+                        super::git_config::sign_in_origin(origin).as_ref() == Some(origin)
+                            && super::oauth::endpoints_are_protected(provider)
+                    }
+                    Made::Typed { .. } => super::git_config::origin_of_key(origin).is_some(),
+                };
                 if !kept {
                     log::warn!(target: "sign_ins", "{origin}: not a sign-in Cogno makes; left out");
                 }
@@ -141,14 +143,33 @@ impl Store {
         }
     }
 
-    /// Every origin signed in, with whether the sign-in outlives this run.
-    pub fn origins(&self) -> Vec<(String, bool)> {
+    /// Every sign-in, as the windows are told of it.
+    pub fn statuses(&self) -> Vec<SignInStatus> {
         self.held
             .lock()
             .unwrap()
             .iter()
-            .map(|(origin, held)| (origin.clone(), held.in_memory.is_none()))
+            .map(|(origin, held)| SignInStatus {
+                origin: origin.clone(),
+                username: match &held.sign_in.made {
+                    Made::Typed { username } => Some(username.clone()),
+                    Made::InBrowser { .. } => None,
+                },
+                persistent: held.in_memory.is_none(),
+            })
             .collect()
+    }
+
+    /// Whether the sign-in kept under `origin` is for the user git names. One
+    /// made in the browser is for any: its token says who it is.
+    pub fn serves(&self, origin: &str, username: Option<&str>) -> bool {
+        match self.held.lock().unwrap().get(origin) {
+            Some(held) => match &held.sign_in.made {
+                Made::Typed { username: typed } => username.is_none_or(|asked| asked == typed),
+                Made::InBrowser { .. } => true,
+            },
+            None => false,
+        }
     }
 
     /// Whether anybody is signed in to `origin`, without asking the keychain.
@@ -333,9 +354,9 @@ pub mod tests {
 
         assert_eq!(
             store
-                .origins()
+                .statuses()
                 .into_iter()
-                .map(|(origin, _)| origin)
+                .map(|status| status.origin)
                 .collect::<Vec<_>>(),
             vec![ORIGIN.to_string()]
         );
@@ -407,9 +428,9 @@ pub mod tests {
 
         assert_eq!(store.get(ORIGIN), None);
 
-        assert!(store.origins().is_empty());
+        assert!(store.statuses().is_empty());
         assert!(Store::open(home.clone(), Box::new(keychain))
-            .origins()
+            .statuses()
             .is_empty());
         fs::remove_dir_all(home).unwrap();
     }
@@ -426,9 +447,16 @@ pub mod tests {
         assert_eq!(store.get(ORIGIN), Some((sign_in(), "access".to_string())));
         assert_eq!(store.refresh_token(ORIGIN), Ok(Some("refresh".to_string())));
         assert!(keychain.entries.lock().unwrap().is_empty());
-        assert_eq!(store.origins(), vec![(ORIGIN.to_string(), false)]);
+        assert_eq!(
+            store.statuses(),
+            vec![SignInStatus {
+                origin: ORIGIN.into(),
+                username: None,
+                persistent: false
+            }]
+        );
         assert!(Store::open(home.clone(), Box::new(keychain))
-            .origins()
+            .statuses()
             .is_empty());
         fs::remove_dir_all(home).unwrap();
     }

@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, Inject, signal } from "@angular/core";
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  Inject,
+  signal,
+  WritableSignal,
+} from "@angular/core";
 import { ProcessCredentialAnswer } from "@cogno/core/api/command-runner-port";
 import { Opener, SignInProvider } from "@cogno/platform";
 import { DIALOG_DATA, DialogRef } from "@cogno/shared/ui";
@@ -8,6 +15,8 @@ import { GIT_SHARED_STYLES } from "./git-styles";
 export type GitCredentialDialogData = {
   /** `https://host[:port]`, as git asked for it. */
   readonly origin: string;
+  /** The user the remote's url names; the person may enter another. */
+  readonly username: string | null;
   /** The host just rejected the login before this one. */
   readonly rejected: boolean;
   /** The provider's name, for the sign-in button. */
@@ -88,10 +97,16 @@ export type GitCredentialDialogResult = ProcessCredentialAnswer | "other";
           <label class="remember">
             <input #keep type="checkbox" [checked]="remember()" (change)="remember.set(keep.checked)" />
             <span>Remember me</span>
-            <span class="hint">{{ remember() ? "in your system's keychain" : "for one hour only" }}</span>
+            <span class="hint">in your system's keychain</span>
           </label>
         } @else {
-          <p class="hint">Remembered for one hour: the connection is not encrypted.</p>
+          <p class="hint">Cogno does not save it: the connection is not encrypted.</p>
+        }
+        @if (!canRemember || !remember()) {
+          <p class="hint">
+            Cogno forgets it after an hour. If git has a credential helper of its own, that one may
+            still save it.
+          </p>
         }
         <div class="actions">
           <button type="button" class="button" (click)="dialogRef.close('other')">Other ways…</button>
@@ -165,7 +180,7 @@ export type GitCredentialDialogResult = ProcessCredentialAnswer | "other";
   ],
 })
 export class GitCredentialDialogComponent {
-  readonly name = signal("");
+  readonly name: WritableSignal<string>;
   readonly secret = signal("");
   readonly remember = signal(true);
   /** The backend keeps a login for https only: over http anybody on the way reads it. */
@@ -178,6 +193,7 @@ export class GitCredentialDialogComponent {
     @Inject(DIALOG_DATA) readonly data: GitCredentialDialogData,
     readonly opener: Opener,
   ) {
+    this.name = signal(data.username ?? "");
     this.canRemember = data.origin.startsWith("https://");
   }
 

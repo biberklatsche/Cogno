@@ -38,7 +38,11 @@ const REFRESH_MARGIN_SECONDS: u64 = 120;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignInStatus {
+    /// The origin; with a user before the host where the login is for that
+    /// user of it alone (`git_config::login_key`).
     pub origin: String,
+    /// The name typed by hand; none for a sign-in in the browser.
+    pub username: Option<String>,
     /// In the system keychain; `false` when it lasts only until Cogno exits.
     pub persistent: bool,
 }
@@ -207,19 +211,19 @@ impl SignIns {
     }
 
     pub fn statuses(&self) -> Vec<SignInStatus> {
-        self.store
-            .origins()
-            .into_iter()
-            .map(|(origin, persistent)| SignInStatus { origin, persistent })
-            .collect()
+        self.store.statuses()
     }
 
+    /// Only a sign-in in the browser makes Cogno the one helper of its origin:
+    /// a copy of its token elsewhere would outlive it. A typed login is as
+    /// good in the user's own helpers, and they may have other users' logins.
     fn write_git_config(&self) {
         let origins: Vec<String> = self
             .store
-            .origins()
+            .statuses()
             .into_iter()
-            .map(|(origin, _)| origin)
+            .filter(|status| status.username.is_none())
+            .map(|status| status.origin)
             .collect();
         if let Err(error) = git_config::write(&self.cogno_home, &origins) {
             log::error!(target: "sign_ins", "cannot write git's config file: {error}");
@@ -268,6 +272,7 @@ impl SignIns {
         Some((
             SignInStatus {
                 origin: origin.to_string(),
+                username: None,
                 persistent,
             },
             credential,
@@ -275,9 +280,20 @@ impl SignIns {
     }
 
     /// Keeps what the person typed for `origin` until git reports it as
-    /// rejected or they sign out. `false` over http, as for the browser.
-    pub async fn keep_typed(&self, origin: &str, credential: &Credential) -> bool {
-        let Some(origin) = git_config::sign_in_origin(origin) else {
+    /// rejected or they sign out. It is kept for what git asked for: the user
+    /// it named (`asked`), whatever name was typed then, or whoever when it
+    /// named none. `false` over http, as for the browser.
+    pub async fn keep_typed(
+        &self,
+        origin: &str,
+        asked: Option<&str>,
+        credential: &Credential,
+    ) -> bool {
+        let key = git_config::sign_in_origin(origin).and_then(|origin| match asked {
+            Some(name) => git_config::login_key(&origin, name),
+            None => Some(origin),
+        });
+        let Some(key) = key else {
             return false;
         };
         let sign_in = SignIn {
@@ -290,10 +306,10 @@ impl SignIns {
             access: credential.password.clone(),
             refresh: None,
         };
-        let lock = self.lock_of(&origin);
+        let lock = self.lock_of(&key);
         let _one_at_a_time = lock.lock().await;
         let store = self.store.clone();
-        let stored = blocking(move || store.put(&origin, sign_in, &tokens)).await;
+        let stored = blocking(move || store.put(&key, sign_in, &tokens)).await;
         if stored.is_none() {
             return false;
         }
@@ -394,7 +410,9 @@ impl SignIns {
     }
 
     pub async fn sign_out(&self, origin: &str) {
-        let Some(origin) = git_config::normalize_origin(origin) else {
+        // A typed login is named by its key, which is no origin to normalize.
+        let key = git_config::origin_of_key(origin).map(|_| origin.to_string());
+        let Some(origin) = key.or_else(|| git_config::normalize_origin(origin)) else {
             return;
         };
         let lock = self.lock_of(&origin);
@@ -405,23 +423,22 @@ impl SignIns {
     /// What git gets for `origin`: the token, refreshed first when it is about
     /// to run out. A token that could not be refreshed for now is handed out
     /// for as long as it is valid. `None` when nobody is signed in there, or
-    /// not any more, or with a token that has run out. When git names a user, a
-    /// typed sign-in is only for that one; one made in the browser is for any,
-    /// its token says who it is.
+    /// not any more, or with a token that has run out. When git names a user, the
+    /// login kept for that user comes first, then one that serves them too.
     pub async fn credential(&self, origin: &str, username: Option<&str>) -> Option<Credential> {
         // Git asks for every host no other helper knows: most are not ours,
         // and those need neither the lock nor the keychain.
-        if !self.store.contains(origin) {
-            return None;
-        }
+        let of_user = username
+            .and_then(|name| git_config::login_key(origin, name))
+            .filter(|key| self.store.contains(key));
+        let origin = match &of_user {
+            Some(key) => key.as_str(),
+            None if self.store.serves(origin, username) => origin,
+            None => return None,
+        };
         let lock = self.lock_of(origin);
         let _one_at_a_time = lock.lock().await;
         let (sign_in, access) = self.stored(origin).await?;
-        if let (Made::Typed { username: typed }, Some(asked)) = (&sign_in.made, username) {
-            if typed != asked {
-                return None;
-            }
-        }
         let current = Credential {
             username: sign_in.username().to_string(),
             password: access,
@@ -445,11 +462,17 @@ impl SignIns {
 
     /// Git reports the credential it used for `origin` as rejected. If that is
     /// the token handed out here, it is renewed once; an origin that cannot be
-    /// renewed is signed out.
+    /// renewed is signed out. Git names the user that was typed, not the one a
+    /// login is kept for, so every login of the origin is looked at.
     pub async fn rejected(&self, origin: &str, password: &str) {
-        if !self.store.contains(origin) {
-            return;
+        for status in self.store.statuses() {
+            if git_config::origin_of_key(&status.origin).as_deref() == Some(origin) {
+                self.rejected_one(&status.origin, password).await;
+            }
         }
+    }
+
+    async fn rejected_one(&self, origin: &str, password: &str) {
         let lock = self.lock_of(origin);
         let _one_at_a_time = lock.lock().await;
         let Some((sign_in, access)) = self.stored(origin).await else {
