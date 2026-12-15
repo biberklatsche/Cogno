@@ -32,6 +32,7 @@ describe("GitDiffService", () => {
       run,
       root: () => "/c/repo",
       currentSession: () => session,
+      loadConflictStages: () => Promise.resolve(new Map([1, 2, 3].map((stage) => [stage, {}]))),
     } as unknown as GitRepositoryService;
     service = new GitDiffService(repository);
   });
@@ -103,5 +104,24 @@ describe("GitDiffService", () => {
     });
     expect(diff.original).toBe("start of a blob\n\n[... truncated — file too large ...]");
     expect(diff.modified).toBe("start of a file\n\n[... truncated — file too large ...]");
+  });
+
+  it("reads a conflicted file as a whole", async () => {
+    expect(await service.loadConflict("a.txt")).toEqual({
+      text: "working tree",
+      tooLarge: false,
+      hasBase: true,
+      hasOurs: true,
+      hasTheirs: true,
+    });
+  });
+
+  it("hands out no part of a conflicted file that is too large: saved, it would drop the rest", async () => {
+    readTextFile.mockResolvedValue({ content: "<<<<<<< start of a file", truncated: true });
+
+    const conflict = await service.loadConflict("big.txt");
+
+    expect(conflict.text).toBe("");
+    expect(conflict.tooLarge).toBe(true);
   });
 });

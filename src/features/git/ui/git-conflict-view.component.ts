@@ -45,13 +45,24 @@ type WholeFileAction = { readonly label: string; readonly take: GitConflictTake 
 /** A conflict as read, with the file it was read for. */
 type LoadedConflict = GitConflictContent & { readonly path: string };
 
+function sameConflict(one: GitConflictContent, other: GitConflictContent): boolean {
+  return (
+    one.text === other.text &&
+    one.tooLarge === other.tooLarge &&
+    one.hasBase === other.hasBase &&
+    one.hasOurs === other.hasOurs &&
+    one.hasTheirs === other.hasTheirs
+  );
+}
+
 /**
  * A conflicted file as GitKraken shows it: the current side (A) and the
  * incoming side (B) above, level line by line, a checkbox per conflict and
  * per side, and below the output - the file as it will be saved, built from
  * what is ticked in the order it was ticked, and editable by hand. Saving
  * writes the output and marks the file resolved. A conflict without markers
- * (one side deleted the file, a binary file) is resolved as a whole.
+ * (one side deleted the file, a binary file) and a file too large to read
+ * are resolved as a whole.
  */
 @Component({
   selector: "app-git-conflict-view",
@@ -435,6 +446,9 @@ export class GitConflictViewComponent implements OnDestroy {
       return `${path} has been modified on ${ours}, but deleted on ${theirs}.`;
     }
     if (!content.hasOurs) return `${path} has been deleted on ${ours}, but modified on ${theirs}.`;
+    if (content.tooLarge) {
+      return `${path} differs on ${ours} and ${theirs} and is too large to show. Keep one version as a whole, or resolve it in your editor.`;
+    }
     return `${path} differs on ${ours} and ${theirs} in a way that cannot be shown line by line (a binary file, or the markers were removed).`;
   }
 
@@ -460,8 +474,13 @@ export class GitConflictViewComponent implements OnDestroy {
       { label: `Keep ${ours} Version`, take: "ours" },
       { label: `Keep ${theirs} Version`, take: "theirs" },
       ...base,
-      { label: "Mark Resolved As It Is", take: "as-is" },
+      ...this.asItIs(content),
     ];
+  }
+
+  /** Not for a file too large to read: nobody has seen whether it still has conflicts. */
+  private asItIs(content: LoadedConflict): WholeFileAction[] {
+    return content.tooLarge ? [] : [{ label: "Mark Resolved As It Is", take: "as-is" }];
   }
 
   /** Acts on the file whose state is on screen, never on one still loading. */
@@ -508,15 +527,7 @@ export class GitConflictViewComponent implements OnDestroy {
     if (!samePath) this.show(null);
     const content = await this.diffs.loadConflict(path);
     if (path !== this.path()) return;
-    if (
-      samePath &&
-      previous.text === content.text &&
-      previous.hasBase === content.hasBase &&
-      previous.hasOurs === content.hasOurs &&
-      previous.hasTheirs === content.hasTheirs
-    ) {
-      return;
-    }
+    if (samePath && sameConflict(previous, content)) return;
     this.show({ ...content, path });
   }
 

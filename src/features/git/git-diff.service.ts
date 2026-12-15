@@ -13,8 +13,13 @@ export type GitDiffContent = {
 };
 
 export type GitConflictContent = {
-  /** The working file, empty when it is not there. */
+  /** The working file, empty when it is not there or too large. */
   readonly text: string;
+  /**
+   * The file is longer than what can be read of it. It has no text then: a
+   * part of it, saved as the resolution, would drop the rest.
+   */
+  readonly tooLarge: boolean;
   readonly hasBase: boolean;
   readonly hasOurs: boolean;
   readonly hasTheirs: boolean;
@@ -108,11 +113,17 @@ export class GitDiffService {
    * and which sides still have a version of it (one may have deleted it).
    */
   async loadConflict(path: string): Promise<GitConflictContent> {
-    const [text, stages] = await Promise.all([
-      this.readWorkingText(path),
+    const [file, stages] = await Promise.all([
+      this.readWorkingFile(path),
       this.repository.loadConflictStages(path),
     ]);
-    return { text, hasBase: stages.has(1), hasOurs: stages.has(2), hasTheirs: stages.has(3) };
+    return {
+      text: file.truncated ? "" : file.content,
+      tooLarge: file.truncated,
+      hasBase: stages.has(1),
+      hasOurs: stages.has(2),
+      hasTheirs: stages.has(3),
+    };
   }
 
   /** A git object read in the bound session; empty when it does not exist. */
@@ -122,11 +133,6 @@ export class GitDiffService {
     });
     if (result?.exitCode !== 0) return NOTHING;
     return { content: result.stdout, truncated: result.truncated === true };
-  }
-
-  /** A file as the working tree has it, to show; empty when it is not there. */
-  private async readWorkingText(path: string): Promise<string> {
-    return marked(await this.readWorkingFile(path));
   }
 
   /**
