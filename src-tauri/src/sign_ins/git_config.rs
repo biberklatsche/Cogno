@@ -66,6 +66,17 @@ pub fn environment_for(app: &tauri::AppHandle, count: Option<&str>) -> Environme
     environment(app.state::<super::SignIns>().cogno_home(), &helper, count)
 }
 
+/// What a run gets (`Request::Run`), on the host of the Cogno home
+/// `cogno_home`: behind the config entries this app's own environment
+/// brings. Empty when this binary cannot be named.
+pub fn environment_of_home(cogno_home: &Path) -> Environment {
+    let Ok(helper) = std::env::current_exe() else {
+        return Environment::default();
+    };
+    let count = std::env::var("GIT_CONFIG_COUNT").ok();
+    environment(cogno_home, &helper, count.as_deref())
+}
+
 fn environment(cogno_home: &Path, helper: &Path, count: Option<&str>) -> Environment {
     let index = count
         .and_then(|value| value.parse::<u32>().ok())

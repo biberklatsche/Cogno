@@ -179,8 +179,9 @@ export class GitUiActions {
 
   async clone(): Promise<void> {
     const session = this.repository.currentSession();
-    // The picker names a folder of this machine, which a WSL shell cannot use as it is.
-    const canBrowse = !!session && !isWslShellContext(session.shellContext);
+    // The picker names a folder of this machine, which a WSL shell cannot use
+    // as it is and a shell on another machine not at all.
+    const canBrowse = !!session && !isWslShellContext(session.shellContext) && this.onThisMachine;
     await this.prompt("Clone a repository", {
       fields: [
         {
@@ -572,7 +573,7 @@ export class GitUiActions {
     this.openMenu(event, [
       ...items,
       separator(),
-      item("Open file", () => this.openFile(file), file.status === "D"),
+      item("Open file", () => this.openFile(file), file.status === "D" || !this.onThisMachine),
       item("Copy file path", () => this.clipboard.writeText(file.path)),
     ]);
   }
@@ -589,7 +590,7 @@ export class GitUiActions {
           ),
         file.status === "D",
       ),
-      item("Open file", () => this.openFile(file)),
+      item("Open file", () => this.openFile(file), !this.onThisMachine),
       item("Copy file path", () => this.clipboard.writeText(file.path)),
     ]);
   }
@@ -648,10 +649,12 @@ export class GitUiActions {
    */
   async markResolved(paths: ReadonlyArray<string>): Promise<void> {
     if (paths.length === 0) return;
-    const texts = await Promise.all(paths.map((path) => this.diffs.readWorkingText(path)));
-    const withMarkers = paths.filter(
-      (_, index) => conflictsOf(parseConflicts(texts[index] ?? "")).length > 0,
-    );
+    const files = await Promise.all(paths.map((path) => this.diffs.readWorkingFile(path)));
+    // A file read only in part may hold markers further down: it is asked about too.
+    const withMarkers = paths.filter((_, index) => {
+      const file = files[index];
+      return !file || file.truncated || conflictsOf(parseConflicts(file.text)).length > 0;
+    });
     if (withMarkers.length > 0) {
       const message =
         withMarkers.length === 1
@@ -706,9 +709,17 @@ export class GitUiActions {
     );
   }
 
+  /**
+   * Whether the bound session runs on this machine. Only then does a path of
+   * its repository name a file or a folder here, to open or to pick.
+   */
+  get onThisMachine(): boolean {
+    return this.repository.currentSession()?.shellContext.host === undefined;
+  }
+
   openFile(file: GitFile): void {
     const root = this.repository.root();
-    if (root) void this.opener.openPath(`${root}/${file.path}`);
+    if (root && this.onThisMachine) void this.opener.openPath(`${root}/${file.path}`);
   }
 
   async addRemote(): Promise<void> {

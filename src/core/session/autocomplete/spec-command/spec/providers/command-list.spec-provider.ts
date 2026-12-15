@@ -101,6 +101,7 @@ export class CommandListSpecProvider implements SpecSuggestionProvider {
   ): Promise<ReadonlyArray<SpecProvidedSuggestion>> {
     const { program, args, labelField, descriptionField, stripLabelPrefix, itemLabel } = config;
     const result = await this.commandRunner.run({
+      terminalId: context.queryContext.terminalId,
       cwd: context.queryContext.cwd,
       shellContext: context.queryContext.shellContext,
       program,

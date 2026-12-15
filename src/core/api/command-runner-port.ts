@@ -56,6 +56,8 @@ export interface ProcessAnswers {
 }
 
 export interface CommandRunnerRequestContract {
+  /** The session the process runs for: it starts on the machine that session runs on. */
+  readonly terminalId: string;
   readonly cwd: string;
   readonly shellContext: ShellContextContract;
   readonly program: string;
@@ -70,12 +72,16 @@ export interface CommandRunnerRequestContract {
   readonly stdin?: string;
   /** Who answers what the process asks; see `ProcessAnswers` for what happens without. */
   readonly answers?: ProcessAnswers;
+  /** How much of what the process prints is kept at most; more is left out on its machine. */
+  readonly maxOutputBytes?: number;
 }
 
 export interface CommandRunnerResultContract {
   readonly stdout: string;
   readonly stderr: string;
   readonly exitCode: number;
+  /** The process printed more than `stdout` or `stderr` holds. */
+  readonly truncated?: boolean;
 }
 
 export abstract class CommandRunner {

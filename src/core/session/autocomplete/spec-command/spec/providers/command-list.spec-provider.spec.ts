@@ -13,6 +13,7 @@ function commandContext(beforeCursor: string): QueryContext {
     replaceEnd: beforeCursor.length,
     cwd: "/Users/larswolfram/projects/repo",
     shellContext: { shellType: "Bash", backendOs: "macos" } as any,
+    terminalId: "t1",
     query: beforeCursor.trim(),
   };
 }
@@ -51,6 +52,7 @@ describe("CommandListSpecProvider", () => {
     expect(commandRunner.run).toHaveBeenCalledWith({
       cwd: "/Users/larswolfram/projects/repo",
       shellContext: expect.anything(),
+      terminalId: "t1",
       program: "git",
       args: ["tag", "--list"],
       timeoutMs: undefined,

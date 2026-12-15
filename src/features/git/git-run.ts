@@ -30,13 +30,17 @@ export const READ_TIMEOUT_MS = 60_000;
 /** What `runGit` needs of a session: the bound handle and a directory handle both have it. */
 type GitSession = Pick<SessionHandle, "contextRevision" | "run">;
 
-/** Run `git` in a session; null when the session rejects it. */
+/**
+ * Run `git` in a session; null when the session rejects it. Of what git
+ * prints, at most `maxOutputBytes` come back.
+ */
 export async function runGit(
   session: GitSession,
   args: ReadonlyArray<string>,
   timeoutMs: number,
   stdin?: string,
   answers?: ProcessAnswers,
+  maxOutputBytes?: number,
 ): Promise<CommandRunnerResultContract | null> {
   const outcome = await session.run({
     executable: "git",
@@ -45,6 +49,7 @@ export async function runGit(
     timeoutMs,
     ...(stdin === undefined ? {} : { stdin }),
     ...(answers === undefined ? {} : { answers }),
+    ...(maxOutputBytes === undefined ? {} : { maxOutputBytes }),
   });
   return outcome.status === "ran" ? outcome.result : null;
 }

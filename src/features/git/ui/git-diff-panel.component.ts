@@ -73,7 +73,7 @@ import { PacedLoad } from "./paced-load";
           </div>
         }
         @if (source.file.status !== "D") {
-          <button type="button" class="button icon-button" appTooltip="Open file" (click)="actions.openFile(source.file)">
+          <button type="button" class="button icon-button" appTooltip="Open file" [disabled]="!actions.onThisMachine" (click)="actions.openFile(source.file)">
             <app-icon name="mdiOpenInNew"></app-icon>
           </button>
         }

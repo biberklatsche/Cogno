@@ -7,11 +7,11 @@ use std::io;
 use std::process::{Child, Command};
 
 #[cfg(windows)]
-use cogno_host::process_job::ProcessJob;
+use crate::process_job::ProcessJob;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 
-pub(crate) struct GroupChild {
+pub struct GroupChild {
     pub child: Child,
     #[cfg(windows)]
     job: Option<ProcessJob>,

@@ -24,9 +24,9 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Names the runner session to the helpers a command starts.
-pub const SESSION_ENV: &str = "COGNO_RUN_SESSION";
+pub const SESSION_ENV: &str = cogno_host::env_vars::COGNO_RUN_SESSION;
 /// The session's token, which a helper presents with what it asks.
-pub const TOKEN_ENV: &str = "COGNO_RUN_TOKEN";
+pub const TOKEN_ENV: &str = cogno_host::env_vars::COGNO_RUN_TOKEN;
 /// Event to the window: a question to answer.
 const QUESTION_EVENT: &str = "run-question";
 /// Event to the window: the command ended, the question is moot.

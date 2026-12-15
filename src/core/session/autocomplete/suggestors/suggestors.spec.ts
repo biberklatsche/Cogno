@@ -31,6 +31,7 @@ function cdContext(fragment: string): QueryContext {
     replaceEnd: 3 + fragment.length,
     cwd: "/Users/larswolfram/projects",
     shellContext,
+    terminalId: "t1",
     fragment,
   };
 }
@@ -233,6 +234,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 3,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "npm",
     };
 
@@ -287,6 +289,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 0,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "",
     };
 
@@ -328,6 +331,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 3,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "npm",
     };
 
@@ -389,6 +393,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 3,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "npm",
     };
 
@@ -439,6 +444,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 5,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "npm t",
     };
 
@@ -483,6 +489,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 0,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "",
     };
 
@@ -534,6 +541,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 8,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "git comm",
     });
 
@@ -587,6 +595,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 3,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "git",
     });
 
@@ -636,6 +645,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 10,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "git commit",
     });
 
@@ -686,6 +696,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 10,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "git commit",
     });
 
@@ -736,6 +747,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 10,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "git commit",
     });
 
@@ -767,6 +779,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 3,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "npm",
     };
 
@@ -794,6 +807,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 5,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "npm t",
     };
 
@@ -844,6 +858,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 5,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "gi pu",
     };
 
@@ -896,6 +911,7 @@ describe("Autocomplete History Suggestors", () => {
       replaceEnd: 14,
       cwd: "/Users/larswolfram/projects",
       shellContext,
+      terminalId: "t1",
       query: "docker compose",
     };
 

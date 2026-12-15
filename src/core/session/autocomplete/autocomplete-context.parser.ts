@@ -17,6 +17,7 @@ export class AutocompleteContextParser {
       cursorIndex,
       cwd: state.cwd,
       shellContext: state.shellContext,
+      terminalId: state.terminalId,
     };
 
     const cdWithSpace = beforeCursor.match(/^\s*cd\s+/);

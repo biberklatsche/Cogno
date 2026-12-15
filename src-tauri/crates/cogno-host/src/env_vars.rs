@@ -34,3 +34,19 @@ pub const COGNO_LINE_EDITOR_PIPE_NAME: &str = "COGNO_LINE_EDITOR_PIPE_NAME";
 pub const COGNO_LINE_EDITOR_PIPE: &str = "COGNO_LINE_EDITOR_PIPE";
 /// bash: the file its integration reads a line editor action from.
 pub const COGNO_LINE_EDITOR_FILE: &str = "COGNO_LINE_EDITOR_FILE";
+
+/// Set for a process a run started (`Request::Run`), not for a shell: the
+/// helpers it asks through read them (askpass, git's credential helper).
+/// The prompt session of a run a window of this machine started, and the
+/// token its processes present with what they ask.
+pub const COGNO_RUN_SESSION: &str = "COGNO_RUN_SESSION";
+pub const COGNO_RUN_TOKEN: &str = "COGNO_RUN_TOKEN";
+/// The terminal of the session a paired machine's run belongs to: what git
+/// asks there goes to the Cogno that session belongs to, on this machine.
+pub const COGNO_RUN_TERMINAL: &str = "COGNO_RUN_TERMINAL";
+/// Where git and ssh ask when they have no terminal, whether ssh does so
+/// even when it has one, and whether git may ask in one.
+pub const GIT_ASKPASS: &str = "GIT_ASKPASS";
+pub const SSH_ASKPASS: &str = "SSH_ASKPASS";
+pub const SSH_ASKPASS_REQUIRE: &str = "SSH_ASKPASS_REQUIRE";
+pub const GIT_TERMINAL_PROMPT: &str = "GIT_TERMINAL_PROMPT";

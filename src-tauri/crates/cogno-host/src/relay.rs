@@ -15,6 +15,8 @@ struct Pending {
     asker: ClientId,
     request: u64,
     answerer: ClientId,
+    /// The prompt session it was asked in, if it was asked in one.
+    session: Option<String>,
 }
 
 fn sink_of(client: &Client) -> Arc<dyn EventSink> {
@@ -108,14 +110,24 @@ impl Relay {
         self.state().prompt_owners.get(session).copied()
     }
 
+    /// Whether a question asked in the prompt session `session` waits for
+    /// its answer.
+    pub fn asked_in(&self, session: &str) -> bool {
+        let state = self.state();
+        let mut pending = state.pending.values();
+        pending.any(|question| question.session.as_deref() == Some(session))
+    }
+
     /// Passes a question of `asker`, which waits under `request`, on to
-    /// `answerer`, with the event `asked` makes of its relay id. Fails with
-    /// `NoAddressee` when `answerer` is not connected.
+    /// `answerer`, with the event `asked` makes of its relay id; `session`
+    /// is the prompt session it was asked in. Fails with `NoAddressee` when
+    /// `answerer` is not connected.
     pub fn ask(
         &self,
         asker: ClientId,
         request: u64,
         answerer: ClientId,
+        session: Option<String>,
         asked: impl FnOnce(RelayId) -> Event,
     ) -> Result<(), HostError> {
         let (sink, relay) = {
@@ -131,6 +143,7 @@ impl Relay {
                     asker,
                     request,
                     answerer,
+                    session,
                 },
             );
             (sink, relay)

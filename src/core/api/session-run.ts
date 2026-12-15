@@ -15,6 +15,11 @@ export interface SessionRunRequest {
   /** Written to the process as its standard input, then closed. */
   readonly stdin?: string;
   /**
+   * How much of what the process prints the result holds at most. More is
+   * left out where the process runs, and the result says `truncated`.
+   */
+  readonly maxOutputBytes?: number;
+  /**
    * Who answers what the process asks without a terminal (a passphrase, a
    * host key, credentials). A part left out falls back to the workbench: a
    * prompt gets a plain dialog that knows nothing about the process.

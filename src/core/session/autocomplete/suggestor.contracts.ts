@@ -29,6 +29,8 @@ type BaseAutocompleteQueryContextContract = {
   replaceEnd: number;
   cwd: string;
   shellContext: ShellContextContract;
+  /** The session that is typed in: its machine is the one read and run on. */
+  terminalId: string;
 };
 
 export type CdAutocompleteQueryContextContract = BaseAutocompleteQueryContextContract & {

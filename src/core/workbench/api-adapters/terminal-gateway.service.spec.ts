@@ -73,7 +73,7 @@ describe("TerminalGatewayService", () => {
       }),
     };
     filesystem = {
-      readTextFile: vi.fn().mockResolvedValue("file contents"),
+      readTextFile: vi.fn().mockResolvedValue({ content: "file contents", truncated: false }),
       normalizePath: vi.fn((path: string) => path),
     };
     processPrompts = { ask: vi.fn().mockResolvedValue(null) };
@@ -179,16 +179,26 @@ describe("TerminalGatewayService", () => {
       expect(commandRunner.run).not.toHaveBeenCalled();
     });
 
-    it("rejects a shell on another machine like a foreign context", async () => {
-      bindWith({ shellContext: { shellType: "ZSH", backendOs: "macos", host: "mac" } });
+    it("runs for a shell on another machine like for one here, naming its session", async () => {
+      const shellContext = { shellType: "ZSH", backendOs: "macos", host: "mac" } as const;
+      bindWith({ shellContext });
 
       const runResult = await service.run(
-        { executable: "git", args: ["status"], contextRevision: 3 },
+        { executable: "git", args: ["status"], contextRevision: 3, maxOutputBytes: 100 },
         identity,
       );
 
-      expect(runResult).toEqual({ status: "rejected", reason: "unknown-context" });
-      expect(commandRunner.run).not.toHaveBeenCalled();
+      expect(runResult.status).toBe("ran");
+      expect(commandRunner.run).toHaveBeenCalledWith(
+        expect.objectContaining({
+          terminalId: "t1",
+          cwd: "/workspace",
+          shellContext,
+          program: "git",
+          args: ["status"],
+          maxOutputBytes: 100,
+        }),
+      );
     });
 
     it("rejects a run while the shell has not reported its cwd yet", async () => {
@@ -315,12 +325,14 @@ describe("TerminalGatewayService", () => {
         result: { stdout: "ok", stderr: "", exitCode: 0 },
       });
 
-      const contents = await boundSession.session.fs.readTextFile("/workspace/a.txt");
-      expect(contents).toBe("file contents");
-      expect(filesystem.readTextFile).toHaveBeenCalledWith("/workspace/a.txt", {
-        shellType: "Bash",
-        backendOs: "linux",
-      });
+      const file = await boundSession.session.fs.readTextFile("/workspace/a.txt", 100);
+      expect(file).toEqual({ content: "file contents", truncated: false });
+      expect(filesystem.readTextFile).toHaveBeenCalledWith(
+        "/workspace/a.txt",
+        "t1",
+        { shellType: "Bash", backendOs: "linux" },
+        100,
+      );
     });
 
     it("puts text on the input line without running it", async () => {

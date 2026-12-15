@@ -632,6 +632,7 @@ export class GitOperationsService {
       return "rejected";
     }
     const ok = this.report(result, errorHeader, prompts, options.success, options.machineOutput);
+    if (!ok && result && options.timeoutMs === NETWORK_TIMEOUT_MS) await this.hintAtLogin();
     await this.repository.refresh();
     return ok ? "ok" : "failed";
   }
@@ -700,6 +701,22 @@ export class GitOperationsService {
       this.toast(success, machineOutput ? "" : (firstLine(result.stdout) ?? ""), "success");
     }
     return true;
+  }
+
+  /**
+   * A fetch, pull or push failed on another machine. Git asks nobody there,
+   * and why it failed is not read from its message: the person is told where
+   * a login would have to be.
+   */
+  private async hintAtLogin(): Promise<void> {
+    const machine = await this.access.machine();
+    if (!machine) return;
+    this.notifications.dispatch({
+      header: `Git ran on ${machine}`,
+      body: `If it needs a login, sign in on ${machine}.`,
+      type: "info",
+      source: "git",
+    });
   }
 
   private toast(header: string, body: string, type: "error" | "success"): void {

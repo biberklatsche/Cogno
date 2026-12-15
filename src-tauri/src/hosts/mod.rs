@@ -4,6 +4,7 @@
 //! requests; what a host reports goes back to the webview from here.
 
 mod connections;
+mod path_watches;
 mod questions;
 mod routes;
 mod webview;
@@ -14,7 +15,7 @@ use std::time::Duration;
 use cogno_host::local_host::LocalHost;
 use cogno_host::protocol::{
     HostErrorCode, Request, Response, SessionInfo, SessionPlacement, SpawnOptions, StreamId,
-    TerminalId, TerminalSize, WindowLabel,
+    TerminalId, TerminalSize, WatchId, WindowLabel,
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager};
@@ -83,6 +84,20 @@ impl Hosts {
         })
     }
 
+    /// The prompts of git and ssh that a run of `session` asks go to this
+    /// app while the returned guard lives: its host passes them on. Waits
+    /// until the host took it on, so the first prompt finds it. Blocks.
+    fn own_prompts(self: &Arc<Self>, session: &str) -> CommandResult<OwnedPrompts> {
+        let local = self.local()?;
+        local.request(Request::OwnPrompts {
+            session: session.to_string(),
+        })?;
+        Ok(OwnedPrompts {
+            connection: local,
+            session: session.to_string(),
+        })
+    }
+
     /// The connection to `host`, this machine's when `None`.
     fn connection(self: &Arc<Self>, host: Option<&str>) -> CommandResult<Arc<HostConnection>> {
         match host {
@@ -147,6 +162,7 @@ impl Hosts {
             self.events.streams.close(watch.stream);
             self.events.exit(&watch.window, &terminal_id, exit);
         }
+        self.events.path_watches.drain_connection(connection);
         if host.is_none() && was_current && ending == Ending::Lost {
             log::error!(target: "host", "the connection to this machine's host was lost");
         }
@@ -675,18 +691,70 @@ impl HostState {
         }
     }
 
-    /// The prompts of git and ssh that a run of `session` asks go to this
-    /// app while the returned guard lives: its host passes them on. Waits
-    /// until the host took it on, so the first prompt finds it. Blocks.
-    pub fn own_prompts(&self, session: &str) -> CommandResult<OwnedPrompts> {
-        let local = self.0.local()?;
-        local.request(Request::OwnPrompts {
-            session: session.to_string(),
-        })?;
-        Ok(OwnedPrompts {
-            connection: local,
-            session: session.to_string(),
+    /// Asks the host of a terminal of `window` to run a process
+    /// (`Request::Run`) and waits for its end on a blocking worker. What the
+    /// process asks under the prompt session `session` comes to this app
+    /// meanwhile - of every run: git asks for a sign-in also where nobody
+    /// answers a prompt. A run on another machine asks nothing of this one.
+    pub async fn run(
+        &self,
+        window: WindowLabel,
+        session: String,
+        request: Request,
+    ) -> CommandResult<Response> {
+        let hosts = self.0.clone();
+        blocking(move || {
+            let _owned = hosts.own_prompts(&session)?;
+            let terminal_id = terminal_of(&request)?.to_string();
+            let (_, connection) = hosts.route(&terminal_id, &window)?;
+            connection.request(request)
         })
+        .await
+    }
+
+    /// `on_change` hears whenever something under `path` changed on the
+    /// host of a terminal of `window`, until `unwatch_path` or until the
+    /// connection to that host ends.
+    pub async fn watch_path(
+        &self,
+        window: WindowLabel,
+        terminal_id: TerminalId,
+        path: String,
+        on_change: tauri::ipc::Channel<()>,
+    ) -> CommandResult<WatchId> {
+        let hosts = self.0.clone();
+        blocking(move || {
+            let (route, connection) = hosts.route(&terminal_id, &window)?;
+            let watches = &hosts.events.path_watches;
+            // Registered before the host is asked: a change may come first.
+            let watch = watches.open(route.host, connection.id(), on_change);
+            let watched = connection.request(Request::WatchPath {
+                terminal_id,
+                path,
+                watch,
+            });
+            if watched.is_err() {
+                watches.close(watch);
+            }
+            watched.map(|_| watch)
+        })
+        .await
+    }
+
+    /// Nothing is heard under `watch` any more, and its host is told so if
+    /// the connection it was asked over still stands.
+    pub async fn unwatch_path(&self, watch: WatchId) {
+        let hosts = self.0.clone();
+        let _ = blocking(move || {
+            let Some((host, connection)) = hosts.events.path_watches.close(watch) else {
+                return Ok(());
+            };
+            hosts
+                .connections
+                .current(host.as_deref(), connection)?
+                .post(Request::UnwatchPath { watch })
+        })
+        .await;
     }
 
     /// This machine's host, which serves the paired machines too.
@@ -710,8 +778,18 @@ fn open_local_host(
     bootstrap_log_dir: Option<std::path::PathBuf>,
 ) -> Result<Arc<LocalHost>, String> {
     let endpoint = crate::host_endpoint::own_host_endpoint()?;
-    let host = LocalHost::open(&endpoint, bootstrap_log_dir).map_err(|error| error.to_string())?;
-    if let Some(home) = endpoint.parent() {
+    let home = endpoint.parent();
+    // Every run finds the sign-ins made in Cogno, as every shell does.
+    let sign_ins = home
+        .map(crate::sign_ins::git_config::environment_of_home)
+        .unwrap_or_default();
+    let run_environment = cogno_host::runner::RunEnvironment {
+        variables: sign_ins.variables,
+        wslenv: sign_ins.wslenv,
+    };
+    let host = LocalHost::open(&endpoint, bootstrap_log_dir, run_environment)
+        .map_err(|error| error.to_string())?;
+    if let Some(home) = home {
         cogno_host::starter::put_down(home);
     }
     Ok(Arc::new(host))
@@ -728,7 +806,7 @@ fn terminal_of(request: &Request) -> CommandResult<&str> {
 /// The prompts of a run's session that come to this app (`own_prompts`).
 /// Dropped - also when the run panics - they are nobody's any more: said on
 /// the connection that took them on, never on a new one set up for it.
-pub struct OwnedPrompts {
+struct OwnedPrompts {
     connection: Arc<HostConnection>,
     session: String,
 }

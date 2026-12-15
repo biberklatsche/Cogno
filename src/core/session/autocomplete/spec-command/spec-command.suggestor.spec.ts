@@ -31,6 +31,7 @@ function cdContext(fragment: string): QueryContext {
     replaceEnd: 3 + fragment.length,
     cwd: "/Users/larswolfram/projects",
     shellContext: { shellType: "Bash", backendOs: "macos" } as any,
+    terminalId: "t1",
     fragment,
   };
 }
@@ -48,6 +49,7 @@ function commandContextWithShell(
     replaceEnd: beforeCursor.length,
     cwd: "/Users/larswolfram/projects",
     shellContext: { shellType, backendOs: "macos" } as any,
+    terminalId: "t1",
     query: beforeCursor.trim(),
   };
 }
@@ -69,6 +71,11 @@ function loadCommandSpec(name: string): CommandSpec {
       "utf8",
     ),
   ) as CommandSpec;
+}
+
+/** Every file `fs` reads holds `text`. */
+function readsText(fs: Filesystem, text: string): void {
+  vi.mocked(fs.readTextFile).mockResolvedValue({ content: text, truncated: false });
 }
 
 describe("SpecCommandSuggestor", () => {
@@ -111,7 +118,8 @@ describe("SpecCommandSuggestor", () => {
   it("suggests npm scripts via provider for npm run", async () => {
     const fs = filesystem();
     vi.mocked(fs.exists).mockResolvedValue(true);
-    vi.mocked(fs.readTextFile).mockResolvedValue(
+    readsText(
+      fs,
       JSON.stringify({
         scripts: {
           test: "vitest",
@@ -133,6 +141,7 @@ describe("SpecCommandSuggestor", () => {
       replaceEnd: 8,
       cwd: "/Users/larswolfram/projects",
       shellContext: { shellType: "Bash", backendOs: "macos" } as any,
+      terminalId: "t1",
       query: "npm run",
     };
 
@@ -144,7 +153,8 @@ describe("SpecCommandSuggestor", () => {
   it("suggests npm scripts via provider for yarn, yarn run, and pnpm run", async () => {
     const fs = filesystem();
     vi.mocked(fs.exists).mockResolvedValue(true);
-    vi.mocked(fs.readTextFile).mockResolvedValue(
+    readsText(
+      fs,
       JSON.stringify({
         scripts: {
           test: "vitest",
@@ -521,7 +531,8 @@ describe("SpecCommandSuggestor", () => {
   it("does not suggest npm scripts for plain npm", async () => {
     const fs = filesystem();
     vi.mocked(fs.exists).mockResolvedValue(true);
-    vi.mocked(fs.readTextFile).mockResolvedValue(
+    readsText(
+      fs,
       JSON.stringify({
         scripts: {
           test: "vitest",
@@ -619,7 +630,8 @@ describe("SpecCommandSuggestor", () => {
   it("supports provider bindings on subcommands and blocks free-form arg suggestions", async () => {
     const fs = filesystem();
     vi.mocked(fs.exists).mockResolvedValue(true);
-    vi.mocked(fs.readTextFile).mockResolvedValue(
+    readsText(
+      fs,
       JSON.stringify({
         scripts: {
           test: "vitest",

@@ -24,7 +24,7 @@ describe("GitDiffService", () => {
       (args: string[]): Promise<CommandRunnerResultContract> =>
         Promise.resolve({ stdout: `blob ${args.at(-1)}`, stderr: "", exitCode: 0 }),
     );
-    readTextFile = vi.fn().mockResolvedValue("working tree");
+    readTextFile = vi.fn().mockResolvedValue({ content: "working tree", truncated: false });
     const session = {
       fs: { readTextFile, normalizePath: (path: string) => `/normalized${path}` },
     } as unknown as BoundSessionHandle;
@@ -44,7 +44,7 @@ describe("GitDiffService", () => {
       modified: "working tree",
       language: detectGitDiffLanguage("a.ts"),
     });
-    expect(readTextFile).toHaveBeenCalledWith("/normalized/c/repo/src/a.ts");
+    expect(readTextFile).toHaveBeenCalledWith("/normalized/c/repo/src/a.ts", 500_000);
   });
 
   it("compares HEAD with the index for a staged file and never reads the working tree", async () => {
@@ -90,5 +90,22 @@ describe("GitDiffService", () => {
 
     expect(root.original).toBe("");
     expect(deleted.modified).toBe("");
+  });
+
+  it("asks for no more of a side than it shows, and says where one was cut", async () => {
+    run.mockResolvedValue({ stdout: "start of a blob", stderr: "", exitCode: 0, truncated: true });
+    readTextFile.mockResolvedValue({ content: "start of a file", truncated: true });
+
+    const diff = await service.loadDiff({ kind: "unstaged", file: file("big.txt", "M") });
+
+    expect(run).toHaveBeenCalledWith(
+      ["cat-file", "-p", ":0:big.txt"],
+      expect.any(Number),
+      undefined,
+      undefined,
+      500_000,
+    );
+    expect(diff.original).toBe("start of a blob\n\n[... truncated — file too large ...]");
+    expect(diff.modified).toBe("start of a file\n\n[... truncated — file too large ...]");
   });
 });

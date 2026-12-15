@@ -998,6 +998,11 @@ impl Sessions {
             .and_then(|session| session.shared.attached_client())
     }
 
+    /// Fails unless a session runs under `terminal_id`.
+    pub fn runs(&self, terminal_id: &str) -> Result<(), HostError> {
+        self.table().get(terminal_id).map(|_| ())
+    }
+
     pub fn shell_process_id(&self, terminal_id: &str) -> Result<u32, HostError> {
         self.table().get(terminal_id)?.shell.pid().ok_or_else(|| {
             HostError::new(

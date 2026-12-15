@@ -226,11 +226,12 @@ export class GitRepositoryService {
     timeoutMs = READ_TIMEOUT_MS,
     stdin?: string,
     answers?: ProcessAnswers,
+    maxOutputBytes?: number,
   ): Promise<CommandRunnerResultContract | null> {
     const root = this.rootSignal();
     const session = this.boundSession;
     if (!session || !root) return null;
-    return runGit(session, ["-C", root, ...args], timeoutMs, stdin, answers);
+    return runGit(session, ["-C", root, ...args], timeoutMs, stdin, answers, maxOutputBytes);
   }
 
   /** Run git in the bound session's cwd, without a repository (clone, init). */
@@ -582,7 +583,10 @@ export class GitRepositoryService {
     const gitDir = this.gitDir;
     if (!gitDir) return null;
     const read = (name: string) =>
-      session.fs.readTextFile(session.fs.normalizePath(`${gitDir}/${name}`)).catch(() => null);
+      session.fs
+        .readTextFile(session.fs.normalizePath(`${gitDir}/${name}`))
+        .then((file) => file.content)
+        .catch(() => null);
     for (const [marker, operation] of OPERATION_MARKERS) {
       const content = await read(marker);
       if (content === null) continue;

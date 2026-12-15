@@ -350,7 +350,7 @@ pub mod test_support {
                 uuid::Uuid::new_v4().simple()
             ))
             .join("host.json");
-        let host = cogno_host::local_host::LocalHost::open(&endpoint, None).unwrap();
+        let host = cogno_host::local_host::LocalHost::open(&endpoint, None, Default::default()).unwrap();
         (endpoint, Arc::new(host))
     }
 

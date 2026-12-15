@@ -4,14 +4,22 @@ import { Observable } from "rxjs";
 import { BoundSessionIdentity, BoundSessionMode } from "./bound-session";
 import { SessionInsertResult, SessionRunRequest, SessionRunResult } from "./session-run";
 
+/** A file's text as a feature reads it. */
+export interface SessionTextFile {
+  readonly content: string;
+  /** The file is longer than what was read. */
+  readonly truncated: boolean;
+}
+
 /**
  * The filesystem of the bound session, read in its live shell context (path
- * translation follows the current context timeline). Rejects when the binding
- * is no longer the live session or the context is unknown/remote - the same
- * guard as `run` (ARCHITECTURE.md 3).
+ * translation follows the current context timeline) on the machine the
+ * session runs on. Rejects when the binding is no longer the live session
+ * or the context is unknown - the same guard as `run` (ARCHITECTURE.md 3).
  */
 interface BoundSessionFs {
-  readTextFile(path: string): Promise<string>;
+  /** The file as text, at most `maxBytes` of it; more is left out where the file lies. */
+  readTextFile(path: string, maxBytes?: number): Promise<SessionTextFile>;
   normalizePath(path: string): string;
   /** `path`, in Cogno's form or as the operating system names it, as the session's shell writes it. */
   displayPath(path: string): string;
@@ -45,8 +53,8 @@ export interface BoundSessionHandle {
   /**
    * A fresh, live process tree of the bound session on every call. Rejected
    * only when the identity is no longer the live bound session; unlike `run`
-   * and `fs` it needs no known shell context, so it works for remote/ssh
-   * sessions too.
+   * and `fs` it needs no known shell context, so it works in a shell the
+   * person reached by typing `ssh` too.
    */
   processTree(): Promise<ProcessTreeSnapshot>;
   /**

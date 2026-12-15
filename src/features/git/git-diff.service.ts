@@ -36,8 +36,16 @@ export type GitTextSource =
  */
 export type GitDiffSource = GitTextSource | { readonly kind: "conflicted"; readonly file: GitFile };
 
-/** Truncate files larger than this to avoid passing huge strings to CodeMirror at all. */
+/**
+ * No more of a file than this is read for a diff: huge strings never reach
+ * CodeMirror, and of a file on another machine no more comes over the line.
+ */
 const TRUNCATE_THRESHOLD_BYTES = 500_000;
+const TRUNCATED_MARK = "\n\n[... truncated — file too large ...]";
+const NOTHING: GitSide = { text: "", truncated: false };
+
+/** A file's text as it was read, and whether the file is longer. */
+type GitSide = { readonly text: string; readonly truncated: boolean };
 const BLOB_TIMEOUT_MS = 10_000;
 
 @Injectable({ providedIn: "root" })
@@ -56,20 +64,23 @@ export class GitDiffService {
     const added = file.status === "A" || file.status === "?";
     const deleted = file.status === "D";
 
-    let original = "";
-    let modified = "";
+    let original = NOTHING;
+    let modified = NOTHING;
     if (source.kind === "unstaged") {
-      original = added ? "" : await this.readBlob(`:0:${before}`);
-      modified = deleted ? "" : await this.readWorkingText(file.path);
+      original = added ? NOTHING : await this.readBlob(`:0:${before}`);
+      modified = deleted
+        ? NOTHING
+        : await this.readWorkingFile(file.path, TRUNCATE_THRESHOLD_BYTES);
     } else if (source.kind === "staged") {
-      original = file.status === "A" ? "" : await this.readBlob(`HEAD:${before}`);
-      modified = deleted ? "" : await this.readBlob(`:0:${file.path}`);
+      original = file.status === "A" ? NOTHING : await this.readBlob(`HEAD:${before}`);
+      modified = deleted ? NOTHING : await this.readBlob(`:0:${file.path}`);
     } else {
-      original = added || !source.parent ? "" : await this.readBlob(`${source.parent}:${before}`);
-      modified = deleted ? "" : await this.readBlob(`${source.sha}:${file.path}`);
+      original =
+        added || !source.parent ? NOTHING : await this.readBlob(`${source.parent}:${before}`);
+      modified = deleted ? NOTHING : await this.readBlob(`${source.sha}:${file.path}`);
     }
 
-    return { original: truncate(original), modified: truncate(modified), language };
+    return { original: marked(original), modified: marked(modified), language };
   }
 
   /**
@@ -106,22 +117,41 @@ export class GitDiffService {
   }
 
   /** A git object read in the bound session; empty when it does not exist. */
-  private async readBlob(revision: string): Promise<string> {
-    const result = await this.repository.run(["cat-file", "-p", revision], BLOB_TIMEOUT_MS);
-    return result?.exitCode === 0 ? result.stdout : "";
+  private async readBlob(revision: string): Promise<GitSide> {
+    const result = await this.repository.run(
+      ["cat-file", "-p", revision],
+      BLOB_TIMEOUT_MS,
+      undefined,
+      undefined,
+      TRUNCATE_THRESHOLD_BYTES,
+    );
+    if (result?.exitCode !== 0) return NOTHING;
+    return { text: result.stdout, truncated: result.truncated === true };
   }
 
-  /** A file as the working tree has it; empty when it is not there. */
-  async readWorkingText(path: string): Promise<string> {
+  /** A file as the working tree has it, to show; empty when it is not there. */
+  private async readWorkingText(path: string): Promise<string> {
+    return marked(await this.readWorkingFile(path));
+  }
+
+  /**
+   * A file as the working tree has it, at most `maxBytes` of it; empty when
+   * it is not there. Without a limit it still ends where a reply does, and
+   * says so.
+   */
+  async readWorkingFile(path: string, maxBytes?: number): Promise<GitSide> {
     const session = this.repository.currentSession();
     const root = this.repository.root();
-    if (!session || !root) return "";
+    if (!session || !root) return NOTHING;
     // git prints forward slashes on every platform; normalizePath handles both forms.
-    return session.fs.readTextFile(session.fs.normalizePath(`${root}/${path}`)).catch(() => "");
+    return session.fs
+      .readTextFile(session.fs.normalizePath(`${root}/${path}`), maxBytes)
+      .then((file) => ({ text: file.content, truncated: file.truncated }))
+      .catch(() => NOTHING);
   }
 }
 
-function truncate(content: string): string {
-  if (content.length <= TRUNCATE_THRESHOLD_BYTES) return content;
-  return `${content.slice(0, TRUNCATE_THRESHOLD_BYTES)}\n\n[... truncated — file too large ...]`;
+/** The side as it is shown: one that is longer says so at its end. */
+function marked(side: GitSide): string {
+  return side.truncated ? `${side.text}${TRUNCATED_MARK}` : side.text;
 }

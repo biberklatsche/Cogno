@@ -37,7 +37,9 @@ function sessionHandle(
     run: vi.fn(run),
     fs: {
       readTextFile: vi.fn((path: string) =>
-        files.includes(path) ? Promise.resolve("x") : Promise.reject(new Error("missing")),
+        files.includes(path)
+          ? Promise.resolve({ content: "x", truncated: false })
+          : Promise.reject(new Error("missing")),
       ),
       normalizePath: (path: string) => path,
       watch$: vi.fn(() => gitDirChanges$),

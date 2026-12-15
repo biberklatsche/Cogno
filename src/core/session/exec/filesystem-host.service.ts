@@ -5,25 +5,24 @@ import {
   FilesystemEntryContract,
   FilesystemListOptionsContract,
 } from "@cogno/core/session/exec/filesystem";
-import { Fs } from "@cogno/platform/fs";
-import { isRemoteShellContext, ShellContextContract } from "@cogno/shared/domain";
+import { SessionFiles, SessionTextFile } from "@cogno/platform/session-files";
+import { ShellContextContract } from "@cogno/shared/domain";
 import { Observable, throwError } from "rxjs";
 import { createPathAdapter } from "../shells/shell-definitions";
 
 /**
- * The files a session's paths name, read through this machine's file system.
- * The paths of a shell on another machine name nothing here: for them every
- * read finds nothing, instead of whatever lies at that path on this machine.
+ * The files a session's paths name, read by the host of that session on the
+ * machine it runs on - this one or another, by the same way. Nothing is read
+ * from this machine's file system directly.
  */
 @Injectable({ providedIn: "root" })
 export class FilesystemHostService extends Filesystem {
-  constructor(private readonly fs: Fs) {
+  constructor(private readonly files: SessionFiles) {
     super();
   }
 
-  /** The path as this machine's file system takes it, if it is one of its own. */
-  private localPath(path: string, shellContext: ShellContextContract): string | undefined {
-    if (isRemoteShellContext(shellContext)) return undefined;
+  /** The path as the file system of the session's machine takes it. */
+  private hostPath(path: string, shellContext: ShellContextContract): string | undefined {
     return createPathAdapter(shellContext).render(path, { purpose: "backend_fs" });
   }
 
@@ -62,16 +61,22 @@ export class FilesystemHostService extends Filesystem {
     }
   }
 
+  /**
+   * A path that does not exist is a normal state while the user is typing
+   * (`cd /ef` on the way to `/efg`), not a failure: the host lists it as
+   * empty. Any other read error still surfaces.
+   */
   async list(
     path: string,
+    terminalId: string,
     shellContext: ShellContextContract,
     options?: FilesystemListOptionsContract,
   ): Promise<ReadonlyArray<FilesystemEntryContract>> {
     const adapter = createPathAdapter(shellContext);
-    const backendPath = this.localPath(path, shellContext);
+    const backendPath = this.hostPath(path, shellContext);
     if (!backendPath) return [];
 
-    const entries = await this.readDirIfPresent(backendPath);
+    const entries = await this.files.list(terminalId, backendPath);
     const prefixMatches: FilesystemEntryContract[] = [];
     const containsMatches: FilesystemEntryContract[] = [];
     const sep = backendPath.includes("\\") ? "\\" : "/";
@@ -123,39 +128,34 @@ export class FilesystemHostService extends Filesystem {
     return [...prefixMatches, ...containsMatches].slice(0, limit);
   }
 
-  /**
-   * A path that does not exist is a normal state while the user is typing
-   * (`cd /ef` on the way to `/efg`), not a failure: it lists as empty. Any
-   * other read error still surfaces.
-   */
-  private async readDirIfPresent(backendPath: string) {
-    try {
-      return await this.fs.readDir(backendPath);
-    } catch (error) {
-      if (!(await this.fs.exists(backendPath))) return [];
-      throw error;
-    }
+  async exists(
+    path: string,
+    terminalId: string,
+    shellContext: ShellContextContract,
+  ): Promise<boolean> {
+    const backendPath = this.hostPath(path, shellContext);
+    return backendPath ? this.files.exists(terminalId, backendPath) : false;
   }
 
-  async exists(path: string, shellContext: ShellContextContract): Promise<boolean> {
-    const backendPath = this.localPath(path, shellContext);
-    return backendPath ? this.fs.exists(backendPath) : false;
-  }
-
-  async readTextFile(path: string, shellContext: ShellContextContract): Promise<string> {
-    const backendPath = this.localPath(path, shellContext);
+  async readTextFile(
+    path: string,
+    terminalId: string,
+    shellContext: ShellContextContract,
+    maxBytes?: number,
+  ): Promise<SessionTextFile> {
+    const backendPath = this.hostPath(path, shellContext);
     if (!backendPath) {
       throw new Error(`Unable to render filesystem path '${path}'.`);
     }
-    return this.fs.readTextFile(backendPath);
+    return this.files.readTextFile(terminalId, backendPath, maxBytes);
   }
 
-  watch$(path: string, shellContext: ShellContextContract): Observable<void> {
-    const backendPath = this.localPath(path, shellContext);
+  watch$(path: string, terminalId: string, shellContext: ShellContextContract): Observable<void> {
+    const backendPath = this.hostPath(path, shellContext);
     if (!backendPath) {
       return throwError(() => new Error(`Unable to render filesystem path '${path}'.`));
     }
-    return this.fs.watchChanges$(backendPath, { recursive: true });
+    return this.files.watchChanges$(terminalId, backendPath);
   }
 
   toDisplayPath(path: string, cwd: string, shellContext: ShellContextContract): string {

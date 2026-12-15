@@ -66,7 +66,15 @@ export type GitAccessDialogData = {
           </select>
         </label>
       }
-      @if (signIn(); as signIn) {
+      @if (elsewhere(); as machine) {
+        <section class="option">
+          <h3 class="title">Sign in on {{ machine }}</h3>
+          <p class="text subtle">
+            Git runs on {{ machine }} and uses the logins of that machine.
+            Sign in to {{ situation().host }} in Cogno there.
+          </p>
+        </section>
+      } @else if (signIn(); as signIn) {
         <section class="option">
           <h3 class="title">Sign in in the browser</h3>
           <p class="text subtle">
@@ -226,6 +234,8 @@ export class GitAccessDialogComponent {
   readonly options: Signal<ReadonlyArray<GitAccessOption>>;
   /** How Cogno signs in to this host itself, and under which origin; null where it does not. */
   readonly signIn: Signal<{ readonly origin: string; readonly provider: SignInProvider } | null>;
+  /** The other machine to sign in on: git runs there and asks for a login. */
+  readonly elsewhere: Signal<string | null>;
   readonly hostLabel: Signal<string>;
   /** What is folded away: every way but the one shown openly. */
   readonly otherWays: Signal<ReadonlyArray<GitAccessOption>>;
@@ -241,12 +251,20 @@ export class GitAccessDialogComponent {
     this.situation = signal(data.situation);
     this.summary = computed(() => accessSummary(this.situation()));
     this.options = computed(() => accessOptions(this.situation()));
+    this.elsewhere = computed(() => {
+      const { machine, ssh } = this.situation();
+      return ssh ? null : machine;
+    });
     this.signIn = computed(() => {
-      const { provider, host, origin } = this.situation();
+      const { provider, host, origin, machine } = this.situation();
+      // A sign-in made here is kept here: it would not reach git over there.
+      if (machine) return null;
       const signIn = browserSignIn(gitHost(provider), host, origin);
       return origin && signIn ? { origin, provider: signIn } : null;
     });
-    this.otherWays = computed(() => (this.signIn() ? this.options() : this.options().slice(1)));
+    this.otherWays = computed(() =>
+      this.elsewhere() || this.signIn() ? this.options() : this.options().slice(1),
+    );
     this.hostLabel = computed(() => gitHost(this.situation().provider).label);
   }
 

@@ -56,6 +56,8 @@ export class FilesystemSpecProvider implements SpecSuggestionProvider {
     const continueSuggestions = params.continueSuggestions === true;
     const query = lookup.namePrefix.toLowerCase();
     const cacheKey = [
+      // The same path on another machine is another folder.
+      context.queryContext.shellContext.host ?? "",
       lookup.parentNorm,
       kinds.join(","),
       appendSlashToDirectories ? "slash" : "plain",
@@ -65,6 +67,7 @@ export class FilesystemSpecProvider implements SpecSuggestionProvider {
     const candidates = await this.readCandidates(
       lookup.parentNorm,
       cwdNorm,
+      context.queryContext.terminalId,
       context.queryContext.shellContext,
       kinds,
       appendSlashToDirectories,
@@ -144,6 +147,7 @@ export class FilesystemSpecProvider implements SpecSuggestionProvider {
   private async readCandidates(
     lookupPath: string,
     cwdNorm: string,
+    terminalId: string,
     shellContext: ShellContextContract,
     kinds: FilesystemProviderKind[],
     appendSlashToDirectories: boolean,
@@ -157,7 +161,7 @@ export class FilesystemSpecProvider implements SpecSuggestionProvider {
       return cached.candidates;
     }
 
-    const entries = await this.filesystem.list(lookupPath, shellContext, {
+    const entries = await this.filesystem.list(lookupPath, terminalId, shellContext, {
       directoriesOnly: kinds.length === 1 && kinds[0] === "directory" ? true : undefined,
       filesOnly: kinds.length === 1 && kinds[0] === "file" ? true : undefined,
       query,

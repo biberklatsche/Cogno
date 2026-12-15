@@ -23,6 +23,7 @@ export * from "./pty";
 export * from "./run-questions";
 export * from "./runnable-actions";
 export * from "./session-contracts";
+export * from "./session-files";
 export * from "./shells";
 export * from "./sign-ins";
 export * from "./updater";

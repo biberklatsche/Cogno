@@ -1,5 +1,7 @@
+import { RemoteShellsPort } from "@cogno/core/api/remote-shells-port";
 import { TerminalNavigator } from "@cogno/core/api/terminal-navigator-port";
 import { DialogService } from "@cogno/shared/ui";
+import { of } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GitRemoteAccessService } from "./git-remote-access.service";
 import { GitRepositoryService } from "./git-repository.service";
@@ -12,6 +14,8 @@ describe("GitRemoteAccessService", () => {
   let runInCwd: ReturnType<typeof vi.fn>;
   let originOf: ReturnType<typeof vi.fn>;
   let service: GitRemoteAccessService;
+  /** The machine the bound session runs on; undefined for this one. */
+  let host: string | undefined;
 
   const shown = (): GitAccessDialogData => open.mock.calls[0]?.[1].data;
 
@@ -19,15 +23,17 @@ describe("GitRemoteAccessService", () => {
     open = vi.fn();
     runInCwd = vi.fn().mockResolvedValue({ exitCode: 0, stdout: "osxkeychain\n" });
     originOf = vi.fn();
+    host = undefined;
     service = new GitRemoteAccessService(
       {
-        currentSession: () => ({ shellContext: { backendOs: "macos" } }),
+        currentSession: () => ({ shellContext: { backendOs: "macos", host } }),
         runInCwd,
       } as unknown as GitRepositoryService,
       { hosts: () => ({}) } as unknown as GitViewState,
       { open } as unknown as DialogService,
       {} as TerminalNavigator,
       { originOf } as unknown as GitSignIns,
+      { hosts$: of([{ id: "m1", name: "studio" }]) } as unknown as RemoteShellsPort,
     );
   });
 
@@ -52,6 +58,26 @@ describe("GitRemoteAccessService", () => {
       expect.objectContaining({ host: "github.com", ssh: true, helpers: [] }),
     );
     expect(runInCwd).not.toHaveBeenCalled();
+  });
+
+  it("names the other machine git runs on, and lets nobody sign in from here", async () => {
+    originOf.mockResolvedValue("https://github.com");
+    host = "m1";
+
+    await service.open("https://github.com/user/repo.git", { signIn: vi.fn() });
+
+    expect(shown().situation.machine).toBe("studio");
+    expect(shown().onSignIn).toBeNull();
+  });
+
+  it("names no machine for a session on this one", async () => {
+    originOf.mockResolvedValue("https://github.com");
+    const signIn = vi.fn();
+
+    await service.open("https://github.com/user/repo.git", { signIn });
+
+    expect(shown().situation.machine).toBeNull();
+    expect(shown().onSignIn).toBe(signIn);
   });
 
   it("opens nothing for a local path", async () => {

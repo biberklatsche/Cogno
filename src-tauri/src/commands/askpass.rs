@@ -1,19 +1,16 @@
 //! Askpass: what the ssh a command starts would ask on a terminal - a
-//! passphrase, a host key, a password. The command has none, so
-//! `GIT_ASKPASS`/`SSH_ASKPASS` point at this binary. Started that way it asks
+//! passphrase, a host key, a password. The command has none, so the host
+//! that runs it points `GIT_ASKPASS`/`SSH_ASKPASS` at this binary
+//! (`Host::run`). Started that way it asks
 //! through the host of this machine (`Question::Prompt`) and prints the
 //! answer. The app owns the prompts of a session while its command runs
 //! (`Request::OwnPrompts`), so the host passes them on to this app and no
 //! other; it hands the prompt text to the window of the run as a question of
 //! the kind `prompt` (`run_questions.rs`).
 
-use super::run_questions::{Asked, RunQuestions, SESSION_ENV, TOKEN_ENV};
+use super::run_questions::{Asked, RunQuestions, TOKEN_ENV};
 use tauri::{AppHandle, Manager};
 
-/// Where ssh asks when it has no terminal, and whether it does so even when
-/// it has one.
-pub const SSH_ASKPASS_ENV: &str = "SSH_ASKPASS";
-pub const SSH_ASKPASS_REQUIRE_ENV: &str = "SSH_ASKPASS_REQUIRE";
 /// The kind of question a prompt text is.
 const KIND: &str = "prompt";
 
@@ -30,26 +27,6 @@ pub async fn answer(app: &AppHandle, session: &str, token: &str, prompt: String)
         Asked::Answered(answer) => answer.as_str().map(str::to_string),
         Asked::Refused | Asked::Unanswered => None,
     }
-}
-
-/// Makes ssh ask through this binary instead of a terminal it does not have:
-/// `session_id` and `token` are what `open_session` took and gave. The helper
-/// is told this app's host (`COGNO_HOST`), whatever environment the app
-/// itself was started in. Returns the helper, or `None` when there is none to
-/// point at and the process is left as it is.
-pub fn point_ssh_at_helper(
-    command: &mut std::process::Command,
-    session_id: &str,
-    token: &str,
-) -> Option<std::path::PathBuf> {
-    let helper = std::env::current_exe().ok()?;
-    let host = crate::host_endpoint::own_host_endpoint().ok()?;
-    command.env(SSH_ASKPASS_ENV, &helper);
-    command.env(SSH_ASKPASS_REQUIRE_ENV, "force");
-    command.env(SESSION_ENV, session_id);
-    command.env(TOKEN_ENV, token);
-    command.env(cogno_host::env_vars::COGNO_HOST, host);
-    Some(helper)
 }
 
 /// The helper side: runs in the process git or ssh started, asks through the

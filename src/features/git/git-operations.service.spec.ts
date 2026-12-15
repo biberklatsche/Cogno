@@ -30,8 +30,11 @@ describe("GitOperationsService", () => {
   /** The local branches and the one checked out. */
   let localBranches: Array<Pick<GitBranch, "name" | "upstream" | "ahead" | "behind">>;
   let headBranch: string | null;
+  /** The other machine the session runs on, as the person calls it. */
+  let machine: string | null;
 
   beforeEach(() => {
+    machine = null;
     answer = { stdout: "", stderr: "", exitCode: 0 };
     run = vi.fn(() => Promise.resolve(answer));
     runInCwd = vi.fn(() => Promise.resolve(answer));
@@ -71,7 +74,10 @@ describe("GitOperationsService", () => {
       repository,
       { dispatch } as unknown as NotificationCenterPort,
       { forRun } as unknown as GitProcessPromptService,
-      { open: openAccess } as unknown as GitRemoteAccessService,
+      {
+        open: openAccess,
+        machine: () => Promise.resolve(machine),
+      } as unknown as GitRemoteAccessService,
     );
   });
 
@@ -244,6 +250,29 @@ describe("GitOperationsService", () => {
     });
 
     expect(outcome).toBe("failed");
+  });
+
+  it("says where a login would have to be when a fetch fails on another machine", async () => {
+    machine = "studio";
+    answer = { stdout: "", stderr: "fatal: no", exitCode: 128 };
+
+    await service.fetch("origin");
+
+    expect(dispatch).toHaveBeenLastCalledWith({
+      header: "Git ran on studio",
+      body: "If it needs a login, sign in on studio.",
+      type: "info",
+      source: "git",
+    });
+  });
+
+  it("says nothing about a login when a fetch fails on this machine", async () => {
+    answer = { stdout: "", stderr: "fatal: no", exitCode: 128 };
+
+    await service.fetch("origin");
+
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0]?.[0].type).toBe("error");
   });
 
   it("reports a refused force push as a failure", async () => {

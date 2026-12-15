@@ -28,6 +28,12 @@ pub type WindowLabel = String;
 #[serde(transparent)]
 pub struct StreamId(pub u64);
 
+/// One watch of a path, chosen by the client: what changes under the path
+/// is told under it (`Event::PathChanged`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct WatchId(pub u64);
+
 /// A question the host passed on to the client that is to answer it: the
 /// answer names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -369,6 +375,38 @@ pub struct ProcessTreeSnapshot {
     pub descendants: Vec<ProcessDetails>,
 }
 
+/// A process to run without a terminal (`Request::Run`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunSpec {
+    pub program: String,
+    pub args: Vec<String>,
+    /// The folder it runs in, as the host's file system names it.
+    pub cwd: String,
+    /// Written to the process and closed.
+    pub stdin: Option<String>,
+    /// Idle time: the process is ended once it has shown no output and had
+    /// no question open for this long. None: it runs to its end.
+    pub timeout_ms: Option<u64>,
+    /// How much of what it prints the reply holds at most; the host has a
+    /// limit of its own, which is the most there is.
+    pub max_output_bytes: Option<u64>,
+    /// The prompt session of the run, and the token its processes present
+    /// with what they ask: both the caller's. They count for a client of
+    /// this machine, which owns the prompts of that session (`OwnPrompts`).
+    pub prompt_session: String,
+    pub prompt_token: String,
+}
+
+/// One entry of a folder (`Request::ListDir`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirEntry {
+    pub name: String,
+    pub is_directory: bool,
+    pub is_file: bool,
+}
+
 /// What a client asks of a host.
 ///
 /// A client waits for the reply to `PtySpawn` and `PtyAttach` before it sends
@@ -566,6 +604,45 @@ pub enum Request {
     DisownPrompts {
         session: String,
     },
+    /// Runs a process without a terminal on the host, for the session
+    /// `terminal_id`: what a feature starts in that session's folder. The
+    /// host gives it its environment; the client brings none. Answered with
+    /// `Ran` once the process ended, on a thread of its own: it is never one
+    /// of the requests a client waits behind.
+    Run {
+        terminal_id: TerminalId,
+        run: Box<RunSpec>,
+    },
+    /// The file `path` on the host as text, for the session `terminal_id`;
+    /// at most `max_bytes` of it. Answered with `TextFile`.
+    ReadTextFile {
+        terminal_id: TerminalId,
+        path: String,
+        max_bytes: Option<u64>,
+    },
+    /// Whether `path` exists on the host. Answered with `Exists`.
+    PathExists {
+        terminal_id: TerminalId,
+        path: String,
+    },
+    /// What the folder `path` on the host holds; nothing when it does not
+    /// exist. Answered with `Dir`.
+    ListDir {
+        terminal_id: TerminalId,
+        path: String,
+    },
+    /// The caller hears under `watch` whenever something under `path`
+    /// changed on the host (`Event::PathChanged`), until it says
+    /// `UnwatchPath` or goes.
+    WatchPath {
+        terminal_id: TerminalId,
+        path: String,
+        watch: WatchId,
+    },
+    /// The caller watches under `watch` no more.
+    UnwatchPath {
+        watch: WatchId,
+    },
     /// What a later version asks and this one does not know.
     #[serde(other)]
     Unknown,
@@ -592,7 +669,12 @@ impl Request {
             | Request::ProcessTree { terminal_id }
             | Request::TerminateProcess { terminal_id, .. }
             | Request::TerminateForegroundJob { terminal_id }
-            | Request::GetSession { terminal_id } => Some(terminal_id),
+            | Request::GetSession { terminal_id }
+            | Request::Run { terminal_id, .. }
+            | Request::ReadTextFile { terminal_id, .. }
+            | Request::PathExists { terminal_id, .. }
+            | Request::ListDir { terminal_id, .. }
+            | Request::WatchPath { terminal_id, .. } => Some(terminal_id),
             Request::WindowClosed { .. }
             | Request::ListSessions
             | Request::OfferProfiles { .. }
@@ -606,6 +688,7 @@ impl Request {
             | Request::Answer { .. }
             | Request::OwnPrompts { .. }
             | Request::DisownPrompts { .. }
+            | Request::UnwatchPath { .. }
             | Request::Unknown => None,
         }
     }
@@ -613,8 +696,10 @@ impl Request {
     /// Whether only a client of this machine may ask it. A Cogno on another
     /// machine borrows the sessions that run here: it shows them, types into
     /// them and ends them, and answers what is asked in them. It starts
-    /// none, writes nothing into this machine's Cogno home and speaks for no
-    /// process here.
+    /// none but by a profile offered here, writes nothing into this
+    /// machine's Cogno home and speaks for no process here. For a session
+    /// that runs here it runs processes and reads files, as it could by
+    /// typing in it.
     ///
     /// Every request is named here: one that is added has to be decided.
     pub fn only_from_this_machine(&self) -> bool {
@@ -650,6 +735,12 @@ impl Request {
             | Request::TerminateProcess { .. }
             | Request::TerminateForegroundJob { .. }
             | Request::Answer { .. }
+            | Request::Run { .. }
+            | Request::ReadTextFile { .. }
+            | Request::PathExists { .. }
+            | Request::ListDir { .. }
+            | Request::WatchPath { .. }
+            | Request::UnwatchPath { .. }
             | Request::Unknown => false,
         }
     }
@@ -670,8 +761,15 @@ impl Request {
             | Request::TerminateProcess { .. }
             | Request::TerminateForegroundJob { .. }
             | Request::ListShells
-            | Request::InstallShellIntegration { .. } => true,
-            Request::PtyWrite { .. }
+            | Request::InstallShellIntegration { .. }
+            | Request::ReadTextFile { .. }
+            | Request::PathExists { .. }
+            | Request::ListDir { .. }
+            | Request::WatchPath { .. } => true,
+            // A run is answered apart from all of these (`Host::run`).
+            Request::Run { .. }
+            | Request::UnwatchPath { .. }
+            | Request::PtyWrite { .. }
             | Request::PtyUnwatch { .. }
             | Request::PtyStopReadAlong { .. }
             | Request::PtyFollow { .. }
@@ -737,6 +835,25 @@ pub enum Response {
     /// (`PtyFollow`).
     Following {
         view: Box<SessionView>,
+    },
+    /// A process ran to its end (`Run`). `truncated`: it printed more than
+    /// the reply holds.
+    Ran {
+        stdout: String,
+        stderr: String,
+        exit_code: i32,
+        truncated: bool,
+    },
+    /// A file's text (`ReadTextFile`). `truncated`: the file is longer.
+    TextFile {
+        content: String,
+        truncated: bool,
+    },
+    Exists {
+        exists: bool,
+    },
+    Dir {
+        entries: Vec<DirEntry>,
     },
     /// What a later version answers and this one does not know.
     #[serde(other)]
@@ -889,6 +1006,9 @@ pub enum Event {
         to: Addressee,
         question: String,
     },
+    /// Something under the path the client watches under `watch` changed:
+    /// once for a burst of changes.
+    PathChanged { watch: WatchId },
     /// What a later version reports and this one does not know.
     #[serde(other)]
     Unknown,

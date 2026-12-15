@@ -13,6 +13,7 @@ function makeContext(inputText: string): QueryContext {
     replaceEnd: inputText.length,
     cwd: "/tmp",
     shellContext: { shellType: "Bash", backendOs: "linux" } as any,
+    terminalId: "t1",
     query: inputText,
   };
 }

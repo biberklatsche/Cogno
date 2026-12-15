@@ -1,7 +1,9 @@
 import { Injectable } from "@angular/core";
+import { RemoteShellsPort } from "@cogno/core/api/remote-shells-port";
 import { TerminalNavigator } from "@cogno/core/api/terminal-navigator-port";
 import { isWslShellContext } from "@cogno/shared/domain";
 import { DialogService } from "@cogno/shared/ui";
+import { firstValueFrom } from "rxjs";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitSignIns } from "./git-sign-ins.service";
 import { GitViewState } from "./git-view-state.service";
@@ -25,7 +27,20 @@ export class GitRemoteAccessService {
     private readonly dialogs: DialogService,
     private readonly navigator: TerminalNavigator,
     private readonly signIns: GitSignIns,
+    private readonly remotes: RemoteShellsPort,
   ) {}
+
+  /**
+   * The other machine the bound session runs on, as the person calls it;
+   * null when it runs on this one. Git there uses the logins of that
+   * machine, and what it asks reaches no dialog here.
+   */
+  async machine(): Promise<string | null> {
+    const host = this.repository.currentSession()?.shellContext.host;
+    if (host === undefined) return null;
+    const machines = await firstValueFrom(this.remotes.hosts$);
+    return machines.find((machine) => machine.id === host)?.name ?? "the other machine";
+  }
 
   /**
    * The dialog for the host `url` names - a remote's url or an origin; nothing
@@ -41,6 +56,7 @@ export class GitRemoteAccessService {
     if (!host || !session) return;
     // Null where git asks for no credentials, as over ssh: no helper serves that.
     const origin = await this.signIns.originOf(url);
+    const machine = await this.machine();
     const situation: GitAccessSituation = {
       host,
       origin,
@@ -48,13 +64,15 @@ export class GitRemoteAccessService {
       platform: platformOf(session.shellContext),
       ssh: isSshUrl(url),
       helpers: origin ? await this.helpersFor(origin) : [],
+      machine,
     };
     const data: GitAccessDialogData = {
       situation,
       rejected: why.rejected === true,
       askProvider: knownGitHost(host) === null,
       onProvider: (provider) => this.view.hosts.update((hosts) => ({ ...hosts, [host]: provider })),
-      onSignIn: why.signIn ?? null,
+      // On another machine git asks nobody here.
+      onSignIn: machine ? null : (why.signIn ?? null),
       onInsert: (command) => this.insert(command),
     };
     this.dialogs.open<GitAccessDialogData, void>(GitAccessDialogComponent, {

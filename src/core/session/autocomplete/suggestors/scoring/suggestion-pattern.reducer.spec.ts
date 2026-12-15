@@ -50,6 +50,7 @@ const commandContext: QueryContext = {
   replaceEnd: 5,
   cwd: "/home/user",
   shellContext: { shellType: "Bash", backendOs: "macos" },
+  terminalId: "t1",
   query: "codex",
 };
 
