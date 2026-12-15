@@ -4,6 +4,7 @@ import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GitRepositoryService } from "./git-repository.service";
 import { GitViewState } from "./git-view-state.service";
+import type { GitRecentCommit } from "./model/git-model";
 
 TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 
@@ -235,6 +236,29 @@ describe("GitViewState", () => {
     expect(view.diff()).toBeNull();
 
     expect(view.back()).toBe(false);
+  });
+
+  it("scrolls the graph to no commit the person has left again", () => {
+    view.revealCommit("def456");
+    expect(view.reveal()).toBe("def456");
+
+    view.select({ kind: "wip" });
+    expect(view.reveal()).toBeNull();
+  });
+
+  it("steps through the commits it lists when compact, not through the graph's", () => {
+    view.setLayout("compact");
+    changeCount.set(0);
+    const listed = (sha: string) => ({ commit: { sha }, unpushed: false }) as GitRecentCommit;
+    view.recentCommits.set([listed("abc123"), listed("fff999")]);
+
+    view.stepSelection(1);
+    view.stepSelection(1);
+    expect(view.selection()).toEqual({ kind: "commit", sha: "fff999" });
+
+    view.stepSelection(-1);
+    view.stepSelection(-1);
+    expect(view.selection()).toEqual({ kind: "wip" });
   });
 
   it("goes back from a commit to the changes when compact, not in the wide panel", () => {

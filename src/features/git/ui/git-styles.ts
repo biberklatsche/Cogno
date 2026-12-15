@@ -83,6 +83,7 @@ export const GIT_SHARED_STYLES = `
   /* Small enough for a section header, with square-ish corners rather than a pill. */
   .button.small {
     padding: 0.25rem 0.6rem;
+    white-space: nowrap;
     border-radius: 3px;
     font-size: var(--git-font-small);
     text-transform: none;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { focusPanel, resizedPanelWidth } from "./side-menu.component";
+import { besideRight, focusPanel, resizedPanelWidth } from "./side-menu.component";
 
 describe("focusPanel", () => {
   afterEach(() => {
@@ -74,5 +74,15 @@ describe("resizedPanelWidth", () => {
 
   it("does not grow while the terminals are below their floor already", () => {
     expect(resizedPanelWidth(360, 80, -40)).toBe(360);
+  });
+});
+
+describe("besideRight", () => {
+  it("ends at the panel's left edge", () => {
+    expect(besideRight(1400, { left: 900, width: 360 })).toBe(500);
+  });
+
+  it("covers the panel too where there is too little room beside it", () => {
+    expect(besideRight(700, { left: 300, width: 360 })).toBe(40);
   });
 });

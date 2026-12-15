@@ -10,6 +10,7 @@ describe("WorkspaceSideMenuLifecycle", () => {
   let handle: {
     dismiss: ReturnType<typeof vi.fn<SideMenuFeatureHandle["dismiss"]>>;
     expand: ReturnType<typeof vi.fn<SideMenuFeatureHandle["expand"]>>;
+    showBeside: ReturnType<typeof vi.fn<SideMenuFeatureHandle["showBeside"]>>;
     registerKeybindListener: ReturnType<
       typeof vi.fn<SideMenuFeatureHandle["registerKeybindListener"]>
     >;
@@ -25,6 +26,7 @@ describe("WorkspaceSideMenuLifecycle", () => {
     handle = {
       dismiss: vi.fn<SideMenuFeatureHandle["dismiss"]>(),
       expand: vi.fn(),
+      showBeside: vi.fn(),
       registerKeybindListener: vi.fn<SideMenuFeatureHandle["registerKeybindListener"]>(),
       updateBadgeColor: vi.fn<SideMenuFeatureHandle["updateBadgeColor"]>(),
     };

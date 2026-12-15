@@ -22,7 +22,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
 import { PacedLoad } from "./paced-load";
 
 /**
- * A file's diff in the middle of the panel, in place of the graph: hunk by
+ * A file's diff in place of the graph, or beside the compact panel: hunk by
  * hunk with stage, unstage and discard down to single lines, or split or
  * inline for reading. It follows the file when it moves between the unstaged
  * and staged lists.
@@ -108,7 +108,7 @@ import { PacedLoad } from "./paced-load";
   styles: [
     GIT_SHARED_STYLES,
     `
-      :host { display: flex; flex-direction: column; min-height: 0; min-width: 0; height: 100%; }
+      :host { display: flex; flex-direction: column; min-height: 0; min-width: 0; height: 100%; font-size: var(--panel-font-size); }
       .path { flex: 0 1 auto; }
       .origin { flex: 0 0 auto; font-size: var(--git-font-small); }
       .mode { display: flex; gap: 2px; }

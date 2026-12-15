@@ -14,7 +14,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
   standalone: true,
   imports: [IconComponent, SpinnerComponent, TooltipDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { "[class.compact]": "compact()" },
+  host: { "[class.compact]": "view.compact()" },
   template: `
     <div class="start">
       <button type="button" class="button icon-button wide-only" appTooltip="Toggle branches panel"
@@ -24,8 +24,9 @@ import { GIT_SHARED_STYLES } from "./git-styles";
       <div class="repo ellipsis" [appTooltip]="repository.root() ?? ''">
         <app-icon class="small-icon subtle" name="mdiSourceRepository"></app-icon>
         <span class="ellipsis">{{ repositoryName() }}</span>
-        <app-icon class="small-icon subtle" name="mdiSourceBranch"></app-icon>
-        <span class="ellipsis">{{ repository.head().branch ?? detachedLabel() }}</span>
+        <!-- Compact, the changes right below name the branch. -->
+        <app-icon class="small-icon subtle wide-only" name="mdiSourceBranch"></app-icon>
+        <span class="ellipsis wide-only">{{ repository.head().branch ?? detachedLabel() }}</span>
       </div>
     </div>
 
@@ -165,7 +166,10 @@ import { GIT_SHARED_STYLES } from "./git-styles";
       @container (max-width: 640px) {
         .label { display: none; }
       }
-      /* Compact, the tools are icons only and as narrow as their icon. */
+      /* Compact, the tools are icons only and as narrow as their icon, and the name gets
+         all the room they leave. */
+      :host(.compact) { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.25rem; }
+      :host(.compact) .end { padding-left: 0; border-left: none; }
       :host(.compact) .tool { min-width: 2.25rem; padding: 0 0.25rem; }
       :host(.compact) .wide-only, :host(:not(.compact)) .compact-only { display: none; }
     `,
@@ -193,8 +197,6 @@ export class GitToolbarComponent {
     const name = this.draft.stashName();
     return name ? `Stash all changes as "${name}"` : "Stash all changes";
   });
-
-  readonly compact = computed(() => this.view.layout() === "compact");
 
   /** The running network operation shows as a spinner in its own button. */
   readonly pulling = computed(() => this.operations.busy()?.kind === "pull");

@@ -539,6 +539,49 @@ describe("SideMenuService", () => {
     });
   });
 
+  describe("beside a panel", () => {
+    class Diff {}
+
+    it("shows a component of the panel, which takes the keyboard and keeps its size", () => {
+      pin("Git");
+      service.dismiss("Git");
+
+      service.showBeside("Git", Diff);
+
+      expect(service.beside()).toBe(Diff);
+      expect(service.focusedLabel()).toBe("Git");
+      expect(service.isExpanded("Git")).toBe(false);
+    });
+
+    it("goes when the panel takes it away, not when another one does", () => {
+      pin("Git");
+      service.showBeside("Git", Diff);
+
+      service.showBeside("Workspace", null);
+      expect(service.beside()).toBeDefined();
+
+      service.showBeside("Git", null);
+      expect(service.beside()).toBeUndefined();
+    });
+
+    it("goes with the keyboard, so the terminal that has it is seen, and does not come back", () => {
+      pin("Git");
+      service.showBeside("Git", Diff);
+
+      service.keyboardMovedTo(undefined);
+      expect(service.beside()).toBeUndefined();
+
+      service.pointerDown("Git");
+      expect(service.beside()).toBeUndefined();
+    });
+
+    it("shows nothing for a closed panel", () => {
+      service.showBeside("Git", Diff);
+
+      expect(service.beside()).toBeUndefined();
+    });
+  });
+
   describe("which pane has the keyboard", () => {
     it("is a pinned panel while it has it: the terminals do not", () => {
       pin("Workspace");

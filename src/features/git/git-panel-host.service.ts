@@ -1,4 +1,4 @@
-import { Injectable } from "@angular/core";
+import { Injectable, Type } from "@angular/core";
 import { SideMenuFeatureHandleContract } from "@cogno/core/api/contributions";
 
 /**
@@ -16,5 +16,10 @@ export class GitPanelHost {
   /** Spread the panel over the terminals until it loses the keyboard: for what does not fit narrow. */
   expand(): void {
     this.handle?.expand();
+  }
+
+  /** Show a component beside the panel, which stays as it is; `null` takes it away. */
+  showBeside(component: Type<unknown> | null): void {
+    this.handle?.showBeside(component);
   }
 }
