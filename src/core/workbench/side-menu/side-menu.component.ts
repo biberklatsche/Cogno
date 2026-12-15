@@ -150,11 +150,11 @@ export function panelPlace(
                     <h3>{{ item.label }}</h3>
                     <div class="btn-list">
                         <button class="button icon-button" (click)="togglePin(item.label)"
-                                [appTooltip]="isPinned(item.label) ? 'Unpin panel' : 'Pin panel beside the terminals'">
+                                [appTooltip]="isPinned(item.label) ? 'Unpin panel' : 'Pin panel'">
                             <app-icon [name]="isPinned(item.label) ? 'mdiPin': 'mdiPinOff'"></app-icon>
                         </button>
                         <button class="button icon-button" (click)="toggleExpanding(item.label)"
-                                [appTooltip]="isExpanding(item.label) ? 'Keep panel at its width' : 'Expand panel over the terminals while it has the keyboard'">
+                                [appTooltip]="isExpanding(item.label) ? 'Restore panel' : 'Expand panel'">
                             <app-icon [name]="isExpanding(item.label) ? 'mdiArrowCollapse' : 'mdiArrowExpand'"></app-icon>
                         </button>
                         <button class="button icon-button" (click)="close(item.label)" appTooltip="Close">

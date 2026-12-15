@@ -3,7 +3,7 @@ import { GitDiffSource } from "./git-diff.service";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitHostId } from "./hosts/git-hosts";
 import { nextStop } from "./model/git-list-walk";
-import { GitPullMode, GitRecentCommit } from "./model/git-model";
+import { GitPullMode } from "./model/git-model";
 import { GitRowMarks } from "./ui/git-row-marks";
 
 /** What the detail panel on the right shows. */
@@ -18,7 +18,7 @@ export type GitGraphColumn = "refs" | "graph" | "author" | "date" | "sha";
 export type GitFileListMode = "path" | "tree";
 /**
  * How the panel lays itself out for its width: everything side by side, the
- * graph above the detail, or compact - the changes and the latest commits only.
+ * graph above the detail, or compact - the changes only.
  */
 export type GitLayout = "full" | "narrow" | "compact";
 /** The side panels of the git view the user can resize. */
@@ -74,12 +74,13 @@ export class GitViewState {
   /**
    * What is selected. A chosen "work in progress" stands for HEAD while the row
    * is hidden, so it is back in place as soon as there are changes again. The
-   * compact panel has no such row: it keeps to the changes, also with none left.
+   * compact panel has no commits to select: it always shows the changes.
    */
   readonly selection = computed<GitSelection>(() => {
+    if (this.compact()) return { kind: "wip" };
     const chosen = this.chosen();
     const head = this.repository.head().sha;
-    return chosen.kind === "wip" && head !== null && !this.wipVisible() && !this.compact()
+    return chosen.kind === "wip" && head !== null && !this.wipVisible()
       ? { kind: "commit", sha: head }
       : chosen;
   });
@@ -127,8 +128,6 @@ export class GitViewState {
   readonly refsFilter = signal("");
   /** A commit the graph should scroll to; cleared by the graph once it did. */
   readonly reveal = signal<string | null>(null);
-  /** The commits the compact panel lists; null until git answered. */
-  readonly recentCommits = signal<ReadonlyArray<GitRecentCommit> | null>(null);
   /** Branches marked in the refs panel for one action on all of them. */
   readonly localMarks = new GitRowMarks();
   readonly remoteMarks = new GitRowMarks();
@@ -167,17 +166,14 @@ export class GitViewState {
   /**
    * An arrow key in the tree: selects the row above or below the selected
    * one, in the order listed - the work in progress while it is shown, then
-   * the commits; compact, the changes and the latest commits. From a selection that is no row of the tree (a stash, a
-   * commit not loaded) there is no row above or below.
+   * the commits. From a selection that is no row of the tree (a stash, a
+   * commit not loaded) there is no row above or below. The compact panel has no tree.
    */
   stepSelection(step: 1 | -1): void {
-    const compact = this.compact();
-    const commits = compact
-      ? (this.recentCommits() ?? []).map((entry) => entry.commit)
-      : this.repository.commits();
+    if (this.compact()) return;
     const rows: GitSelection[] = [
-      ...(compact || this.wipVisible() ? [{ kind: "wip" as const }] : []),
-      ...commits.map((commit) => ({ kind: "commit" as const, sha: commit.sha })),
+      ...(this.wipVisible() ? [{ kind: "wip" as const }] : []),
+      ...this.repository.commits().map((commit) => ({ kind: "commit" as const, sha: commit.sha })),
     ];
     const selection = this.selection();
     const current = rows.findIndex((row) =>
@@ -198,16 +194,14 @@ export class GitViewState {
 
   /**
    * Escape: undo one thing, the nearest first - the branch name being typed,
-   * the filter, the marked branches, an open diff as in GitKraken, a commit the
-   * compact panel shows in place of the changes. False when nothing was left,
-   * so the panel itself goes.
+   * the filter, the marked branches, an open diff as in GitKraken. False when
+   * nothing was left, so the panel itself goes.
    */
   back(): boolean {
     if (this.newBranchAt()) this.newBranchAt.set(null);
     else if (this.refsFilter()) this.refsFilter.set("");
     else if (this.hasMarks()) this.clearMarks();
     else if (this.diff()) this.closeDiff();
-    else if (this.compact() && this.selection().kind !== "wip") this.select({ kind: "wip" });
     else return false;
     return true;
   }

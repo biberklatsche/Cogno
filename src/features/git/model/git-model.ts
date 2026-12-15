@@ -109,13 +109,6 @@ export type GitCommit = {
   readonly subject: string;
 };
 
-/** A commit of HEAD's latest history, for the compact panel. */
-export type GitRecentCommit = {
-  readonly commit: GitCommit;
-  /** Not in the upstream yet: pushing would bring it there. */
-  readonly unpushed: boolean;
-};
-
 export type GitCommitDetail = {
   readonly sha: string;
   readonly parents: ReadonlyArray<string>;

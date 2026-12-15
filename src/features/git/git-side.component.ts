@@ -19,7 +19,6 @@ import { GitCommitPanelComponent } from "./ui/git-commit-panel.component";
 import { GitDiffPanelComponent } from "./ui/git-diff-panel.component";
 import { GitGraphComponent } from "./ui/git-graph.component";
 import { GitOperationBannerComponent } from "./ui/git-operation-banner.component";
-import { GitRecentCommitsComponent } from "./ui/git-recent-commits.component";
 import { GitRefsPanelComponent } from "./ui/git-refs-panel.component";
 import { GitRepositoriesPanelComponent } from "./ui/git-repositories-panel.component";
 import { GIT_SHARED_STYLES } from "./ui/git-styles";
@@ -29,7 +28,7 @@ import { PointerResize } from "./ui/pointer-resize";
 
 /** Below this panel width the branches panel becomes a drawer over the graph. */
 const NARROW_WIDTH_PX = 760;
-/** Below this width the panel shows only the changes and the latest commits. */
+/** Below this width the panel shows only the changes. */
 const COMPACT_WIDTH_PX = 560;
 const MIN_PANEL_WIDTH = 160;
 /** What the graph in the middle keeps at least while a side panel is dragged wider. */
@@ -59,7 +58,6 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
     GitDiffPanelComponent,
     GitOperationBannerComponent,
     GitWipPanelComponent,
-    GitRecentCommitsComponent,
     GitCommitPanelComponent,
     GitRepositoriesPanelComponent,
   ],
@@ -85,21 +83,8 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
       <app-git-operation-banner></app-git-operation-banner>
 
       @if (view.compact()) {
-        <!-- A commit takes the changes' place; a diff stands beside the panel. -->
-        <div class="compact-body" [class.clean]="clean()">
-          <div class="compact-changes">
-            @if (view.selection().kind !== "wip") {
-              <div class="section-header">
-                <button type="button" class="button small" (click)="view.select({ kind: 'wip' })">
-                  <app-icon class="small-icon" name="mdiArrowLeft"></app-icon>
-                  Changes
-                </button>
-              </div>
-            }
-            <ng-container *ngTemplateOutlet="detail"></ng-container>
-          </div>
-          <app-git-recent-commits class="compact-history"></app-git-recent-commits>
-        </div>
+        <!-- A diff stands beside the panel. -->
+        <app-git-wip-panel class="compact-changes"></app-git-wip-panel>
       } @else {
       <div class="body" [class.narrow]="narrow()" [class.with-refs]="view.refsVisible()"
            [class.with-repositories]="!narrow()">
@@ -188,14 +173,7 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
         min-height: 0;
         overflow: hidden;
       }
-      /* Compact: the changes and the commit form take the height, the latest commits a fixed part below. */
-      .compact-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-      .compact-changes { flex: 1 0 20rem; min-height: 0; display: flex; flex-direction: column; }
-      .compact-changes > :not(.section-header) { flex: 1 1 0; min-height: 0; }
-      .compact-history { flex: 0 1 11rem; overflow: hidden; }
-      /* Nothing to commit: the changes need no height, the commits follow right below. */
-      .clean .compact-changes, .clean .compact-changes > * { flex: 0 0 auto; }
-      .clean .compact-history { flex: 1 1 11rem; }
+      .compact-changes { flex: 1 1 0; min-height: 0; }
       /* The side panels follow the available width until the user drags them. */
       .body {
         --refs-width: var(--git-refs-width, clamp(11rem, 18%, 16rem));
@@ -295,10 +273,6 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
 })
 export class GitSideComponent implements OnDestroy {
   readonly narrow = computed(() => this.view.layout() === "narrow");
-  /** The compact panel shows the changes, and there are none. */
-  readonly clean = computed(
-    () => this.view.selection().kind === "wip" && this.repository.changeCount() === 0,
-  );
   readonly selectedSha = computed(() => {
     const selection = this.view.selection();
     return selection.kind === "wip" ? "" : selection.sha;
