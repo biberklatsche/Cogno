@@ -350,6 +350,12 @@ describe("GitOperationsService", () => {
     expect(await service.deleteBranches(["a"])).toEqual(["a"]);
   });
 
+  it("prunes on a pull, so a branch deleted on the remote goes from the graph", async () => {
+    await service.pull("merge");
+
+    expect(argsOfLastRun()).toContain("--prune");
+  });
+
   it("pulls a branch that is not checked out by fetching its upstream into it", async () => {
     await service.pullBranch("dev", {
       name: "origin/feature/dev",
