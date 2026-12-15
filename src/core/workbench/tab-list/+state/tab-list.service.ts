@@ -305,6 +305,12 @@ export class TabListService {
     this.setTabListForWorkspace(workspaceIdentifier, result);
   }
 
+  /** Puts a tab at the end of the bar, taken out of its stack if it is in one. */
+  placeLast(tabId: TabId) {
+    const last = this.activeSlots().at(-1);
+    if (last) this.placeSlot(tabId, last.id, "after");
+  }
+
   /**
    * Puts a tab before or after a member of the stack: from outside, from
    * another stack, or from the same stack (a plain reorder then).

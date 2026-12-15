@@ -496,17 +496,20 @@ Sitzungen oder die Layout-Identität `{windowId, workspaceId, tabId, sessionId}`
 eine einzelne Sitzung samt Bytestrom, Eingabezeile oder cwd? Der Fokus
 („welches Pane ist aktiv") ist Workbench-Zustand. Ein angepinntes Side-Panel
 steht als weiteres Pane neben den Terminals, ein schwebendes liegt wie ein
-Dialog darüber. Welches Terminal aktiv ist, hält `grid-list/`; ob stattdessen
-ein Panel die Tastatur hat, hält `side-menu/` (`SideMenuService`). Dort liegt
-auch, wie ein Panel sie wieder abgibt — Escape, ein Druck daneben, sein
-Eintrag in der Rail und seine Aktion, für jedes Panel gleich, ob Feature oder
+Dialog darüber. Die Reihenfolge der angepinnten zieht der Nutzer am Kopf eines
+Panels; sie gilt wie Pin und Breite für das Fenster, nicht für einen Tab, und
+die Rail behält ihre eigene. Welches Terminal aktiv ist, hält `grid-list/`;
+ob stattdessen ein Panel die Tastatur hat, hält `side-menu/`
+(`SideMenuService`). Dort liegt auch, wie ein Panel sie wieder abgibt —
+Escape, ein Druck daneben, sein Eintrag in der Rail und seine Aktion, für jedes Panel gleich, ob Feature oder
 nicht: die Tastatur geht ans Terminal zurück, angepinnt wie schwebend; das
 angepinnte bleibt dabei stehen, das schwebende schließt. Ein Panel, das auf
 Expandieren gestellt ist, spannt nur über die ganze Fläche, solange es die
 Tastatur hat — so ist nie ein Terminal verdeckt, das sie hat, und höchstens
-ein Panel expandiert. Ein Feature kann sein Panel auch einmal darum bitten
-(`expand()` am Handle), etwa für den Graphen, der schmal nicht passt: es nimmt
-dafür die Tastatur und steht wieder in seiner Breite, sobald es sie abgibt.
+ein Panel expandiert. Ein angepinntes ist danach nicht mehr auf Expandieren
+gestellt, ein schwebendes geht beim nächsten Mal wieder expandiert auf. Ein
+Feature kann sein Panel auch einmal darum bitten (`expand()` am Handle), etwa
+für den Graphen, der schmal nicht passt: es nimmt dafür die Tastatur und steht wieder in seiner Breite, sobald es sie abgibt.
 Oder es zeigt eine eigene Komponente neben sich über den Terminals
 (`showBeside()`), etwa einen Diff: das Panel bleibt stehen, wie es ist, und
 was neben ihm liegt, gehört zu ihm und geht mit der Tastatur.
@@ -559,8 +562,11 @@ entscheidet Schwelle und Kanäle (für lange Kommandos
 Das Ungelesen-Abzeichen ist ein Kanal (`badge`) wie Toast und OS-Meldung; er
 setzt es über die Session-Registry auf dem Modell der Session, zu der die
 Meldung gehört. Es liegt im Sitzungsmodell, weil die Session es selbst
-löscht — bei Eingabe und bei Fokus — und es mit ihr stirbt. Welches Pane maximiert ist, ist dagegen
-reiner Workbench-Zustand und liegt im `GridListService`.
+löscht — bei Eingabe und bei Fokus — und es mit ihr stirbt. Welches Pane
+maximiert ist, ist dagegen reiner Workbench-Zustand und liegt im
+`GridListService`. Es spannt wie ein expandiertes Side-Panel bis an die Rail,
+auch über die angepinnten Panels, und geht in seine Größe zurück, sobald eines
+von ihnen die Tastatur bekommt.
 PTY-Exit meldet die Session als Fakt `exited` (siehe 2.3), nicht als Befehl
 `RemovePane` an das Layout. Die Session kennt keinen Bus: sie veröffentlicht
 ihre Fakten auf `facts$` (`SessionHost`, `SessionModel`), ausschließlich als

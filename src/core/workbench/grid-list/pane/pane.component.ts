@@ -51,12 +51,13 @@ type Visit = {
       overflow: hidden;
   }
 
-  /* A maximized pane fills the place the panes of the tab have (the tab's
-     grid in grid-list.component); the others are hidden meanwhile. It does
-     not lie over the pinned panels beside them. */
+  /* A maximized pane spans the window up to the rail, as an expanded side
+     panel does: from the left edge of the tab's grid (grid-list.component) over
+     the pinned panels beside it. They and the other panes are hidden meanwhile. */
   :host.is-maximized {
       position: absolute;
-      inset: 0;
+      inset: 0 auto 0 0;
+      width: calc(100vw - var(--pane-edge) - var(--rail-width));
       z-index: 20;
   }
 
@@ -105,9 +106,11 @@ export class PaneComponent implements AfterViewInit {
     host: ElementRef<HTMLElement>,
   ) {
     // Listened to only while something is dragged: a listener of the template
-    // would run change detection on every move over the terminal.
+    // would run change detection on every move over the terminal. A side panel
+    // lands on no pane; only the side menu aims while one is dragged.
     effect((onCleanup) => {
-      if (!this.dragDrop.dragged()) return;
+      const dragged = this.dragDrop.dragged();
+      if (!dragged || dragged.kind === "panel") return;
       const element = host.nativeElement;
       const aim = (event: MouseEvent) => this.aimAt(event);
       const leave = () => this.leave();

@@ -1,4 +1,7 @@
 :host {
+  /* The side menu's rail, its button and margins; what is expanded - a side
+     panel or a terminal's pane - ends beside it. */
+  --rail-width: 32px;
   position: relative;
   display: flex;
   flex-direction: row;

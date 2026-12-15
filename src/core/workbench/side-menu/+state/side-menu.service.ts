@@ -24,16 +24,19 @@ export type SideMenuItem = {
 
 /**
  * The side panels: pinned ones stand beside the terminals, side by side in the
- * rail's order, until each is closed with X; one floating panel at a time lies
- * over the terminals and the pinned ones, and another floating one replaces it.
+ * rail's order or the one the user dragged them into, until each is closed
+ * with X; one floating panel at a time lies over the terminals and the pinned
+ * ones, and another floating one replaces it.
  * A pinned panel is like one more pane: Escape and a press elsewhere only take
  * the keyboard from it. The floating one is like a dialog: they close it.
  * A panel set to expand spans everything while it has the keyboard and stands
  * at its size otherwise, so the terminal is never hidden while it has the
- * keyboard and only one panel is expanded at a time. Pin, expand and width
- * belong to the panel and outlive its being open and its menu item. At most
- * one panel has the keyboard, and every panel loses it the same way, whoever
- * it belongs to.
+ * keyboard and only one panel is expanded at a time. A pinned one is back
+ * among the panes then and no longer set to expand, so a press on it later
+ * leaves it at its size; a floating one opens expanded again. Pin, width and a
+ * floating panel's expanding belong to the panel and outlive its being open and
+ * its menu item. At most one panel has the keyboard, and every panel loses it
+ * the same way, whoever it belongs to.
  */
 @Injectable({ providedIn: "root" })
 export class SideMenuService {
@@ -58,11 +61,15 @@ export class SideMenuService {
   /** What the panel with the keyboard shows beside itself until it loses it (`showBeside`). */
   private readonly _beside = signal<Type<unknown> | undefined>(undefined);
 
+  /** The order the user dragged the panels into; empty until one was dragged. */
+  private readonly _draggedOrder = signal<ReadonlyArray<string>>([]);
+
   readonly focusedLabel: Signal<string | undefined> = this._focusedLabel.asReadonly();
   readonly beside: Signal<Type<unknown> | undefined> = this._beside.asReadonly();
   readonly panelWidths: Signal<ReadonlyMap<string, number>> = this._panelWidths.asReadonly();
   readonly pinnedLabels: Signal<ReadonlySet<string>> = this._pinnedLabels.asReadonly();
   readonly expandingLabels: Signal<ReadonlySet<string>> = this._expandingLabels.asReadonly();
+  readonly draggedOrder: Signal<ReadonlyArray<string>> = this._draggedOrder.asReadonly();
   /**
    * A pinned panel has the keyboard. It is one of the panes then, and the
    * terminals show that they do not have it, as they do among themselves.
@@ -71,6 +78,8 @@ export class SideMenuService {
     const focused = this._focusedLabel();
     return focused !== undefined && focused !== this._floatingLabel();
   });
+  /** A pinned panel stands beside the terminals. */
+  readonly hasOpenPinnedPanel: Signal<boolean> = computed(() => this._openPinnedLabels().size > 0);
   /**
    * The panels to bring back after a restart: the open pinned ones, and those
    * of the last run still waiting for their menu item. A floating panel is a
@@ -90,15 +99,23 @@ export class SideMenuService {
   });
 
   /**
-   * Every open panel in the rail's order, which is the order the pinned ones
-   * stand in. The floating one is among them and laid out apart, so pinning or
-   * unpinning an open panel changes its place and look and nothing else.
+   * Every open panel in the rail's order; `panelOrder` says where the pinned
+   * ones stand. The floating one is among them and laid out apart, so pinning
+   * or unpinning an open panel changes its place and look and nothing else.
    */
   readonly openItems: Signal<ReadonlyArray<SideMenuItem>> = computed(() => {
     const pinned = this._openPinnedLabels();
     const floating = this._floatingLabel();
     return this.railItems().filter((item) => pinned.has(item.label) || item.label === floating);
   });
+
+  /**
+   * All panels in the order the pinned ones stand in: as the user dragged them,
+   * those that came later - a feature switched on - after them in the rail's order.
+   */
+  readonly panelOrder: Signal<ReadonlyArray<string>> = computed(() => [
+    ...new Set([...this._draggedOrder(), ...this.railItems().map((item) => item.label)]),
+  ]);
 
   readonly floatingLabel: Signal<string | undefined> = this._floatingLabel.asReadonly();
 
@@ -165,9 +182,9 @@ export class SideMenuService {
     return this._pinnedLabels().has(label);
   }
 
-  /** Set to expand; whether it is expanded right now is `isExpanded`. */
+  /** Expanded, or set to expand once it has the keyboard; whether it is expanded right now is `isExpanded`. */
   isExpanding(label: string): boolean {
-    return this._expandingLabels().has(label);
+    return this._expandingLabels().has(label) || this.isExpanded(label);
   }
 
   isExpanded(label: string): boolean {
@@ -307,6 +324,9 @@ export class SideMenuService {
     if (label === undefined) return;
     this._focusedLabel.set(undefined);
     this._expandedOnce.set(false);
+    if (this.isPinned(label)) {
+      this._expandingLabels.update((labels) => withoutLabel(labels, label));
+    }
     this._beside.set(undefined);
     this.keybinds.unregisterListener(SideMenuService.dismissKeyListenerId);
     this.bus.publish({ type: "SideMenuViewBlurred", payload: { label } });
@@ -331,16 +351,40 @@ export class SideMenuService {
     this.float(label);
   }
 
-  /** Makes the panel an expanding one, expanded while it has the keyboard, or takes that back. */
+  /** Puts a panel directly before or after another one. */
+  placePanel(label: string, beside: string, side: "before" | "after"): void {
+    const order = this.panelOrder().filter((each) => each !== label);
+    const index = order.indexOf(beside);
+    if (index === -1) return;
+    order.splice(side === "before" ? index : index + 1, 0, label);
+    this._draggedOrder.set(order);
+  }
+
+  /** The order of the last run. */
+  restoreOrder(labels: ReadonlyArray<string>): void {
+    this._draggedOrder.set(labels);
+  }
+
+  /**
+   * Makes the panel an expanding one, expanded while it has the keyboard, or
+   * takes that back - also from a panel that expanded itself (`expandOnce`).
+   */
   toggleExpanding(label: string): void {
+    const expanding = this.isExpanding(label);
+    if (this._focusedLabel() === label) this._expandedOnce.set(false);
     this._expandingLabels.update((labels) =>
-      labels.has(label) ? withoutLabel(labels, label) : withLabel(labels, label),
+      expanding ? withoutLabel(labels, label) : withLabel(labels, label),
     );
   }
 
-  /** The expanding panels of the last run, added to those set since the start. */
+  /**
+   * The expanding panels of the last run, added to those set since the start.
+   * Not the pinned ones (`restorePinnedLabels` comes first): they return
+   * without the keyboard, which ends their expanding.
+   */
   restoreExpandingLabels(labels: ReadonlyArray<string>): void {
-    this._expandingLabels.update((expanding) => new Set([...expanding, ...labels]));
+    const floating = labels.filter((label) => !this.isPinned(label));
+    this._expandingLabels.update((expanding) => new Set([...expanding, ...floating]));
   }
 
   /**
