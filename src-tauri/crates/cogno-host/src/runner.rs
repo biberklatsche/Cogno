@@ -4,13 +4,14 @@
 
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::process_group::GroupChild;
+use crate::protocol::RunResult;
 
 /// How long output may still arrive after the process ended. A grandchild that
 /// inherited the pipes (ssh or a credential helper started by git) keeps them
@@ -19,26 +20,19 @@ const PIPE_GRACE: Duration = Duration::from_millis(500);
 
 /// The most a run keeps of what its process prints, and of what it prints as
 /// errors: the reply is one frame, and a frame holds 16 MiB after escaping.
-pub const MAX_STDOUT_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_STDOUT_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_STDERR_BYTES: u64 = 256 * 1024;
 
 /// What the app of this machine gives every run besides what the host sets
 /// itself: where git finds the sign-ins made in Cogno.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RunEnvironment {
     pub variables: Vec<(String, String)>,
-    /// Their names for a `WSLENV` list, paths marked for translation.
+    /// The names for a `WSLENV` list, paths marked for translation. The git
+    /// config entries the process already had are among them, as they are:
+    /// git in the distro reads `GIT_CONFIG_COUNT` entries and fails on a
+    /// missing one.
     pub wslenv: Vec<String>,
-}
-
-/// What became of a run.
-#[derive(Debug)]
-pub struct Ran {
-    pub stdout: String,
-    pub stderr: String,
-    pub exit_code: i32,
-    /// The process printed more than was kept.
-    pub truncated: bool,
 }
 
 /// What every run gets. The login PATH: a GUI process started by launchd or
@@ -60,14 +54,15 @@ pub(crate) const GIT_OPTIONAL_LOCKS_ENV: &str = "GIT_OPTIONAL_LOCKS";
 /// and closed. `timeout_ms` is idle time: the process is ended once it has
 /// neither produced output nor had a prompt open (`prompt_pending`) for that
 /// long, so a transfer that reports progress may take as long as it takes.
-/// Of what it prints, the first `max_stdout` bytes are kept.
+/// Of what it prints, the first `max_stdout` bytes are kept, and never more
+/// than a reply holds.
 pub(crate) fn run(
     mut command: Command,
     timeout_ms: Option<u64>,
     stdin: Option<String>,
-    max_stdout: u64,
+    max_stdout: Option<u64>,
     prompt_pending: &dyn Fn() -> bool,
-) -> std::io::Result<Ran> {
+) -> std::io::Result<RunResult> {
     // A timeout ends everything the command started and not just the
     // command: git's ssh, a credential helper waiting on a browser, a hook.
     let mut group = GroupChild::spawn(
@@ -83,7 +78,8 @@ pub(crate) fn run(
 
     // Drain both pipes while waiting: a child that writes more than the pipe
     // buffer holds would otherwise block on its write and never exit.
-    let stdout = drain(group.child.stdout.take(), max_stdout.min(MAX_STDOUT_BYTES));
+    let max_stdout = max_stdout.unwrap_or(MAX_STDOUT_BYTES).min(MAX_STDOUT_BYTES);
+    let stdout = drain(group.child.stdout.take(), max_stdout);
     let stderr = drain(group.child.stderr.take(), MAX_STDERR_BYTES);
     // Written on its own thread for the same reason: a child that answers
     // before it has read everything must not deadlock against the writer.
@@ -117,13 +113,13 @@ pub(crate) fn run(
     let truncated = cut_stdout || cut_stderr;
 
     Ok(match status {
-        Some(status) => Ran {
+        Some(status) => RunResult {
             stdout,
             stderr,
             exit_code: status.code().unwrap_or(1),
             truncated,
         },
-        None => Ran {
+        None => RunResult {
             stdout,
             stderr: if stderr.is_empty() {
                 format!(
@@ -176,8 +172,7 @@ struct Drain {
     buffer: Arc<Mutex<Vec<u8>>>,
     /// Bytes read so far; the idle timeout watches it move.
     received: Arc<AtomicU64>,
-    /// More came than was kept.
-    cut: Arc<AtomicBool>,
+    limit: u64,
     finished: mpsc::Receiver<()>,
 }
 
@@ -197,7 +192,7 @@ impl Drain {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner()),
         );
-        let cut = self.cut.load(Ordering::Relaxed);
+        let cut = self.received() > self.limit;
         (text_of(&bytes, cut), cut)
     }
 }
@@ -215,11 +210,9 @@ pub(crate) fn text_of(bytes: &[u8], cut: bool) -> String {
 fn drain<R: Read + Send + 'static>(pipe: Option<R>, limit: u64) -> Drain {
     let buffer = Arc::new(Mutex::new(Vec::new()));
     let received = Arc::new(AtomicU64::new(0));
-    let cut = Arc::new(AtomicBool::new(false));
     let (finished_sender, finished) = mpsc::channel();
     let shared = Arc::clone(&buffer);
     let counted = Arc::clone(&received);
-    let was_cut = Arc::clone(&cut);
     thread::spawn(move || {
         if let Some(mut pipe) = pipe {
             let mut chunk = [0u8; 8192];
@@ -229,9 +222,6 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>, limit: u64) -> Drain {
                     Ok(read) => {
                         let before = counted.fetch_add(read as u64, Ordering::Relaxed);
                         let room = limit.saturating_sub(before).min(read as u64) as usize;
-                        if room < read {
-                            was_cut.store(true, Ordering::Relaxed);
-                        }
                         if room > 0 {
                             shared
                                 .lock()
@@ -247,7 +237,7 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>, limit: u64) -> Drain {
     Drain {
         buffer,
         received,
-        cut,
+        limit,
         finished,
     }
 }
@@ -308,8 +298,8 @@ mod idle_deadline_tests {
 mod tests {
     use super::*;
 
-    fn run(command: Command, timeout_ms: Option<u64>) -> std::io::Result<Ran> {
-        super::run(command, timeout_ms, None, MAX_STDOUT_BYTES, &|| false)
+    fn run(command: Command, timeout_ms: Option<u64>) -> std::io::Result<RunResult> {
+        super::run(command, timeout_ms, None, None, &|| false)
     }
 
     fn shell(script: &str) -> Command {
@@ -345,14 +335,7 @@ mod tests {
 
     #[test]
     fn an_open_prompt_keeps_a_silent_command_alive_past_the_timeout() {
-        let result = super::run(
-            shell("sleep 0.3"),
-            Some(50),
-            None,
-            MAX_STDOUT_BYTES,
-            &|| true,
-        )
-        .unwrap();
+        let result = super::run(shell("sleep 0.3"), Some(50), None, None, &|| true).unwrap();
 
         assert_eq!(result.exit_code, 0);
     }
@@ -393,7 +376,7 @@ mod tests {
             shell("cat"),
             Some(5_000),
             Some("from stdin\n".into()),
-            MAX_STDOUT_BYTES,
+            None,
             &|| false,
         )
         .unwrap();
@@ -407,7 +390,7 @@ mod tests {
             shell("head -c 300000 /dev/zero | tr '\\0' 'x'"),
             Some(5_000),
             None,
-            1_000,
+            Some(1_000),
             &|| false,
         )
         .unwrap();
@@ -479,7 +462,7 @@ mod windows_tests {
             "/C",
             "ping -n 2 127.0.0.1 >nul & start /B ping -n 30 -w 54321 127.0.0.1 >nul & ping -n 30 -w 54321 127.0.0.1 >nul",
         ]);
-        let result = run(command, Some(1_500), None, MAX_STDOUT_BYTES, &|| false).unwrap();
+        let result = run(command, Some(1_500), None, None, &|| false).unwrap();
 
         assert_eq!(result.exit_code, 124);
         let gone = (0..100).any(|_| {
@@ -498,7 +481,7 @@ mod windows_tests {
         command.args(["/C", "echo %GIT_OPTIONAL_LOCKS%"]);
         apply_runner_environment(&mut command, None);
 
-        let result = run(command, Some(5_000), None, MAX_STDOUT_BYTES, &|| false).unwrap();
+        let result = run(command, Some(5_000), None, None, &|| false).unwrap();
 
         assert_eq!(result.stdout.trim_end(), "0");
     }
@@ -510,7 +493,7 @@ mod windows_tests {
         let mut command = Command::new("cmd");
         command.args(["/C", "start /B ping -n 6 127.0.0.1 & echo done"]);
         let started = Instant::now();
-        let result = run(command, Some(10_000), None, MAX_STDOUT_BYTES, &|| false).unwrap();
+        let result = run(command, Some(10_000), None, None, &|| false).unwrap();
 
         assert_eq!(result.exit_code, 0);
         assert!(result.stdout.contains("done"));

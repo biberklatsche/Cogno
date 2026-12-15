@@ -2,7 +2,7 @@ use cogno_host::protocol::{
     Request, SessionInfo, SessionPlacement, ShellProfile, SpawnOptions, TerminalSize,
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::command_error::CommandResult;
 use crate::hosts::{HostState, SessionState, Spawned};
@@ -16,7 +16,11 @@ pub(crate) fn add_sign_ins(app: &AppHandle, profile: &mut ShellProfile) {
         .get("GIT_CONFIG_COUNT")
         .cloned()
         .or_else(|| std::env::var("GIT_CONFIG_COUNT").ok());
-    env.extend(crate::sign_ins::git_config::environment_for(app, existing.as_deref()).variables);
+    let sign_ins = app.state::<crate::sign_ins::SignIns>();
+    env.extend(
+        crate::sign_ins::git_config::environment_for(sign_ins.cogno_home(), existing.as_deref())
+            .variables,
+    );
 }
 
 /// Starts a shell on this machine (`host_start_shell` does on another).

@@ -1,6 +1,6 @@
 import { AutocompletePathSupport } from "@cogno/core/session/autocomplete/autocomplete-path.support";
 import { Filesystem } from "@cogno/core/session/exec/filesystem";
-import { ShellContextContract } from "@cogno/shared/domain";
+import { ShellContextContract, shellContextKey } from "@cogno/shared/domain";
 import {
   FilesystemSpecProviderParams,
   SpecProvidedSuggestion,
@@ -56,8 +56,7 @@ export class FilesystemSpecProvider implements SpecSuggestionProvider {
     const continueSuggestions = params.continueSuggestions === true;
     const query = lookup.namePrefix.toLowerCase();
     const cacheKey = [
-      // The same path on another machine is another folder.
-      context.queryContext.shellContext.host ?? "",
+      ...shellContextKey(context.queryContext.shellContext),
       lookup.parentNorm,
       kinds.join(","),
       appendSlashToDirectories ? "slash" : "plain",

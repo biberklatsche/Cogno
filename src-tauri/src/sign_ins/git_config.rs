@@ -11,6 +11,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use cogno_host::runner::RunEnvironment;
+
 const FILE: &str = "git-credentials.gitconfig";
 /// Names this binary to the helper line; a path in an environment variable
 /// survives the translation into a WSL distro (`WSLENV` `/p`).
@@ -44,40 +46,18 @@ pub fn write(cogno_home: &Path, origins: &[String]) -> io::Result<()> {
     cogno_host::private_file::write_atomically(&path(cogno_home), render(origins).as_bytes())
 }
 
-/// What a process Cogno starts needs for git to read the file.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Environment {
-    pub variables: Vec<(String, String)>,
-    /// The names for a `WSLENV` list, paths marked for translation. The
-    /// config entries the process already had are among them, as they are:
-    /// git in the distro reads `GIT_CONFIG_COUNT` entries and fails on a
-    /// missing one.
-    pub wslenv: Vec<String>,
-}
-
-/// `count` is the `GIT_CONFIG_COUNT` the process already gets, whose entries
-/// stay in place. Empty when this binary cannot be named.
-pub fn environment_for(app: &tauri::AppHandle, count: Option<&str>) -> Environment {
-    use tauri::Manager;
-
+/// What a process Cogno starts needs for git to read the file: a shell, and a
+/// run on this machine's host (`Request::Run`). `count` is the
+/// `GIT_CONFIG_COUNT` the process already gets, whose entries stay in place.
+/// Empty when this binary cannot be named.
+pub fn environment_for(cogno_home: &Path, count: Option<&str>) -> RunEnvironment {
     let Ok(helper) = std::env::current_exe() else {
-        return Environment::default();
+        return RunEnvironment::default();
     };
-    environment(app.state::<super::SignIns>().cogno_home(), &helper, count)
+    environment(cogno_home, &helper, count)
 }
 
-/// What a run gets (`Request::Run`), on the host of the Cogno home
-/// `cogno_home`: behind the config entries this app's own environment
-/// brings. Empty when this binary cannot be named.
-pub fn environment_of_home(cogno_home: &Path) -> Environment {
-    let Ok(helper) = std::env::current_exe() else {
-        return Environment::default();
-    };
-    let count = std::env::var("GIT_CONFIG_COUNT").ok();
-    environment(cogno_home, &helper, count.as_deref())
-}
-
-fn environment(cogno_home: &Path, helper: &Path, count: Option<&str>) -> Environment {
+fn environment(cogno_home: &Path, helper: &Path, count: Option<&str>) -> RunEnvironment {
     let index = count
         .and_then(|value| value.parse::<u32>().ok())
         .unwrap_or(0);
@@ -101,7 +81,7 @@ fn environment(cogno_home: &Path, helper: &Path, count: Option<&str>) -> Environ
     ];
     let earlier = (0..index)
         .flat_map(|earlier| ["KEY", "VALUE"].map(|part| format!("GIT_CONFIG_{part}_{earlier}")));
-    Environment {
+    RunEnvironment {
         variables,
         wslenv: own.into_iter().chain(earlier).collect(),
     }

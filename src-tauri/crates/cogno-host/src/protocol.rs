@@ -620,11 +620,6 @@ pub enum Request {
         path: String,
         max_bytes: Option<u64>,
     },
-    /// Whether `path` exists on the host. Answered with `Exists`.
-    PathExists {
-        terminal_id: TerminalId,
-        path: String,
-    },
     /// What the folder `path` on the host holds; nothing when it does not
     /// exist. Answered with `Dir`.
     ListDir {
@@ -672,7 +667,6 @@ impl Request {
             | Request::GetSession { terminal_id }
             | Request::Run { terminal_id, .. }
             | Request::ReadTextFile { terminal_id, .. }
-            | Request::PathExists { terminal_id, .. }
             | Request::ListDir { terminal_id, .. }
             | Request::WatchPath { terminal_id, .. } => Some(terminal_id),
             Request::WindowClosed { .. }
@@ -737,7 +731,6 @@ impl Request {
             | Request::Answer { .. }
             | Request::Run { .. }
             | Request::ReadTextFile { .. }
-            | Request::PathExists { .. }
             | Request::ListDir { .. }
             | Request::WatchPath { .. }
             | Request::UnwatchPath { .. }
@@ -763,12 +756,12 @@ impl Request {
             | Request::ListShells
             | Request::InstallShellIntegration { .. }
             | Request::ReadTextFile { .. }
-            | Request::PathExists { .. }
             | Request::ListDir { .. }
-            | Request::WatchPath { .. } => true,
+            | Request::WatchPath { .. }
+            // Ending a watch waits for the thread that watched.
+            | Request::UnwatchPath { .. } => true,
             // A run is answered apart from all of these (`Host::run`).
             Request::Run { .. }
-            | Request::UnwatchPath { .. }
             | Request::PtyWrite { .. }
             | Request::PtyUnwatch { .. }
             | Request::PtyStopReadAlong { .. }
@@ -791,6 +784,26 @@ impl Request {
             | Request::Unknown => false,
         }
     }
+}
+
+/// What became of a process that ran (`Request::Run`).
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunResult {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: i32,
+    /// The process printed more than was kept.
+    pub truncated: bool,
+}
+
+/// A file's text as it was read (`Request::ReadTextFile`).
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextFile {
+    pub content: String,
+    /// The file is longer than what was read.
+    pub truncated: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -836,22 +849,10 @@ pub enum Response {
     Following {
         view: Box<SessionView>,
     },
-    /// A process ran to its end (`Run`). `truncated`: it printed more than
-    /// the reply holds.
-    Ran {
-        stdout: String,
-        stderr: String,
-        exit_code: i32,
-        truncated: bool,
-    },
-    /// A file's text (`ReadTextFile`). `truncated`: the file is longer.
-    TextFile {
-        content: String,
-        truncated: bool,
-    },
-    Exists {
-        exists: bool,
-    },
+    /// A process ran to its end (`Run`).
+    Ran(RunResult),
+    /// A file's text (`ReadTextFile`).
+    TextFile(TextFile),
     Dir {
         entries: Vec<DirEntry>,
     },

@@ -98,13 +98,9 @@ describe("GitDiffService", () => {
 
     const diff = await service.loadDiff({ kind: "unstaged", file: file("big.txt", "M") });
 
-    expect(run).toHaveBeenCalledWith(
-      ["cat-file", "-p", ":0:big.txt"],
-      expect.any(Number),
-      undefined,
-      undefined,
-      500_000,
-    );
+    expect(run).toHaveBeenCalledWith(["cat-file", "-p", ":0:big.txt"], expect.any(Number), {
+      maxOutputBytes: 500_000,
+    });
     expect(diff.original).toBe("start of a blob\n\n[... truncated — file too large ...]");
     expect(diff.modified).toBe("start of a file\n\n[... truncated — file too large ...]");
   });

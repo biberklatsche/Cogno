@@ -1,4 +1,4 @@
-import type { SessionTextFile } from "@cogno/core/api/session-api";
+import type { SessionTextFile } from "@cogno/platform/session-files";
 import type { ShellContextContract } from "@cogno/shared/domain";
 import type { Observable } from "rxjs";
 
@@ -38,11 +38,6 @@ export abstract class Filesystem {
     shellContext: ShellContextContract,
     options?: FilesystemListOptionsContract,
   ): Promise<ReadonlyArray<FilesystemEntryContract>>;
-  abstract exists(
-    path: string,
-    terminalId: string,
-    shellContext: ShellContextContract,
-  ): Promise<boolean>;
   /** The file as text, at most `maxBytes` of it. */
   abstract readTextFile(
     path: string,

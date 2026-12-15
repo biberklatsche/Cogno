@@ -52,7 +52,8 @@ type GitRun = {
 };
 
 type RunOptions = {
-  readonly timeoutMs?: number;
+  /** Talks to a remote: may take long, and a failure may be a missing login. */
+  readonly network?: true;
   readonly stdin?: string;
   /** Toast shown on success; failures always show git's own message. */
   readonly success?: string;
@@ -169,11 +170,9 @@ export class GitOperationsService {
   async resolveConflict(path: string, content: string): Promise<GitOperationOutcome> {
     const [stages, hashed] = await Promise.all([
       this.repository.loadConflictStages(path),
-      this.repository.run(
-        ["hash-object", "-w", "--stdin", `--path=${path}`],
-        LOCAL_TIMEOUT_MS,
-        content,
-      ),
+      this.repository.run(["hash-object", "-w", "--stdin", `--path=${path}`], LOCAL_TIMEOUT_MS, {
+        stdin: content,
+      }),
     ]);
     if (stages.size === 0) return this.notConflicted(path);
     if (!this.report(hashed, "Resolve failed") || !hashed) {
@@ -580,7 +579,7 @@ export class GitOperationsService {
         ],
         "Clone failed",
         {
-          timeoutMs: NETWORK_TIMEOUT_MS,
+          network: true,
           success: "Cloned",
           inCwd: true,
         },
@@ -603,7 +602,7 @@ export class GitOperationsService {
     return this.withBusy(busy, () =>
       this.git(args, errorHeader, {
         ...options,
-        timeoutMs: NETWORK_TIMEOUT_MS,
+        network: true,
         success,
       }),
     );
@@ -632,7 +631,7 @@ export class GitOperationsService {
       return "rejected";
     }
     const ok = this.report(result, errorHeader, prompts, options.success, options.machineOutput);
-    if (!ok && result && options.timeoutMs === NETWORK_TIMEOUT_MS) await this.hintAtLogin();
+    if (!ok && result && options.network) await this.hintAtLogin();
     await this.repository.refresh();
     return ok ? "ok" : "failed";
   }
@@ -660,11 +659,13 @@ export class GitOperationsService {
     options: RunOptions,
     rejectedBefore: string | null,
   ): Promise<GitRun> {
-    const timeoutMs = options.timeoutMs ?? LOCAL_TIMEOUT_MS;
+    const timeoutMs = options.network ? NETWORK_TIMEOUT_MS : LOCAL_TIMEOUT_MS;
     const prompts = this.prompts.forRun(rejectedBefore);
+    const { stdin } = options;
+    const run = { ...(stdin === undefined ? {} : { stdin }), answers: prompts.answers };
     const result = options.inCwd
-      ? await this.repository.runInCwd(args, timeoutMs, options.stdin, prompts.answers)
-      : await this.repository.run(args, timeoutMs, options.stdin, prompts.answers);
+      ? await this.repository.runInCwd(args, timeoutMs, run)
+      : await this.repository.run(args, timeoutMs, run);
     return { prompts, result };
   }
 

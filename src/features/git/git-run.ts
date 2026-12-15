@@ -1,5 +1,6 @@
-import { CommandRunnerResultContract, ProcessAnswers } from "@cogno/core/api/command-runner-port";
+import { CommandRunnerResultContract } from "@cogno/core/api/command-runner-port";
 import { SessionHandle } from "@cogno/core/api/session-api";
+import { SessionRunRequest } from "@cogno/core/api/session-run";
 
 /**
  * Why there is no repository to show. `repo_unreadable`: there is one, but
@@ -30,26 +31,21 @@ export const READ_TIMEOUT_MS = 60_000;
 /** What `runGit` needs of a session: the bound handle and a directory handle both have it. */
 type GitSession = Pick<SessionHandle, "contextRevision" | "run">;
 
-/**
- * Run `git` in a session; null when the session rejects it. Of what git
- * prints, at most `maxOutputBytes` come back.
- */
+export type GitRunOptions = Pick<SessionRunRequest, "stdin" | "answers" | "maxOutputBytes">;
+
+/** Run `git` in a session; null when the session rejects it. */
 export async function runGit(
   session: GitSession,
   args: ReadonlyArray<string>,
   timeoutMs: number,
-  stdin?: string,
-  answers?: ProcessAnswers,
-  maxOutputBytes?: number,
+  options: GitRunOptions = {},
 ): Promise<CommandRunnerResultContract | null> {
   const outcome = await session.run({
     executable: "git",
     args: [...args],
     contextRevision: session.contextRevision,
     timeoutMs,
-    ...(stdin === undefined ? {} : { stdin }),
-    ...(answers === undefined ? {} : { answers }),
-    ...(maxOutputBytes === undefined ? {} : { maxOutputBytes }),
+    ...options,
   });
   return outcome.status === "ran" ? outcome.result : null;
 }

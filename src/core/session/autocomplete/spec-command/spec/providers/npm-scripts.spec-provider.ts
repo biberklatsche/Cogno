@@ -1,4 +1,5 @@
 import { Filesystem } from "@cogno/core/session/exec/filesystem";
+import { shellContextKey } from "@cogno/shared/domain";
 import { SpecProvidedSuggestion, SpecProviderContext, SpecSuggestionProvider } from "../spec.types";
 
 type CacheEntry = {
@@ -25,8 +26,9 @@ export class NpmScriptsSpecProvider implements SpecSuggestionProvider {
     );
     if (!packageJsonPath) return [];
 
-    // The same path on another machine is another file.
-    const cacheKey = `${context.queryContext.shellContext.host ?? ""}::${packageJsonPath}`;
+    const cacheKey = [...shellContextKey(context.queryContext.shellContext), packageJsonPath].join(
+      "::",
+    );
     const cached = this._cache.get(cacheKey);
     const now = Date.now();
     if (cached && cached.expiresAt > now) {
@@ -35,7 +37,6 @@ export class NpmScriptsSpecProvider implements SpecSuggestionProvider {
 
     try {
       const { terminalId, shellContext } = context.queryContext;
-      if (!(await this.filesystem.exists(packageJsonPath, terminalId, shellContext))) return [];
       const file = await this.filesystem.readTextFile(packageJsonPath, terminalId, shellContext);
       const parsed = JSON.parse(file.content) as { scripts?: Record<string, string> };
       const scripts = Object.keys(parsed.scripts ?? {});
@@ -45,6 +46,7 @@ export class NpmScriptsSpecProvider implements SpecSuggestionProvider {
       });
       return scripts.map((label) => ({ label }));
     } catch {
+      // No package.json here, or none that can be read.
       return [];
     }
   }

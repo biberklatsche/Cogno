@@ -60,14 +60,13 @@ describe("GitRemoteAccessService", () => {
     expect(runInCwd).not.toHaveBeenCalled();
   });
 
-  it("names the other machine git runs on, and lets nobody sign in from here", async () => {
+  it("names the other machine git runs on", async () => {
     originOf.mockResolvedValue("https://github.com");
     host = "m1";
 
-    await service.open("https://github.com/user/repo.git", { signIn: vi.fn() });
+    await service.open("https://github.com/user/repo.git", {});
 
     expect(shown().situation.machine).toBe("studio");
-    expect(shown().onSignIn).toBeNull();
   });
 
   it("names no machine for a session on this one", async () => {

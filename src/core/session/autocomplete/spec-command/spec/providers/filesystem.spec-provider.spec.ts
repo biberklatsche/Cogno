@@ -45,7 +45,6 @@ describe("FilesystemSpecProvider", () => {
         return `${cwd.replace(/\/$/, "")}/${input}`.replace(/\/+/g, "/");
       }),
       list: vi.fn(),
-      exists: vi.fn(),
       readTextFile: vi.fn(),
       watch$: vi.fn(),
       displayPath: vi.fn((path) => path),

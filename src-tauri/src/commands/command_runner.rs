@@ -1,19 +1,8 @@
-use crate::command_error::{CommandError, CommandResult};
+use crate::command_error::CommandResult;
 use crate::commands::run_questions::RunQuestions;
 use crate::hosts::HostState;
-use cogno_host::protocol::{Request, Response, RunSpec};
-use serde::Serialize;
+use cogno_host::protocol::{RunResult, RunSpec};
 use tauri::{AppHandle, Manager};
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CommandRunnerResult {
-    pub stdout: String,
-    pub stderr: String,
-    pub exit_code: i32,
-    /// The process printed more than the result holds.
-    pub truncated: bool,
-}
 
 /// Runs a process without a terminal for the session `terminal_id` of the
 /// calling window, on the machine that session runs on: the host there
@@ -42,42 +31,25 @@ pub async fn command_runner_execute(
     max_output_bytes: Option<u64>,
     prompt_session: String,
     answers: Vec<String>,
-) -> CommandResult<CommandRunnerResult> {
+) -> CommandResult<RunResult> {
     let prompt_token =
         app.state::<RunQuestions>()
             .open_session(&prompt_session, window.label(), answers);
-    let request = Request::Run {
-        terminal_id,
-        run: Box::new(RunSpec {
-            program,
-            args,
-            cwd,
-            stdin,
-            timeout_ms,
-            max_output_bytes,
-            prompt_session: prompt_session.clone(),
-            prompt_token,
-        }),
+    let run = RunSpec {
+        program,
+        args,
+        cwd,
+        stdin,
+        timeout_ms,
+        max_output_bytes,
+        prompt_session: prompt_session.clone(),
+        prompt_token,
     };
-    let reply = app
+    let result = app
         .state::<HostState>()
-        .run(window.label().to_string(), prompt_session.clone(), request)
+        .run(window.label().to_string(), terminal_id, run)
         .await;
     app.state::<RunQuestions>()
         .close_session(&app, &prompt_session);
-
-    match reply? {
-        Response::Ran {
-            stdout,
-            stderr,
-            exit_code,
-            truncated,
-        } => Ok(CommandRunnerResult {
-            stdout,
-            stderr,
-            exit_code,
-            truncated,
-        }),
-        _ => Err(CommandError::unexpected_reply()),
-    }
+    result
 }

@@ -9,7 +9,6 @@ const shellContext = {
 } as const;
 
 const files = {
-  exists: vi.fn(async () => false),
   readTextFile: vi.fn(async () => ({ content: "", truncated: false })),
   list: vi.fn(async (): Promise<SessionDirEntry[]> => []),
   watchChanges$: vi.fn(() => of(undefined)),
@@ -81,22 +80,18 @@ describe("FilesystemHostService", () => {
     await expect(service.list("/root", "t1", shellContext)).rejects.toBe(error);
   });
 
-  it("asks the host of the session whether a path exists and for a file's text", async () => {
-    vi.mocked(files.exists).mockResolvedValue(true);
+  it("asks the host of the session for a file's text", async () => {
     vi.mocked(files.readTextFile).mockResolvedValue({ content: "hello", truncated: true });
 
-    await expect(service.exists("/workspace/file.txt", "t1", shellContext)).resolves.toBe(true);
     await expect(
       service.readTextFile("/workspace/file.txt", "t1", shellContext, 5),
     ).resolves.toEqual({ content: "hello", truncated: true });
 
-    expect(files.exists).toHaveBeenCalledWith("t1", "/workspace/file.txt");
     expect(files.readTextFile).toHaveBeenCalledWith("t1", "/workspace/file.txt", 5);
   });
 
   it("reads the paths of a shell on another machine there, by the same way", async () => {
     const remote = { backendOs: "linux", shellType: "Bash", host: "box" } as const;
-    vi.mocked(files.exists).mockClear().mockResolvedValue(true);
     vi.mocked(files.list)
       .mockClear()
       .mockResolvedValue([{ name: "hosts", isDirectory: false, isFile: true }]);
@@ -105,11 +100,9 @@ describe("FilesystemHostService", () => {
     await expect(service.list("/etc", "t2", remote)).resolves.toEqual([
       { name: "hosts", path: "/etc/hosts", kind: "file" },
     ]);
-    await expect(service.exists("/etc/hosts", "t2", remote)).resolves.toBe(true);
     await firstValueFrom(service.watch$("/etc", "t2", remote));
 
     expect(files.list).toHaveBeenCalledWith("t2", "/etc");
-    expect(files.exists).toHaveBeenCalledWith("t2", "/etc/hosts");
     expect(files.watchChanges$).toHaveBeenCalledWith("t2", "/etc");
   });
 });

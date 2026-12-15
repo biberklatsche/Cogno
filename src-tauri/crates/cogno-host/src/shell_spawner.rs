@@ -14,10 +14,10 @@ use crate::protocol::{HostError, HostErrorCode, ShellProfile, ShellType};
 pub(crate) const INTEGRATION_DIRECTORY: &str = "shell-integration";
 /// Where a shell starts when its profile names no directory.
 const HOME_DIRECTORY: &str = "~";
-/// How long a spawn waits for the user's login environment. It is usually
+/// How long a spawn or a run waits for the user's login environment. It is usually
 /// there long before; when the user's rc files are slow or hang, the shell
 /// starts without that baseline instead of keeping the terminal waiting.
-const LOGIN_ENVIRONMENT_PATIENCE: Duration = Duration::from_secs(2);
+pub(crate) const LOGIN_ENVIRONMENT_PATIENCE: Duration = Duration::from_secs(2);
 
 /// Where the shell integration of `version` lies in the Cogno home `home`:
 /// each version has its own (`Request::InstallShellIntegration`).

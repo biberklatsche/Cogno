@@ -84,7 +84,6 @@ describe("SpecCommandSuggestor", () => {
     normalizePath: vi.fn((path) => path),
     resolvePath: vi.fn((cwd, input) => `${cwd.replace(/\/$/, "")}/${input}`),
     list: vi.fn(),
-    exists: vi.fn(),
     readTextFile: vi.fn(),
     watch$: vi.fn(),
     displayPath: vi.fn((path) => path),
@@ -117,7 +116,6 @@ describe("SpecCommandSuggestor", () => {
 
   it("suggests npm scripts via provider for npm run", async () => {
     const fs = filesystem();
-    vi.mocked(fs.exists).mockResolvedValue(true);
     readsText(
       fs,
       JSON.stringify({
@@ -152,7 +150,6 @@ describe("SpecCommandSuggestor", () => {
 
   it("suggests npm scripts via provider for yarn, yarn run, and pnpm run", async () => {
     const fs = filesystem();
-    vi.mocked(fs.exists).mockResolvedValue(true);
     readsText(
       fs,
       JSON.stringify({
@@ -530,7 +527,6 @@ describe("SpecCommandSuggestor", () => {
 
   it("does not suggest npm scripts for plain npm", async () => {
     const fs = filesystem();
-    vi.mocked(fs.exists).mockResolvedValue(true);
     readsText(
       fs,
       JSON.stringify({
@@ -629,7 +625,6 @@ describe("SpecCommandSuggestor", () => {
 
   it("supports provider bindings on subcommands and blocks free-form arg suggestions", async () => {
     const fs = filesystem();
-    vi.mocked(fs.exists).mockResolvedValue(true);
     readsText(
       fs,
       JSON.stringify({

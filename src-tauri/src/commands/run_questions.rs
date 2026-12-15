@@ -109,11 +109,6 @@ impl RunQuestions {
         }
     }
 
-    /// Whether a question of this session waits for the user - the runner's timeout pauses then.
-    pub fn has_pending(&self, session_id: &str) -> bool {
-        self.pending.any(|session| session == session_id)
-    }
-
     /// Asks the session's window a question of `kind` and waits for the
     /// answer. `Unanswered` when the run has nobody for the kind, its window
     /// is gone (closed while the command still ran) or the run is over:
@@ -246,31 +241,5 @@ mod tests {
         assert!(!state.authorizes("s1", &second));
         assert!(!state.authorizes("s3", &first));
         assert!(!state.authorizes("s1", ""));
-    }
-
-    #[test]
-    fn a_session_is_pending_only_while_a_question_is_open() {
-        let state = RunQuestions::new();
-        state.open_session("s1", "main", vec![]);
-        assert!(!state.has_pending("s1"));
-        // The receiver must live for the answer to arrive.
-        let (request_id, _receiver) = state.pending.open("main", "s1".into());
-
-        assert!(state.has_pending("s1"));
-        assert!(state
-            .pending
-            .answer(&request_id, "main", Some(Value::from("secret"))));
-        assert!(!state.has_pending("s1"));
-    }
-
-    #[test]
-    fn an_expired_question_no_longer_counts_as_pending() {
-        let state = RunQuestions::new();
-        state.open_session("s1", "main", vec![]);
-        let (request_id, _receiver) = state.pending.open("main", "s1".into());
-
-        assert!(state.pending.forget(&request_id).is_some());
-
-        assert!(!state.has_pending("s1"));
     }
 }

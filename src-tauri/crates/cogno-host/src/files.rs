@@ -1,5 +1,5 @@
 //! The files of the machine the sessions run on, as a feature reads them in
-//! a session's context (`Request::ReadTextFile`, `PathExists`, `ListDir`),
+//! a session's context (`Request::ReadTextFile`, `ListDir`),
 //! and what changes under a path (`Request::WatchPath`).
 
 use std::collections::HashMap;
@@ -13,7 +13,7 @@ use notify::event::{EventKind, ModifyKind};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::host::{ClientId, EventSink};
-use crate::protocol::{DirEntry, Event, HostError, WatchId};
+use crate::protocol::{DirEntry, Event, HostError, TextFile, WatchId};
 use crate::runner::text_of;
 use crate::sync::lock;
 
@@ -24,9 +24,8 @@ const QUIET: Duration = Duration::from_millis(300);
 /// Changes that never pause are told at least this often.
 const LONGEST_BURST: Duration = Duration::from_secs(2);
 
-/// The text of the file at `path`, at most `max_bytes` of it, and whether
-/// the file is longer.
-pub(crate) fn read_text(path: &str, max_bytes: Option<u64>) -> Result<(String, bool), HostError> {
+/// The text of the file at `path`, at most `max_bytes` of it.
+pub(crate) fn read_text(path: &str, max_bytes: Option<u64>) -> Result<TextFile, HostError> {
     let limit = max_bytes.unwrap_or(MAX_FILE_BYTES).min(MAX_FILE_BYTES);
     let file = std::fs::File::open(path).map_err(|error| HostError::io(path, error))?;
     let mut bytes = Vec::new();
@@ -34,13 +33,12 @@ pub(crate) fn read_text(path: &str, max_bytes: Option<u64>) -> Result<(String, b
     file.take(limit + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| HostError::io(path, error))?;
-    let cut = bytes.len() as u64 > limit;
+    let truncated = bytes.len() as u64 > limit;
     bytes.truncate(limit as usize);
-    Ok((text_of(&bytes, cut), cut))
-}
-
-pub(crate) fn exists(path: &str) -> bool {
-    Path::new(path).exists()
+    Ok(TextFile {
+        content: text_of(&bytes, truncated),
+        truncated,
+    })
 }
 
 /// What the folder at `path` holds. A folder that is not there holds
@@ -48,14 +46,20 @@ pub(crate) fn exists(path: &str) -> bool {
 pub(crate) fn list(path: &str) -> Result<Vec<DirEntry>, HostError> {
     let entries = match std::fs::read_dir(path) {
         Ok(entries) => entries,
-        Err(_) if !exists(path) => return Ok(Vec::new()),
+        Err(_) if !Path::new(path).exists() => return Ok(Vec::new()),
         Err(error) => return Err(HostError::io(path, error)),
     };
     Ok(entries
         .flatten()
         .map(|entry| {
-            // What a link points to, as the shell would see it.
-            let kind = std::fs::metadata(entry.path()).ok();
+            // What a link points to, as the shell would see it. Only a link
+            // is looked up: the listing already says what the rest is.
+            let kind = match entry.file_type() {
+                Ok(kind) if !kind.is_symlink() => Some(kind),
+                _ => std::fs::metadata(entry.path())
+                    .ok()
+                    .map(|target| target.file_type()),
+            };
             DirEntry {
                 name: entry.file_name().to_string_lossy().to_string(),
                 is_directory: kind.as_ref().is_some_and(|kind| kind.is_dir()),
@@ -123,7 +127,8 @@ impl Watches {
     }
 
     pub fn unwatch(&self, client: ClientId, watch: WatchId) {
-        lock(&self.watchers).remove(&(client, watch));
+        // Dropped after the lock is released: it waits for its thread.
+        let _ended = lock(&self.watchers).remove(&(client, watch));
     }
 
     /// `client` is gone: it watches nothing any more.
@@ -149,13 +154,14 @@ mod tests {
         std::fs::write(&file, "hällo").unwrap();
         let path = file.to_str().unwrap();
 
-        assert_eq!(read_text(path, None).unwrap(), ("hällo".to_string(), false));
-        assert_eq!(
-            read_text(path, Some(6)).unwrap(),
-            ("hällo".to_string(), false)
-        );
+        let read = |max_bytes| {
+            let file = read_text(path, max_bytes).unwrap();
+            (file.content, file.truncated)
+        };
+        assert_eq!(read(None), ("hällo".to_string(), false));
+        assert_eq!(read(Some(6)), ("hällo".to_string(), false));
         // The cut goes through the ä: it is left out.
-        assert_eq!(read_text(path, Some(2)).unwrap(), ("h".to_string(), true));
+        assert_eq!(read(Some(2)), ("h".to_string(), true));
         assert!(read_text(folder.join("none").to_str().unwrap(), None).is_err());
         std::fs::remove_dir_all(folder).unwrap();
     }
@@ -185,8 +191,6 @@ mod tests {
             ]
         );
         assert_eq!(list(folder.join("none").to_str().unwrap()).unwrap(), vec![]);
-        assert!(exists(folder.to_str().unwrap()));
-        assert!(!exists(folder.join("none").to_str().unwrap()));
         std::fs::remove_dir_all(folder).unwrap();
     }
 

@@ -1,9 +1,5 @@
 import { DatabaseAccess, DatabaseStatement } from "@cogno/platform";
-import {
-  IPathAdapter,
-  isWslShellContext,
-  ResolvedShellContextContract,
-} from "@cogno/shared/domain";
+import { IPathAdapter, ResolvedShellContextContract, shellContextKey } from "@cogno/shared/domain";
 import type {
   CommandExecutionDetails,
   CommandHistoryRow,
@@ -89,12 +85,7 @@ export class CommandLogRepository implements CommandLogWriter, CommandLogReader 
   ): Promise<CommandLogRepository> {
     // The WSL distro affects path normalisation, so it is part of the key.
     // So is the machine: another machine's commands and directories are its own.
-    const key = [
-      shellContext.backendOs,
-      shellContext.shellType,
-      isWslShellContext(shellContext) ? shellContext.wslDistroName : "",
-      shellContext.host ?? "",
-    ];
+    const key = [...shellContextKey(shellContext)];
     await database.execute(
       `INSERT OR IGNORE INTO shell_context (backend_os, shell_type, wsl_distro, host, created_at)
        VALUES (?, ?, ?, ?, ?)`,

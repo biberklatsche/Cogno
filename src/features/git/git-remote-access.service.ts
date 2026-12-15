@@ -71,8 +71,7 @@ export class GitRemoteAccessService {
       rejected: why.rejected === true,
       askProvider: knownGitHost(host) === null,
       onProvider: (provider) => this.view.hosts.update((hosts) => ({ ...hosts, [host]: provider })),
-      // On another machine git asks nobody here.
-      onSignIn: machine ? null : (why.signIn ?? null),
+      onSignIn: why.signIn ?? null,
       onInsert: (command) => this.insert(command),
     };
     this.dialogs.open<GitAccessDialogData, void>(GitAccessDialogComponent, {

@@ -1,4 +1,5 @@
 import { CommandRunner } from "@cogno/core/api/command-runner-port";
+import { shellContextKey } from "@cogno/shared/domain";
 import {
   CommandListSpecProviderParams,
   SpecProvidedSuggestion,
@@ -38,7 +39,7 @@ export class CommandListSpecProvider implements SpecSuggestionProvider {
     const itemLabel = params.itemLabel?.trim() || "item";
     const cacheKey = JSON.stringify([
       context.queryContext.cwd,
-      context.queryContext.shellContext.shellType,
+      shellContextKey(context.queryContext.shellContext),
       program,
       args,
       labelField,

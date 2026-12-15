@@ -1,12 +1,12 @@
 import { computed, DestroyRef, Injectable, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { CommandRunnerResultContract, ProcessAnswers } from "@cogno/core/api/command-runner-port";
+import { CommandRunnerResultContract } from "@cogno/core/api/command-runner-port";
 import { BoundSessionHandle, SessionApi } from "@cogno/core/api/session-api";
 import { TerminalMonitorPort } from "@cogno/core/api/terminal-monitor-port";
 import { AppWindow } from "@cogno/platform";
 import { catchError, EMPTY, filter, merge, Observable, Subject, Subscription } from "rxjs";
 import { GitAvailability } from "./git-availability";
-import { classifyRootFailure, GitError, READ_TIMEOUT_MS, runGit } from "./git-run";
+import { classifyRootFailure, GitError, GitRunOptions, READ_TIMEOUT_MS, runGit } from "./git-run";
 import { countChanges } from "./model/git-change-counts";
 import { layoutGraph } from "./model/git-graph";
 import {
@@ -224,26 +224,23 @@ export class GitRepositoryService {
   async run(
     args: ReadonlyArray<string>,
     timeoutMs = READ_TIMEOUT_MS,
-    stdin?: string,
-    answers?: ProcessAnswers,
-    maxOutputBytes?: number,
+    options?: GitRunOptions,
   ): Promise<CommandRunnerResultContract | null> {
     const root = this.rootSignal();
     const session = this.boundSession;
     if (!session || !root) return null;
-    return runGit(session, ["-C", root, ...args], timeoutMs, stdin, answers, maxOutputBytes);
+    return runGit(session, ["-C", root, ...args], timeoutMs, options);
   }
 
   /** Run git in the bound session's cwd, without a repository (clone, init). */
   async runInCwd(
     args: ReadonlyArray<string>,
     timeoutMs: number,
-    stdin?: string,
-    answers?: ProcessAnswers,
+    options?: GitRunOptions,
   ): Promise<CommandRunnerResultContract | null> {
     const session = this.boundSession;
     if (!session) return null;
-    return runGit(session, args, timeoutMs, stdin, answers);
+    return runGit(session, args, timeoutMs, options);
   }
 
   /** The full message of a commit, as written; null when git cannot say. */
@@ -587,8 +584,9 @@ export class GitRepositoryService {
         .readTextFile(session.fs.normalizePath(`${gitDir}/${name}`))
         .then((file) => file.content)
         .catch(() => null);
-    for (const [marker, operation] of OPERATION_MARKERS) {
-      const content = await read(marker);
+    const contents = await Promise.all(OPERATION_MARKERS.map(([marker]) => read(marker)));
+    for (const [index, [, operation]] of OPERATION_MARKERS.entries()) {
+      const content = contents[index] ?? null;
       if (content === null) continue;
       if (operation === "rebase") return { operation, incoming: null };
       // An octopus merge lists one commit per line; the first stands for them.

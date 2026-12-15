@@ -19,7 +19,7 @@ use crate::runner::{self, RunEnvironment};
 use crate::sessions::{NewSession, Sessions, Spawned};
 use crate::shared_session::Departure;
 use crate::shell_integration;
-use crate::shell_spawner::ShellSpawner;
+use crate::shell_spawner::{ShellSpawner, LOGIN_ENVIRONMENT_PATIENCE};
 use crate::shells::detect_shells;
 use crate::sync::lock;
 use crate::wire::Output;
@@ -407,14 +407,7 @@ impl Host {
                 max_bytes,
             } => {
                 self.sessions.runs(&terminal_id)?;
-                files::read_text(&path, max_bytes)
-                    .map(|(content, truncated)| Response::TextFile { content, truncated })
-            }
-            Request::PathExists { terminal_id, path } => {
-                self.sessions.runs(&terminal_id)?;
-                Ok(Response::Exists {
-                    exists: files::exists(&path),
-                })
+                files::read_text(&path, max_bytes).map(Response::TextFile)
             }
             Request::ListDir { terminal_id, path } => {
                 self.sessions.runs(&terminal_id)?;
@@ -455,16 +448,15 @@ impl Host {
         std::thread::spawn(move || {
             let command = host.command_of(&client, &terminal_id, &run);
             let asked = || host.relay.asked_in(&run.prompt_session);
-            let limit = run.max_output_bytes.unwrap_or(runner::MAX_STDOUT_BYTES);
-            let ran = runner::run(command, run.timeout_ms, run.stdin.clone(), limit, &asked);
-            let reply = ran
-                .map(|ran| Response::Ran {
-                    stdout: ran.stdout,
-                    stderr: ran.stderr,
-                    exit_code: ran.exit_code,
-                    truncated: ran.truncated,
-                })
-                .map_err(|error| HostError::io(&run.program, error));
+            let reply = runner::run(
+                command,
+                run.timeout_ms,
+                run.stdin.clone(),
+                run.max_output_bytes,
+                &asked,
+            )
+            .map(Response::Ran)
+            .map_err(|error| HostError::io(&run.program, error));
             client.sink.reply(id, reply);
         });
     }
@@ -490,7 +482,7 @@ impl Host {
         // Bounded like the shell spawn: the login shell is normally captured
         // long before the first run; if it hangs, run with the process PATH.
         let login_path =
-            crate::login_environment::get_login_environment(std::time::Duration::from_secs(2)).path;
+            crate::login_environment::get_login_environment(LOGIN_ENVIRONMENT_PATIENCE).path;
         runner::apply_runner_environment(&mut command, login_path);
         command.env(env_vars::GIT_TERMINAL_PROMPT, "0");
         command.env(env_vars::COGNO_HOST, &self.endpoint);
@@ -961,10 +953,9 @@ mod tests {
 
         fn reply(&self, id: u64, reply: Reply) {
             let reply = match reply {
-                Ok(Response::Ran {
-                    stdout, exit_code, ..
-                }) => {
-                    self.0.lock().unwrap().ran.push((id, stdout, exit_code));
+                Ok(Response::Ran(ran)) => {
+                    let mut recorded = self.0.lock().unwrap();
+                    recorded.ran.push((id, ran.stdout, ran.exit_code));
                     return;
                 }
                 Ok(Response::Answered { answer }) => Ok(answer),
@@ -3329,6 +3320,7 @@ locks=$GIT_OPTIONAL_LOCKS host=${COGNO_HOST:+set}\"";
         }
     }
 
+    #[cfg(unix)]
     fn ran_of(sink: &RecordingSink) -> Vec<(u64, String, i32)> {
         sink.0.lock().unwrap().ran.clone()
     }

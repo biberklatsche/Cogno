@@ -1,15 +1,9 @@
 import { ProcessTreeSnapshot } from "@cogno/platform/pty";
+import { SessionTextFile } from "@cogno/platform/session-files";
 import { ShellContextContract, TerminalId } from "@cogno/shared/domain";
 import { Observable } from "rxjs";
 import { BoundSessionIdentity, BoundSessionMode } from "./bound-session";
 import { SessionInsertResult, SessionRunRequest, SessionRunResult } from "./session-run";
-
-/** A file's text as a feature reads it. */
-export interface SessionTextFile {
-  readonly content: string;
-  /** The file is longer than what was read. */
-  readonly truncated: boolean;
-}
 
 /**
  * The filesystem of the bound session, read in its live shell context (path

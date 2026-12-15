@@ -17,18 +17,10 @@ struct Watching {
     channel: Channel<()>,
 }
 
+#[derive(Default)]
 pub struct PathWatches {
     next: AtomicU64,
     open: Mutex<HashMap<WatchId, Watching>>,
-}
-
-impl Default for PathWatches {
-    fn default() -> Self {
-        Self {
-            next: AtomicU64::new(1),
-            open: Mutex::default(),
-        }
-    }
 }
 
 impl PathWatches {

@@ -1,7 +1,7 @@
 import { Injectable } from "@angular/core";
 import { TerminalNavigator } from "@cogno/core/api/terminal-navigator-port";
 import { ClipboardAccess, FolderPicker, Opener } from "@cogno/platform";
-import { isWslShellContext } from "@cogno/shared/domain";
+import { isRemoteShellContext, isWslShellContext } from "@cogno/shared/domain";
 import {
   ConfirmDialogComponent,
   ConfirmDialogData,
@@ -653,7 +653,7 @@ export class GitUiActions {
     // A file read only in part may hold markers further down: it is asked about too.
     const withMarkers = paths.filter((_, index) => {
       const file = files[index];
-      return !file || file.truncated || conflictsOf(parseConflicts(file.text)).length > 0;
+      return !file || file.truncated || conflictsOf(parseConflicts(file.content)).length > 0;
     });
     if (withMarkers.length > 0) {
       const message =
@@ -714,7 +714,8 @@ export class GitUiActions {
    * its repository name a file or a folder here, to open or to pick.
    */
   get onThisMachine(): boolean {
-    return this.repository.currentSession()?.shellContext.host === undefined;
+    const session = this.repository.currentSession();
+    return !session || !isRemoteShellContext(session.shellContext);
   }
 
   openFile(file: GitFile): void {

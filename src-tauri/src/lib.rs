@@ -149,7 +149,6 @@ pub fn run(cli: Cli) {
             crate::commands::command_runner::command_runner_execute,
             crate::commands::run_questions::run_question_answer,
             crate::commands::session_files::session_read_text_file,
-            crate::commands::session_files::session_path_exists,
             crate::commands::session_files::session_list_dir,
             crate::commands::session_files::session_watch_path,
             crate::commands::session_files::session_unwatch_path,

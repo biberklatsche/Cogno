@@ -1,4 +1,5 @@
 import { Injectable } from "@angular/core";
+import { SessionTextFile } from "@cogno/platform/session-files";
 import { detectGitDiffLanguage, GitDiffLanguageLoader } from "./git-diff-languages";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitFile } from "./model/git-model";
@@ -42,10 +43,7 @@ export type GitDiffSource = GitTextSource | { readonly kind: "conflicted"; reado
  */
 const TRUNCATE_THRESHOLD_BYTES = 500_000;
 const TRUNCATED_MARK = "\n\n[... truncated — file too large ...]";
-const NOTHING: GitSide = { text: "", truncated: false };
-
-/** A file's text as it was read, and whether the file is longer. */
-type GitSide = { readonly text: string; readonly truncated: boolean };
+const NOTHING: SessionTextFile = { content: "", truncated: false };
 const BLOB_TIMEOUT_MS = 10_000;
 
 @Injectable({ providedIn: "root" })
@@ -64,23 +62,24 @@ export class GitDiffService {
     const added = file.status === "A" || file.status === "?";
     const deleted = file.status === "D";
 
-    let original = NOTHING;
-    let modified = NOTHING;
+    let original: string | null;
+    let modified: () => Promise<SessionTextFile>;
     if (source.kind === "unstaged") {
-      original = added ? NOTHING : await this.readBlob(`:0:${before}`);
-      modified = deleted
-        ? NOTHING
-        : await this.readWorkingFile(file.path, TRUNCATE_THRESHOLD_BYTES);
+      original = added ? null : `:0:${before}`;
+      modified = () => this.readWorkingFile(file.path, TRUNCATE_THRESHOLD_BYTES);
     } else if (source.kind === "staged") {
-      original = file.status === "A" ? NOTHING : await this.readBlob(`HEAD:${before}`);
-      modified = deleted ? NOTHING : await this.readBlob(`:0:${file.path}`);
+      original = file.status === "A" ? null : `HEAD:${before}`;
+      modified = () => this.readBlob(`:0:${file.path}`);
     } else {
-      original =
-        added || !source.parent ? NOTHING : await this.readBlob(`${source.parent}:${before}`);
-      modified = deleted ? NOTHING : await this.readBlob(`${source.sha}:${file.path}`);
+      original = added || !source.parent ? null : `${source.parent}:${before}`;
+      modified = () => this.readBlob(`${source.sha}:${file.path}`);
     }
 
-    return { original: marked(original), modified: marked(modified), language };
+    const [left, right] = await Promise.all([
+      original === null ? NOTHING : this.readBlob(original),
+      deleted ? NOTHING : modified(),
+    ]);
+    return { original: marked(left), modified: marked(right), language };
   }
 
   /**
@@ -117,16 +116,12 @@ export class GitDiffService {
   }
 
   /** A git object read in the bound session; empty when it does not exist. */
-  private async readBlob(revision: string): Promise<GitSide> {
-    const result = await this.repository.run(
-      ["cat-file", "-p", revision],
-      BLOB_TIMEOUT_MS,
-      undefined,
-      undefined,
-      TRUNCATE_THRESHOLD_BYTES,
-    );
+  private async readBlob(revision: string): Promise<SessionTextFile> {
+    const result = await this.repository.run(["cat-file", "-p", revision], BLOB_TIMEOUT_MS, {
+      maxOutputBytes: TRUNCATE_THRESHOLD_BYTES,
+    });
     if (result?.exitCode !== 0) return NOTHING;
-    return { text: result.stdout, truncated: result.truncated === true };
+    return { content: result.stdout, truncated: result.truncated === true };
   }
 
   /** A file as the working tree has it, to show; empty when it is not there. */
@@ -139,19 +134,18 @@ export class GitDiffService {
    * it is not there. Without a limit it still ends where a reply does, and
    * says so.
    */
-  async readWorkingFile(path: string, maxBytes?: number): Promise<GitSide> {
+  async readWorkingFile(path: string, maxBytes?: number): Promise<SessionTextFile> {
     const session = this.repository.currentSession();
     const root = this.repository.root();
     if (!session || !root) return NOTHING;
     // git prints forward slashes on every platform; normalizePath handles both forms.
     return session.fs
       .readTextFile(session.fs.normalizePath(`${root}/${path}`), maxBytes)
-      .then((file) => ({ text: file.content, truncated: file.truncated }))
       .catch(() => NOTHING);
   }
 }
 
 /** The side as it is shown: one that is longer says so at its end. */
-function marked(side: GitSide): string {
-  return side.truncated ? `${side.text}${TRUNCATED_MARK}` : side.text;
+function marked(side: SessionTextFile): string {
+  return side.truncated ? `${side.content}${TRUNCATED_MARK}` : side.content;
 }

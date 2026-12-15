@@ -1,23 +1,14 @@
 //! The files of the machine a session runs on, as a feature reads them in
 //! that session's context: each command asks the host of the session
-//! (`Request::ReadTextFile`, `PathExists`, `ListDir`, `WatchPath`), on this
+//! (`Request::ReadTextFile`, `ListDir`, `WatchPath`), on this
 //! machine as on another.
 
-use cogno_host::protocol::{DirEntry, Request, Response, WatchId};
-use serde::Serialize;
+use cogno_host::protocol::{DirEntry, Request, Response, TextFile, WatchId};
 use tauri::ipc::Channel;
 use tauri::State;
 
 use crate::command_error::{CommandError, CommandResult};
 use crate::hosts::HostState;
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TextFile {
-    pub content: String,
-    /// The file is longer than what was read.
-    pub truncated: bool,
-}
 
 #[tauri::command]
 pub async fn session_read_text_file(
@@ -33,21 +24,7 @@ pub async fn session_read_text_file(
         max_bytes,
     };
     match hosts.request(window.label().to_string(), request).await? {
-        Response::TextFile { content, truncated } => Ok(TextFile { content, truncated }),
-        _ => Err(CommandError::unexpected_reply()),
-    }
-}
-
-#[tauri::command]
-pub async fn session_path_exists(
-    window: tauri::WebviewWindow,
-    hosts: State<'_, HostState>,
-    terminal_id: String,
-    path: String,
-) -> CommandResult<bool> {
-    let request = Request::PathExists { terminal_id, path };
-    match hosts.request(window.label().to_string(), request).await? {
-        Response::Exists { exists } => Ok(exists),
+        Response::TextFile(file) => Ok(file),
         _ => Err(CommandError::unexpected_reply()),
     }
 }

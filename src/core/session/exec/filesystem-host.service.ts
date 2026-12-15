@@ -128,15 +128,6 @@ export class FilesystemHostService extends Filesystem {
     return [...prefixMatches, ...containsMatches].slice(0, limit);
   }
 
-  async exists(
-    path: string,
-    terminalId: string,
-    shellContext: ShellContextContract,
-  ): Promise<boolean> {
-    const backendPath = this.hostPath(path, shellContext);
-    return backendPath ? this.files.exists(terminalId, backendPath) : false;
-  }
-
   async readTextFile(
     path: string,
     terminalId: string,

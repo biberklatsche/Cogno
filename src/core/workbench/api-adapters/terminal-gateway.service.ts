@@ -10,7 +10,6 @@ import {
   BoundSessionHandle,
   SessionApi,
   SessionHandle,
-  SessionTextFile,
 } from "@cogno/core/api/session-api";
 import {
   SessionInsertResult,
@@ -24,6 +23,7 @@ import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { ProcessPromptService } from "@cogno/core/workbench/external/process-prompt.service";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
 import { ProcessTreeSnapshot } from "@cogno/platform/pty";
+import { SessionTextFile } from "@cogno/platform/session-files";
 import { isWslShellContext, TerminalId } from "@cogno/shared/domain";
 import {
   defer,

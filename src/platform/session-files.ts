@@ -2,7 +2,9 @@ import { Injectable } from "@angular/core";
 import { Channel } from "@tauri-apps/api/core";
 import { Observable } from "rxjs";
 import { invokeHost } from "./host-error";
+import { fromTauriListener } from "./tauri-listener";
 
+/** A file's text as it was read. */
 export type SessionTextFile = {
   readonly content: string;
   /** The file is longer than what was read. */
@@ -27,10 +29,6 @@ export class SessionFiles {
     return invokeHost<SessionTextFile>("session_read_text_file", { terminalId, path, maxBytes });
   }
 
-  exists(terminalId: string, path: string): Promise<boolean> {
-    return invokeHost<boolean>("session_path_exists", { terminalId, path });
-  }
-
   /** What the folder holds; nothing when it does not exist. */
   list(terminalId: string, path: string): Promise<SessionDirEntry[]> {
     return invokeHost<SessionDirEntry[]>("session_list_dir", { terminalId, path });
@@ -42,23 +40,11 @@ export class SessionFiles {
    * count; the host leaves them out.
    */
   watchChanges$(terminalId: string, path: string): Observable<void> {
-    return new Observable<void>((subscriber) => {
+    return fromTauriListener<void>(async (emit) => {
       const onChange = new Channel<null>();
-      onChange.onmessage = () => subscriber.next();
-      let unsubscribed = false;
-      let watch: number | undefined;
-      const unwatch = (id: number) => void invokeHost("session_unwatch_path", { watch: id });
-      invokeHost<number>("session_watch_path", { terminalId, path, onChange })
-        .then((id) => {
-          // A subscriber may leave before the watch stands.
-          if (unsubscribed) unwatch(id);
-          else watch = id;
-        })
-        .catch((error) => subscriber.error(error));
-      return () => {
-        unsubscribed = true;
-        if (watch !== undefined) unwatch(watch);
-      };
+      onChange.onmessage = () => emit();
+      const watch = await invokeHost<number>("session_watch_path", { terminalId, path, onChange });
+      return () => void invokeHost("session_unwatch_path", { watch });
     });
   }
 }

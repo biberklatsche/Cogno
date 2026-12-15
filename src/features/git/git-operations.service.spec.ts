@@ -159,7 +159,7 @@ describe("GitOperationsService", () => {
       expect(await service.resolveConflict("a.txt", "merged\n")).toBe("ok");
 
       expect(run.mock.calls[0]?.[0]).toEqual(["hash-object", "-w", "--stdin", "--path=a.txt"]);
-      expect(run.mock.calls[0]?.[2]).toBe("merged\n");
+      expect(run.mock.calls[0]?.[2]).toEqual({ stdin: "merged\n" });
       expect(run.mock.calls.slice(1).map((call) => call[0])).toEqual([
         ["update-index", "--cacheinfo", "100755,abc123,a.txt"],
         ["checkout", "--", "a.txt"],
@@ -476,8 +476,7 @@ describe("GitOperationsService", () => {
     expect(runInCwd).toHaveBeenCalledWith(
       ["clone", "--progress", "https://x/y.git", "y"],
       300_000,
-      undefined,
-      answers,
+      { answers },
     );
     expect(run).not.toHaveBeenCalled();
   });
@@ -501,8 +500,7 @@ describe("GitOperationsService", () => {
     expect(run).toHaveBeenCalledWith(
       ["apply", "--cached", "--reverse", "--whitespace=nowarn", "--recount", "-"],
       30_000,
-      "diff --git a/x b/x\n",
-      answers,
+      { stdin: "diff --git a/x b/x\n", answers },
     );
   });
 

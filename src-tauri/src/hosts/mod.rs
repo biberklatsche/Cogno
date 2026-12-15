@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use cogno_host::local_host::LocalHost;
 use cogno_host::protocol::{
-    HostErrorCode, Request, Response, SessionInfo, SessionPlacement, SpawnOptions, StreamId,
-    TerminalId, TerminalSize, WatchId, WindowLabel,
+    HostErrorCode, Request, Response, RunResult, RunSpec, SessionInfo, SessionPlacement,
+    SpawnOptions, StreamId, TerminalId, TerminalSize, WatchId, WindowLabel,
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager};
@@ -693,21 +693,24 @@ impl HostState {
 
     /// Asks the host of a terminal of `window` to run a process
     /// (`Request::Run`) and waits for its end on a blocking worker. What the
-    /// process asks under the prompt session `session` comes to this app
+    /// process asks under the run's prompt session comes to this app
     /// meanwhile - of every run: git asks for a sign-in also where nobody
     /// answers a prompt. A run on another machine asks nothing of this one.
     pub async fn run(
         &self,
         window: WindowLabel,
-        session: String,
-        request: Request,
-    ) -> CommandResult<Response> {
+        terminal_id: TerminalId,
+        run: RunSpec,
+    ) -> CommandResult<RunResult> {
         let hosts = self.0.clone();
         blocking(move || {
-            let _owned = hosts.own_prompts(&session)?;
-            let terminal_id = terminal_of(&request)?.to_string();
+            let _owned = hosts.own_prompts(&run.prompt_session)?;
             let (_, connection) = hosts.route(&terminal_id, &window)?;
-            connection.request(request)
+            let run = Box::new(run);
+            match connection.request(Request::Run { terminal_id, run })? {
+                Response::Ran(result) => Ok(result),
+                _ => Err(CommandError::unexpected_reply()),
+            }
         })
         .await
     }
@@ -780,13 +783,10 @@ fn open_local_host(
     let endpoint = crate::host_endpoint::own_host_endpoint()?;
     let home = endpoint.parent();
     // Every run finds the sign-ins made in Cogno, as every shell does.
-    let sign_ins = home
-        .map(crate::sign_ins::git_config::environment_of_home)
+    let count = std::env::var("GIT_CONFIG_COUNT").ok();
+    let run_environment = home
+        .map(|home| crate::sign_ins::git_config::environment_for(home, count.as_deref()))
         .unwrap_or_default();
-    let run_environment = cogno_host::runner::RunEnvironment {
-        variables: sign_ins.variables,
-        wslenv: sign_ins.wslenv,
-    };
     let host = LocalHost::open(&endpoint, bootstrap_log_dir, run_environment)
         .map_err(|error| error.to_string())?;
     if let Some(home) = home {
