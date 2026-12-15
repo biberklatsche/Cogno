@@ -1,7 +1,7 @@
 import { computed, DestroyRef, Injectable, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { CommandRunnerResultContract } from "@cogno/core/api/command-runner-port";
-import { BoundSessionHandle, SessionApi } from "@cogno/core/api/session-api";
+import { BoundSessionHandle, SessionApi, SessionHandle } from "@cogno/core/api/session-api";
 import { TerminalMonitorPort } from "@cogno/core/api/terminal-monitor-port";
 import { AppWindow } from "@cogno/platform";
 import { machineKey } from "@cogno/shared/domain";
@@ -61,6 +61,32 @@ const OPERATION_MARKERS: ReadonlyArray<readonly [string, GitOperation]> = [
   ["CHERRY_PICK_HEAD", "cherry-pick"],
   ["REVERT_HEAD", "revert"],
 ];
+
+type GitRunner = (
+  args: ReadonlyArray<string>,
+  timeoutMs?: number,
+  options?: GitRunOptions,
+) => Promise<CommandRunnerResultContract | null>;
+
+/**
+ * The repository an action was started in and the terminal its git runs from.
+ * An action of several steps holds on to it, so a later step never lands in
+ * the repository the panel shows by then.
+ */
+export interface GitPlace {
+  /** The repository's `key`; null without one. */
+  readonly key: string | null;
+  /** The other machine it lies on; undefined for this one. */
+  readonly host: string | undefined;
+  /** What was known of it when the action started. */
+  readonly refs: GitRefs;
+  readonly head: GitHead;
+  /** Git in the repository root; null when there is none or its terminal is gone. */
+  readonly run: GitRunner;
+  /** Git in the terminal's cwd, without a repository (clone, init). */
+  readonly runInCwd: GitRunner;
+  loadConflictStages(path: string): Promise<GitConflictStages>;
+}
 
 /**
  * The repository of the terminal the panel is bound to (the focused one,
@@ -145,6 +171,7 @@ export class GitRepositoryService {
   });
 
   private boundSession: BoundSessionHandle | null = null;
+  private sessions: ReadonlyArray<SessionHandle> = [];
   private gitDir: string | null = null;
   private gitDirWatch: Subscription | null = null;
   private active = false;
@@ -175,6 +202,9 @@ export class GitRepositoryService {
         this.clear(null);
       }
       this.requestAutomaticRefresh(true);
+    });
+    sessionApi.sessions$.pipe(takeUntilDestroyed(destroyRef)).subscribe((sessions) => {
+      this.sessions = sessions;
     });
     sessionApi.cwdChanges$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => {
       this.requestAutomaticRefresh(true);
@@ -223,6 +253,31 @@ export class GitRepositoryService {
   loadMoreCommits(): Promise<void> {
     this.logLimitSignal.update((limit) => limit + GIT_LOG_PAGE_SIZE);
     return this.requestRefresh(false);
+  }
+
+  /** The repository shown right now, to act on (`GitPlace`). */
+  here(): GitPlace {
+    const root = this.rootSignal();
+    const machine = this.machineSignal();
+    const terminalId = this.boundSession?.identity.terminalId;
+    // From the directory: the bound handle refuses once the focus moved on.
+    const session = this.sessions.find((each) => each.terminalId === terminalId);
+    const runInCwd: GitRunner = async (args, timeoutMs = READ_TIMEOUT_MS, options) =>
+      session ? runGit(session, args, timeoutMs, options) : null;
+    const run: GitRunner = async (args, timeoutMs, options) => {
+      // The terminal may have gone to another machine meanwhile (`ssh`, WSL).
+      if (!root || !session || machineKey(session.shellContext) !== machine) return null;
+      return runInCwd(["-C", root, ...args], timeoutMs, options);
+    };
+    return {
+      key: this.key(),
+      host: session?.shellContext.host,
+      refs: this.refsSignal(),
+      head: this.headSignal(),
+      run,
+      runInCwd,
+      loadConflictStages: (path) => conflictStagesOf(run, path),
+    };
   }
 
   /** The session git runs in right now; null without a bound session. */
@@ -304,8 +359,7 @@ export class GitRepositoryService {
 
   /** The versions of a conflicted path in the index; empty when git cannot say. */
   async loadConflictStages(path: string): Promise<GitConflictStages> {
-    const result = await this.run(["ls-files", "-u", "-z", "--", path]);
-    return parseUnmergedStages(result?.exitCode === 0 ? result.stdout : "");
+    return conflictStagesOf((args) => this.run(args), path);
   }
 
   private requestAutomaticRefresh(resolveContext: boolean): void {
@@ -702,4 +756,9 @@ function withFiles(
   if (!detail) return null;
   if (listed?.exitCode === 0) return { ...detail, files: parseNameStatus(listed.stdout) };
   return { ...detail, filesError: listed?.stderr.trim() || "The files could not be read" };
+}
+
+async function conflictStagesOf(run: GitRunner, path: string): Promise<GitConflictStages> {
+  const result = await run(["ls-files", "-u", "-z", "--", path]);
+  return parseUnmergedStages(result?.exitCode === 0 ? result.stdout : "");
 }

@@ -1,5 +1,6 @@
 import type { CommandRunnerResultContract } from "@cogno/core/api/command-runner-port";
 import type { BoundSessionHandle } from "@cogno/core/api/session-api";
+import { HostError } from "@cogno/platform/host-error";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GitDiffService } from "./git-diff.service";
 import { detectGitDiffLanguage } from "./git-diff-languages";
@@ -17,8 +18,11 @@ describe("GitDiffService", () => {
   let run: ReturnType<typeof vi.fn>;
   let readTextFile: ReturnType<typeof vi.fn>;
   let service: GitDiffService;
+  /** The repository shown. */
+  let key: string;
 
   beforeEach(() => {
+    key = "repo";
     // Every blob read answers with its revision, so the test sees which one was read.
     run = vi.fn(
       (args: string[]): Promise<CommandRunnerResultContract> =>
@@ -31,6 +35,7 @@ describe("GitDiffService", () => {
     const repository = {
       run,
       root: () => "/c/repo",
+      key: () => key,
       currentSession: () => session,
       loadConflictStages: () => Promise.resolve(new Map([1, 2, 3].map((stage) => [stage, {}]))),
     } as unknown as GitRepositoryService;
@@ -142,6 +147,26 @@ describe("GitDiffService", () => {
 
     expect(await service.withConflictMarkers(paths)).toEqual(["3", "7"]);
     expect(most).toBeLessThanOrEqual(4);
+  });
+
+  it("counts a file nobody could read as one that may hold markers, a deleted one not", async () => {
+    readTextFile.mockImplementation((path: string) =>
+      Promise.reject(new HostError(path.endsWith("/gone") ? "io" : "connectionLost", "no")),
+    );
+
+    expect(await service.withConflictMarkers(["gone", "unread"])).toEqual(["unread"]);
+  });
+
+  it("reads no file of the repository that is shown next", async () => {
+    readTextFile.mockImplementation(async () => {
+      await Promise.resolve();
+      key = "other";
+      return { content: "done", truncated: false };
+    });
+    const paths = ["1", "2", "3", "4", "5"];
+
+    expect(await service.withConflictMarkers(paths)).toEqual(["5"]);
+    expect(readTextFile).toHaveBeenCalledTimes(4);
   });
 
   it("offers no hunks of a patch that was cut", async () => {

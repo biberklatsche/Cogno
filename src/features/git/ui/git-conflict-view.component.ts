@@ -42,8 +42,11 @@ const fromPicks = Annotation.define<boolean>();
 /** A choice for a file whose conflict cannot be shown line by line. */
 type WholeFileAction = { readonly label: string; readonly take: GitConflictTake | "as-is" };
 
-/** A conflict as read, with the file it was read for. */
-type LoadedConflict = GitConflictContent & { readonly path: string };
+/** A conflict as read, with the file and the repository (its `key`) it was read for. */
+type LoadedConflict = GitConflictContent & {
+  readonly path: string;
+  readonly repository: string | null;
+};
 
 function sameConflict(one: GitConflictContent, other: GitConflictContent): boolean {
   return (
@@ -347,6 +350,7 @@ export class GitConflictViewComponent implements OnDestroy {
     effect(() => {
       const path = this.path();
       this.repository.status();
+      this.repository.key();
       untracked(() => void this.load(path));
     });
 
@@ -489,8 +493,8 @@ export class GitConflictViewComponent implements OnDestroy {
     if (!loaded) return Promise.resolve();
     return this.whileSaving(() =>
       take === "as-is"
-        ? this.operations.markResolved([loaded.path])
-        : this.operations.takeConflictSide(loaded.path, take),
+        ? this.operations.here().markResolved([loaded.path])
+        : this.operations.here().takeConflictSide(loaded.path, take),
     );
   }
 
@@ -499,7 +503,7 @@ export class GitConflictViewComponent implements OnDestroy {
     const loaded = this.content();
     if (!loaded || !this.canSave()) return Promise.resolve();
     const text = this.editor?.state.doc.toString() ?? this.resolution().text;
-    return this.whileSaving(() => this.operations.resolveConflict(loaded.path, text));
+    return this.whileSaving(() => this.operations.here().resolveConflict(loaded.path, text));
   }
 
   private countTaking(side: GitConflictSide): number {
@@ -523,12 +527,13 @@ export class GitConflictViewComponent implements OnDestroy {
    */
   private async load(path: string): Promise<void> {
     const previous = this.content();
-    const samePath = previous?.path === path;
-    if (!samePath) this.show(null);
+    const repository = this.repository.key();
+    const sameFile = previous?.path === path && previous.repository === repository;
+    if (!sameFile) this.show(null);
     const content = await this.diffs.loadConflict(path);
-    if (path !== this.path()) return;
-    if (samePath && sameConflict(previous, content)) return;
-    this.show({ ...content, path });
+    if (path !== this.path() || repository !== this.repository.key()) return;
+    if (sameFile && sameConflict(previous, content)) return;
+    this.show({ ...content, path, repository });
   }
 
   private show(content: LoadedConflict | null): void {

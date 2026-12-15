@@ -68,8 +68,9 @@ export class GitCommitDraft {
       return;
     }
     if (this.amending() || !this.canAmend()) return;
+    const key = this.repository.key();
     const message = await this.repository.loadCommitMessage("HEAD");
-    if (message === null || !this.canAmend()) return;
+    if (message === null || key !== this.repository.key() || !this.canAmend()) return;
     this.beforeAmend = { summary: this.summary(), description: this.description() };
     this.amending.set(true);
     this.show(splitCommitMessage(message));

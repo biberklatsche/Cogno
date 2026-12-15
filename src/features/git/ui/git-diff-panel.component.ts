@@ -52,9 +52,9 @@ import { PacedLoad } from "./paced-load";
         <span class="subtle origin">{{ origin(source) }}</span>
         <span class="grow"></span>
         @if (source.kind === "unstaged") {
-          <button type="button" class="button small" (click)="operations.stage([source.file.path])">Stage File</button>
+          <button type="button" class="button small" (click)="operations.here().stage([source.file.path])">Stage File</button>
         } @else if (source.kind === "staged") {
-          <button type="button" class="button small" (click)="operations.unstage([source.file.path])">Unstage File</button>
+          <button type="button" class="button small" (click)="operations.here().unstage([source.file.path])">Unstage File</button>
         }
         @if (source.kind !== "conflicted") {
           <div class="mode">
@@ -125,9 +125,8 @@ export class GitDiffPanelComponent {
   private readonly sourceKey = computed(() => {
     const source = this.view.diff();
     if (!source) return null;
-    return source.kind === "commit"
-      ? `commit:${source.sha}:${source.file.path}`
-      : `${source.kind}:${source.file.path}`;
+    const from = source.kind === "commit" ? `commit:${source.sha}` : source.kind;
+    return [this.repository.key(), from, source.file.path].join("\0");
   });
 
   constructor(

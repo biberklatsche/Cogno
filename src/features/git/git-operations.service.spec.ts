@@ -1,7 +1,7 @@
 import type { CommandRunnerResultContract } from "@cogno/core/api/command-runner-port";
 import type { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GitOperationsService } from "./git-operations.service";
+import { type GitOperations, GitOperationsService } from "./git-operations.service";
 import type { GitProcessPromptService } from "./git-process-prompt.service";
 import type { GitRemoteAccessService } from "./git-remote-access.service";
 import type { GitRepositoryService } from "./git-repository.service";
@@ -15,7 +15,7 @@ describe("GitOperationsService", () => {
   let dispatch: ReturnType<typeof vi.fn>;
   let backendOs: "linux" | "windows";
   let wslDistroName: string | undefined;
-  let service: GitOperationsService;
+  let service: GitOperations;
   /** Who answers every operation's git. */
   const answers = { prompt: vi.fn(), credential: vi.fn(), credentialRejected: vi.fn() };
   /** The origin git reported its credential as rejected for during the run. */
@@ -56,10 +56,21 @@ describe("GitOperationsService", () => {
     localBranches = [{ name: "main", upstream: "origin/main", ahead: 0, behind: 0 }];
     headBranch = "dev";
     const repository = {
-      run,
-      loadConflictStages: () => Promise.resolve(stages),
-      runInCwd,
       refresh,
+      key: () => "/repo",
+      here: () => ({
+        key: "/repo",
+        host: undefined,
+        run,
+        runInCwd,
+        loadConflictStages: () => Promise.resolve(stages),
+        get refs() {
+          return { branches: localBranches, remoteBranches: [], tags: [] };
+        },
+        get head() {
+          return { branch: headBranch };
+        },
+      }),
       currentSession: () => ({
         shellContext: {
           shellType: "Bash",
@@ -67,8 +78,6 @@ describe("GitOperationsService", () => {
           ...(wslDistroName ? { wslDistroName } : {}),
         },
       }),
-      refs: () => ({ branches: localBranches, remoteBranches: [], tags: [] }),
-      head: () => ({ branch: headBranch }),
     } as unknown as GitRepositoryService;
     service = new GitOperationsService(
       repository,
@@ -78,7 +87,7 @@ describe("GitOperationsService", () => {
         open: openAccess,
         machine: () => Promise.resolve(machine),
       } as unknown as GitRemoteAccessService,
-    );
+    ).here();
   });
 
   const argsOfLastRun = () => run.mock.calls.at(-1)?.[0];

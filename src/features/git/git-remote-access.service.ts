@@ -31,12 +31,11 @@ export class GitRemoteAccessService {
   ) {}
 
   /**
-   * The other machine the bound session runs on, as the person calls it;
-   * null when it runs on this one. Git there uses the logins of that
-   * machine, and what it asks reaches no dialog here.
+   * The other machine with the id `host`, as the person calls it; null for
+   * this one. Git there uses the logins of that machine, and what it asks
+   * reaches no dialog here.
    */
-  async machine(): Promise<string | null> {
-    const host = this.repository.currentSession()?.shellContext.host;
+  async machine(host: string | undefined): Promise<string | null> {
     if (host === undefined) return null;
     const machines = await firstValueFrom(this.remotes.hosts$);
     return machines.find((machine) => machine.id === host)?.name ?? "the other machine";
@@ -56,7 +55,7 @@ export class GitRemoteAccessService {
     if (!host || !session) return;
     // Null where git asks for no credentials, as over ssh: no helper serves that.
     const origin = await this.signIns.originOf(url);
-    const machine = await this.machine();
+    const machine = await this.machine(session.shellContext.host);
     const situation: GitAccessSituation = {
       host,
       origin,

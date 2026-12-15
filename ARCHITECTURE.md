@@ -2251,7 +2251,10 @@ gruppiert nach Workspace in Tab-Reihenfolge). Das Sitzungs-Verzeichnis
 (`terminalId`, `shellContext`, `contextRevision`, `run`); `run` prüft dieselben
 Kontext-Guards wie der gebundene Handle, nur statt der Bindung, ob das
 Terminal noch genau diese Sitzung führt. Konsument: das Git-Panel, das die
-Repositories aller offenen Terminals zeigt.
+Repositories aller offenen Terminals zeigt und eine begonnene Aktion dort zu
+Ende führt, wo sie begann: Was ein Repository ändert, gibt es nur für einen
+festgehaltenen Ort (`GitOperationsService.here()`), nie für das, was das
+Panel beim nächsten Schritt gerade zeigt.
 
 Features schreiben nicht in die PTY; die API hat dafür keine Operation. Was
 in die Eingabezeile schreibt — Autocomplete, History, Composer — ist Core

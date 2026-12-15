@@ -1,5 +1,5 @@
 import type { DestroyRef } from "@angular/core";
-import type { BoundSessionHandle, SessionApi } from "@cogno/core/api/session-api";
+import type { BoundSessionHandle, SessionApi, SessionHandle } from "@cogno/core/api/session-api";
 import type { SessionRunRequest, SessionRunResult } from "@cogno/core/api/session-run";
 import type {
   TerminalActivityEvent,
@@ -78,10 +78,25 @@ function repo(root: string, overrides: Record<string, SessionRunResult> = {}): R
   };
 }
 
+/** The session as the directory hands it out: it runs whoever has the focus. */
+function directoryHandle(session: BoundSessionHandle): SessionHandle {
+  return {
+    terminalId: session.identity.terminalId,
+    shellContext: session.shellContext,
+    contextRevision: session.contextRevision,
+    run: session.run,
+  };
+}
+
 function makeService(session: BoundSessionHandle) {
   const boundSession$ = new BehaviorSubject<unknown>({ status: "active", session });
   const activity$ = new Subject<TerminalActivityEvent>();
-  const sessionApi = { boundSession$, cwdChanges$: new Subject<void>() } as unknown as SessionApi;
+  const sessions$ = new BehaviorSubject<ReadonlyArray<SessionHandle>>([directoryHandle(session)]);
+  const sessionApi = {
+    boundSession$,
+    cwdChanges$: new Subject<void>(),
+    sessions$,
+  } as unknown as SessionApi;
   const monitor = { activity$ } as unknown as TerminalMonitorPort;
   const focus$ = new Subject<boolean>();
   const appWindow = { onFocusChanged$: focus$ } as unknown as AppWindow;
@@ -94,7 +109,10 @@ function makeService(session: BoundSessionHandle) {
       new GitAvailability(),
       destroyRef,
     ),
-    bind: (next: BoundSessionHandle) => boundSession$.next({ status: "active", session: next }),
+    bind: (next: BoundSessionHandle) => {
+      sessions$.next([...sessions$.value, directoryHandle(next)]);
+      boundSession$.next({ status: "active", session: next });
+    },
     activity$,
     focus$,
   };
@@ -168,6 +186,28 @@ describe("GitRepositoryService", () => {
     await flush();
     expect(service.root()).toBe("/c/repo");
     expect(service.key()).not.toBe(key);
+  });
+
+  it("finishes an action where it was started, whichever terminal has the focus by then", async () => {
+    const started = sessionHandle(repo("/c/repo"));
+    const { service, bind } = makeService(started);
+    service.start();
+    await flush();
+    const place = service.here();
+    const there = sessionHandle(repo("/c/other"), "t2", [], new Subject<void>(), "office");
+
+    bind(there);
+    await flush();
+    expect(service.root()).toBe("/c/other");
+    await place.run(["push", "origin", "--delete", "old"]);
+
+    const pushes = (session: BoundSessionHandle) =>
+      vi.mocked(session.run).mock.calls.filter(([request]) => request.args?.includes("push"));
+    expect(pushes(started).map(([request]) => request.args)).toEqual([
+      ["-C", "/c/repo", "push", "origin", "--delete", "old"],
+    ]);
+    expect(pushes(there)).toEqual([]);
+    expect(place.key).not.toBe(service.key());
   });
 
   it("keeps the repository shown while another terminal of this machine is read", async () => {

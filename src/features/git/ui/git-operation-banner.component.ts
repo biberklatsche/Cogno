@@ -22,12 +22,12 @@ import { GIT_SHARED_STYLES } from "./git-styles";
         @if (repository.status().conflicted[0]; as file) {
           <button type="button" class="button small" (click)="viewConflicts(file)">View Conflicts</button>
         }
-        <button type="button" class="button small" (click)="operations.abortOperation(operation)">Abort</button>
+        <button type="button" class="button small" (click)="operations.here().abortOperation(operation)">Abort</button>
         @if (operation === "rebase" || operation === "cherry-pick") {
-          <button type="button" class="button small" (click)="operations.skipCommit(operation)">Skip Commit</button>
+          <button type="button" class="button small" (click)="operations.here().skipCommit(operation)">Skip Commit</button>
         }
         <button type="button" class="button small primary" [disabled]="repository.status().conflicted.length > 0"
-                (click)="operations.continueOperation(operation)">Continue</button>
+                (click)="operations.here().continueOperation(operation)">Continue</button>
       </div>
     }
   `,

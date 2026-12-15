@@ -1,9 +1,9 @@
-import { Injectable, signal } from "@angular/core";
+import { Injectable, Signal, signal, WritableSignal } from "@angular/core";
 import { CommandRunnerResultContract } from "@cogno/core/api/command-runner-port";
 import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
 import { GitProcessPromptService, GitRunPrompts } from "./git-process-prompt.service";
 import { GitRemoteAccessService } from "./git-remote-access.service";
-import { GitRepositoryService } from "./git-repository.service";
+import { GitPlace, GitRepositoryService } from "./git-repository.service";
 import { localBranchOf } from "./model/git-branch-sort";
 import { GitConflictSide } from "./model/git-conflict";
 import { GitBranch, GitOperation, GitPullMode, GitRemoteBranch } from "./model/git-model";
@@ -73,24 +73,67 @@ type RunOptions = {
   readonly refused?: (result: CommandRunnerResultContract) => boolean;
 };
 
+/** What the operations of every place share. */
+type GitOperationsContext = {
+  readonly repository: GitRepositoryService;
+  readonly notifications: NotificationCenterPort;
+  readonly prompts: GitProcessPromptService;
+  readonly access: GitRemoteAccessService;
+  readonly busy: WritableSignal<GitBusy | null>;
+};
+
 /**
- * Every git command that changes the repository, run in the bound session.
- * Each one reports a failure with git's own message and re-reads the
- * repository afterwards, whatever the outcome - a failed merge still leaves
- * conflicts behind.
+ * Hands out the git commands that change a repository, always for the one
+ * shown when they are asked for.
  */
 @Injectable({ providedIn: "root" })
 export class GitOperationsService {
-  private readonly busySignal = signal<GitBusy | null>(null);
+  private readonly context: GitOperationsContext;
   /** The long-running operation in progress, for the toolbar. */
-  readonly busy = this.busySignal.asReadonly();
+  readonly busy: Signal<GitBusy | null>;
 
   constructor(
-    private readonly repository: GitRepositoryService,
-    private readonly notifications: NotificationCenterPort,
-    private readonly prompts: GitProcessPromptService,
-    private readonly access: GitRemoteAccessService,
+    repository: GitRepositoryService,
+    notifications: NotificationCenterPort,
+    prompts: GitProcessPromptService,
+    access: GitRemoteAccessService,
+  ) {
+    const busy = signal<GitBusy | null>(null);
+    this.busy = busy.asReadonly();
+    this.context = { repository, notifications, prompts, access, busy };
+  }
+
+  /**
+   * The operations on the repository shown right now. An action asks once, at
+   * its start, and takes every step with them: they stay with that repository
+   * while dialogs are open, git runs and the focus moves on.
+   */
+  here(): GitOperations {
+    return new GitOperations(this.context, this.context.repository.here());
+  }
+}
+
+/**
+ * Every git command that changes a repository, run where `place` says. Each
+ * one reports a failure with git's own message and re-reads the repository
+ * shown afterwards, whatever the outcome - a failed merge still leaves
+ * conflicts behind.
+ */
+export class GitOperations {
+  constructor(
+    private readonly context: GitOperationsContext,
+    private readonly place: GitPlace,
   ) {}
+
+  /** Whether the panel still shows the repository these operations are for. */
+  isShown(): boolean {
+    return this.place.key === this.context.repository.key();
+  }
+
+  /** The versions of a conflicted path in the index; empty when git cannot say. */
+  conflictStages(path: string): Promise<GitConflictStages> {
+    return this.place.loadConflictStages(path);
+  }
 
   // Working tree
 
@@ -161,7 +204,7 @@ export class GitOperationsService {
     /** The stages, when the caller has read them already (to ask before a delete). */
     known?: GitConflictStages,
   ): Promise<GitOperationOutcome> {
-    const stages = known ?? (await this.repository.loadConflictStages(path));
+    const stages = known ?? (await this.place.loadConflictStages(path));
     if (stages.size === 0) return this.notConflicted(path);
     const version = stages.get(CONFLICT_STAGE[side]);
     if (!version) return this.git(["rm", "-q", "--", path], "Resolve failed");
@@ -175,14 +218,14 @@ export class GitOperationsService {
    */
   async resolveConflict(path: string, content: string): Promise<GitOperationOutcome> {
     const [stages, hashed] = await Promise.all([
-      this.repository.loadConflictStages(path),
-      this.repository.run(["hash-object", "-w", "--stdin", `--path=${path}`], LOCAL_TIMEOUT_MS, {
+      this.place.loadConflictStages(path),
+      this.place.run(["hash-object", "-w", "--stdin", `--path=${path}`], LOCAL_TIMEOUT_MS, {
         stdin: content,
       }),
     ]);
     if (stages.size === 0) return this.notConflicted(path);
     if (!this.report(hashed, "Resolve failed") || !hashed) {
-      await this.repository.refresh();
+      await this.context.repository.refresh();
       return "failed";
     }
     // Keep the file's mode (an executable stays executable).
@@ -204,12 +247,12 @@ export class GitOperationsService {
     mode: string,
     blob: string,
   ): Promise<GitOperationOutcome> {
-    const staged = await this.repository.run(
+    const staged = await this.place.run(
       ["update-index", "--cacheinfo", `${mode},${blob},${path}`],
       LOCAL_TIMEOUT_MS,
     );
     if (!this.report(staged, "Resolve failed")) {
-      await this.repository.refresh();
+      await this.context.repository.refresh();
       return "failed";
     }
     return this.git(["checkout", "--", path], "Resolve failed");
@@ -221,7 +264,7 @@ export class GitOperationsService {
    */
   private async notConflicted(path: string): Promise<GitOperationOutcome> {
     this.toast("Resolve failed", `${path} is not conflicted (any more).`, "error");
-    await this.repository.refresh();
+    await this.context.repository.refresh();
     return "failed";
   }
 
@@ -252,9 +295,9 @@ export class GitOperationsService {
    * forward to it.
    */
   async checkoutRemoteBranch(remoteBranch: GitRemoteBranch): Promise<GitOperationOutcome> {
-    const local = localBranchOf(remoteBranch, this.repository.refs());
+    const local = localBranchOf(remoteBranch, this.place.refs);
     if (!local) return this.git(["switch", "--track", remoteBranch.name], "Checkout failed");
-    if (local.name !== this.repository.head().branch) {
+    if (local.name !== this.place.head.branch) {
       // Switch first: a refused checkout must leave the branch where it was.
       const switched = await this.git(["switch", local.name], "Checkout failed");
       if (switched !== "ok") return switched;
@@ -299,7 +342,7 @@ export class GitOperationsService {
 
   /** Whether the worktree has changes or untracked files that removing it would lose. */
   async worktreeHasChanges(path: string): Promise<boolean> {
-    const result = await this.repository.run(
+    const result = await this.place.run(
       ["-C", path, "status", "--porcelain", "-z"],
       LOCAL_TIMEOUT_MS,
     );
@@ -330,7 +373,7 @@ export class GitOperationsService {
     branches: ReadonlyArray<GitBranch>,
     goingUpstreams: ReadonlyArray<string> = [],
   ): Promise<ReadonlyArray<string>> {
-    const merged = await this.repository.run(
+    const merged = await this.place.run(
       ["for-each-ref", "--merged=HEAD", "--format=%(refname)", "refs/heads"],
       LOCAL_TIMEOUT_MS,
     );
@@ -340,7 +383,7 @@ export class GitOperationsService {
         if (inHead.has(`refs/heads/${branch.name}`)) return true;
         const upstream = branch.upstream;
         if (!upstream || branch.upstreamGone || goingUpstreams.includes(upstream)) return false;
-        const inUpstream = await this.repository.run(
+        const inUpstream = await this.place.run(
           ["merge-base", "--is-ancestor", `refs/heads/${branch.name}`, upstream],
           LOCAL_TIMEOUT_MS,
         );
@@ -355,13 +398,13 @@ export class GitOperationsService {
    * still there, read back from the refs rather than from git's messages.
    */
   async deleteBranches(names: ReadonlyArray<string>): Promise<ReadonlyArray<string>> {
-    const result = await this.repository.run(["branch", "-D", ...names], LOCAL_TIMEOUT_MS);
+    const result = await this.place.run(["branch", "-D", ...names], LOCAL_TIMEOUT_MS);
     this.report(result, names.length === 1 ? "Delete branch failed" : "Delete branches failed");
-    const listed = await this.repository.run(
+    const listed = await this.place.run(
       ["for-each-ref", "--format=%(refname)", ...names.map((name) => `refs/heads/${name}`)],
       LOCAL_TIMEOUT_MS,
     );
-    await this.repository.refresh();
+    await this.context.repository.refresh();
     // Without an answer nothing counts as deleted, so no remote branch goes with it.
     if (listed?.exitCode !== 0) return names;
     const existing = new Set(listed.stdout.split("\n"));
@@ -618,11 +661,11 @@ export class GitOperationsService {
     busy: GitBusy,
     work: () => Promise<GitOperationOutcome>,
   ): Promise<GitOperationOutcome> {
-    this.busySignal.set(busy);
+    this.context.busy.set(busy);
     try {
       return await work();
     } finally {
-      this.busySignal.set(null);
+      this.context.busy.set(null);
     }
   }
 
@@ -632,15 +675,15 @@ export class GitOperationsService {
     options: RunOptions = {},
   ): Promise<GitOperationOutcome> {
     // Asked before the run: it may take minutes, and the focus moves on.
-    const machine = options.network ? await this.access.machine() : null;
+    const machine = options.network ? await this.context.access.machine(this.place.host) : null;
     const { prompts, result } = await this.runUntilSignedIn(args, options);
     if (wasRefused(result, options)) {
-      await this.repository.refresh();
+      await this.context.repository.refresh();
       return "rejected";
     }
     const ok = this.report(result, errorHeader, prompts, options.success, options.machineOutput);
     if (!ok && result && machine) this.hintAtLogin(machine);
-    await this.repository.refresh();
+    await this.context.repository.refresh();
     return ok ? "ok" : "failed";
   }
 
@@ -668,7 +711,7 @@ export class GitOperationsService {
     rejectedBefore: string | null,
   ): Promise<GitRun> {
     const timeoutMs = options.network ? NETWORK_TIMEOUT_MS : LOCAL_TIMEOUT_MS;
-    const prompts = this.prompts.forRun(rejectedBefore);
+    const prompts = this.context.prompts.forRun(rejectedBefore);
     const { stdin } = options;
     const run = {
       ...(stdin === undefined ? {} : { stdin }),
@@ -676,8 +719,8 @@ export class GitOperationsService {
       maxOutputBytes: OPERATION_OUTPUT_BYTES,
     };
     const result = options.inCwd
-      ? await this.repository.runInCwd(args, timeoutMs, run)
-      : await this.repository.run(args, timeoutMs, run);
+      ? await this.place.runInCwd(args, timeoutMs, run)
+      : await this.place.run(args, timeoutMs, run);
     return { prompts, result };
   }
 
@@ -700,7 +743,7 @@ export class GitOperationsService {
       // more than git's message, and no text has to be read to know.
       const rejectedFor = prompts?.rejectedFor();
       if (rejectedFor) {
-        void this.access.open(rejectedFor, { rejected: true });
+        void this.context.access.open(rejectedFor, { rejected: true });
         return false;
       }
       const body =
@@ -722,7 +765,7 @@ export class GitOperationsService {
    * a login would have to be.
    */
   private hintAtLogin(machine: string): void {
-    this.notifications.dispatch({
+    this.context.notifications.dispatch({
       header: `Git ran on ${machine}`,
       body: `If it needs a login, sign in on ${machine}.`,
       type: "info",
@@ -731,7 +774,7 @@ export class GitOperationsService {
   }
 
   private toast(header: string, body: string, type: "error" | "success"): void {
-    this.notifications.dispatch({ header, body, type, source: "git" });
+    this.context.notifications.dispatch({ header, body, type, source: "git" });
   }
 }
 

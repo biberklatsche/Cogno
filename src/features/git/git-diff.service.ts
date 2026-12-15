@@ -1,4 +1,5 @@
 import { Injectable } from "@angular/core";
+import { isHostError } from "@cogno/platform/host-error";
 import { SessionTextFile } from "@cogno/platform/session-files";
 import { detectGitDiffLanguage, GitDiffLanguageLoader } from "./git-diff-languages";
 import { GitRepositoryService } from "./git-repository.service";
@@ -125,14 +126,18 @@ export class GitDiffService {
 
   /**
    * Which of the files still hold conflict markers, or may: one read only in
-   * part may hold them further down. Read a few at a time: whole files of a
+   * part may hold them further down, and of one that could not be read (the
+   * connection or the repository shown changed) nobody knows. Read a few at a time: whole files of a
    * big merge at once would hold up the terminals of the same connection.
    */
   async withConflictMarkers(paths: ReadonlyArray<string>): Promise<string[]> {
+    const key = this.repository.key();
     const found: string[] = [];
     for (let start = 0; start < paths.length; start += FILES_AT_ONCE) {
       const some = paths.slice(start, start + FILES_AT_ONCE);
-      const files = await Promise.all(some.map((path) => this.readWorkingFile(path)));
+      const files = await Promise.all(
+        some.map((path) => (key === this.repository.key() ? this.tryReadWorkingFile(path) : null)),
+      );
       found.push(
         ...some.filter((_, index) => {
           const file = files[index];
@@ -158,13 +163,23 @@ export class GitDiffService {
    * says so.
    */
   private async readWorkingFile(path: string, maxBytes?: number): Promise<SessionTextFile> {
+    return (await this.tryReadWorkingFile(path, maxBytes)) ?? NOTHING;
+  }
+
+  /** Like `readWorkingFile`; null when nobody could look whether it is there. */
+  private async tryReadWorkingFile(
+    path: string,
+    maxBytes?: number,
+  ): Promise<SessionTextFile | null> {
     const session = this.repository.currentSession();
     const root = this.repository.root();
-    if (!session || !root) return NOTHING;
-    // git prints forward slashes on every platform; normalizePath handles both forms.
-    return session.fs
-      .readTextFile(session.fs.normalizePath(`${root}/${path}`), maxBytes)
-      .catch(() => NOTHING);
+    if (!session || !root) return null;
+    try {
+      // git prints forward slashes on every platform; normalizePath handles both forms.
+      return await session.fs.readTextFile(session.fs.normalizePath(`${root}/${path}`), maxBytes);
+    } catch (error) {
+      return isHostError(error, "io") ? NOTHING : null;
+    }
   }
 }
 

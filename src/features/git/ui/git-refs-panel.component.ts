@@ -104,7 +104,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
                 (click)="stepSort(remoteSort)">
           <app-icon [name]="sortIcon(remoteSort())"></app-icon>
         </button>
-        <button type="button" class="button icon-button header-action" appTooltip="Add a remote" (click)="actions.addRemote()">
+        <button type="button" class="button icon-button header-action" appTooltip="Add a remote" (click)="actions.addRemote(operations.here())">
           <app-icon name="mdiPlus"></app-icon>
         </button>
       </div>
@@ -143,7 +143,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
         <span class="grow"></span>
         @if (hasPrunable()) {
           <button type="button" class="button icon-button header-action"
-                  appTooltip="Forget worktrees whose folder is gone" (click)="operations.pruneWorktrees()">
+                  appTooltip="Forget worktrees whose folder is gone" (click)="operations.here().pruneWorktrees()">
             <app-icon name="mdiBroom"></app-icon>
           </button>
         }
@@ -189,7 +189,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
         @for (stash of stashes(); track stash.sha) {
           <div class="row ref" [class.selected]="isStashSelected(stash.sha)"
                (click)="view.select({ kind: 'stash', sha: stash.sha, ref: stash.ref })"
-               (dblclick)="operations.applyStash(stash.ref)"
+               (dblclick)="operations.here().applyStash(stash.ref)"
                (contextmenu)="actions.openStashMenu($event, stash)">
             <app-icon class="small-icon subtle" name="mdiArchiveOutline"></app-icon>
             <span class="ellipsis grow" [appTooltip]="stash.ref">{{ stash.message }}</span>

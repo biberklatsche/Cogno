@@ -83,7 +83,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
           <app-git-file-list class="body" kind="conflicted" [files]="status().conflicted" [mode]="view.fileListMode()"
                              [selectedPath]="selectedPath('conflicted')"
                              (open)="openDiff($event, 'conflicted')"
-                             (primary)="actions.markResolved($event)"
+                             (primary)="actions.markResolved(operations.here(), $event)"
                              (menu)="actions.openWipFileMenu($event.event, $event.file, 'conflicted')"></app-git-file-list>
         }
         </section>
@@ -100,7 +100,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
                 [disabled]="unstaged().length === 0" (click)="actions.discardAllUnstaged()">
           <app-icon name="mdiTrashCanOutline"></app-icon>
         </button>
-        <button type="button" class="button small" [disabled]="unstaged().length === 0" (click)="operations.stageAll()">
+        <button type="button" class="button small" [disabled]="unstaged().length === 0" (click)="operations.here().stageAll()">
           {{ view.compact() ? "Stage All" : "Stage All Changes" }}
         </button>
       </div>
@@ -108,8 +108,8 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         <app-git-file-list class="body" kind="unstaged" [files]="unstaged()" [mode]="view.fileListMode()"
                            [selectedPath]="selectedPath('unstaged')"
                            (open)="openDiff($event, 'unstaged')"
-                           (primary)="operations.stage($event)"
-                           (discard)="actions.discardFile($event)"
+                           (primary)="operations.here().stage($event)"
+                           (discard)="actions.discardFile(operations.here(), $event)"
                            (menu)="actions.openWipFileMenu($event.event, $event.file, 'unstaged')"></app-git-file-list>
       }
       </section>
@@ -121,7 +121,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
           {{ operation() ? "Resolved Files" : "Staged Files" }} ({{ status().staged.length }})
         </button>
         <span class="grow"></span>
-        <button type="button" class="button small" [disabled]="status().staged.length === 0" (click)="operations.unstageAll()">
+        <button type="button" class="button small" [disabled]="status().staged.length === 0" (click)="operations.here().unstageAll()">
           {{ view.compact() ? "Unstage All" : "Unstage All Changes" }}
         </button>
       </div>
@@ -129,7 +129,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         <app-git-file-list class="body" kind="staged" [files]="status().staged" [mode]="view.fileListMode()"
                            [selectedPath]="selectedPath('staged')"
                            (open)="openDiff($event, 'staged')"
-                           (primary)="operations.unstage($event)"
+                           (primary)="operations.here().unstage($event)"
                            (menu)="actions.openWipFileMenu($event.event, $event.file, 'staged')"></app-git-file-list>
       }
       </section>
@@ -160,7 +160,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         </button>
         @if (operation(); as operation) {
           <button type="button" class="button danger" [disabled]="committing()"
-                  (click)="operations.abortOperation(operation)">Abort {{ operationName() }}</button>
+                  (click)="operations.here().abortOperation(operation)">Abort {{ operationName() }}</button>
         }
       </div>
     </form>
@@ -332,7 +332,10 @@ export class GitWipPanelComponent {
   }
 
   markAllResolved(): Promise<void> {
-    return this.actions.markResolved(this.status().conflicted.map((file) => file.path));
+    return this.actions.markResolved(
+      this.operations.here(),
+      this.status().conflicted.map((file) => file.path),
+    );
   }
 
   async commit(): Promise<void> {
@@ -340,8 +343,10 @@ export class GitWipPanelComponent {
     this.committing.set(true);
     try {
       const { summary, description, amending } = this.draft;
-      const outcome = await this.operations.commit(summary(), description(), amending());
-      if (outcome !== "ok") return;
+      const git = this.operations.here();
+      const outcome = await git.commit(summary(), description(), amending());
+      // The form is the one of the repository shown by now.
+      if (outcome !== "ok" || !git.isShown()) return;
       this.draft.clear();
       this.view.closeDiff();
     } finally {

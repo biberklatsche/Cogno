@@ -26,7 +26,7 @@ describe("GitUiActions", () => {
     const unused = {} as never;
     actions = new GitUiActions(
       repository as never,
-      unused,
+      { here: () => ({}) } as never,
       unused,
       unused,
       { openAtPoint: openMenu } as never,
