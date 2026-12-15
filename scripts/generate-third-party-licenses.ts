@@ -1,7 +1,7 @@
 // Writes src/assets/third-party-licenses.txt: every third-party package Cogno
-// ships - the Rust crates of the app and the npm packages of its frontend -
-// with its license and the license texts that came with it. About Cogno shows
-// the file, and it is part of the installed bundle.
+// ships - the Rust crates of the app, the npm packages of its frontend and what
+// was copied into its source - with its license and the license texts that came
+// with it. About Cogno shows the file, and it is part of the installed bundle.
 //
 // Generated before every build and not checked in: it says what this build
 // ships. It needs nothing but cargo and pnpm.
@@ -23,6 +23,36 @@ type Package = {
   /** Where its files are. */
   readonly directory: string;
 };
+
+/** What was copied into Cogno's source instead of installed; its license text lies beside it. */
+type CopiedWork = {
+  readonly name: string;
+  readonly license: string;
+  readonly licenseFile: string;
+};
+
+const copiedWorks: readonly CopiedWork[] = [
+  {
+    name: "Ding",
+    license: "MIT",
+    licenseFile: "src/core/workbench/notification/DING-LICENSE",
+  },
+  {
+    name: "Lobe Icons",
+    license: "MIT",
+    licenseFile: "src/features/coding-agent/LOBE-ICONS-LICENSE",
+  },
+  {
+    name: "Roboto",
+    license: "Apache-2.0",
+    licenseFile: "src/assets/fonts/roboto/LICENSE.txt",
+  },
+  {
+    name: "withfig/autocomplete",
+    license: "MIT",
+    licenseFile: "src/core/session/autocomplete/spec-command/data/LICENSE",
+  },
+];
 
 type CargoMetadata = {
   readonly packages: ReadonlyArray<{
@@ -120,13 +150,17 @@ function npmPackages(): Package[] {
   );
 }
 
+function readLicense(path: string): string {
+  return readFileSync(path, "utf-8").replace(/\r\n/g, "\n").trim();
+}
+
 function licenseTexts(directory: string): string[] {
   if (!existsSync(directory)) return [];
   return readdirSync(directory, { withFileTypes: true })
     .filter((entry) => entry.isFile() && licenseFileName.test(entry.name))
     .map((entry) => entry.name)
     .sort()
-    .map((name) => readFileSync(join(directory, name), "utf-8").replace(/\r\n/g, "\n").trim())
+    .map((name) => readLicense(join(directory, name)))
     .filter((text) => text.length > 0);
 }
 
@@ -152,14 +186,10 @@ const byName = (left: Package, right: Package) =>
   left.name.localeCompare(right.name) || left.version.localeCompare(right.version);
 const titleOf = ({ name, version }: Package) => `${name} ${version}`;
 
-function listOf(heading: string, packages: readonly Package[]): string[] {
-  return [
-    heading,
-    "-".repeat(heading.length),
-    "",
-    ...packages.map((entry) => `${titleOf(entry)}  (${entry.license})`),
-    "",
-  ];
+const packageLine = (entry: Package) => `${titleOf(entry)}  (${entry.license})`;
+
+function listOf(heading: string, entries: readonly string[]): string[] {
+  return [heading, "-".repeat(heading.length), "", ...entries, ""];
 }
 
 const rust = rustPackages().sort(byName);
@@ -170,28 +200,34 @@ const windows = [conptyPackage()];
 // of them.
 const usersOfText = new Map<string, string[]>();
 const withoutText: string[] = [];
+const addText = (text: string, user: string): void => {
+  const users = usersOfText.get(text) ?? [];
+  users.push(user);
+  usersOfText.set(text, users);
+};
 for (const entry of [...rust, ...npm, ...windows]) {
   const texts = licenseTexts(entry.directory);
-  if (texts.length === 0) withoutText.push(`${titleOf(entry)}  (${entry.license})`);
-  for (const text of texts) {
-    const users = usersOfText.get(text) ?? [];
-    users.push(titleOf(entry));
-    usersOfText.set(text, users);
-  }
+  if (texts.length === 0) withoutText.push(packageLine(entry));
+  for (const text of texts) addText(text, titleOf(entry));
 }
+for (const { name, licenseFile } of copiedWorks) addText(readLicense(licenseFile), name);
 
 const rule = "=".repeat(78);
 const lines = [
   "Third-party software in Cogno",
   "=============================",
   "",
-  "Cogno is built from the packages below. Each is listed with its license;",
-  "the license texts that came with them follow, each under the packages it",
+  "Cogno is built from the works below. Each is listed with its license;",
+  "the license texts that came with them follow, each under the works it",
   "belongs to.",
   "",
-  ...listOf(`Rust crates (${rust.length})`, rust),
-  ...listOf(`npm packages (${npm.length})`, npm),
-  ...listOf("Shipped with Cogno for Windows", windows),
+  ...listOf(`Rust crates (${rust.length})`, rust.map(packageLine)),
+  ...listOf(`npm packages (${npm.length})`, npm.map(packageLine)),
+  ...listOf("Shipped with Cogno for Windows", windows.map(packageLine)),
+  ...listOf(
+    "Copied into Cogno's source",
+    copiedWorks.map(({ name, license }) => `${name}  (${license})`),
+  ),
   ...(withoutText.length > 0
     ? [
         "Packages that came without a license text of their own; their license is",
@@ -214,5 +250,5 @@ const lines = [
 mkdirSync(dirname(outputPath), { recursive: true });
 writeFileSync(outputPath, `${lines.join("\n")}\n`);
 console.log(
-  `third-party licenses: ${rust.length} crates, ${npm.length} npm packages, ${usersOfText.size} texts -> ${outputPath}`,
+  `third-party licenses: ${rust.length} crates, ${npm.length} npm packages, ${copiedWorks.length} copied works, ${usersOfText.size} texts -> ${outputPath}`,
 );
