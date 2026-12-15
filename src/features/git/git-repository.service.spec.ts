@@ -1,5 +1,5 @@
 import type { DestroyRef } from "@angular/core";
-import type { BoundSessionHandle, SessionApi } from "@cogno/core/api/session-api";
+import type { BoundSessionHandle, SessionApi, SessionHandle } from "@cogno/core/api/session-api";
 import type { SessionRunRequest, SessionRunResult } from "@cogno/core/api/session-run";
 import type {
   TerminalActivityEvent,
@@ -27,17 +27,20 @@ function sessionHandle(
   terminalId = "t1",
   files: string[] = [],
   gitDirChanges$: Subject<void> = new Subject<void>(),
+  host?: string,
 ): BoundSessionHandle {
   return {
     identity: { terminalId, sessionToken: "token" },
     mode: "following",
     cwd: "/c/repo/src",
-    shellContext: { shellType: "Bash", backendOs: "linux" },
+    shellContext: { shellType: "Bash", backendOs: "linux", ...(host ? { host } : {}) },
     contextRevision: 4,
     run: vi.fn(run),
     fs: {
       readTextFile: vi.fn((path: string) =>
-        files.includes(path) ? Promise.resolve("x") : Promise.reject(new Error("missing")),
+        files.includes(path)
+          ? Promise.resolve({ content: "x", truncated: false })
+          : Promise.reject(new Error("missing")),
       ),
       normalizePath: (path: string) => path,
       watch$: vi.fn(() => gitDirChanges$),
@@ -75,10 +78,25 @@ function repo(root: string, overrides: Record<string, SessionRunResult> = {}): R
   };
 }
 
+/** The session as the directory hands it out: it runs whoever has the focus. */
+function directoryHandle(session: BoundSessionHandle): SessionHandle {
+  return {
+    terminalId: session.identity.terminalId,
+    shellContext: session.shellContext,
+    contextRevision: session.contextRevision,
+    run: session.run,
+  };
+}
+
 function makeService(session: BoundSessionHandle) {
   const boundSession$ = new BehaviorSubject<unknown>({ status: "active", session });
   const activity$ = new Subject<TerminalActivityEvent>();
-  const sessionApi = { boundSession$, cwdChanges$: new Subject<void>() } as unknown as SessionApi;
+  const sessions$ = new BehaviorSubject<ReadonlyArray<SessionHandle>>([directoryHandle(session)]);
+  const sessionApi = {
+    boundSession$,
+    cwdChanges$: new Subject<void>(),
+    sessions$,
+  } as unknown as SessionApi;
   const monitor = { activity$ } as unknown as TerminalMonitorPort;
   const focus$ = new Subject<boolean>();
   const appWindow = { onFocusChanged$: focus$ } as unknown as AppWindow;
@@ -91,7 +109,10 @@ function makeService(session: BoundSessionHandle) {
       new GitAvailability(),
       destroyRef,
     ),
-    bind: (next: BoundSessionHandle) => boundSession$.next({ status: "active", session: next }),
+    bind: (next: BoundSessionHandle) => {
+      sessions$.next([...sessions$.value, directoryHandle(next)]);
+      boundSession$.next({ status: "active", session: next });
+    },
     activity$,
     focus$,
   };
@@ -132,6 +153,135 @@ describe("GitRepositoryService", () => {
 
     await service.refresh();
     expect(vi.mocked(session.run)).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows and touches nothing of the machine before once the terminal of another is bound", async () => {
+    const { service, bind } = makeService(sessionHandle(repo("/c/repo")));
+    service.start();
+    await flush();
+    const key = service.key();
+    let resolveRoot: (result: SessionRunResult) => void = () => {};
+    const office = repo("/c/repo");
+    const there = sessionHandle(
+      (request) =>
+        request.args?.includes("--show-toplevel")
+          ? new Promise((resolve) => {
+              resolveRoot = resolve;
+            })
+          : office(request),
+      "t2",
+      [],
+      new Subject<void>(),
+      "office",
+    );
+
+    bind(there);
+
+    expect(service.root()).toBeNull();
+    expect(service.status().staged).toEqual([]);
+    expect(await service.run(["restore", "--worktree", "--", "a.ts"])).toBeNull();
+    expect(there.run).toHaveBeenCalledTimes(1);
+
+    resolveRoot(ran("/c/repo\n/c/repo/.git\n.git\n"));
+    await flush();
+    expect(service.root()).toBe("/c/repo");
+    expect(service.key()).not.toBe(key);
+  });
+
+  it("finishes an action where it was started, whichever terminal has the focus by then", async () => {
+    const started = sessionHandle(repo("/c/repo"));
+    const { service, bind } = makeService(started);
+    service.start();
+    await flush();
+    const place = service.here();
+    const there = sessionHandle(repo("/c/other"), "t2", [], new Subject<void>(), "office");
+
+    bind(there);
+    await flush();
+    expect(service.root()).toBe("/c/other");
+    await place.run(["push", "origin", "--delete", "old"]);
+
+    const pushes = (session: BoundSessionHandle) =>
+      vi.mocked(session.run).mock.calls.filter(([request]) => request.args?.includes("push"));
+    expect(pushes(started).map(([request]) => request.args)).toEqual([
+      ["-C", "/c/repo", "push", "origin", "--delete", "old"],
+    ]);
+    expect(pushes(there)).toEqual([]);
+    expect(place.key).not.toBe(service.key());
+  });
+
+  it("keeps the repository shown while another terminal of this machine is read", async () => {
+    const { service, bind } = makeService(sessionHandle(repo("/c/repo")));
+    service.start();
+    await flush();
+
+    bind(sessionHandle(repo("/c/other"), "t2"));
+
+    expect(service.root()).toBe("/c/repo");
+    await flush();
+    expect(service.root()).toBe("/c/other");
+  });
+
+  it("goes on reading here after a machine without git", async () => {
+    const local = sessionHandle(repo("/c/repo"));
+    const without = sessionHandle(
+      () => Promise.resolve(ran("", 127)),
+      "t2",
+      [],
+      new Subject<void>(),
+      "office",
+    );
+    const { service, bind } = makeService(without);
+    service.start();
+    await flush();
+    expect(service.error()).toBe("not_installed");
+
+    bind(local);
+    await flush();
+    expect(service.root()).toBe("/c/repo");
+
+    bind(without);
+    await flush();
+    expect(service.error()).toBe("not_installed");
+    expect(without.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that git is not available where no host serves the session", async () => {
+    const { service } = makeService(
+      sessionHandle(() => Promise.resolve({ status: "rejected", reason: "unreachable" })),
+    );
+    service.start();
+    await flush();
+
+    expect(service.error()).toBe("unavailable");
+  });
+
+  it("shows what could be read of a repository with too many refs and changes, and says so", async () => {
+    const cut = (stdout: string): SessionRunResult => ({
+      status: "ran",
+      result: { stdout, stderr: "", exitCode: 0, truncated: true },
+    });
+    const { service } = makeService(
+      sessionHandle(
+        repo("/c/repo", {
+          [`for-each-ref --format=${REF_FORMAT}`]: cut(
+            `${f("refs/heads/main", "c1", "", "origin/main", "")}\nrefs/remotes/ori`,
+          ),
+          "status --porcelain=v1": cut(`${z("M  a.ts")} M b`),
+        }),
+      ),
+    );
+    service.start();
+    await flush();
+
+    expect(service.root()).toBe("/c/repo");
+    expect(service.error()).toBeNull();
+    expect(service.refs().branches.map((branch) => branch.name)).toEqual(["main"]);
+    expect(service.refs().remoteBranches).toEqual([]);
+    expect(service.refsCut()).toBe(true);
+    expect(service.status().staged.map((file) => file.path)).toEqual(["a.ts"]);
+    expect(service.status().unstaged).toEqual([]);
+    expect(service.statusCut()).toBe(true);
   });
 
   it("runs every repository command in the repository root", async () => {
@@ -322,6 +472,31 @@ describe("GitRepositoryService", () => {
     expect(service.operation()).toBe("merge");
   });
 
+  it.each([
+    ["the branch that is rebased", "refs/heads/feature/x\n", "feature/x"],
+    ["the commit when the rebase started without a branch", "detached HEAD\n", "HEAD 1234567"],
+  ])("names %s, as HEAD is on no branch meanwhile", async (_what, headName, shown) => {
+    const session = sessionHandle(
+      repo("/c/repo", {
+        "symbolic-ref -q": ran("", 1),
+        "rev-parse -q": ran("1234567890\n"),
+      }),
+    );
+    vi.mocked(session.fs.readTextFile).mockImplementation((path) =>
+      path === "/c/repo/.git/rebase-merge/head-name"
+        ? Promise.resolve({ content: headName, truncated: false })
+        : Promise.reject(new Error("missing")),
+    );
+    const { service } = makeService(session);
+
+    service.start();
+    await flush();
+
+    expect(service.operation()).toBe("rebase");
+    expect(service.head().branch).toBeNull();
+    expect(service.headName()).toBe(shown);
+  });
+
   it("re-reads the repository when a command in the bound terminal finished", async () => {
     let staged = "M  a.ts";
     const base = repo("/c/repo");
@@ -472,5 +647,24 @@ describe("GitRepositoryService", () => {
       .filter((args) => args.includes("log"))
       .map((args) => args.find((arg) => /^-n\d+$/.test(arg)));
     expect(logLimits).toEqual(["-n1000", "-n2000"]);
+  });
+
+  it("ends the graph with the last whole commit of a log that is too long to read", async () => {
+    const cut: SessionRunResult = {
+      status: "ran",
+      result: {
+        stdout: `${f("c2", "c1", "Ana", "a@x", "2", "two")}\x1e\n${f("c1", "", "An")}`,
+        stderr: "",
+        exitCode: 0,
+        truncated: true,
+      },
+    };
+    const { service } = makeService(sessionHandle(repo("/c/repo", { "log --branches": cut })));
+    service.start();
+    await flush();
+
+    expect(service.logError()).toBeNull();
+    expect(service.commits().map((commit) => commit.sha)).toEqual(["c2"]);
+    expect(service.hasMoreCommits()).toBe(false);
   });
 });

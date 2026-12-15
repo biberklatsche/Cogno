@@ -37,6 +37,11 @@ export type GitAccessSituation = {
   readonly ssh: boolean;
   /** The credential helpers git has for this host, from `git config --get-urlmatch`. */
   readonly helpers: ReadonlyArray<string>;
+  /**
+   * The other machine git runs on, as the person calls it; null on this one.
+   * Git uses the logins that machine has, and nothing it asks reaches here.
+   */
+  readonly machine: string | null;
 };
 
 /** A provider's CLI that signs in once and then serves git as its credential helper. */

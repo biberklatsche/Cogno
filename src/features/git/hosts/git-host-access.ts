@@ -22,8 +22,9 @@ export function accessOptions(situation: GitAccessSituation): ReadonlyArray<GitA
   if (cli && cliAmongHelpers(situation.helpers) === cli.name) {
     return [signInOption(cli, situation.host)];
   }
-  // First what needs nothing installed and no terminal.
-  const options: GitAccessOption[] = [typedOption(situation)];
+  // First what needs nothing installed and no terminal. On another machine
+  // nobody is asked: a login cannot be typed from here.
+  const options: GitAccessOption[] = situation.machine ? [] : [typedOption(situation)];
   if (cli) options.push(cliOption(cli, definition.label, situation.host, situation.platform));
   if (definition.manager(situation.host)) {
     options.push(

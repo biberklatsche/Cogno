@@ -1,5 +1,5 @@
-import { Fs } from "@cogno/platform/fs";
-import { firstValueFrom } from "rxjs";
+import { SessionDirEntry, SessionFiles } from "@cogno/platform/session-files";
+import { firstValueFrom, of } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FilesystemHostService } from "./filesystem-host.service";
 
@@ -8,21 +8,17 @@ const shellContext = {
   shellType: "Bash",
 } as const;
 
-const fs = {
-  exists: vi.fn(async () => false),
-  readTextFile: vi.fn(async () => ""),
-  writeTextFile: vi.fn(async () => undefined),
-  mkdir: vi.fn(async () => undefined),
-  readDir: vi.fn(async () => []),
-  watchChanges$: vi.fn(),
-  convertFileSrc: vi.fn((path: string) => `mock-url://${path}`),
-} as unknown as Fs;
+const files = {
+  readTextFile: vi.fn(async () => ({ content: "", truncated: false })),
+  list: vi.fn(async (): Promise<SessionDirEntry[]> => []),
+  watchChanges$: vi.fn(() => of(undefined)),
+} as unknown as SessionFiles;
 
 describe("FilesystemHostService", () => {
   let service: FilesystemHostService;
 
   beforeEach(() => {
-    service = new FilesystemHostService(fs);
+    service = new FilesystemHostService(files);
   });
 
   it("normalizes and resolves relative and absolute paths", () => {
@@ -46,82 +42,67 @@ describe("FilesystemHostService", () => {
     expect(service.resolvePath("/workspace", "\0", shellContext)).toBe("/workspace/\0");
   });
 
-  it("lists entries with query prioritization and filtering", async () => {
-    vi.mocked(fs.readDir).mockResolvedValue([
-      { name: "apple", isDirectory: true, isFile: false, isSymlink: false },
-      { name: "application.log", isDirectory: false, isFile: true, isSymlink: false },
-      { name: "grape", isDirectory: false, isFile: true, isSymlink: false },
-      { name: "unknown", isDirectory: false, isFile: false, isSymlink: false },
+  it("lists entries that start with the query before those that contain it", async () => {
+    vi.mocked(files.list).mockResolvedValue([
+      { name: "snapple", isDirectory: false, isFile: true },
+      { name: "apple", isDirectory: true, isFile: false },
+      { name: "application.log", isDirectory: false, isFile: true },
+      { name: "unknown", isDirectory: false, isFile: false },
     ]);
 
     await expect(
-      service.list("/workspace", shellContext, {
+      service.list("/workspace", "t1", shellContext, {
         query: "app",
         limit: 3,
       }),
     ).resolves.toEqual([
       { name: "apple", path: "/workspace/apple", kind: "directory" },
       { name: "application.log", path: "/workspace/application.log", kind: "file" },
+      { name: "snapple", path: "/workspace/snapple", kind: "file" },
     ]);
+    // The host leaves out what does not match: it never goes over the line.
+    expect(files.list).toHaveBeenCalledWith("t1", "/workspace", "app", undefined);
+
+    await service.list("/workspace", "t1", shellContext, { directoriesOnly: true });
+    expect(files.list).toHaveBeenLastCalledWith("t1", "/workspace", "", "directory");
+  });
+
+  it("returns an empty list when the folder holds nothing", async () => {
+    vi.mocked(files.list).mockResolvedValue([]);
+
+    await expect(service.list("/workspace", "t1", shellContext)).resolves.toEqual([]);
+  });
+
+  it("fails when the host cannot read a folder", async () => {
+    const error = new Error("/root: Permission denied");
+    vi.mocked(files.list).mockRejectedValueOnce(error);
+
+    await expect(service.list("/root", "t1", shellContext)).rejects.toBe(error);
+  });
+
+  it("asks the host of the session for a file's text", async () => {
+    vi.mocked(files.readTextFile).mockResolvedValue({ content: "hello", truncated: true });
 
     await expect(
-      service.list("/workspace", shellContext, {
-        directoriesOnly: true,
-      }),
-    ).resolves.toEqual([{ name: "apple", path: "/workspace/apple", kind: "directory" }]);
+      service.readTextFile("/workspace/file.txt", "t1", shellContext, 5),
+    ).resolves.toEqual({ content: "hello", truncated: true });
+
+    expect(files.readTextFile).toHaveBeenCalledWith("t1", "/workspace/file.txt", 5);
   });
 
-  it("returns an empty list when the directory read yields no results", async () => {
-    vi.mocked(fs.readDir).mockResolvedValue([]);
-
-    await expect(service.list("/workspace", shellContext)).resolves.toEqual([]);
-  });
-
-  it("lists a path that does not exist as empty instead of failing", async () => {
-    vi.mocked(fs.readDir).mockRejectedValueOnce(
-      new Error('failed to read directory at path: /efg with error: "No such file or directory"'),
-    );
-    vi.mocked(fs.exists).mockResolvedValueOnce(false);
-
-    await expect(service.list("/efg", shellContext)).resolves.toEqual([]);
-  });
-
-  it("still fails when an existing directory cannot be read", async () => {
-    const error = new Error(
-      "failed to read directory at path: /root with error: Permission denied",
-    );
-    vi.mocked(fs.readDir).mockRejectedValueOnce(error);
-    vi.mocked(fs.exists).mockResolvedValueOnce(true);
-
-    await expect(service.list("/root", shellContext)).rejects.toBe(error);
-  });
-
-  it("delegates existence and text file reads to fs", async () => {
-    vi.mocked(fs.exists).mockResolvedValue(true);
-    vi.mocked(fs.readTextFile).mockResolvedValue("hello");
-
-    await expect(service.exists("/workspace/file.txt", shellContext)).resolves.toBe(true);
-    await expect(service.readTextFile("/workspace/file.txt", shellContext)).resolves.toBe("hello");
-    await expect(service.readTextFile("", shellContext)).resolves.toBe("hello");
-  });
-
-  it("finds nothing on this machine for the paths of a shell on another one", async () => {
+  it("reads the paths of a shell on another machine there, by the same way", async () => {
     const remote = { backendOs: "linux", shellType: "Bash", host: "box" } as const;
-    vi.mocked(fs.exists).mockClear().mockResolvedValue(true);
-    vi.mocked(fs.readDir).mockClear();
-    vi.mocked(fs.readTextFile).mockClear();
-    vi.mocked(fs.watchChanges$).mockClear();
+    vi.mocked(files.list)
+      .mockClear()
+      .mockResolvedValue([{ name: "hosts", isDirectory: false, isFile: true }]);
+    vi.mocked(files.watchChanges$).mockClear();
 
-    await expect(service.list("/etc", remote)).resolves.toEqual([]);
-    await expect(service.exists("/etc/hosts", remote)).resolves.toBe(false);
-    await expect(service.readTextFile("/etc/hosts", remote)).rejects.toThrow();
-    await expect(firstValueFrom(service.watch$("/etc", remote))).rejects.toThrow();
+    await expect(service.list("/etc", "t2", remote)).resolves.toEqual([
+      { name: "hosts", path: "/etc/hosts", kind: "file" },
+    ]);
+    await firstValueFrom(service.watch$("/etc", "t2", remote));
 
-    expect(fs.readDir).not.toHaveBeenCalled();
-    expect(fs.exists).not.toHaveBeenCalled();
-    expect(fs.readTextFile).not.toHaveBeenCalled();
-    expect(fs.watchChanges$).not.toHaveBeenCalled();
-    // The path itself is still the shell's to show and compare.
-    expect(service.normalizePath("/etc/../var", remote)).toBe("/var");
+    expect(files.list).toHaveBeenCalledWith("t2", "/etc", "", undefined);
+    expect(files.watchChanges$).toHaveBeenCalledWith("t2", "/etc");
   });
 });

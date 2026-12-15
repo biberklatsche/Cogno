@@ -1,4 +1,5 @@
 import { Filesystem } from "@cogno/core/session/exec/filesystem";
+import { shellContextKey } from "@cogno/shared/domain";
 import { SpecProvidedSuggestion, SpecProviderContext, SpecSuggestionProvider } from "../spec.types";
 
 type CacheEntry = {
@@ -25,27 +26,30 @@ export class NpmScriptsSpecProvider implements SpecSuggestionProvider {
     );
     if (!packageJsonPath) return [];
 
-    const cached = this._cache.get(packageJsonPath);
+    const cacheKey = [...shellContextKey(context.queryContext.shellContext), packageJsonPath].join(
+      "::",
+    );
+    const cached = this._cache.get(cacheKey);
     const now = Date.now();
     if (cached && cached.expiresAt > now) {
       return cached.scripts.map((label) => ({ label }));
     }
 
     try {
-      if (!(await this.filesystem.exists(packageJsonPath, context.queryContext.shellContext)))
-        return [];
-      const text = await this.filesystem.readTextFile(
-        packageJsonPath,
-        context.queryContext.shellContext,
-      );
-      const parsed = JSON.parse(text) as { scripts?: Record<string, string> };
+      const { terminalId, shellContext } = context.queryContext;
+      const file = await this.filesystem.readTextFile(packageJsonPath, terminalId, shellContext);
+      // Npm accepts a byte order mark, `JSON.parse` does not.
+      const parsed = JSON.parse(file.content.replace(/^\uFEFF/, "")) as {
+        scripts?: Record<string, string>;
+      };
       const scripts = Object.keys(parsed.scripts ?? {});
-      this._cache.set(packageJsonPath, {
+      this._cache.set(cacheKey, {
         expiresAt: now + NpmScriptsSpecProvider.TTL_MS,
         scripts,
       });
       return scripts.map((label) => ({ label }));
     } catch {
+      // No package.json here, or none that can be read.
       return [];
     }
   }

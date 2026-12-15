@@ -1,7 +1,7 @@
 import type { CommandRunnerResultContract } from "@cogno/core/api/command-runner-port";
 import type { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GitOperationsService } from "./git-operations.service";
+import { type GitOperations, GitOperationsService } from "./git-operations.service";
 import type { GitProcessPromptService } from "./git-process-prompt.service";
 import type { GitRemoteAccessService } from "./git-remote-access.service";
 import type { GitRepositoryService } from "./git-repository.service";
@@ -15,7 +15,7 @@ describe("GitOperationsService", () => {
   let dispatch: ReturnType<typeof vi.fn>;
   let backendOs: "linux" | "windows";
   let wslDistroName: string | undefined;
-  let service: GitOperationsService;
+  let service: GitOperations;
   /** Who answers every operation's git. */
   const answers = { prompt: vi.fn(), credential: vi.fn(), credentialRejected: vi.fn() };
   /** The origin git reported its credential as rejected for during the run. */
@@ -30,8 +30,15 @@ describe("GitOperationsService", () => {
   /** The local branches and the one checked out. */
   let localBranches: Array<Pick<GitBranch, "name" | "upstream" | "ahead" | "behind">>;
   let headBranch: string | null;
+  /** The other machine the session runs on, as the person calls it. */
+  let machine: string | null;
+
+  /** The `key` of the repository the panel shows. */
+  let shownKey: string;
 
   beforeEach(() => {
+    shownKey = "/repo";
+    machine = null;
     answer = { stdout: "", stderr: "", exitCode: 0 };
     run = vi.fn(() => Promise.resolve(answer));
     runInCwd = vi.fn(() => Promise.resolve(answer));
@@ -53,10 +60,20 @@ describe("GitOperationsService", () => {
     localBranches = [{ name: "main", upstream: "origin/main", ahead: 0, behind: 0 }];
     headBranch = "dev";
     const repository = {
-      run,
-      loadConflictStages: () => Promise.resolve(stages),
-      runInCwd,
       refresh,
+      key: () => shownKey,
+      here: () => ({
+        key: "/repo",
+        run,
+        runInCwd,
+        loadConflictStages: () => Promise.resolve(stages),
+        get refs() {
+          return { branches: localBranches, remoteBranches: [], tags: [] };
+        },
+        get head() {
+          return { branch: headBranch };
+        },
+      }),
       currentSession: () => ({
         shellContext: {
           shellType: "Bash",
@@ -64,15 +81,16 @@ describe("GitOperationsService", () => {
           ...(wslDistroName ? { wslDistroName } : {}),
         },
       }),
-      refs: () => ({ branches: localBranches, remoteBranches: [], tags: [] }),
-      head: () => ({ branch: headBranch }),
     } as unknown as GitRepositoryService;
     service = new GitOperationsService(
       repository,
       { dispatch } as unknown as NotificationCenterPort,
       { forRun } as unknown as GitProcessPromptService,
-      { open: openAccess } as unknown as GitRemoteAccessService,
-    );
+      {
+        open: openAccess,
+        machine: () => Promise.resolve(machine),
+      } as unknown as GitRemoteAccessService,
+    ).here();
   });
 
   const argsOfLastRun = () => run.mock.calls.at(-1)?.[0];
@@ -94,6 +112,14 @@ describe("GitOperationsService", () => {
 
     expect(argsOfLastRun()).toEqual(["commit", "-m", "Fix bug\n\nDetails\nmore"]);
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("reads no repository again that git did not change", async () => {
+    shownKey = "/other";
+
+    expect(await service.stageAll()).toBe("ok");
+
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("amends the last commit with the new message", async () => {
@@ -153,7 +179,7 @@ describe("GitOperationsService", () => {
       expect(await service.resolveConflict("a.txt", "merged\n")).toBe("ok");
 
       expect(run.mock.calls[0]?.[0]).toEqual(["hash-object", "-w", "--stdin", "--path=a.txt"]);
-      expect(run.mock.calls[0]?.[2]).toBe("merged\n");
+      expect(run.mock.calls[0]?.[2]).toEqual({ stdin: "merged\n" });
       expect(run.mock.calls.slice(1).map((call) => call[0])).toEqual([
         ["update-index", "--cacheinfo", "100755,abc123,a.txt"],
         ["checkout", "--", "a.txt"],
@@ -244,6 +270,29 @@ describe("GitOperationsService", () => {
     });
 
     expect(outcome).toBe("failed");
+  });
+
+  it("says where a login would have to be when a fetch fails on another machine", async () => {
+    machine = "studio";
+    answer = { stdout: "", stderr: "fatal: no", exitCode: 128 };
+
+    await service.fetch("origin");
+
+    expect(dispatch).toHaveBeenLastCalledWith({
+      header: "Git ran on studio",
+      body: "If it needs a login, sign in on studio.",
+      type: "info",
+      source: "git",
+    });
+  });
+
+  it("says nothing about a login when a fetch fails on this machine", async () => {
+    answer = { stdout: "", stderr: "fatal: no", exitCode: 128 };
+
+    await service.fetch("origin");
+
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0]?.[0].type).toBe("error");
   });
 
   it("reports a refused force push as a failure", async () => {
@@ -447,8 +496,7 @@ describe("GitOperationsService", () => {
     expect(runInCwd).toHaveBeenCalledWith(
       ["clone", "--progress", "https://x/y.git", "y"],
       300_000,
-      undefined,
-      answers,
+      { answers, maxOutputBytes: expect.any(Number) },
     );
     expect(run).not.toHaveBeenCalled();
   });
@@ -472,8 +520,7 @@ describe("GitOperationsService", () => {
     expect(run).toHaveBeenCalledWith(
       ["apply", "--cached", "--reverse", "--whitespace=nowarn", "--recount", "-"],
       30_000,
-      "diff --git a/x b/x\n",
-      answers,
+      { stdin: "diff --git a/x b/x\n", answers, maxOutputBytes: expect.any(Number) },
     );
   });
 
@@ -483,6 +530,15 @@ describe("GitOperationsService", () => {
 
     await service.addWorktree("../app-y", "c1", "feature/y");
     expect(argsOfLastRun()).toEqual(["worktree", "add", "-b", "feature/y", "--", "../app-y", "c1"]);
+  });
+
+  it("asks git for the full folder of a worktree given as a relative one", async () => {
+    answer = ran("/c/app-x\n", 0);
+    expect(await service.worktreeFolder("../app-x")).toBe("/c/app-x");
+    expect(argsOfLastRun()).toEqual(["-C", "../app-x", "rev-parse", "--show-toplevel"]);
+
+    answer = ran("", 128, "fatal: not a git repository");
+    expect(await service.worktreeFolder("../app-x")).toBeNull();
   });
 
   it("removes a worktree, forced only when asked", async () => {
@@ -513,7 +569,9 @@ describe("GitOperationsService", () => {
 
     expect(outcome).toBe("failed");
     expect(run).toHaveBeenCalledTimes(2);
-    expect(openAccess).toHaveBeenCalledWith("https://gitlab.com", { rejected: true });
+    expect(openAccess).toHaveBeenCalledWith("https://gitlab.com", service.place, {
+      rejected: true,
+    });
     expect(dispatch).not.toHaveBeenCalled();
   });
 
@@ -525,7 +583,7 @@ describe("GitOperationsService", () => {
 
     expect(await service.fetch("origin")).toBe("ok");
 
-    expect(forRun.mock.calls.map(([before]) => before)).toEqual([
+    expect(forRun.mock.calls.map(([, before]) => before)).toEqual([
       null,
       "https://gitlab.com",
       "https://gitlab.com",
@@ -581,5 +639,19 @@ describe("GitOperationsService", () => {
 
     expect(await service.stageAll()).toBe("failed");
     expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+  });
+
+  it("names the machine the failed push ran on, wherever the focus is by then", async () => {
+    machine = "office";
+    run.mockImplementation(() => {
+      machine = null;
+      return Promise.resolve(ran("", 128, "denied"));
+    });
+
+    await service.pushTag("origin", "v1");
+
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ header: "Git ran on office", type: "info" }),
+    );
   });
 });

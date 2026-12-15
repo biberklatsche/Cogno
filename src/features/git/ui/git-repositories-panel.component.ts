@@ -60,7 +60,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
       }
       @for (group of groups(); track group.workspaceId) {
         <app-workspace-group [name]="group.workspaceName" [color]="group.workspaceColor ?? ''">
-        @for (tile of group.items; track tile.root) {
+        @for (tile of group.items; track tile.machine + tile.root) {
           <button
             type="button"
             appTile
@@ -159,6 +159,7 @@ export class GitRepositoriesPanelComponent {
       .map((tile) =>
         [
           tile.placement?.workspaceId,
+          tile.machine,
           tile.root,
           ...tile.tabs.flatMap((tab) => [tab.tabIndex, tab.tabTitle, ...tab.terminalIds]),
         ].join("\0"),

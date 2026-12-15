@@ -974,6 +974,7 @@ dependencies = [
  "dirs 6.0.0",
  "libc",
  "log",
+ "notify",
  "portable-pty",
  "serde",
  "serde_json",

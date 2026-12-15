@@ -14,6 +14,7 @@ function cdContext(fragment: string): CdAutocompleteQueryContextContract {
     replaceEnd: 3 + fragment.length,
     cwd: "/Users/larswolfram/projects",
     shellContext: { shellType: "Bash", backendOs: "macos" },
+    terminalId: "t1",
     fragment,
   };
 }
@@ -28,6 +29,7 @@ function commandContext(beforeCursor: string): QueryContext {
     replaceEnd: beforeCursor.length,
     cwd: "/Users/larswolfram/projects",
     shellContext: { shellType: "Bash", backendOs: "macos" } as any,
+    terminalId: "t1",
     query: beforeCursor.trim(),
   };
 }
@@ -43,7 +45,6 @@ describe("FilesystemSpecProvider", () => {
         return `${cwd.replace(/\/$/, "")}/${input}`.replace(/\/+/g, "/");
       }),
       list: vi.fn(),
-      exists: vi.fn(),
       readTextFile: vi.fn(),
       watch$: vi.fn(),
       displayPath: vi.fn((path) => path),
@@ -125,7 +126,7 @@ describe("FilesystemSpecProvider", () => {
       },
     });
 
-    expect(filesystem.list).toHaveBeenCalledWith("/", expect.anything(), {
+    expect(filesystem.list).toHaveBeenCalledWith("/", "t1", expect.anything(), {
       directoriesOnly: true,
       filesOnly: undefined,
       query: "",
@@ -172,6 +173,7 @@ describe("FilesystemSpecProvider", () => {
     expect(first.some((r) => r.label.toLowerCase().includes("projects"))).toBe(true);
     expect(filesystem.list).toHaveBeenLastCalledWith(
       "/Users/larswolfram/projects",
+      "t1",
       expect.anything(),
       {
         directoriesOnly: true,

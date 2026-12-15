@@ -7,17 +7,19 @@ use std::sync::{Arc, Mutex};
 
 use crate::attachment::{Attachment, Owner, SessionOwner};
 use crate::env_vars;
+use crate::files::{self, Watches};
 use crate::followers::Followers;
 use crate::processes::{get_process_tree_snapshot, terminate_process_tree};
 use crate::protocol::{
     Addressee, Event, HostError, HostErrorCode, OfferedProfile, ProgramStatus, Reply, Request,
-    Response, SpawnOptions, TerminalSize,
+    Response, RunSpec, SpawnOptions, TerminalId, TerminalSize,
 };
 use crate::relay::{no_addressee, Relay};
+use crate::runner::{self, RunEnvironment};
 use crate::sessions::{NewSession, Sessions, Spawned};
 use crate::shared_session::Departure;
 use crate::shell_integration;
-use crate::shell_spawner::ShellSpawner;
+use crate::shell_spawner::{ShellSpawner, LOGIN_ENVIRONMENT_PATIENCE};
 use crate::shells::detect_shells;
 use crate::sync::lock;
 use crate::wire::Output;
@@ -127,10 +129,19 @@ pub struct Host {
     /// Where shells write their start-up log; none unless the app that
     /// runs the host logs at debug level.
     bootstrap_log_dir: Option<PathBuf>,
+    /// The paths the clients watch.
+    watches: Watches,
+    /// What the app gives every run (`Request::Run`).
+    run_environment: RunEnvironment,
 }
 
 impl Host {
-    pub fn new(home: PathBuf, endpoint: PathBuf, bootstrap_log_dir: Option<PathBuf>) -> Self {
+    pub fn new(
+        home: PathBuf,
+        endpoint: PathBuf,
+        bootstrap_log_dir: Option<PathBuf>,
+        run_environment: RunEnvironment,
+    ) -> Self {
         let followers = Arc::new(Followers::default());
         Self {
             sessions: Sessions::followed_by(followers.clone()),
@@ -140,6 +151,8 @@ impl Host {
             home,
             endpoint,
             bootstrap_log_dir,
+            watches: Watches::default(),
+            run_environment,
         }
     }
 
@@ -384,11 +397,160 @@ impl Host {
                 self.relay.disown_prompts(client.id, &session);
                 Ok(Response::Done)
             }
+            Request::Run { .. } => Err(HostError::new(
+                HostErrorCode::InvalidRequest,
+                "A run is a request with an id: its result comes under it",
+            )),
+            Request::ReadTextFile {
+                terminal_id,
+                path,
+                max_bytes,
+            } => {
+                self.sessions.runs(&terminal_id)?;
+                files::read_text(&path, max_bytes).map(Response::TextFile)
+            }
+            Request::ListDir {
+                terminal_id,
+                path,
+                query,
+                kind,
+            } => {
+                self.sessions.runs(&terminal_id)?;
+                files::list(&path, &query, kind).map(|entries| Response::Dir { entries })
+            }
+            Request::WatchPath {
+                terminal_id,
+                path,
+                watch,
+            } => {
+                self.sessions.runs(&terminal_id)?;
+                self.watches
+                    .watch(client.id, client.sink.clone(), &path, watch)
+                    .map(done)
+            }
+            Request::UnwatchPath { watch } => {
+                self.watches.unwatch(client.id, watch);
+                Ok(Response::Done)
+            }
             Request::Unknown => Err(HostError::new(
                 HostErrorCode::UnknownRequest,
                 "A request this host does not know",
             )),
         }
+    }
+
+    /// Runs the process of `run` for the session `terminal_id`, on a thread
+    /// of its own; the result comes later, under `client`'s request `id`. A
+    /// run may take minutes (a fetch) and many run at once: none of them
+    /// holds up what else the client asks. Never blocks.
+    pub fn run(self: &Arc<Self>, client: &Client, id: u64, terminal_id: TerminalId, run: RunSpec) {
+        if let Err(error) = self.sessions.runs(&terminal_id) {
+            client.sink.reply(id, Err(error));
+            return;
+        }
+        let host = self.clone();
+        let client = client.clone();
+        std::thread::spawn(move || {
+            let command = host.command_of(&client, &terminal_id, &run);
+            let asked = || host.relay.asked_in(&run.prompt_session);
+            let reply = runner::run(
+                command,
+                run.timeout_ms,
+                run.stdin.clone(),
+                run.max_output_bytes,
+                &asked,
+            )
+            .map(Response::Ran)
+            .map_err(|error| HostError::io(&run.program, error));
+            client.sink.reply(id, reply);
+        });
+    }
+
+    /// The process of `run` with the environment this host gives it. It has
+    /// no terminal: git and ssh ask through this binary instead, and reach
+    /// this host by `COGNO_HOST`. In a run of this machine they ask the
+    /// run's own window, under its prompt session and token (hooks and
+    /// helpers git starts inherit both, and can at most ask that window).
+    /// In a run of a paired machine only git's credential helper asks, and
+    /// it asks the Cogno of this machine that the session belongs to:
+    /// nothing is asked in a window of the other machine. May wait for the
+    /// login environment: not on a thread that must not block.
+    fn command_of(
+        &self,
+        client: &Client,
+        terminal_id: &str,
+        run: &RunSpec,
+    ) -> std::process::Command {
+        let mut command = std::process::Command::new(&run.program);
+        command.current_dir(&run.cwd).args(&run.args);
+        crate::console::without_console_window(&mut command);
+        // Those of a run or terminal this app itself was started in.
+        for name in crate::sessions::inherited_from_a_cogno() {
+            command.env_remove(name);
+        }
+        // Bounded like the shell spawn: the login shell is normally captured
+        // long before the first run; if it hangs, run with the process PATH.
+        let login_path =
+            crate::login_environment::get_login_environment(LOGIN_ENVIRONMENT_PATIENCE).path;
+        runner::apply_runner_environment(&mut command, login_path);
+        command.env(env_vars::GIT_TERMINAL_PROMPT, "0");
+        command.env(env_vars::COGNO_HOST, &self.endpoint);
+        // `/p`: a path, translated for WSL.
+        let mut shared = vec![
+            env_vars::GIT_TERMINAL_PROMPT.to_string(),
+            runner::GIT_OPTIONAL_LOCKS_ENV.to_string(),
+            // A path, but of the host on this side: WSL's processes reach it
+            // through the Windows helper, which reads it as it is.
+            env_vars::COGNO_HOST.to_string(),
+        ];
+        let helper = std::env::current_exe().ok();
+        match (client.machine(), &helper) {
+            (None, Some(helper)) => {
+                command.env(env_vars::GIT_ASKPASS, helper);
+                command.env(env_vars::SSH_ASKPASS, helper);
+                command.env(env_vars::SSH_ASKPASS_REQUIRE, "force");
+                command.env(env_vars::COGNO_RUN_SESSION, &run.prompt_session);
+                command.env(env_vars::COGNO_RUN_TOKEN, &run.prompt_token);
+                shared.extend([
+                    format!("{}/p", env_vars::GIT_ASKPASS),
+                    format!("{}/p", env_vars::SSH_ASKPASS),
+                    env_vars::SSH_ASKPASS_REQUIRE.to_string(),
+                    env_vars::COGNO_RUN_SESSION.to_string(),
+                    env_vars::COGNO_RUN_TOKEN.to_string(),
+                ]);
+            }
+            (Some(_), _) => {
+                // Nobody sits in front of this machine: neither what the
+                // app's own environment names for asking nor the dialog git
+                // and ssh fall back to may open. An empty `GIT_ASKPASS` keeps
+                // git from looking further.
+                command.env(env_vars::GIT_ASKPASS, "");
+                command.env_remove(env_vars::SSH_ASKPASS);
+                command.env(env_vars::SSH_ASKPASS_REQUIRE, "never");
+                command.env(env_vars::GCM_INTERACTIVE, "never");
+                command.env(env_vars::COGNO_RUN_TERMINAL, terminal_id);
+                shared.extend([
+                    env_vars::GIT_ASKPASS.to_string(),
+                    env_vars::SSH_ASKPASS_REQUIRE.to_string(),
+                    env_vars::GCM_INTERACTIVE.to_string(),
+                    env_vars::COGNO_RUN_TERMINAL.to_string(),
+                ]);
+            }
+            (None, None) => {}
+        }
+        if helper.is_some() {
+            for (key, value) in &self.run_environment.variables {
+                command.env(key, value);
+            }
+            shared.extend(self.run_environment.wslenv.iter().cloned());
+        }
+        let shared = shared.join(":");
+        let wslenv = match std::env::var("WSLENV") {
+            Ok(existing) if !existing.is_empty() => format!("{existing}:{shared}"),
+            _ => shared,
+        };
+        command.env("WSLENV", wslenv);
+        command
     }
 
     #[cfg(unix)]
@@ -436,14 +598,19 @@ impl Host {
                 return;
             }
         };
+        let session = match &to {
+            Addressee::PromptSession { session } => Some(session.clone()),
+            _ => None,
+        };
         let asked = match answerer {
-            Some(answerer) => self
-                .relay
-                .ask(client.id, id, answerer, |relay| Event::Asked {
-                    relay,
-                    to,
-                    question,
-                }),
+            Some(answerer) => {
+                self.relay
+                    .ask(client.id, id, answerer, session, |relay| Event::Asked {
+                        relay,
+                        to,
+                        question,
+                    })
+            }
             None => Err(no_addressee()),
         };
         if let Err(error) = asked {
@@ -476,6 +643,7 @@ impl Host {
     /// the ones it borrowed go back to their windows.
     pub fn client_gone(&self, client: ClientId) {
         self.relay.gone(client);
+        self.watches.gone(client);
         let withdrawn = lock(&self.offer).take_if(|offer| offer.by == client);
         if withdrawn.is_some() {
             self.tell_offer();
@@ -708,6 +876,10 @@ mod tests {
         read_along_stopped: Vec<String>,
         /// Every view heard, in the order it came.
         views: Vec<SessionView>,
+        /// Request id, output and exit code of every run that ended.
+        ran: Vec<(u64, String, i32)>,
+        /// Every watch something changed under.
+        changed: Vec<crate::protocol::WatchId>,
         sessions_changed: usize,
         /// Takes no more output: its connection broke.
         deaf: bool,
@@ -796,12 +968,18 @@ mod tests {
                 } => recorded.asked.push((relay, to, question)),
                 Event::PtyWatchedResized { stream, size } => recorded.resized.push((stream, size)),
                 Event::SessionsChanged => recorded.sessions_changed += 1,
+                Event::PathChanged { watch } => recorded.changed.push(watch),
                 Event::Unknown => {}
             }
         }
 
         fn reply(&self, id: u64, reply: Reply) {
             let reply = match reply {
+                Ok(Response::Ran(ran)) => {
+                    let mut recorded = self.0.lock().unwrap();
+                    recorded.ran.push((id, ran.stdout, ran.exit_code));
+                    return;
+                }
                 Ok(Response::Answered { answer }) => Ok(answer),
                 Ok(other) => panic!("a later reply that answers nothing: {other:?}"),
                 Err(error) => Err(error.code),
@@ -870,7 +1048,12 @@ mod tests {
 
     fn host() -> Host {
         let home = std::env::temp_dir().join("cogno-host-test-home");
-        Host::new(home.clone(), home.join("host.json"), None)
+        Host::new(
+            home.clone(),
+            home.join("host.json"),
+            None,
+            Default::default(),
+        )
     }
 
     /// The shell lives in another process: waits up to ten seconds.
@@ -3137,5 +3320,189 @@ mod tests {
             sink.output_of(1).contains(&expected)
         });
         host.shut_down_all();
+    }
+
+    /// What a run prints of the environment the host gave it.
+    #[cfg(unix)]
+    const ENVIRONMENT: &str = "pwd -P; echo \"session=$COGNO_RUN_SESSION token=$COGNO_RUN_TOKEN \
+terminal=$COGNO_RUN_TERMINAL askpass=${GIT_ASKPASS:+set} ssh=$SSH_ASKPASS_REQUIRE gcm=$GCM_INTERACTIVE prompt=$GIT_TERMINAL_PROMPT \
+locks=$GIT_OPTIONAL_LOCKS host=${COGNO_HOST:+set}\"";
+
+    #[cfg(unix)]
+    fn run_request(folder: &std::path::Path, script: &str) -> RunSpec {
+        RunSpec {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), script.into()],
+            cwd: folder.to_string_lossy().to_string(),
+            stdin: None,
+            timeout_ms: Some(5_000),
+            max_output_bytes: None,
+            prompt_session: "run-1".into(),
+            prompt_token: "secret".into(),
+        }
+    }
+
+    #[cfg(unix)]
+    fn ran_of(sink: &RecordingSink) -> Vec<(u64, String, i32)> {
+        sink.0.lock().unwrap().ran.clone()
+    }
+
+    fn scratch_folder() -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("cogno-run-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        folder.canonicalize().unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_run_of_this_machine_runs_in_its_folder_and_asks_under_its_own_prompt_session() {
+        let (app, in_the_app) = client(1);
+        let host = Arc::new(host());
+        host.client_came(&app);
+        host.handle(&app, spawn_request("t1", 1, WAITING)).unwrap();
+        let folder = scratch_folder();
+
+        host.run(&app, 7, "t1".into(), run_request(&folder, ENVIRONMENT));
+
+        wait_until("the run ended", || !ran_of(&in_the_app).is_empty());
+        let expected = format!(
+            "{}\nsession=run-1 token=secret terminal= askpass=set ssh=force gcm= prompt=0 locks=0 host=set\n",
+            folder.display()
+        );
+        assert_eq!(ran_of(&in_the_app), vec![(7, expected, 0)]);
+        host.client_gone(app.id);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_run_of_a_paired_machine_asks_no_window_and_names_its_sessions_terminal() {
+        let (app, _in_the_app) = client(1);
+        let (laptop, on_the_laptop) = other_machine(2, Some("laptop"));
+        let host = Arc::new(host());
+        host.client_came(&app);
+        host.client_came(&laptop);
+        host.handle(&app, spawn_request("t1", 1, WAITING)).unwrap();
+        let folder = scratch_folder();
+
+        host.run(&laptop, 7, "t1".into(), run_request(&folder, ENVIRONMENT));
+
+        wait_until("the run ended", || !ran_of(&on_the_laptop).is_empty());
+        let expected = format!(
+            "{}\nsession= token= terminal=t1 askpass= ssh=never gcm=never prompt=0 locks=0 host=set\n",
+            folder.display()
+        );
+        assert_eq!(ran_of(&on_the_laptop), vec![(7, expected, 0)]);
+        host.client_gone(app.id);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_runs_and_nothing_is_read_for_a_session_that_does_not_run_here() {
+        let (laptop, on_the_laptop) = other_machine(2, Some("laptop"));
+        let host = Arc::new(host());
+        host.client_came(&laptop);
+        let folder = scratch_folder();
+        let path = folder.to_string_lossy().to_string();
+        let code = |reply: Reply| reply.map(|_| ()).map_err(|error| error.code);
+
+        host.run(&laptop, 7, "none".into(), run_request(&folder, "echo ran"));
+        let read = host.handle(
+            &laptop,
+            Request::ReadTextFile {
+                terminal_id: "none".into(),
+                path: path.clone(),
+                max_bytes: None,
+            },
+        );
+        let listed = host.handle(
+            &laptop,
+            Request::ListDir {
+                terminal_id: "none".into(),
+                path: path.clone(),
+                query: String::new(),
+                kind: None,
+            },
+        );
+        let watched = host.handle(
+            &laptop,
+            Request::WatchPath {
+                terminal_id: "none".into(),
+                path,
+                watch: crate::protocol::WatchId(1),
+            },
+        );
+
+        assert_eq!(
+            replies_of(&on_the_laptop),
+            vec![(7, Err(HostErrorCode::SessionNotFound))]
+        );
+        assert!(ran_of(&on_the_laptop).is_empty());
+        for refused in [read, listed, watched] {
+            assert_eq!(code(refused), Err(HostErrorCode::SessionNotFound));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_silent_run_lives_on_while_a_question_of_its_prompt_session_waits() {
+        let (app, in_the_app) = client(1);
+        let (helper, _) = client(3);
+        let host = Arc::new(host());
+        host.client_came(&app);
+        host.client_came(&helper);
+        host.handle(&app, spawn_request("t1", 1, WAITING)).unwrap();
+        host.handle(
+            &app,
+            Request::OwnPrompts {
+                session: "run-1".into(),
+            },
+        )
+        .unwrap();
+        // The run's helper asks, and nobody answers yet.
+        host.ask(&helper, 1, prompt_session("run-1"), QUESTION.to_string());
+        let mut run = run_request(&scratch_folder(), "sleep 0.5; echo done");
+        run.timeout_ms = Some(100);
+
+        host.run(&app, 7, "t1".into(), run);
+
+        wait_until("the run ended", || !ran_of(&in_the_app).is_empty());
+        assert_eq!(ran_of(&in_the_app), vec![(7, "done\n".to_string(), 0)]);
+        host.client_gone(app.id);
+    }
+
+    #[test]
+    fn what_changes_under_a_watched_path_is_told_until_the_client_watches_no_more() {
+        use crate::protocol::WatchId;
+        let (app, in_the_app) = client(1);
+        let host = host();
+        host.client_came(&app);
+        host.handle(&app, spawn_request("t1", 1, WAITING)).unwrap();
+        let folder = scratch_folder();
+        let changed = || in_the_app.0.lock().unwrap().changed.clone();
+        let watch = Request::WatchPath {
+            terminal_id: "t1".into(),
+            path: folder.to_string_lossy().to_string(),
+            watch: WatchId(4),
+        };
+
+        host.handle(&app, watch).unwrap();
+        // A watch takes a moment to see anything on some systems.
+        wait_until("a change was told", || {
+            std::fs::write(folder.join("file"), "changed").unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            !changed().is_empty()
+        });
+        assert!(changed().iter().all(|watch| *watch == WatchId(4)));
+
+        host.handle(&app, Request::UnwatchPath { watch: WatchId(4) })
+            .unwrap();
+        // What was under way when the watch ended may still be told.
+        std::thread::sleep(Duration::from_millis(600));
+        let told = changed().len();
+        std::fs::write(folder.join("file"), "changed again").unwrap();
+        std::thread::sleep(Duration::from_millis(800));
+
+        assert_eq!(changed().len(), told);
+        host.client_gone(app.id);
     }
 }

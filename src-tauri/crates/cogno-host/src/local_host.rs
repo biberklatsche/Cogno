@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::host::{ClientId, Host, Origin};
 use crate::identity::cogno_home;
+use crate::runner::RunEnvironment;
 use crate::server::serve_client;
 use crate::wire;
 
@@ -178,7 +179,12 @@ impl LocalHost {
     /// crashed is written over: the app runs once per user, so nobody else
     /// answers behind it. Its shells write their start-up logs to
     /// `bootstrap_log_dir`, if one is given.
-    pub fn open(endpoint: &Path, bootstrap_log_dir: Option<PathBuf>) -> io::Result<Self> {
+    /// `run_environment` is what every run gets from the app (`Host::run`).
+    pub fn open(
+        endpoint: &Path,
+        bootstrap_log_dir: Option<PathBuf>,
+        run_environment: RunEnvironment,
+    ) -> io::Result<Self> {
         let home = endpoint
             .parent()
             .ok_or_else(|| invalid("the endpoint file lies in no directory"))?
@@ -196,7 +202,12 @@ impl LocalHost {
                 token: token.clone(),
             },
         )?;
-        let host = Arc::new(Host::new(home, endpoint.to_path_buf(), bootstrap_log_dir));
+        let host = Arc::new(Host::new(
+            home,
+            endpoint.to_path_buf(),
+            bootstrap_log_dir,
+            run_environment,
+        ));
         let clients = ClientIds(Arc::new(AtomicU64::new(1)));
         {
             let host = host.clone();
@@ -280,7 +291,7 @@ pub(crate) mod test_support {
     /// A host of this test's own, and the endpoint file it wrote.
     pub(crate) fn open() -> (PathBuf, LocalHost) {
         let endpoint = endpoint_file();
-        let host = LocalHost::open(&endpoint, None).unwrap();
+        let host = LocalHost::open(&endpoint, None, Default::default()).unwrap();
         (endpoint, host)
     }
 
@@ -443,7 +454,7 @@ mod tests {
         assert!(started.elapsed() < ANSWER_PATIENCE * 2);
 
         // A Cogno that starts writes over what the other one left.
-        let _host = LocalHost::open(&endpoint, None).unwrap();
+        let _host = LocalHost::open(&endpoint, None, Default::default()).unwrap();
         drop(client(&endpoint));
     }
 

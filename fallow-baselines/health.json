@@ -406,9 +406,6 @@
       }
     },
     "src/features/git/git-diff.service.ts": {
-      "complexity_moderate": {
-        "count": 1
-      },
       "crap_moderate": {
         "count": 1
       }
@@ -429,10 +426,7 @@
       }
     },
     "src/features/git/git-repository.service.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "crap_critical": {
+      "crap_high": {
         "count": 1
       },
       "crap_moderate": {

@@ -6,8 +6,8 @@ import {
   ProcessAnswers,
 } from "@cogno/core/api/command-runner-port";
 import { CommandRunner } from "@cogno/platform/command-runner";
+import { HostError } from "@cogno/platform/host-error";
 import { RunQuestion, RunQuestionKind, RunQuestions } from "@cogno/platform/run-questions";
-import { isRemoteShellContext } from "@cogno/shared/domain";
 import { createPathAdapter } from "../shells/shell-definitions";
 
 /** The answer the backend gets for a question; `null` refuses it. */
@@ -19,8 +19,9 @@ type Answer = Parameters<RunQuestions["answer"]>[1];
  * to whoever answers for the run that caused it. A run says at its start
  * which kinds of question it answers; no other kind reaches the window.
  *
- * The backend is this machine's: a run for a shell on another machine is
- * refused, not started here in a directory that exists over there.
+ * The process starts on the machine its session runs on, this one or
+ * another: the host of the session starts it. Nothing is started here for a
+ * directory that lies over there.
  */
 @Injectable({ providedIn: "root" })
 export class CommandRunnerHostService extends CommandRunnerPort {
@@ -44,13 +45,6 @@ export class CommandRunnerHostService extends CommandRunnerPort {
   }
 
   async run(request: CommandRunnerRequestContract): Promise<CommandRunnerResultContract> {
-    if (isRemoteShellContext(request.shellContext)) {
-      return {
-        stdout: "",
-        stderr: "Commands cannot be run yet for a shell on another machine.",
-        exitCode: 1,
-      };
-    }
     const promptSession = crypto.randomUUID();
     const answers = request.answers ?? {};
     this.answers.set(promptSession, answers);
@@ -62,16 +56,21 @@ export class CommandRunnerHostService extends CommandRunnerPort {
         return { stdout: "", stderr: "", exitCode: 1 };
       }
 
-      return await this.commandRunner.execute(
-        request.program,
-        request.args ?? [],
-        backendPath,
+      return await this.commandRunner.execute({
+        terminalId: request.terminalId,
+        program: request.program,
+        args: request.args ?? [],
+        cwd: backendPath,
         promptSession,
-        answeredKinds(answers),
-        request.timeoutMs,
-        request.stdin,
-      );
+        answers: answeredKinds(answers),
+        timeoutMs: request.timeoutMs,
+        stdin: request.stdin,
+        maxOutputBytes: request.maxOutputBytes,
+      });
     } catch (error) {
+      // Only `io` is about the program: it could not be started. Any other
+      // answer of a host is about the session, and no exit code says that.
+      if (error instanceof HostError && error.code !== "io") throw error;
       return {
         stdout: "",
         stderr: error instanceof Error ? error.message : String(error),

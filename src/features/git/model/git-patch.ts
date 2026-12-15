@@ -33,6 +33,8 @@ export type GitPatch = {
   readonly header: ReadonlyArray<string>;
   readonly hunks: ReadonlyArray<GitHunk>;
   readonly binary: boolean;
+  /** Git printed more than can be read: there are changes, but no hunks here. */
+  readonly tooLarge?: true;
 };
 
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;

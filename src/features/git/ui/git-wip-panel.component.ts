@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from "@angular/common";
 import { ChangeDetectionStrategy, Component, computed, signal, viewChildren } from "@angular/core";
 import {
   IconComponent,
@@ -28,6 +29,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
   selector: "app-git-wip-panel",
   standalone: true,
   imports: [
+    NgTemplateOutlet,
     IconComponent,
     SpinnerComponent,
     ToggleSwitchComponent,
@@ -36,6 +38,13 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <ng-template #head>
+      <span class="head grow">
+        <app-icon class="small-icon subtle" name="mdiSourceBranch"></app-icon>
+        <strong class="ellipsis" [appTooltip]="repository.headName()">{{ repository.headName() }}</strong>
+      </span>
+    </ng-template>
+
     <header class="panel-header" [class.stopped]="operation()">
       @if (operation(); as operation) {
         <span class="merge-title grow">
@@ -52,8 +61,14 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
               Merging <span class="ref">{{ repository.incoming()?.name ?? repository.incoming()?.sha?.slice(0, 7) ?? "?" }}</span>
               into <span class="ref">{{ repository.head().branch ?? "detached HEAD" }}</span>
             </span>
+          } @else if (view.compact()) {
+            <ng-container *ngTemplateOutlet="head"></ng-container>
           }
         </span>
+      } @else if (view.compact()) {
+        <!-- The toolbar has no room for the branch then, and a long name needs most of this row. -->
+        <ng-container *ngTemplateOutlet="head"></ng-container>
+        <span class="small subtle">{{ repository.changeCount() }} {{ repository.changeCount() === 1 ? "change" : "changes" }}</span>
       } @else {
         <span class="ellipsis grow">
           {{ repository.changeCount() }} file changes on
@@ -67,6 +82,9 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
       </button>
     </header>
 
+    @if (repository.statusCut()) {
+      <div class="cut-note">Too many changes to show them all</div>
+    }
     <div class="lists">
       @if (hasConflicts()) {
         <section class="section" [class.open]="isOpen('conflicted')">
@@ -99,7 +117,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
                 [disabled]="unstaged().length === 0" (click)="actions.discardAllUnstaged()">
           <app-icon name="mdiTrashCanOutline"></app-icon>
         </button>
-        <button type="button" class="button small" [disabled]="unstaged().length === 0" (click)="operations.stageAll()">
+        <button type="button" class="button small" [disabled]="unstaged().length === 0" (click)="operations.here().stageAll()">
           {{ view.compact() ? "Stage All" : "Stage All Changes" }}
         </button>
       </div>
@@ -107,7 +125,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         <app-git-file-list class="body" kind="unstaged" [files]="unstaged()" [mode]="view.fileListMode()"
                            [selectedPath]="selectedPath('unstaged')"
                            (open)="openDiff($event, 'unstaged')"
-                           (primary)="operations.stage($event)"
+                           (primary)="operations.here().stage($event)"
                            (discard)="actions.discardFile($event)"
                            (menu)="actions.openWipFileMenu($event.event, $event.file, 'unstaged')"></app-git-file-list>
       }
@@ -120,7 +138,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
           {{ operation() ? "Resolved Files" : "Staged Files" }} ({{ status().staged.length }})
         </button>
         <span class="grow"></span>
-        <button type="button" class="button small" [disabled]="status().staged.length === 0" (click)="operations.unstageAll()">
+        <button type="button" class="button small" [disabled]="status().staged.length === 0" (click)="operations.here().unstageAll()">
           {{ view.compact() ? "Unstage All" : "Unstage All Changes" }}
         </button>
       </div>
@@ -128,7 +146,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         <app-git-file-list class="body" kind="staged" [files]="status().staged" [mode]="view.fileListMode()"
                            [selectedPath]="selectedPath('staged')"
                            (open)="openDiff($event, 'staged')"
-                           (primary)="operations.unstage($event)"
+                           (primary)="operations.here().unstage($event)"
                            (menu)="actions.openWipFileMenu($event.event, $event.file, 'staged')"></app-git-file-list>
       }
       </section>
@@ -159,7 +177,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         </button>
         @if (operation(); as operation) {
           <button type="button" class="button danger" [disabled]="committing()"
-                  (click)="operations.abortOperation(operation)">Abort {{ operationName() }}</button>
+                  (click)="operations.here().abortOperation(operation)">Abort {{ operationName() }}</button>
         }
       </div>
     </form>
@@ -231,6 +249,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
       .amend:hover:not(:disabled) { color: var(--foreground-color); }
       .commit-actions .button { flex: 1 1 0; }
       .panel-header.stopped { padding-top: 0.3rem; padding-bottom: 0.3rem; }
+      .head { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
       .merge-title { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
       .merge-state { display: inline-flex; align-items: center; gap: 0.3rem; }
       .merge-sides { font-size: var(--git-font-small); }
@@ -272,12 +291,17 @@ export class GitWipPanelComponent {
     () =>
       this.draft.summary().trim().length > 0 &&
       !this.hasConflicts() &&
-      (this.status().staged.length > 0 || this.operation() === "merge" || this.draft.amending()),
+      (this.status().staged.length > 0 ||
+        // The staged ones may be among those not shown.
+        this.repository.statusCut() ||
+        this.operation() === "merge" ||
+        this.draft.amending()),
   );
   readonly commitLabel = computed(() => {
     if (this.draft.amending()) return "Amend Previous Commit";
     if (this.operation() && this.hasConflicts()) return "Resolve Conflicts First";
     if (this.operation() === "merge") return "Commit and Merge";
+    if (this.repository.statusCut()) return "Commit Staged Changes";
     const staged = this.status().staged.length;
     return staged === 0
       ? "Stage Changes to Commit"
@@ -337,10 +361,11 @@ export class GitWipPanelComponent {
     this.committing.set(true);
     try {
       const { summary, description, amending } = this.draft;
-      const outcome = await this.operations.commit(summary(), description(), amending());
+      const git = this.operations.here();
+      const outcome = await git.commit(summary(), description(), amending());
       if (outcome !== "ok") return;
-      this.draft.clear();
-      this.view.closeDiff();
+      this.draft.used(git.place.key);
+      if (git.isShown()) this.view.closeDiff();
     } finally {
       this.committing.set(false);
     }

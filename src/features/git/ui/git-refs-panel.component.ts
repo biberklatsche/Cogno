@@ -46,6 +46,9 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
       <input class="text-input" type="text" placeholder="Filter" spellcheck="false"
              [value]="filter()" (input)="filter.set(value($event))" (keydown.escape)="clearFilter($event)" />
     </div>
+    @if (repository.refsCut()) {
+      <div class="cut-note">Too many branches and tags to show them all</div>
+    }
     <div class="sections">
       <section class="section">
       <div class="section-header">
@@ -143,7 +146,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
         <span class="grow"></span>
         @if (hasPrunable()) {
           <button type="button" class="button icon-button header-action"
-                  appTooltip="Forget worktrees whose folder is gone" (click)="operations.pruneWorktrees()">
+                  appTooltip="Forget worktrees whose folder is gone" (click)="operations.here().pruneWorktrees()">
             <app-icon name="mdiBroom"></app-icon>
           </button>
         }
@@ -189,7 +192,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
         @for (stash of stashes(); track stash.sha) {
           <div class="row ref" [class.selected]="isStashSelected(stash.sha)"
                (click)="view.select({ kind: 'stash', sha: stash.sha, ref: stash.ref })"
-               (dblclick)="operations.applyStash(stash.ref)"
+               (dblclick)="operations.here().applyStash(stash.ref)"
                (contextmenu)="actions.openStashMenu($event, stash)">
             <app-icon class="small-icon subtle" name="mdiArchiveOutline"></app-icon>
             <span class="ellipsis grow" [appTooltip]="stash.ref">{{ stash.message }}</span>
@@ -345,7 +348,7 @@ export class GitRefsPanelComponent implements OnDestroy {
     // Marks only ever cover listed rows: a filter, a collapsed section or
     // remote, or a branch deleted elsewhere drops them; another repository starts clean.
     effect(() => {
-      this.repository.root();
+      this.repository.key();
       untracked(() => this.view.clearMarks());
     });
     effect(() => {

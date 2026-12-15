@@ -9,6 +9,7 @@ import {
   type IdentifiedSessionFact,
   TerminalSessionRegistry,
 } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
+import { HostError } from "@cogno/platform/host-error";
 import { BehaviorSubject, firstValueFrom, Subject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -73,7 +74,7 @@ describe("TerminalGatewayService", () => {
       }),
     };
     filesystem = {
-      readTextFile: vi.fn().mockResolvedValue("file contents"),
+      readTextFile: vi.fn().mockResolvedValue({ content: "file contents", truncated: false }),
       normalizePath: vi.fn((path: string) => path),
     };
     processPrompts = { ask: vi.fn().mockResolvedValue(null) };
@@ -94,6 +95,35 @@ describe("TerminalGatewayService", () => {
     if (boundSession.status === "active") {
       expect(boundSession.session.identity.terminalId).toBe("t1");
     }
+  });
+
+  it("binds to the session a focused terminal gets when its machine is back", () => {
+    const sessionWith = (sessionToken: string) => ({
+      runtime$: new BehaviorSubject({ status: "running" }),
+      model: { sessionToken },
+      state: { contextRevision: 0 },
+    });
+    const lost = sessionWith("token-lost");
+    vi.mocked(terminalSessionRegistry.get).mockReturnValue({ host: lost } as never);
+    const seen: BoundSession[] = [];
+    const subscription = service.boundSession$.subscribe((bound) => seen.push(bound));
+    sessionFacts.next({ terminalId: "t1", fact: { type: "focusChanged", focused: true } });
+
+    lost.runtime$.next({ status: "exited" });
+    vi.mocked(terminalSessionRegistry.get).mockReturnValue(undefined);
+    registryChanges.next();
+    expect(seen.at(-1)?.status).toBe("closed");
+
+    vi.mocked(terminalSessionRegistry.get).mockReturnValue({
+      host: sessionWith("token-back"),
+    } as never);
+    registryChanges.next();
+    subscription.unsubscribe();
+
+    expect(seen.at(-1)).toMatchObject({
+      status: "active",
+      session: { identity: { terminalId: "t1", sessionToken: "token-back" } },
+    });
   });
 
   describe("context-bound run", () => {
@@ -179,16 +209,26 @@ describe("TerminalGatewayService", () => {
       expect(commandRunner.run).not.toHaveBeenCalled();
     });
 
-    it("rejects a shell on another machine like a foreign context", async () => {
-      bindWith({ shellContext: { shellType: "ZSH", backendOs: "macos", host: "mac" } });
+    it("runs for a shell on another machine like for one here, naming its session", async () => {
+      const shellContext = { shellType: "ZSH", backendOs: "macos", host: "mac" } as const;
+      bindWith({ shellContext });
 
       const runResult = await service.run(
-        { executable: "git", args: ["status"], contextRevision: 3 },
+        { executable: "git", args: ["status"], contextRevision: 3, maxOutputBytes: 100 },
         identity,
       );
 
-      expect(runResult).toEqual({ status: "rejected", reason: "unknown-context" });
-      expect(commandRunner.run).not.toHaveBeenCalled();
+      expect(runResult.status).toBe("ran");
+      expect(commandRunner.run).toHaveBeenCalledWith(
+        expect.objectContaining({
+          terminalId: "t1",
+          cwd: "/workspace",
+          shellContext,
+          program: "git",
+          args: ["status"],
+          maxOutputBytes: 100,
+        }),
+      );
     });
 
     it("rejects a run while the shell has not reported its cwd yet", async () => {
@@ -315,12 +355,14 @@ describe("TerminalGatewayService", () => {
         result: { stdout: "ok", stderr: "", exitCode: 0 },
       });
 
-      const contents = await boundSession.session.fs.readTextFile("/workspace/a.txt");
-      expect(contents).toBe("file contents");
-      expect(filesystem.readTextFile).toHaveBeenCalledWith("/workspace/a.txt", {
-        shellType: "Bash",
-        backendOs: "linux",
-      });
+      const file = await boundSession.session.fs.readTextFile("/workspace/a.txt", 100);
+      expect(file).toEqual({ content: "file contents", truncated: false });
+      expect(filesystem.readTextFile).toHaveBeenCalledWith(
+        "/workspace/a.txt",
+        "t1",
+        { shellType: "Bash", backendOs: "linux" },
+        100,
+      );
     });
 
     it("puts text on the input line without running it", async () => {
@@ -462,6 +504,18 @@ describe("TerminalGatewayService", () => {
       expect(commandRunner.run).toHaveBeenCalledWith(
         expect.objectContaining({ cwd: "/workspace", program: "git", args: ["status"] }),
       );
+    });
+
+    it("rejects when no host serves the session any more", async () => {
+      const theHost = host(4);
+      terminalSessionRegistry.entries = [{ terminalId: "t2", host: theHost } as never];
+      vi.mocked(terminalSessionRegistry.get).mockReturnValue({ host: theHost } as never);
+      vi.mocked(commandRunner.run).mockRejectedValue(new HostError("connectionLost", "lost"));
+      const [session] = currentSessions();
+
+      const result = await session!.run({ executable: "git", contextRevision: 4 });
+
+      expect(result).toEqual({ status: "rejected", reason: "unreachable" });
     });
 
     it("rejects once the terminal runs another session, or none", async () => {

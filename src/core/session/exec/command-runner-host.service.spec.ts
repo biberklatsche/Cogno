@@ -1,4 +1,5 @@
 import { CommandRunner } from "@cogno/platform/command-runner";
+import { HostError } from "@cogno/platform/host-error";
 import { RunQuestion, RunQuestions } from "@cogno/platform/run-questions";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandRunnerHostService } from "./command-runner-host.service";
@@ -35,7 +36,7 @@ describe("CommandRunnerHostService", () => {
 
   /** The prompt session the last `execute` was started with. */
   function promptSession(): string {
-    return execute.mock.calls.at(-1)?.[3] as string;
+    return execute.mock.calls.at(-1)?.[0].promptSession as string;
   }
 
   const prompt = (requestId = "r1"): RunQuestion => ({
@@ -49,21 +50,24 @@ describe("CommandRunnerHostService", () => {
     execute.mockResolvedValue({ stdout: "main", stderr: "", exitCode: 0 });
 
     const result = await service.run({
+      terminalId: "t1",
       cwd: "C:\\repo\\project",
       shellContext: { shellType: "PowerShell", backendOs: "windows" },
       program: "git",
       args: ["tag", "--list"],
     });
 
-    expect(execute).toHaveBeenCalledWith(
-      "git",
-      ["tag", "--list"],
-      "C:\\repo\\project",
-      expect.any(String),
-      [],
-      undefined,
-      undefined,
-    );
+    expect(execute).toHaveBeenCalledWith({
+      terminalId: "t1",
+      program: "git",
+      args: ["tag", "--list"],
+      cwd: "C:\\repo\\project",
+      promptSession: expect.any(String),
+      answers: [],
+      timeoutMs: undefined,
+      stdin: undefined,
+      maxOutputBytes: undefined,
+    });
     expect(result.exitCode).toBe(0);
   });
 
@@ -71,14 +75,21 @@ describe("CommandRunnerHostService", () => {
     execute.mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 });
 
     await service.run({
+      terminalId: "t1",
       cwd: "/r",
       shellContext,
       program: "git",
       answers: { prompt: vi.fn(), credential: vi.fn(), credentialRejected: vi.fn() },
     });
-    await service.run({ cwd: "/r", shellContext, program: "git", answers: { prompt: vi.fn() } });
+    await service.run({
+      terminalId: "t1",
+      cwd: "/r",
+      shellContext,
+      program: "git",
+      answers: { prompt: vi.fn() },
+    });
 
-    expect(execute.mock.calls.map((call) => call[4])).toEqual([
+    expect(execute.mock.calls.map((call) => call[0].answers)).toEqual([
       ["prompt", "credential", "credential_rejected"],
       ["prompt"],
     ]);
@@ -88,6 +99,7 @@ describe("CommandRunnerHostService", () => {
     const answerPrompt = vi.fn().mockResolvedValue("secret");
 
     const running = service.run({
+      terminalId: "t1",
       cwd: "/r",
       shellContext,
       program: "git",
@@ -109,6 +121,7 @@ describe("CommandRunnerHostService", () => {
     const credential = vi.fn().mockResolvedValue({ kind: "signed_in" });
 
     const running = service.run({
+      terminalId: "t1",
       cwd: "/r",
       shellContext,
       program: "git",
@@ -135,6 +148,7 @@ describe("CommandRunnerHostService", () => {
     const credentialRejected = vi.fn();
 
     const running = service.run({
+      terminalId: "t1",
       cwd: "/r",
       shellContext,
       program: "git",
@@ -156,6 +170,7 @@ describe("CommandRunnerHostService", () => {
 
   it("refuses what the run dismissed", async () => {
     const running = service.run({
+      terminalId: "t1",
       cwd: "/r",
       shellContext,
       program: "git",
@@ -171,6 +186,7 @@ describe("CommandRunnerHostService", () => {
 
   it("refuses a question whose answer throws", async () => {
     const running = service.run({
+      terminalId: "t1",
       cwd: "/r",
       shellContext,
       program: "git",
@@ -188,6 +204,7 @@ describe("CommandRunnerHostService", () => {
     execute.mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 });
     const answerPrompt = vi.fn();
     await service.run({
+      terminalId: "t1",
       cwd: "/r",
       shellContext,
       program: "git",
@@ -213,6 +230,7 @@ describe("CommandRunnerHostService", () => {
     );
 
     const running = service.run({
+      terminalId: "t1",
       cwd: "/r",
       shellContext,
       program: "git",
@@ -229,17 +247,53 @@ describe("CommandRunnerHostService", () => {
     expect(answer).not.toHaveBeenCalled();
   });
 
-  it("starts nothing on this machine for a shell on another one", async () => {
+  it("runs for a shell on another machine like for one here, naming its session", async () => {
+    execute.mockResolvedValue({ stdout: "clean", stderr: "", exitCode: 0, truncated: false });
+
     const result = await service.run({
+      terminalId: "t2",
       cwd: "/home/lars/project",
       shellContext: { shellType: "Bash", backendOs: "linux", host: "box" },
       program: "git",
       args: ["status"],
-      answers: { prompt: vi.fn() },
+      maxOutputBytes: 100,
     });
 
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("another machine");
-    expect(execute).not.toHaveBeenCalled();
+    expect(result.stdout).toBe("clean");
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        terminalId: "t2",
+        cwd: "/home/lars/project",
+        program: "git",
+        args: ["status"],
+        maxOutputBytes: 100,
+      }),
+    );
+  });
+
+  it("says why a run could not be started as its failure", async () => {
+    execute.mockRejectedValue(new HostError("io", "git: No such file or directory"));
+
+    const result = await service.run({
+      terminalId: "t2",
+      cwd: "/r",
+      shellContext,
+      program: "git",
+    });
+
+    expect(result).toEqual({
+      stdout: "",
+      stderr: "git: No such file or directory",
+      exitCode: 1,
+    });
+  });
+
+  it("does not pass off a host that cannot be asked as a failed program", async () => {
+    const lost = new HostError("connectionLost", "The connection to the host was lost");
+    execute.mockRejectedValue(lost);
+
+    await expect(
+      service.run({ terminalId: "t2", cwd: "/r", shellContext, program: "git" }),
+    ).rejects.toBe(lost);
   });
 });

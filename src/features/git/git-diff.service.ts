@@ -1,6 +1,9 @@
 import { Injectable } from "@angular/core";
+import { isHostError } from "@cogno/platform/host-error";
+import { SessionTextFile } from "@cogno/platform/session-files";
 import { detectGitDiffLanguage, GitDiffLanguageLoader } from "./git-diff-languages";
 import { GitRepositoryService } from "./git-repository.service";
+import { conflictsOf, parseConflicts } from "./model/git-conflict";
 import { GitFile } from "./model/git-model";
 import { GitPatch, parseGitPatch } from "./model/git-patch";
 
@@ -12,8 +15,13 @@ export type GitDiffContent = {
 };
 
 export type GitConflictContent = {
-  /** The working file, empty when it is not there. */
+  /** The working file, empty when it is not there or too large. */
   readonly text: string;
+  /**
+   * The file is longer than what can be read of it. It has no text then: a
+   * part of it, saved as the resolution, would drop the rest.
+   */
+  readonly tooLarge: boolean;
   readonly hasBase: boolean;
   readonly hasOurs: boolean;
   readonly hasTheirs: boolean;
@@ -36,9 +44,15 @@ export type GitTextSource =
  */
 export type GitDiffSource = GitTextSource | { readonly kind: "conflicted"; readonly file: GitFile };
 
-/** Truncate files larger than this to avoid passing huge strings to CodeMirror at all. */
+/**
+ * No more of a file than this is read for a diff: huge strings never reach
+ * CodeMirror, and of a file on another machine no more comes over the line.
+ */
 const TRUNCATE_THRESHOLD_BYTES = 500_000;
+const TRUNCATED_MARK = "\n\n[... truncated — file too large ...]";
+const NOTHING: SessionTextFile = { content: "", truncated: false };
 const BLOB_TIMEOUT_MS = 10_000;
+const FILES_AT_ONCE = 4;
 
 @Injectable({ providedIn: "root" })
 export class GitDiffService {
@@ -56,20 +70,24 @@ export class GitDiffService {
     const added = file.status === "A" || file.status === "?";
     const deleted = file.status === "D";
 
-    let original = "";
-    let modified = "";
+    let original: string | null;
+    let modified: () => Promise<SessionTextFile>;
     if (source.kind === "unstaged") {
-      original = added ? "" : await this.readBlob(`:0:${before}`);
-      modified = deleted ? "" : await this.readWorkingText(file.path);
+      original = added ? null : `:0:${before}`;
+      modified = () => this.readWorkingFile(file.path, TRUNCATE_THRESHOLD_BYTES);
     } else if (source.kind === "staged") {
-      original = file.status === "A" ? "" : await this.readBlob(`HEAD:${before}`);
-      modified = deleted ? "" : await this.readBlob(`:0:${file.path}`);
+      original = file.status === "A" ? null : `HEAD:${before}`;
+      modified = () => this.readBlob(`:0:${file.path}`);
     } else {
-      original = added || !source.parent ? "" : await this.readBlob(`${source.parent}:${before}`);
-      modified = deleted ? "" : await this.readBlob(`${source.sha}:${file.path}`);
+      original = added || !source.parent ? null : `${source.parent}:${before}`;
+      modified = () => this.readBlob(`${source.sha}:${file.path}`);
     }
 
-    return { original: truncate(original), modified: truncate(modified), language };
+    const [left, right] = await Promise.all([
+      original === null ? NOTHING : this.readBlob(original),
+      deleted ? NOTHING : modified(),
+    ]);
+    return { original: marked(left), modified: marked(right), language };
   }
 
   /**
@@ -79,18 +97,13 @@ export class GitDiffService {
   async loadPatch(source: GitTextSource): Promise<GitPatch> {
     const { file } = source;
     if (file.status === "?") return { header: [], hunks: [], binary: false };
-    const args =
-      source.kind === "commit"
-        ? [...(source.parent ? [source.parent] : ["--root"]), source.sha]
-        : source.kind === "staged"
-          ? ["--cached"]
-          : [];
     const paths = file.oldPath ? [file.oldPath, file.path] : [file.path];
     const result = await this.repository.run(
-      ["diff", "--no-color", "--no-ext-diff", "--find-renames", ...args, "--", ...paths],
+      ["diff", "--no-color", "--no-ext-diff", "--find-renames", ...sidesOf(source), "--", ...paths],
       BLOB_TIMEOUT_MS,
     );
-    return parseGitPatch(result?.exitCode === 0 ? result.stdout : "");
+    const patch = parseGitPatch(result?.exitCode === 0 ? result.stdout : "");
+    return result?.truncated ? { ...patch, tooLarge: true } : patch;
   }
 
   /**
@@ -98,30 +111,85 @@ export class GitDiffService {
    * and which sides still have a version of it (one may have deleted it).
    */
   async loadConflict(path: string): Promise<GitConflictContent> {
-    const [text, stages] = await Promise.all([
-      this.readWorkingText(path),
+    const [file, stages] = await Promise.all([
+      this.readWorkingFile(path),
       this.repository.loadConflictStages(path),
     ]);
-    return { text, hasBase: stages.has(1), hasOurs: stages.has(2), hasTheirs: stages.has(3) };
+    return {
+      text: file.truncated ? "" : file.content,
+      tooLarge: file.truncated,
+      hasBase: stages.has(1),
+      hasOurs: stages.has(2),
+      hasTheirs: stages.has(3),
+    };
+  }
+
+  /**
+   * Which of the files still hold conflict markers, or may: one read only in
+   * part may hold them further down, and of one that could not be read (the
+   * connection is gone, or another repository than `key` is shown) nobody
+   * knows. Read a few at a time: whole files of a big merge at once would hold
+   * up the terminals of the same connection.
+   */
+  async withConflictMarkers(key: string | null, paths: ReadonlyArray<string>): Promise<string[]> {
+    const found: string[] = [];
+    for (let start = 0; start < paths.length; start += FILES_AT_ONCE) {
+      const some = paths.slice(start, start + FILES_AT_ONCE);
+      const files = await Promise.all(
+        some.map((path) => (key === this.repository.key() ? this.tryReadWorkingFile(path) : null)),
+      );
+      found.push(
+        ...some.filter((_, index) => {
+          const file = files[index];
+          return !file || file.truncated || conflictsOf(parseConflicts(file.content)).length > 0;
+        }),
+      );
+    }
+    return found;
   }
 
   /** A git object read in the bound session; empty when it does not exist. */
-  private async readBlob(revision: string): Promise<string> {
-    const result = await this.repository.run(["cat-file", "-p", revision], BLOB_TIMEOUT_MS);
-    return result?.exitCode === 0 ? result.stdout : "";
+  private async readBlob(revision: string): Promise<SessionTextFile> {
+    const result = await this.repository.run(["cat-file", "-p", revision], BLOB_TIMEOUT_MS, {
+      maxOutputBytes: TRUNCATE_THRESHOLD_BYTES,
+    });
+    if (result?.exitCode !== 0) return NOTHING;
+    return { content: result.stdout, truncated: result.truncated === true };
   }
 
-  /** A file as the working tree has it; empty when it is not there. */
-  async readWorkingText(path: string): Promise<string> {
+  /**
+   * A file as the working tree has it, at most `maxBytes` of it; empty when
+   * it is not there. Without a limit it still ends where a reply does, and
+   * says so.
+   */
+  private async readWorkingFile(path: string, maxBytes?: number): Promise<SessionTextFile> {
+    return (await this.tryReadWorkingFile(path, maxBytes)) ?? NOTHING;
+  }
+
+  /** Like `readWorkingFile`; null when nobody could look whether it is there. */
+  private async tryReadWorkingFile(
+    path: string,
+    maxBytes?: number,
+  ): Promise<SessionTextFile | null> {
     const session = this.repository.currentSession();
     const root = this.repository.root();
-    if (!session || !root) return "";
-    // git prints forward slashes on every platform; normalizePath handles both forms.
-    return session.fs.readTextFile(session.fs.normalizePath(`${root}/${path}`)).catch(() => "");
+    if (!session || !root) return null;
+    try {
+      // git prints forward slashes on every platform; normalizePath handles both forms.
+      return await session.fs.readTextFile(session.fs.normalizePath(`${root}/${path}`), maxBytes);
+    } catch (error) {
+      return isHostError(error, "io") ? NOTHING : null;
+    }
   }
 }
 
-function truncate(content: string): string {
-  if (content.length <= TRUNCATE_THRESHOLD_BYTES) return content;
-  return `${content.slice(0, TRUNCATE_THRESHOLD_BYTES)}\n\n[... truncated — file too large ...]`;
+/** The side as it is shown: one that is longer says so at its end. */
+function marked(side: SessionTextFile): string {
+  return side.truncated ? `${side.content}${TRUNCATED_MARK}` : side.content;
+}
+
+/** What `git diff` compares for the source. */
+function sidesOf(source: GitTextSource): string[] {
+  if (source.kind === "commit") return [source.parent ?? "--root", source.sha];
+  return source.kind === "staged" ? ["--cached"] : [];
 }

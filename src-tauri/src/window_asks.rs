@@ -79,14 +79,6 @@ impl<T> WindowAsks<T> {
             .filter_map(|id| pending.remove(&id).map(|entry| (id, entry)))
             .collect()
     }
-
-    pub fn any(&self, about: impl Fn(&T) -> bool) -> bool {
-        self.pending
-            .lock()
-            .unwrap()
-            .values()
-            .any(|entry| about(&entry.about))
-    }
 }
 
 #[cfg(test)]
@@ -121,9 +113,8 @@ mod tests {
         let (_first, _r1) = asks.open("main", "s1");
         let (_second, _r2) = asks.open("main", "s2");
 
-        assert!(asks.any(|session| *session == "s1"));
         assert_eq!(asks.forget_where(|session| *session == "s1").len(), 1);
-        assert!(!asks.any(|session| *session == "s1"));
-        assert!(asks.any(|session| *session == "s2"));
+        assert!(asks.forget_where(|session| *session == "s1").is_empty());
+        assert_eq!(asks.forget_where(|session| *session == "s2").len(), 1);
     }
 }

@@ -1,4 +1,5 @@
 import { ProcessTreeSnapshot } from "@cogno/platform/pty";
+import { SessionTextFile } from "@cogno/platform/session-files";
 import { ShellContextContract, TerminalId } from "@cogno/shared/domain";
 import { Observable } from "rxjs";
 import { BoundSessionIdentity, BoundSessionMode } from "./bound-session";
@@ -6,12 +7,13 @@ import { SessionInsertResult, SessionRunRequest, SessionRunResult } from "./sess
 
 /**
  * The filesystem of the bound session, read in its live shell context (path
- * translation follows the current context timeline). Rejects when the binding
- * is no longer the live session or the context is unknown/remote - the same
- * guard as `run` (ARCHITECTURE.md 3).
+ * translation follows the current context timeline) on the machine the
+ * session runs on. Rejects when the binding is no longer the live session
+ * or the context is unknown - the same guard as `run` (ARCHITECTURE.md 3).
  */
 interface BoundSessionFs {
-  readTextFile(path: string): Promise<string>;
+  /** The file as text, at most `maxBytes` of it; more is left out where the file lies. */
+  readTextFile(path: string, maxBytes?: number): Promise<SessionTextFile>;
   normalizePath(path: string): string;
   /** `path`, in Cogno's form or as the operating system names it, as the session's shell writes it. */
   displayPath(path: string): string;
@@ -45,8 +47,8 @@ export interface BoundSessionHandle {
   /**
    * A fresh, live process tree of the bound session on every call. Rejected
    * only when the identity is no longer the live bound session; unlike `run`
-   * and `fs` it needs no known shell context, so it works for remote/ssh
-   * sessions too.
+   * and `fs` it needs no known shell context, so it works in a shell the
+   * person reached by typing `ssh` too.
    */
   processTree(): Promise<ProcessTreeSnapshot>;
   /**
@@ -72,10 +74,12 @@ export type BoundSession =
  * that a feature may run a command in. `run` rechecks that this very session
  * is still the live one behind the terminal (not a successor) and guards the
  * context like the bound handle does; it does not care about focus.
- * `contextRevision` is live, to plan a run against.
+ * `contextRevision` is live, to plan a run against, and so is
+ * `shellContext`, which says on which machine it runs.
  */
 export interface SessionHandle {
   readonly terminalId: TerminalId;
+  readonly shellContext: ShellContextContract;
   readonly contextRevision: number;
   run(request: SessionRunRequest): Promise<SessionRunResult>;
 }

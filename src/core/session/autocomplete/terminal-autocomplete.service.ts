@@ -323,6 +323,7 @@ export class TerminalAutocompleteService implements OnDestroy {
       replaceEnd: cursorIndex,
       cwd: state.cwd,
       shellContext: state.shellContext,
+      terminalId: state.terminalId,
       query: "",
     };
   }

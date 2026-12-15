@@ -304,6 +304,8 @@ fn frame_chunk(seq: u32, kind: Framed, data: &[u8]) -> Vec<u8> {
 pub struct WebviewEvents {
     app: AppHandle,
     pub streams: Streams,
+    /// The paths this app's windows watch on the hosts.
+    pub path_watches: super::path_watches::PathWatches,
     routes: Arc<TerminalRoutes>,
 }
 
@@ -337,6 +339,7 @@ impl WebviewEvents {
         Self {
             app,
             streams: Streams::default(),
+            path_watches: Default::default(),
             routes,
         }
     }
@@ -407,6 +410,7 @@ fn terminal_of(event: &Event) -> Option<&str> {
         | Event::StatusShared { .. }
         | Event::ProfilesOffered { .. }
         | Event::Asked { .. }
+        | Event::PathChanged { .. }
         | Event::Unknown => None,
     }
 }
@@ -487,6 +491,7 @@ impl WebviewEvents {
             } => {
                 questions::answer(&self.app, host, relay, to, &question, answers);
             }
+            Event::PathChanged { watch } => self.path_watches.changed(host, watch),
             // Something a later host reports: nothing here to do with it.
             Event::Unknown => {}
         }

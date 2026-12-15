@@ -26,7 +26,7 @@ describe("GitCommitDraft", () => {
     draft = TestBed.runInInjectionContext(
       () =>
         new GitCommitDraft({
-          root,
+          key: root,
           head,
           operation,
           incoming,
@@ -40,6 +40,26 @@ describe("GitCommitDraft", () => {
     draft.summary.set(summary);
     draft.description.set(description);
   };
+
+  it("is empty after the commit, also when no repository is shown by then", () => {
+    type("Committed");
+    root.set(null);
+    TestBed.tick();
+
+    draft.used("/repo");
+
+    expect(draft.summary()).toBe("");
+  });
+
+  it("stays when a commit ends in the repository shown before", () => {
+    root.set("/other");
+    TestBed.tick();
+    type("For the other");
+
+    draft.used("/repo");
+
+    expect(draft.summary()).toBe("For the other");
+  });
 
   it("names the stash after the summary", () => {
     type(" Half done ", "notes");
@@ -87,7 +107,7 @@ describe("GitCommitDraft", () => {
   it("empties the form after a commit", async () => {
     await draft.setAmending(true);
 
-    draft.clear();
+    draft.used("/repo");
 
     expect(draft.amending()).toBe(false);
     expect([draft.summary(), draft.description()]).toEqual(["", ""]);

@@ -22,8 +22,10 @@ import { SessionHost } from "@cogno/core/session/host/session-host";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { ProcessPromptService } from "@cogno/core/workbench/external/process-prompt.service";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
+import { HostError } from "@cogno/platform/host-error";
 import { ProcessTreeSnapshot } from "@cogno/platform/pty";
-import { isRemoteShellContext, isWslShellContext, TerminalId } from "@cogno/shared/domain";
+import { SessionTextFile } from "@cogno/platform/session-files";
+import { isWslShellContext, TerminalId } from "@cogno/shared/domain";
 import {
   defer,
   distinctUntilChanged,
@@ -33,6 +35,7 @@ import {
   Observable,
   shareReplay,
   startWith,
+  switchMap,
 } from "rxjs";
 import { BoundRuntimeStatus, BoundSessionTracker } from "./bound-session.tracker";
 
@@ -101,13 +104,16 @@ export class TerminalGatewayService implements SessionApi {
   private createSessionHandle(terminalId: TerminalId, host: SessionHost): SessionHandle {
     return {
       terminalId,
+      get shellContext() {
+        return host.state.shellContext;
+      },
       get contextRevision() {
         return host.state.contextRevision;
       },
       run: (request) =>
         this.runOn(request, () =>
           this.terminalSessionRegistry.get(terminalId)?.host === host
-            ? { host, state: host.state }
+            ? { terminalId, host, state: host.state }
             : { reason: "unbound" },
         ),
     };
@@ -143,7 +149,7 @@ export class TerminalGatewayService implements SessionApi {
       run: (request) => this.run(request, identity),
       insertInput: (text, contextRevision) => this.insertInput(text, contextRevision, identity),
       fs: {
-        readTextFile: (path) => this.readBoundTextFile(path, identity),
+        readTextFile: (path, maxBytes) => this.readBoundTextFile(path, identity, maxBytes),
         normalizePath: (path) => this.normalizeBoundPath(path, identity),
         displayPath: (path) =>
           this.filesystem.displayPath(path, this.boundShellContextOrThrow(identity)),
@@ -155,8 +161,9 @@ export class TerminalGatewayService implements SessionApi {
   }
 
   /**
-   * The bound session's live process tree. Needs no shell context (works for
-   * remote/ssh sessions), only that the identity is still the live binding.
+   * The bound session's live process tree. Needs no shell context (works in
+   * a shell reached by typing `ssh` too), only that the identity is still
+   * the live binding.
    */
   private async boundProcessTree(identity: BoundSessionIdentity): Promise<ProcessTreeSnapshot> {
     if (!this.boundSessionMatches(identity)) {
@@ -185,14 +192,20 @@ export class TerminalGatewayService implements SessionApi {
   }
 
   /** Read a file in the bound session's live context; rejects like `run`. */
-  private async readBoundTextFile(path: string, identity: BoundSessionIdentity): Promise<string> {
+  private async readBoundTextFile(
+    path: string,
+    identity: BoundSessionIdentity,
+    maxBytes?: number,
+  ): Promise<SessionTextFile> {
     const shellContext = this.boundShellContextOrThrow(identity);
-    return this.filesystem.readTextFile(path, shellContext);
+    return this.filesystem.readTextFile(path, identity.terminalId, shellContext, maxBytes);
   }
 
   /** Watch a path in the bound session's context; errors like `run` rejects. */
   private watchBoundPath(path: string, identity: BoundSessionIdentity): Observable<void> {
-    return defer(() => this.filesystem.watch$(path, this.boundShellContextOrThrow(identity)));
+    return defer(() =>
+      this.filesystem.watch$(path, identity.terminalId, this.boundShellContextOrThrow(identity)),
+    );
   }
 
   private normalizeBoundPath(path: string, identity: BoundSessionIdentity): string {
@@ -208,8 +221,8 @@ export class TerminalGatewayService implements SessionApi {
     if (!state) {
       throw new Error("The bound session is no longer active.");
     }
-    if (!state.isContextKnown || isRemoteShellContext(state.shellContext)) {
-      throw new Error("The bound session's context is not available (remote or unknown shell).");
+    if (!state.isContextKnown) {
+      throw new Error("The bound session's context is not available (unknown shell).");
     }
     return state.shellContext;
   }
@@ -232,12 +245,18 @@ export class TerminalGatewayService implements SessionApi {
     return { terminalId, sessionToken: entry.host.model.sessionToken };
   }
 
+  /**
+   * The runtime of the terminal's session, and of the one that takes its
+   * place: a terminal on another machine gets a new session when that machine
+   * is back. One taken from the registry is followed on until it has ended.
+   */
   private runtimeOf(terminalId: TerminalId): Observable<BoundRuntimeStatus> {
-    const entry = this.terminalSessionRegistry.get(terminalId);
-    if (!entry) {
-      return new Observable<BoundRuntimeStatus>((subscriber) => subscriber.next("closed"));
-    }
-    return entry.host.runtime$.pipe(
+    return this.terminalSessionRegistry.changes$.pipe(
+      startWith(undefined),
+      map(() => this.terminalSessionRegistry.get(terminalId)?.host),
+      filter((host) => host !== undefined),
+      distinctUntilChanged(),
+      switchMap((host) => host.runtime$),
       map((runtime): BoundRuntimeStatus => {
         if (runtime.status === "closing") {
           return "closing";
@@ -276,9 +295,10 @@ export class TerminalGatewayService implements SessionApi {
    * Run a command on the bound session, in its own context. Rejected unless
    * the identity is still the live bound session, the caller's context
    * revision still matches (nothing opened/closed under it), and the context
-   * is known (a foreign shell such as ssh is refused). A WSL session runs the
-   * command inside its distro via `wsl.exe -d`; a local one runs it directly,
-   * both in the session's current working directory.
+   * is known (a foreign shell such as ssh is refused). The command runs on
+   * the machine the session runs on: a WSL session runs it inside its distro
+   * via `wsl.exe -d`, any other runs it directly, both in the session's
+   * current working directory.
    */
   async run(request: SessionRunRequest, identity: BoundSessionIdentity): Promise<SessionRunResult> {
     return this.runOn(request, () => this.boundTarget(identity));
@@ -305,16 +325,23 @@ export class TerminalGatewayService implements SessionApi {
       ? ["-d", shellContext.wslDistroName, request.executable, ...requestedArgs]
       : requestedArgs;
 
-    const result = await this.commandRunner.run({
-      cwd: target.state.cwd,
-      shellContext,
-      program,
-      args,
-      timeoutMs: request.timeoutMs,
-      stdin: request.stdin,
-      answers: { prompt: (prompt) => this.processPrompts.ask(prompt), ...request.answers },
-    });
-    return { status: "ran", result };
+    try {
+      const result = await this.commandRunner.run({
+        terminalId: target.terminalId,
+        cwd: target.state.cwd,
+        shellContext,
+        program,
+        args,
+        timeoutMs: request.timeoutMs,
+        stdin: request.stdin,
+        maxOutputBytes: request.maxOutputBytes,
+        answers: { prompt: (prompt) => this.processPrompts.ask(prompt), ...request.answers },
+      });
+      return { status: "ran", result };
+    } catch (error) {
+      if (error instanceof HostError) return { status: "rejected", reason: "unreachable" };
+      throw error;
+    }
   }
 
   /**
@@ -348,7 +375,7 @@ export class TerminalGatewayService implements SessionApi {
     if (!entry) {
       return { reason: "unbound" };
     }
-    return { host: entry.host, state: entry.host.state };
+    return { terminalId: identity.terminalId, host: entry.host, state: entry.host.state };
   }
 
   /**
@@ -356,9 +383,8 @@ export class TerminalGatewayService implements SessionApi {
    * it (for the bound handle: the identity is still the live binding; for a
    * directory handle: the terminal still runs this session), the caller's
    * context revision still matches (nothing opened/closed under it), and the
-   * context is known and of this machine (a foreign shell such as ssh is
-   * refused, and so is a shell on another machine: nothing can be run or
-   * read there yet).
+   * context is known (a foreign shell such as ssh is refused). A shell on
+   * another machine is written to like one here.
    */
   private writableTarget(
     resolve: () => SessionTarget | { reason: SessionRunRejection },
@@ -371,7 +397,7 @@ export class TerminalGatewayService implements SessionApi {
     if (resolved.state.contextRevision !== contextRevision) {
       return { reason: "stale-context" };
     }
-    if (!resolved.state.isContextKnown || isRemoteShellContext(resolved.state.shellContext)) {
+    if (!resolved.state.isContextKnown) {
       return { reason: "unknown-context" };
     }
     // Without a cwd the command would fail before it starts, and a feature
@@ -384,4 +410,8 @@ export class TerminalGatewayService implements SessionApi {
 }
 
 /** A live session a run is about to go to. */
-type SessionTarget = { host: SessionHost; state: SessionHost["state"] };
+type SessionTarget = {
+  terminalId: TerminalId;
+  host: SessionHost;
+  state: SessionHost["state"];
+};

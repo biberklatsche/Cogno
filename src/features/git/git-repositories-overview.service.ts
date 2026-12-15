@@ -8,13 +8,16 @@ import { TerminalId } from "@cogno/shared/domain";
 import { filter } from "rxjs";
 import { GitAvailability } from "./git-availability";
 import { GitRepositoryService } from "./git-repository.service";
-import { classifyRootFailure, READ_TIMEOUT_MS, runGit } from "./git-run";
+import { answerOf, classifyRootFailure, READ_TIMEOUT_MS, runGit } from "./git-run";
 import { countChanges, GitChangeCounts } from "./model/git-change-counts";
 import { parseGitStatus, samePath } from "./model/git-parsers";
+import { machineKey } from "./model/machine-key";
 
 /** One open terminal that stands in a repository. */
 type TerminalRepository = {
   readonly terminalId: TerminalId;
+  /** The machine the repository lies on (`machineKey`): the same root on another is another one. */
+  readonly machine: string;
   readonly root: string;
   /** The checked-out branch; null when HEAD is detached or before the first commit. */
   readonly branch: string | null;
@@ -60,8 +63,8 @@ export class GitRepositoriesOverviewService {
   private sessions = new Map<TerminalId, SessionHandle>();
   private readonly refreshes = new Map<TerminalId, Refresh>();
   private active = false;
-  /** Git answered at least once since the panel opened; see `refreshAll`. */
-  private gitRan = false;
+  /** The machines (`machineKey`) git answered on since the panel opened; see `refreshAll`. */
+  private readonly gitRanOn = new Set<string>();
 
   constructor(
     sessionApi: SessionApi,
@@ -109,7 +112,7 @@ export class GitRepositoriesOverviewService {
   start(): void {
     if (this.active) return;
     this.active = true;
-    this.gitRan = false;
+    this.gitRanOn.clear();
     void this.refreshAll();
   }
 
@@ -125,8 +128,8 @@ export class GitRepositoriesOverviewService {
 
   /**
    * An open terminal that stands in the repository or worktree at `root` right
-   * now: one in the workspace of `nearTerminalId` before one elsewhere, the
-   * first in tab order.
+   * now, on the machine `nearTerminalId` runs on: one in its workspace before
+   * one elsewhere, the first in tab order.
    */
   async terminalIn(root: string, nearTerminalId: TerminalId): Promise<TerminalId | undefined> {
     // What is known may be from before the panel was last closed: the terminal
@@ -141,8 +144,14 @@ export class GitRepositoriesOverviewService {
     return undefined;
   }
 
-  private knownIn(root: string, nearTerminalId: TerminalId): TerminalId | undefined {
-    const tiles = this.tiles().filter((tile) => samePath(tile.root, root));
+  /** Like `terminalIn`, from what is known without asking the terminal. */
+  knownIn(root: string, nearTerminalId: TerminalId): TerminalId | undefined {
+    const near = this.sessions.get(nearTerminalId);
+    if (!near) return undefined;
+    const machine = machineKey(near.shellContext);
+    const tiles = this.tiles().filter(
+      (tile) => tile.machine === machine && samePath(tile.root, root),
+    );
     const workspaceId = this.tilesByTerminal().get(nearTerminalId)?.placement?.workspaceId;
     const tile = tiles.find((each) => each.placement?.workspaceId === workspaceId) ?? tiles[0];
     return tile?.terminalIds[0];
@@ -172,8 +181,9 @@ export class GitRepositoriesOverviewService {
    */
   private async refreshAll(): Promise<void> {
     const parallel: Promise<void>[] = [];
-    for (const terminalId of this.sessions.keys()) {
-      if (this.gitRan) parallel.push(this.refreshTerminal(terminalId));
+    for (const [terminalId, session] of this.sessions) {
+      if (this.gitRanOn.has(machineKey(session.shellContext)))
+        parallel.push(this.refreshTerminal(terminalId));
       else await this.refreshTerminal(terminalId);
     }
     await Promise.all(parallel);
@@ -181,9 +191,7 @@ export class GitRepositoriesOverviewService {
 
   /** Re-read one terminal; a request while it runs is not dropped but runs after it. */
   private refreshTerminal(terminalId: TerminalId): Promise<void> {
-    if (!this.active || this.availability.missing || !this.sessions.has(terminalId)) {
-      return Promise.resolve();
-    }
+    if (!this.mayAsk(this.sessions.get(terminalId))) return Promise.resolve();
     const running = this.refreshes.get(terminalId);
     if (running) {
       running.pending = true;
@@ -195,7 +203,7 @@ export class GitRepositoriesOverviewService {
         do {
           refresh.pending = false;
           const session = this.sessions.get(terminalId);
-          if (!session || !this.active || this.availability.missing) return;
+          if (!this.mayAsk(session)) return;
           await this.read(session);
         } while (refresh.pending);
       } finally {
@@ -206,19 +214,26 @@ export class GitRepositoriesOverviewService {
     return done;
   }
 
+  /** Whether git may be run in the session without anybody asking for it. */
+  private mayAsk(session: SessionHandle | undefined): session is SessionHandle {
+    if (!session || !this.active) return false;
+    return !this.availability.isMissing(machineKey(session.shellContext));
+  }
+
   private async read(session: SessionHandle): Promise<void> {
     const { terminalId } = session;
+    const machine = machineKey(session.shellContext);
     // Runs in the session's cwd to find the repository it is in.
     const toplevel = await runGit(session, ["rev-parse", "--show-toplevel"], READ_TIMEOUT_MS);
     if (!toplevel) {
       this.drop(terminalId);
       return;
     }
-    this.gitRan = true;
+    this.gitRanOn.add(machine);
     const root = toplevel.stdout.trim();
     if (toplevel.exitCode !== 0 || !root) {
       const failure = classifyRootFailure(toplevel.exitCode, toplevel.stderr);
-      if (failure === "not_installed") this.availability.markMissing();
+      if (failure === "not_installed") this.availability.markMissing(machine);
       this.drop(terminalId);
       return;
     }
@@ -238,9 +253,10 @@ export class GitRepositoriesOverviewService {
     this.tilesByTerminal.update((tiles) =>
       new Map(tiles).set(terminalId, {
         terminalId,
+        machine,
         root,
-        branch: branch.exitCode === 0 ? branch.stdout.trim() || null : null,
-        sha: sha.exitCode === 0 ? sha.stdout.trim() || null : null,
+        branch: answerOf(branch),
+        sha: answerOf(sha),
         counts: countChanges(parseGitStatus(status.stdout)),
         placement: this.placement.getPlacement(terminalId),
       }),
@@ -284,14 +300,14 @@ function mergeSameRepository(repositories: ReadonlyArray<TerminalRepository>): G
       (b.placement?.tabIndex ?? Number.MAX_SAFE_INTEGER),
   );
   for (const { terminalId, ...repository } of inTabOrder) {
-    const key = `${repository.placement?.workspaceId ?? ""}\0${repository.root}`;
+    const { placement, machine, root } = repository;
+    const key = [placement?.workspaceId ?? "", machine, root].join("\0");
     let tile = byKey.get(key);
     if (!tile) {
       tile = { ...repository, terminalIds: [], tabs: [] };
       byKey.set(key, tile);
     }
     tile.terminalIds.push(terminalId);
-    const placement = repository.placement;
     if (!placement) continue;
     // A tab's index is its own within the workspace, a stack's members included, and the
     // tile is the workspace's: the index tells the tabs apart.

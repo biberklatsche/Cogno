@@ -1,7 +1,8 @@
 import { Injectable } from "@angular/core";
+import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
 import { TerminalNavigator } from "@cogno/core/api/terminal-navigator-port";
 import { ClipboardAccess, FolderPicker, Opener } from "@cogno/platform";
-import { isWslShellContext } from "@cogno/shared/domain";
+import { isRemoteShellContext, isWslShellContext } from "@cogno/shared/domain";
 import {
   ConfirmDialogComponent,
   ConfirmDialogData,
@@ -14,6 +15,7 @@ import { GitDiffService, GitDiffSource } from "./git-diff.service";
 import {
   CONFLICT_STAGE,
   GitOperationOutcome,
+  GitOperations,
   GitOperationsService,
   GitResetMode,
 } from "./git-operations.service";
@@ -29,7 +31,7 @@ import {
   remoteBranchesToDelete,
 } from "./model/git-branch-cleanup";
 import { localBranchOf, upstreamOf } from "./model/git-branch-sort";
-import { conflictsOf, GitConflictSide, parseConflicts } from "./model/git-conflict";
+import { GitConflictSide } from "./model/git-conflict";
 import {
   GitBranch,
   GitCommit,
@@ -84,15 +86,17 @@ export class GitUiActions {
     private readonly overview: GitRepositoriesOverviewService,
     private readonly draft: GitCommitDraft,
     private readonly panel: GitPanelHost,
+    private readonly notifications: NotificationCenterPort,
   ) {}
 
   // Several branches
 
   /** The context menu of several marked local branches; `done` once its action ran. */
   openBranchesMenu(event: MouseEvent, branches: ReadonlyArray<GitBranch>, done: () => void): void {
+    const git = this.operations.here();
     this.openMenu(event, [
       item(`Delete ${branches.length} branches`, () =>
-        this.deleteLocalBranches(branches).then(done),
+        this.deleteLocalBranches(git, branches).then(done),
       ),
     ]);
   }
@@ -103,9 +107,10 @@ export class GitUiActions {
     remoteBranches: ReadonlyArray<GitRemoteBranch>,
     done: () => void,
   ): void {
+    const git = this.operations.here();
     this.openMenu(event, [
       item(`Delete ${remoteBranches.length} branches`, () =>
-        this.deleteRemoteBranches(remoteBranches).then(done),
+        this.deleteRemoteBranches(git, remoteBranches).then(done),
       ),
     ]);
   }
@@ -113,14 +118,15 @@ export class GitUiActions {
   // Toolbar
 
   pull(): void {
-    void this.operations.pull(this.view.pullMode());
+    void this.operations.here().pull(this.view.pullMode());
   }
 
   /** Choose what the Pull button does, and do it. */
   openPullMenu(event: MouseEvent): void {
+    const git = this.operations.here();
     const choose = (mode: GitPullMode) => () => {
       this.view.pullMode.set(mode);
-      return this.operations.pull(mode);
+      return git.pull(mode);
     };
     const options: ReadonlyArray<readonly [GitPullMode, string]> = [
       ["fetch", "Fetch All"],
@@ -140,8 +146,7 @@ export class GitUiActions {
   /** Push the checked-out branch; publish it first if it has no upstream yet. */
   async pushCurrentBranch(): Promise<void> {
     const branch = this.repository.currentBranch();
-    if (!branch) return;
-    await this.pushBranch(branch);
+    if (branch) await this.pushBranch(this.operations.here(), branch);
   }
 
   /** Open the name field in the commit's graph row, as GitKraken does. */
@@ -158,7 +163,7 @@ export class GitUiActions {
     const sha = this.view.newBranchAt();
     this.view.newBranchAt.set(null);
     if (!sha || !name.trim()) return;
-    void this.operations.createBranch(name.trim(), sha);
+    void this.operations.here().createBranch(name.trim(), sha);
   }
 
   cancelBranch(): void {
@@ -167,20 +172,23 @@ export class GitUiActions {
 
   /** Stash all changes, named after the commit summary as in GitKraken; a used name leaves the form. */
   async stash(): Promise<void> {
+    const git = this.operations.here();
     const name = this.draft.stashName();
-    const outcome = await this.operations.stash(name);
-    if (outcome === "ok" && name) this.draft.clear();
+    const outcome = await git.stash(name);
+    if (outcome === "ok" && name) this.draft.used(git.place.key);
   }
 
   popLatestStash(): void {
     const latest = this.repository.stashes()[0];
-    if (latest) void this.operations.popStash(latest.ref);
+    if (latest) void this.operations.here().popStash(latest.ref);
   }
 
   async clone(): Promise<void> {
+    const git = this.operations.here();
     const session = this.repository.currentSession();
-    // The picker names a folder of this machine, which a WSL shell cannot use as it is.
-    const canBrowse = !!session && !isWslShellContext(session.shellContext);
+    // The picker names a folder of this machine, which a WSL shell cannot use
+    // as it is and a shell on another machine not at all.
+    const canBrowse = !!session && !isWslShellContext(session.shellContext) && this.onThisMachine;
     await this.prompt("Clone a repository", {
       fields: [
         {
@@ -210,14 +218,14 @@ export class GitUiActions {
       // The dialog stays open while git clones and closes once the repository is there.
       submit: {
         run: async ({ url = "", parent = "", directory = "" }) =>
-          (await this.operations.clone(url, parent, directory)) === "ok",
+          (await git.clone(url, parent, directory)) === "ok",
         label: () => this.operations.busy()?.label ?? "",
       },
     });
   }
 
   init(): void {
-    void this.operations.init();
+    void this.operations.here().init();
   }
 
   /** Column settings as GitKraken offers them on the graph header: tick what is shown. */
@@ -271,19 +279,20 @@ export class GitUiActions {
   goToBranch(branch: { readonly name: string; readonly worktree?: string }): void {
     if (branch.name === this.repository.head().branch) return;
     if (branch.worktree) this.goToWorktree(branch.worktree);
-    else void this.operations.checkoutBranch(branch.name);
+    else void this.operations.here().checkoutBranch(branch.name);
   }
 
   /** Go to a remote branch through the local one tracking it. */
   goToRemoteBranch(remoteBranch: GitRemoteBranch): void {
     const worktree = this.worktreeOfLocal(remoteBranch);
     if (worktree) this.goToWorktree(worktree);
-    else void this.operations.checkoutRemoteBranch(remoteBranch);
+    else void this.operations.here().checkoutRemoteBranch(remoteBranch);
   }
 
   // Context menus
 
   openCommitMenu(event: MouseEvent, commit: GitCommit): void {
+    const git = this.operations.here();
     const head = this.repository.head();
     const short = commit.sha.slice(0, 7);
     const isMerge = commit.parents.length > 1;
@@ -294,15 +303,15 @@ export class GitUiActions {
       ...localBranches.map((branch) =>
         branch.worktree
           ? this.goToWorktreeItem(branch.worktree)
-          : item(`Checkout ${branch.name}`, () => this.operations.checkoutBranch(branch.name)),
+          : item(`Checkout ${branch.name}`, () => git.checkoutBranch(branch.name)),
       ),
-      item("Checkout this commit", () => this.operations.checkoutCommit(commit.sha)),
+      item("Checkout this commit", () => git.checkoutCommit(commit.sha)),
       separator(),
       item("Create branch here", () => this.beginBranch(commit.sha)),
-      item("Create worktree here…", () => this.createWorktree(commit.sha, "commit")),
-      item("Create tag here", () => this.createTagAt(commit.sha, short)),
+      item("Create worktree here…", () => this.createWorktree(git, commit.sha, "commit")),
+      item("Create tag here", () => this.createTagAt(git, commit.sha, short)),
       separator(),
-      ...this.commitItems(commit.sha, isMerge),
+      ...this.commitItems(git, commit.sha, isMerge),
       separator(),
       item("Copy commit sha", () => this.clipboard.writeText(commit.sha)),
       item("Copy commit message", () => this.copyCommitMessage(commit.sha)),
@@ -310,57 +319,58 @@ export class GitUiActions {
   }
 
   openBranchMenu(event: MouseEvent, branch: GitBranch): void {
+    const git = this.operations.here();
     const head = this.repository.head();
     const isHead = branch.name === head.branch;
     const current = head.branch ?? "HEAD";
     const upstream = upstreamOf(branch, this.repository.refs());
     this.openMenu(event, [
       isHead
-        ? item("Pull", () => this.operations.pull("merge"), !branch.upstream)
+        ? item("Pull", () => git.pull("merge"), !branch.upstream)
         : item(
             "Pull (fast-forward only)",
-            () => upstream && this.operations.pullBranch(branch.name, upstream),
+            () => upstream && git.pullBranch(branch.name, upstream),
             // Git refuses to fetch into a branch another worktree has checked out.
             !upstream || !!branch.worktree,
           ),
       item(branch.upstream ? `Push ${branch.name} to ${branch.upstream}` : "Push", () =>
-        this.pushBranch(branch),
+        this.pushBranch(git, branch),
       ),
-      item("Set Upstream", () => this.setUpstream(branch)),
+      item("Set Upstream", () => this.setUpstream(git, branch)),
       ...(isHead
         ? []
         : [
             separator(),
-            item(`Merge ${branch.name} into ${current}`, () => this.operations.merge(branch.name)),
-            item(`Rebase ${current} onto ${branch.name}`, () =>
-              this.operations.rebase(branch.name),
-            ),
+            item(`Merge ${branch.name} into ${current}`, () => git.merge(branch.name)),
+            item(`Rebase ${current} onto ${branch.name}`, () => git.rebase(branch.name)),
             separator(),
             ...(branch.worktree
               ? [this.goToWorktreeItem(branch.worktree)]
               : [
-                  item(`Checkout ${branch.name}`, () =>
-                    this.operations.checkoutBranch(branch.name),
-                  ),
+                  item(`Checkout ${branch.name}`, () => git.checkoutBranch(branch.name)),
                   item(`Create worktree for ${branch.name}…`, () =>
-                    this.createWorktree(branch.name, "branch"),
+                    this.createWorktree(git, branch.name, "branch"),
                   ),
                 ]),
           ]),
       separator(),
       item("Create branch here", () => this.beginBranch(branch.sha)),
-      ...this.commitItems(branch.sha, branch.tipIsMerge),
+      ...this.commitItems(git, branch.sha, branch.tipIsMerge),
       separator(),
-      item("Create tag here", () => this.createTagAt(branch.name, branch.name)),
+      item("Create tag here", () => this.createTagAt(git, branch.name, branch.name)),
       separator(),
-      item(`Rename ${branch.name}`, () => this.renameBranch(branch)),
-      item(`Delete ${branch.name}`, () => this.deleteBranch(branch), isHead || !!branch.worktree),
+      item(`Rename ${branch.name}`, () => this.renameBranch(git, branch)),
+      item(
+        `Delete ${branch.name}`,
+        () => this.deleteBranch(git, branch),
+        isHead || !!branch.worktree,
+      ),
       // A remote branch of the same name on the same commit shares this label in the graph.
       ...this.repository
         .refs()
         .remoteBranches.filter((r) => r.shortName === branch.name && r.sha === branch.sha)
         .map((remoteBranch) =>
-          item(`Delete ${remoteBranch.name}`, () => this.deleteRemoteBranch(remoteBranch)),
+          item(`Delete ${remoteBranch.name}`, () => this.deleteRemoteBranch(git, remoteBranch)),
         ),
       separator(),
       item("Copy branch name", () => this.clipboard.writeText(branch.name)),
@@ -369,63 +379,56 @@ export class GitUiActions {
   }
 
   openRemoteBranchMenu(event: MouseEvent, remoteBranch: GitRemoteBranch): void {
+    const git = this.operations.here();
     const current = this.repository.head().branch ?? "HEAD";
     const worktree = this.worktreeOfLocal(remoteBranch);
     this.openMenu(event, [
       worktree
         ? this.goToWorktreeItem(worktree)
-        : item(`Checkout ${remoteBranch.name}`, () =>
-            this.operations.checkoutRemoteBranch(remoteBranch),
-          ),
+        : item(`Checkout ${remoteBranch.name}`, () => git.checkoutRemoteBranch(remoteBranch)),
       separator(),
-      item(`Merge ${remoteBranch.name} into ${current}`, () =>
-        this.operations.merge(remoteBranch.name),
-      ),
-      item(`Rebase ${current} onto ${remoteBranch.name}`, () =>
-        this.operations.rebase(remoteBranch.name),
-      ),
+      item(`Merge ${remoteBranch.name} into ${current}`, () => git.merge(remoteBranch.name)),
+      item(`Rebase ${current} onto ${remoteBranch.name}`, () => git.rebase(remoteBranch.name)),
       separator(),
       item("Create branch here", () => this.beginBranch(remoteBranch.sha)),
-      item(`Delete ${remoteBranch.name}`, () => this.deleteRemoteBranch(remoteBranch)),
+      item(`Delete ${remoteBranch.name}`, () => this.deleteRemoteBranch(git, remoteBranch)),
       separator(),
       item("Copy branch name", () => this.clipboard.writeText(remoteBranch.name)),
     ]);
   }
 
   openRemoteMenu(event: MouseEvent, remote: GitRemote): void {
+    const git = this.operations.here();
     this.openMenu(event, [
-      item(`Fetch ${remote.name}`, () => this.operations.fetch(remote.name)),
+      item(`Fetch ${remote.name}`, () => git.fetch(remote.name)),
       item("Copy remote URL", () => this.clipboard.writeText(remote.url)),
       item("Set up access…", () =>
-        this.access.open(remote.url, {
-          signIn: () => void this.operations.fetch(remote.name),
+        this.access.open(remote.url, git.place, {
+          signIn: () => void git.fetch(remote.name),
         }),
       ),
       separator(),
-      item(`Remove ${remote.name}`, () => this.removeRemote(remote)),
+      item(`Remove ${remote.name}`, () => this.removeRemote(git, remote)),
     ]);
   }
 
   openTagMenu(event: MouseEvent, tag: GitTag): void {
+    const git = this.operations.here();
     const remotes = this.repository.remotes();
     this.openMenu(event, [
-      item(`Checkout the commit at ${tag.name}`, () => this.operations.checkoutCommit(tag.name)),
+      item(`Checkout the commit at ${tag.name}`, () => git.checkoutCommit(tag.name)),
       item("Create branch here", () => this.beginBranch(tag.sha)),
       separator(),
       ...remotes.map((remote) =>
-        item(`Push ${tag.name} to ${remote.name}`, () =>
-          this.operations.pushTag(remote.name, tag.name),
-        ),
+        item(`Push ${tag.name} to ${remote.name}`, () => git.pushTag(remote.name, tag.name)),
       ),
       item(`Delete ${tag.name} locally`, () =>
-        this.confirmThen(`Delete tag ${tag.name}?`, "Delete", () =>
-          this.operations.deleteTag(tag.name),
-        ),
+        this.confirmThen(`Delete tag ${tag.name}?`, "Delete", () => git.deleteTag(tag.name)),
       ),
       ...remotes.map((remote) =>
         item(`Delete ${tag.name} from ${remote.name}`, () =>
           this.confirmThen(`Delete tag ${tag.name} from ${remote.name}?`, "Delete", () =>
-            this.operations.deleteRemoteTag(remote.name, tag.name),
+            git.deleteRemoteTag(remote.name, tag.name),
           ),
         ),
       ),
@@ -435,25 +438,27 @@ export class GitUiActions {
   }
 
   openStashMenu(event: MouseEvent, stash: GitStash): void {
+    const git = this.operations.here();
     this.openMenu(event, [
-      item("Apply Stash", () => this.operations.applyStash(stash.ref)),
-      item("Pop Stash", () => this.operations.popStash(stash.ref)),
+      item("Apply Stash", () => git.applyStash(stash.ref)),
+      item("Pop Stash", () => git.popStash(stash.ref)),
       separator(),
       item("Delete Stash", () =>
         this.confirmThen(`Delete ${stash.ref} (${stash.message})?`, "Delete", () =>
-          this.operations.dropStash(stash.ref),
+          git.dropStash(stash.ref),
         ),
       ),
     ]);
   }
 
   openWorktreeMenu(event: MouseEvent, worktree: GitWorktree): void {
+    const git = this.operations.here();
     const name = folderName(worktree.path);
     this.openMenu(event, [
       item(
         "Go to worktree",
         () => this.goToWorktree(worktree.path),
-        worktree.isCurrent || worktree.prunable,
+        worktree.isCurrent || worktree.prunable || !this.canGoToWorktree(worktree.path),
       ),
       item("Copy worktree path", () => this.clipboard.writeText(worktree.path)),
       ...(worktree.isMain
@@ -461,12 +466,12 @@ export class GitUiActions {
         : [
             separator(),
             worktree.locked
-              ? item(`Unlock ${name}`, () => this.operations.unlockWorktree(worktree.path))
-              : item(`Lock ${name}`, () => this.operations.lockWorktree(worktree.path)),
+              ? item(`Unlock ${name}`, () => git.unlockWorktree(worktree.path))
+              : item(`Lock ${name}`, () => git.lockWorktree(worktree.path)),
             // Git keeps a locked worktree; the one shown here is in use.
             item(
               worktree.prunable ? `Forget ${name}…` : `Remove ${name}…`,
-              () => this.removeWorktree(worktree),
+              () => this.removeWorktree(git, worktree),
               worktree.isCurrent || worktree.locked,
             ),
           ]),
@@ -475,16 +480,25 @@ export class GitUiActions {
 
   /**
    * Goes to the worktree: to a terminal that already stands in it, or else to
-   * a new tab there, with the shell of the terminal the panel shows.
+   * a new tab there, with the shell of the terminal the panel shows. A new tab
+   * is always on this machine, so on another one there has to be a terminal.
    */
   goToWorktree(path: string): void {
     const terminalId = this.repository.currentSession()?.identity.terminalId;
     if (!terminalId) return;
+    const { onThisMachine } = this;
     this.overview
       .terminalIn(path, terminalId)
-      .then((open) =>
-        open ? this.navigator.showTerminal(open) : this.navigator.openTabAt(path, terminalId),
-      )
+      .then((open) => {
+        if (open) return this.navigator.showTerminal(open);
+        if (onThisMachine) return this.navigator.openTabAt(path, terminalId);
+        return this.notifications.dispatch({
+          header: `No terminal is open in ${folderName(path)}`,
+          body: "The worktree is on another machine. Open a terminal there first.",
+          type: "info",
+          source: "git",
+        });
+      })
       .catch((error: unknown) => {
         console.error("[git] Failed to go to the worktree:", error);
       });
@@ -495,8 +509,12 @@ export class GitUiActions {
    * it. A local branch is checked out there as it is; a commit gets a new
    * branch, or a detached HEAD when none is named.
    */
-  private async createWorktree(ref: string, kind: "branch" | "commit"): Promise<void> {
-    const root = this.repository.root();
+  private async createWorktree(
+    git: GitOperations,
+    ref: string,
+    kind: "branch" | "commit",
+  ): Promise<void> {
+    const { root } = git.place;
     if (!root) return;
     const label = kind === "commit" ? ref.slice(0, 7) : ref;
     const suggested = `../${folderName(root)}-${label.replace(/[\\/\s]+/g, "-")}`;
@@ -511,43 +529,50 @@ export class GitUiActions {
       confirmLabel: "Create worktree",
     });
     if (!result) return;
-    const before = new Set(this.repository.worktrees().map((worktree) => worktree.path));
     const newBranch = result.values["branch"]?.trim() || undefined;
-    const outcome = await this.operations.addWorktree(
-      result.values["path"]?.trim() ?? "",
-      ref,
-      newBranch,
-    );
-    if (outcome !== "ok") return;
-    // Git answers with the folder as given; its list has it in full.
-    const worktrees = await this.repository.readWorktrees();
-    const created = worktrees.find((worktree) => !before.has(worktree.path));
-    if (created && (await this.confirm(`Open a tab in ${created.path}?`, "Open tab"))) {
-      this.goToWorktree(created.path);
+    const path = result.values["path"]?.trim() ?? "";
+    const outcome = await git.addWorktree(path, ref, newBranch);
+    // Whoever moved on to another repository meanwhile wants no tab in this one.
+    if (outcome !== "ok" || !git.isShown()) return;
+    const created = await git.worktreeFolder(path);
+    if (!created || !this.canGoToWorktree(created)) return;
+    if (await this.confirm(`Open a tab in ${created}?`, "Open tab")) {
+      this.goToWorktree(created);
     }
   }
 
-  private async removeWorktree(worktree: GitWorktree): Promise<void> {
+  private async removeWorktree(git: GitOperations, worktree: GitWorktree): Promise<void> {
     const name = folderName(worktree.path);
     if (worktree.prunable) {
       // Its folder is gone already: nothing to lose, git only forgets it.
       await this.confirmThen(`The folder of ${name} is gone. Forget the worktree?`, "Forget", () =>
-        this.operations.removeWorktree(worktree.path, false),
+        git.removeWorktree(worktree.path, false),
       );
       return;
     }
-    const changed = await this.operations.worktreeHasChanges(worktree.path);
+    const changed = await git.worktreeHasChanges(worktree.path);
     const confirmed = changed
       ? await this.confirm(
           `${name} has changes or untracked files. Remove it anyway? They are lost with its folder.`,
           "Remove anyway",
         )
       : await this.confirm(`Remove the worktree ${name}? Its folder is deleted.`, "Remove");
-    if (confirmed) await this.operations.removeWorktree(worktree.path, changed);
+    if (confirmed) await git.removeWorktree(worktree.path, changed);
   }
 
   private goToWorktreeItem(path: string): ContextMenuItem {
-    return item(`Go to worktree ${folderName(path)}`, () => this.goToWorktree(path));
+    return item(
+      `Go to worktree ${folderName(path)}`,
+      () => this.goToWorktree(path),
+      !this.canGoToWorktree(path),
+    );
+  }
+
+  /** Whether there is a terminal in the worktree, or a tab can be opened in it. */
+  private canGoToWorktree(path: string): boolean {
+    if (this.onThisMachine) return true;
+    const terminalId = this.repository.currentSession()?.identity.terminalId;
+    return terminalId !== undefined && this.overview.knownIn(path, terminalId) !== undefined;
   }
 
   /** The other worktree the local branch of `remoteBranch` is checked out in. */
@@ -556,28 +581,30 @@ export class GitUiActions {
   }
 
   openWipFileMenu(event: MouseEvent, file: GitFile, group: GitWipFileGroup): void {
+    const git = this.operations.here();
     const items: ContextMenuItem[] =
       group === "conflicted"
         ? [
-            item("Take current (ours)", () => this.takeConflictSide(file.path, "ours")),
-            item("Take incoming (theirs)", () => this.takeConflictSide(file.path, "theirs")),
-            item("Mark resolved", () => this.markResolved([file.path])),
+            item("Take current (ours)", () => this.takeConflictSide(git, file.path, "ours")),
+            item("Take incoming (theirs)", () => this.takeConflictSide(git, file.path, "theirs")),
+            item("Mark resolved", () => this.markResolved([file.path], git)),
           ]
         : group === "staged"
-          ? [item("Unstage", () => this.operations.unstage([file.path]))]
+          ? [item("Unstage", () => git.unstage([file.path]))]
           : [
-              item("Stage", () => this.operations.stage([file.path])),
-              item("Discard changes", () => this.discardFile(file)),
+              item("Stage", () => git.stage([file.path])),
+              item("Discard changes", () => this.discardFile(file, git)),
             ];
     this.openMenu(event, [
       ...items,
       separator(),
-      item("Open file", () => this.openFile(file), file.status === "D"),
+      item("Open file", () => this.openFile(file), file.status === "D" || !this.onThisMachine),
       item("Copy file path", () => this.clipboard.writeText(file.path)),
     ]);
   }
 
   openCommitFileMenu(event: MouseEvent, file: GitFile, sha: string): void {
+    const git = this.operations.here();
     this.openMenu(event, [
       item(
         "Restore file from this commit",
@@ -585,11 +612,11 @@ export class GitUiActions {
           this.confirmThen(
             `Replace ${file.path} in the working tree with its version from ${sha.slice(0, 7)}?`,
             "Restore",
-            () => this.operations.restoreFile(sha, file.path),
+            () => git.restoreFile(sha, file.path),
           ),
         file.status === "D",
       ),
-      item("Open file", () => this.openFile(file)),
+      item("Open file", () => this.openFile(file), !this.onThisMachine),
       item("Copy file path", () => this.clipboard.writeText(file.path)),
     ]);
   }
@@ -598,22 +625,23 @@ export class GitUiActions {
 
   stageHunk(patch: GitPatch, hunk: GitHunk, lines: ReadonlySet<number>): void {
     const text = buildHunkPatch(patch, hunk, lines.size > 0 ? lines : undefined);
-    if (text) void this.operations.applyPatch(text, { cached: true, reverse: false });
+    if (text) void this.operations.here().applyPatch(text, { cached: true, reverse: false });
   }
 
   unstageHunk(patch: GitPatch, hunk: GitHunk, lines: ReadonlySet<number>): void {
     const text = buildHunkPatch(patch, hunk, lines.size > 0 ? lines : undefined);
-    if (text) void this.operations.applyPatch(text, { cached: true, reverse: true });
+    if (text) void this.operations.here().applyPatch(text, { cached: true, reverse: true });
   }
 
   async discardHunk(patch: GitPatch, hunk: GitHunk, lines: ReadonlySet<number>): Promise<void> {
+    const git = this.operations.here();
     const text = buildHunkPatch(patch, hunk, lines.size > 0 ? lines : undefined);
     if (!text) return;
     const what = lines.size > 0 ? `these ${lines.size} lines` : "this hunk";
     await this.confirmThen(
       `Discard the changes in ${what}? They are not recoverable.`,
       "Discard",
-      () => this.operations.applyPatch(text, { cached: false, reverse: true }),
+      () => git.applyPatch(text, { cached: false, reverse: true }),
     );
   }
 
@@ -646,12 +674,12 @@ export class GitUiActions {
    * Stage conflicted files as they are. One that still holds conflict markers
    * would be committed with them, so that is asked first.
    */
-  async markResolved(paths: ReadonlyArray<string>): Promise<void> {
+  async markResolved(
+    paths: ReadonlyArray<string>,
+    git: GitOperations = this.operations.here(),
+  ): Promise<void> {
     if (paths.length === 0) return;
-    const texts = await Promise.all(paths.map((path) => this.diffs.readWorkingText(path)));
-    const withMarkers = paths.filter(
-      (_, index) => conflictsOf(parseConflicts(texts[index] ?? "")).length > 0,
-    );
+    const withMarkers = await this.diffs.withConflictMarkers(git.place.key, paths);
     if (withMarkers.length > 0) {
       const message =
         withMarkers.length === 1
@@ -660,7 +688,7 @@ export class GitUiActions {
       const confirmed = await this.confirm(message, "Mark Resolved");
       if (!confirmed) return;
     }
-    await this.operations.markResolved(paths);
+    await git.markResolved(paths);
   }
 
   /**
@@ -668,8 +696,12 @@ export class GitUiActions {
    * the file, taking it deletes the file too - asked first, as the other
    * side's changes go with it.
    */
-  async takeConflictSide(path: string, side: GitConflictSide): Promise<void> {
-    const stages = await this.repository.loadConflictStages(path);
+  private async takeConflictSide(
+    git: GitOperations,
+    path: string,
+    side: GitConflictSide,
+  ): Promise<void> {
+    const stages = await git.place.loadConflictStages(path);
     const deletes = stages.size > 0 && !stages.has(CONFLICT_STAGE[side]);
     if (deletes) {
       const which = side === "ours" ? "current" : "incoming";
@@ -679,67 +711,76 @@ export class GitUiActions {
       );
       if (!confirmed) return;
     }
-    await this.operations.takeConflictSide(path, side, stages);
+    await git.takeConflictSide(path, side, stages);
   }
 
-  async discardFile(file: GitFile): Promise<void> {
+  async discardFile(file: GitFile, git: GitOperations = this.operations.here()): Promise<void> {
     const untracked = file.status === "?";
     await this.confirmThen(
       untracked
         ? `Delete the untracked file ${file.path}?`
         : `Discard the changes to ${file.path}?`,
       untracked ? "Delete" : "Discard",
-      () => this.operations.discard(untracked ? [] : [file.path], untracked ? [file.path] : []),
+      () => git.discard(untracked ? [] : [file.path], untracked ? [file.path] : []),
     );
   }
 
   async discardAllUnstaged(): Promise<void> {
+    const git = this.operations.here();
     const status = this.repository.status();
     await this.confirmThen(
       "Discard all unstaged changes and delete all untracked files?",
       "Discard all",
       () =>
-        this.operations.discard(
+        git.discard(
           status.unstaged.length > 0 ? ["."] : [],
           status.untracked.map((file) => file.path),
         ),
     );
   }
 
-  openFile(file: GitFile): void {
-    const root = this.repository.root();
-    if (root) void this.opener.openPath(`${root}/${file.path}`);
+  /**
+   * Whether the bound session runs on this machine. Only then does a path of
+   * its repository name a file or a folder here, to open or to pick.
+   */
+  get onThisMachine(): boolean {
+    const session = this.repository.currentSession();
+    return !session || !isRemoteShellContext(session.shellContext);
   }
 
-  async addRemote(): Promise<void> {
+  openFile(file: GitFile): void {
+    const root = this.repository.root();
+    if (root && this.onThisMachine) void this.opener.openPath(`${root}/${file.path}`);
+  }
+
+  async addRemote(git: GitOperations = this.operations.here()): Promise<void> {
     const result = await this.prompt("Add a remote", {
       fields: [
         {
           key: "name",
           label: "Name",
-          value: this.repository.remotes().length === 0 ? "origin" : "",
+          value: git.place.remotes.length === 0 ? "origin" : "",
           required: true,
         },
         { key: "url", label: "URL", required: true },
       ],
       confirmLabel: "Add remote",
     });
-    if (result)
-      void this.operations.addRemote(result.values["name"] ?? "", result.values["url"] ?? "");
+    if (result) void git.addRemote(result.values["name"] ?? "", result.values["url"] ?? "");
   }
 
-  private async pushBranch(branch: GitBranch): Promise<void> {
+  private async pushBranch(git: GitOperations, branch: GitBranch): Promise<void> {
     let remote: string;
     let remoteBranch: string;
     let setUpstream = false;
-    const upstream = upstreamOf(branch, this.repository.refs());
+    const upstream = upstreamOf(branch, git.place.refs);
     if (upstream && !branch.upstreamGone) {
       remote = upstream.remote;
       remoteBranch = upstream.shortName;
     } else {
-      const remotes = this.repository.remotes();
+      const { remotes } = git.place;
       if (remotes.length === 0) {
-        await this.addRemote();
+        await this.addRemote(git);
         return;
       }
       const result = await this.prompt(`Publish ${branch.name}`, {
@@ -760,7 +801,7 @@ export class GitUiActions {
       remoteBranch = result.values["branch"] ?? "";
       setUpstream = true;
     }
-    const outcome = await this.operations.push(branch.name, remote, remoteBranch, {
+    const outcome = await git.push(branch.name, remote, remoteBranch, {
       setUpstream,
       force: false,
     });
@@ -770,12 +811,12 @@ export class GitUiActions {
         "Force push",
       );
       if (confirmed)
-        await this.operations.push(branch.name, remote, remoteBranch, { setUpstream, force: true });
+        await git.push(branch.name, remote, remoteBranch, { setUpstream, force: true });
     }
   }
 
-  private async setUpstream(branch: GitBranch): Promise<void> {
-    const remote = this.repository.remotes()[0]?.name ?? "origin";
+  private async setUpstream(git: GitOperations, branch: GitBranch): Promise<void> {
+    const remote = git.place.remotes[0]?.name ?? "origin";
     const result = await this.prompt(`Set upstream of ${branch.name}`, {
       fields: [
         {
@@ -787,46 +828,51 @@ export class GitUiActions {
       ],
       confirmLabel: "Set upstream",
     });
-    if (result) void this.operations.setUpstream(branch.name, result.values["upstream"] ?? "");
+    if (result) void git.setUpstream(branch.name, result.values["upstream"] ?? "");
   }
 
-  private async renameBranch(branch: GitBranch): Promise<void> {
+  private async renameBranch(git: GitOperations, branch: GitBranch): Promise<void> {
     const result = await this.prompt(`Rename ${branch.name}`, {
       fields: [{ key: "name", label: "New name", value: branch.name, required: true }],
       confirmLabel: "Rename",
     });
     const name = result?.values["name"];
-    if (name && name !== branch.name) void this.operations.renameBranch(branch.name, name);
+    if (name && name !== branch.name) void git.renameBranch(branch.name, name);
   }
 
-  private async deleteBranch(branch: GitBranch): Promise<void> {
-    const unmerged = await this.operations.unmergedBranches([branch]);
+  private async deleteBranch(git: GitOperations, branch: GitBranch): Promise<void> {
+    const current = git.place.head.branch ?? "HEAD";
+    const unmerged = await git.unmergedBranches([branch]);
     const confirmed =
       unmerged.length > 0
-        ? await this.confirm(this.unmergedMessage(unmerged, "Delete it anyway?"), "Delete anyway")
+        ? await this.confirm(
+            this.unmergedMessage(unmerged, current, "Delete it anyway?"),
+            "Delete anyway",
+          )
         : await this.confirm(`Delete the branch ${branch.name}?`, "Delete");
-    if (confirmed) await this.operations.deleteBranches([branch.name]);
+    if (confirmed) await git.deleteBranches([branch.name]);
   }
 
   /** Says what `unmergedBranches` found, and what deleting them costs. */
-  private unmergedMessage(names: ReadonlyArray<string>, question: string): string {
-    const current = this.repository.head().branch ?? "HEAD";
+  private unmergedMessage(names: ReadonlyArray<string>, current: string, question: string): string {
     const one = names.length === 1;
     return `${names.join(", ")} ${one ? "has" : "have"} commits that are neither in ${current} nor in ${one ? "its" : "their"} upstream. ${question} Commits no other branch has are lost.`;
   }
 
-  private deleteRemoteBranch(remoteBranch: GitRemoteBranch): Promise<void> {
+  private deleteRemoteBranch(git: GitOperations, remoteBranch: GitRemoteBranch): Promise<void> {
     return this.confirmThen(
       `Delete ${remoteBranch.shortName} on ${remoteBranch.remote}?`,
       "Delete",
-      () => this.operations.deleteRemoteBranch(remoteBranch),
+      () => git.deleteRemoteBranch(remoteBranch),
     );
   }
 
   /** Confirm which of the marked local branches to delete, then delete them. */
-  private async deleteLocalBranches(shown: ReadonlyArray<GitBranch>): Promise<void> {
-    const refs = this.repository.refs();
-    const head = this.repository.head();
+  private async deleteLocalBranches(
+    git: GitOperations,
+    shown: ReadonlyArray<GitBranch>,
+  ): Promise<void> {
+    const { refs, head } = git.place;
     const reference = ageReference(refs);
     const result = await this.chooseBranches({
       message: "Delete these local branches?",
@@ -851,30 +897,36 @@ export class GitUiActions {
     const goingUpstreams = result.alsoRemote
       ? remoteBranchesToDelete(result.names, refs, head).map((remoteBranch) => remoteBranch.name)
       : [];
-    const unmerged = await this.operations.unmergedBranches(chosen, goingUpstreams);
+    const unmerged = await git.unmergedBranches(chosen, goingUpstreams);
     const names =
       unmerged.length > 0 &&
       !(await this.confirm(
-        this.unmergedMessage(unmerged, "Delete them anyway? Otherwise only the others go."),
+        this.unmergedMessage(
+          unmerged,
+          head.branch ?? "HEAD",
+          "Delete them anyway? Otherwise only the others go.",
+        ),
         "Delete anyway",
       ))
         ? result.names.filter((name) => !unmerged.includes(name))
         : result.names;
     if (names.length === 0) return;
 
-    const remaining = await this.operations.deleteBranches(names);
+    const remaining = await git.deleteBranches(names);
     if (!result.alsoRemote) return;
 
     const deleted = names.filter((name) => !remaining.includes(name));
     for (const [remote, shortNames] of byRemote(remoteBranchesToDelete(deleted, refs, head))) {
-      await this.operations.deleteRemoteBranches(remote, shortNames);
+      await git.deleteRemoteBranches(remote, shortNames);
     }
   }
 
   /** Confirm which of the marked remote branches to delete, then delete them on their remotes. */
-  private async deleteRemoteBranches(shown: ReadonlyArray<GitRemoteBranch>): Promise<void> {
-    const refs = this.repository.refs();
-    const head = this.repository.head();
+  private async deleteRemoteBranches(
+    git: GitOperations,
+    shown: ReadonlyArray<GitRemoteBranch>,
+  ): Promise<void> {
+    const { refs, head } = git.place;
     const reference = ageReference(refs);
     const result = await this.chooseBranches({
       message: "Delete these branches on the remote? They are gone for everyone who works with it.",
@@ -888,17 +940,17 @@ export class GitUiActions {
 
     const chosen = shown.filter((branch) => result.names.includes(branch.name));
     for (const [remote, names] of byRemote(chosen)) {
-      await this.operations.deleteRemoteBranches(remote, names);
+      await git.deleteRemoteBranches(remote, names);
     }
   }
 
-  private removeRemote(remote: GitRemote): Promise<void> {
+  private removeRemote(git: GitOperations, remote: GitRemote): Promise<void> {
     return this.confirmThen(`Remove the remote ${remote.name}?`, "Remove", () =>
-      this.operations.removeRemote(remote.name),
+      git.removeRemote(remote.name),
     );
   }
 
-  private async createTagAt(ref: string, label: string): Promise<void> {
+  private async createTagAt(git: GitOperations, ref: string, label: string): Promise<void> {
     const result = await this.prompt(`Create tag at ${label}`, {
       fields: [
         { key: "name", label: "Tag name", required: true },
@@ -907,24 +959,20 @@ export class GitUiActions {
       confirmLabel: "Create tag",
     });
     if (result)
-      void this.operations.createTag(
-        result.values["name"] ?? "",
-        ref,
-        result.values["message"] ?? "",
-      );
+      void git.createTag(result.values["name"] ?? "", ref, result.values["message"] ?? "");
   }
 
   /** Cherry pick, revert and reset to a commit, for the commit and the branch menus. */
-  private commitItems(sha: string, isMerge: boolean): ContextMenuItem[] {
+  private commitItems(git: GitOperations, sha: string, isMerge: boolean): ContextMenuItem[] {
     const head = this.repository.head();
     return [
-      item("Cherry pick commit", () => this.operations.cherryPick(sha, isMerge), sha === head.sha),
-      item("Revert commit", () => this.operations.revert(sha, isMerge)),
-      ...(head.sha && sha !== head.sha ? this.resetItems(head.branch ?? "HEAD", sha) : []),
+      item("Cherry pick commit", () => git.cherryPick(sha, isMerge), sha === head.sha),
+      item("Revert commit", () => git.revert(sha, isMerge)),
+      ...(head.sha && sha !== head.sha ? this.resetItems(git, head.branch ?? "HEAD", sha) : []),
     ];
   }
 
-  private resetItems(current: string, sha: string): ContextMenuItem[] {
+  private resetItems(git: GitOperations, current: string, sha: string): ContextMenuItem[] {
     return [
       { label: `Reset ${current} to this commit`, header: true },
       ...RESET_MODES.map(([mode, label]) =>
@@ -933,9 +981,9 @@ export class GitUiActions {
             ? this.confirmThen(
                 `Reset ${current} to ${sha.slice(0, 7)} and discard all uncommitted changes?`,
                 "Reset",
-                () => this.operations.reset(sha, mode),
+                () => git.reset(sha, mode),
               )
-            : this.operations.reset(sha, mode),
+            : git.reset(sha, mode),
         ),
       ),
     ];

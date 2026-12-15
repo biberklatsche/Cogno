@@ -40,17 +40,14 @@ export class Fs {
   /**
    * Emits once per burst of changes under `path`: files created, written,
    * renamed or removed. Reads and attribute changes do not count - a watcher
-   * that reacted to its own reads would loop. `*.lock` files are ignored: they
-   * are the transient guards of a write in progress (git), not a change.
+   * that reacted to its own reads would loop.
    */
-  watchChanges$(path: string, opts?: { recursive?: boolean; delayMs?: number }): Observable<void> {
+  watchChanges$(path: string, opts?: { delayMs?: number }): Observable<void> {
     return fromTauriListener<void>((emit) =>
       tauriWatch(
         path,
         (event: WatchEvent) => {
-          if (isContentChange(event) && event.paths.some((changed) => !changed.endsWith(".lock"))) {
-            emit();
-          }
+          if (isContentChange(event)) emit();
         },
         { delayMs: 200, ...opts },
       ),

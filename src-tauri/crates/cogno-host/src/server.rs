@@ -232,6 +232,14 @@ pub(crate) fn serve_client<W: Write + Send + 'static>(
                 host.ask(&client, id, to, question);
                 continue;
             }
+            // Answered once the process ended, on a thread of its own.
+            ClientMessage::Request {
+                id,
+                request: Request::Run { terminal_id, run },
+            } => {
+                host.run(&client, id, terminal_id, *run);
+                continue;
+            }
             ClientMessage::Request { id, request } => (Some(id), request),
             ClientMessage::Post { request } => (None, request),
         };

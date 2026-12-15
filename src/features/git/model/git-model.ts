@@ -119,6 +119,8 @@ export type GitCommitDetail = {
   readonly commitTime: number;
   readonly message: string;
   readonly files: ReadonlyArray<GitFile>;
+  /** Why the files are not known, when git could not say. */
+  readonly filesError?: string;
 };
 
 /** A label on a commit row in the graph. */

@@ -129,7 +129,7 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
           }
           @case ("unavailable") {
             <app-icon name="mdiGit"></app-icon>
-            <span>Git is not available in a remote session</span>
+            <span>Git is not available in this shell</span>
           }
           @case ("repo_unreadable") {
             <app-icon name="mdiAlert"></app-icon>

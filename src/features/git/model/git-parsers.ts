@@ -81,6 +81,11 @@ function toStatus(char: string): GitFileStatus {
   return known[char] ?? "M";
 }
 
+/** The local branch a full ref names; null for any other ref. */
+export function branchOfRef(ref: string): string | null {
+  return ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null;
+}
+
 /** Reads `git for-each-ref` with `REF_FORMAT` over heads, remotes and tags. */
 export function parseRefs(raw: string): GitRefs {
   const branches: GitBranch[] = [];
@@ -192,6 +197,11 @@ export function parseLog(raw: string): GitCommit[] {
   return commits;
 }
 
+/** Like `parseLog`, for a log that was cut: without the commit the cut went through. */
+export function parseCutLog(raw: string): GitCommit[] {
+  return parseLog(raw.slice(0, raw.lastIndexOf(RECORD) + 1));
+}
+
 /**
  * Reads `git diff-tree -r -z --name-status`: a status token, then the path -
  * two paths (source, target) for a rename or copy, whose token carries a score
@@ -220,10 +230,7 @@ export function parseNameStatus(raw: string): GitFile[] {
 }
 
 /** Reads `git show -s` with `COMMIT_DETAIL_FORMAT`; the message is the rest. */
-export function parseCommitDetail(
-  raw: string,
-  files: ReadonlyArray<GitFile>,
-): GitCommitDetail | null {
+export function parseCommitDetail(raw: string): GitCommitDetail | null {
   const parts = raw.split(FIELD);
   if (parts.length < 8) return null;
   const [sha = "", parents = "", author = "", email = "", authorTime = "0", committer = ""] = parts;
@@ -236,7 +243,7 @@ export function parseCommitDetail(
     committer,
     commitTime: Number(parts[6] ?? "0"),
     message: parts.slice(7).join(FIELD).trimEnd(),
-    files,
+    files: [],
   };
 }
 
@@ -293,7 +300,7 @@ export function parseWorktrees(raw: string, root: string): GitWorktree[] {
         path,
         // Before the first commit git prints a HEAD of zeros.
         head: head && !/^0+$/.test(head) ? head : null,
-        branch: branchRef?.startsWith("refs/heads/") ? branchRef.slice("refs/heads/".length) : null,
+        branch: branchOfRef(branchRef ?? ""),
         isMain: worktrees.length === 0,
         isCurrent: samePath(path, root),
         locked: lines.some((line) => line === "locked" || line.startsWith("locked ")),

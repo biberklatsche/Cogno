@@ -269,6 +269,17 @@ pub fn run_helper(operation: &str) -> i32 {
     0
 }
 
+/// The terminal of the session a paired machine's run belongs to
+/// (`Host::run`), or the one git runs in. The run's comes first: the app may
+/// itself have been started in a terminal.
+fn terminal_git_runs_for() -> Option<String> {
+    use cogno_host::env_vars::{COGNO_RUN_TERMINAL, COGNO_TERMINAL_ID};
+    [COGNO_RUN_TERMINAL, COGNO_TERMINAL_ID]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|terminal_id| !terminal_id.is_empty())
+}
+
 /// Asks the Cogno that started what git runs in: the run's, under the run's
 /// token, or the one the terminal's shell belongs to - on the machine git
 /// runs on, whoever shows that terminal. `Nothing` when there is nobody to
@@ -282,11 +293,10 @@ fn ask_app(session: Option<String>, request: Request) -> Reply {
             Addressee::PromptSession { session },
             Some(std::env::var(TOKEN_ENV).unwrap_or_default()),
         ),
-        None => match std::env::var(cogno_host::env_vars::COGNO_TERMINAL_ID) {
-            Ok(terminal_id) if !terminal_id.is_empty() => {
-                (Addressee::TerminalOwner { terminal_id }, None)
-            }
-            _ => return Reply::Nothing,
+        // In a terminal, or in a run a paired machine started for one.
+        None => match terminal_git_runs_for() {
+            Some(terminal_id) => (Addressee::TerminalOwner { terminal_id }, None),
+            None => return Reply::Nothing,
         },
     };
     let Ok(endpoint) = crate::host_endpoint::host_endpoint() else {

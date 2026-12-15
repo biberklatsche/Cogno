@@ -195,7 +195,7 @@ describe("parseCommitDetail", () => {
   it("keeps the full multi-line message", () => {
     const raw = f("c1", "p1", "Ana", "ana@x", "10", "Bo", "20", "Subject\n\nBody line\n");
 
-    expect(parseCommitDetail(raw, [])).toEqual({
+    expect(parseCommitDetail(raw)).toEqual({
       sha: "c1",
       parents: ["p1"],
       author: "Ana",
@@ -209,7 +209,7 @@ describe("parseCommitDetail", () => {
   });
 
   it("returns null for unexpected output", () => {
-    expect(parseCommitDetail("garbage", [])).toBeNull();
+    expect(parseCommitDetail("garbage")).toBeNull();
   });
 });
 

@@ -427,7 +427,10 @@ angefasst. Daraus folgen die Regeln:
    den Cogno, dem dessen Sitzung gehört (`TerminalOwner`). Das ist immer
    der Cogno des Rechners, auf dem git läuft, auch wenn ein gekoppelter
    Rechner das Terminal zeigt: Es gelten die Anmeldungen dieses Rechners,
-   und die App gibt ihr Token keinem anderen Rechner. Was in der Shell läuft,
+   und die App gibt ihr Token keinem anderen Rechner. Ebenso im Lauf, den
+   ein gekoppelter Rechner hier startet (2.7.1, „Läufe und Dateien"): Die
+   App dieses Rechners antwortet aus ihren Anmeldungen und fragt kein
+   Fenster. Was in der Shell läuft,
    bekommt es aber, und wer sie zeigt, sieht, was sie ausgibt (unten). Ist der Origin angemeldet, antwortet das
    Backend selbst, ohne Fenster. Sonst entscheidet, wer fragt. Aus einem
    Lauf des Runners geht die Anfrage an den **Lauf, der sie ausgelöst
@@ -773,11 +776,13 @@ Fakt ermittelt, sondern *worüber* er ist:
   Enter** — der Nutzer liest den Befehl und führt ihn selbst aus (ein
   interaktives `gh auth login` kann nur so laufen). Sie prüft dieselben
   Bedingungen wie `run` und lehnt zusätzlich mit `busy` ab, solange ein
-  Kommando läuft oder ein Vollbildprogramm die Eingabe bekäme. In
-  einem Remote- oder unbekannten Kontext gibt es keinen solchen Prozess:
-  `run` lehnt ab, das Feature degradiert sichtbar („nicht verfügbar in
-  Remote-Sitzung"), statt lokal in einem Pfad zu laufen, der auf dem Host
-  liegt. Ein Feature mit rohem
+  Kommando läuft oder ein Vollbildprogramm die Eingabe bekäme. Der
+  Prozess startet auf dem **Rechner der Sitzung**, und dort liest `fs`: Für
+  eine Sitzung auf einem Remote (2.7) ist das der andere Rechner, über
+  denselben Weg wie hier (2.7.1, „Läufe und Dateien"). Das Feature merkt
+  davon nichts. In einem unbekannten Kontext gibt es keinen solchen
+  Prozess: `run` lehnt ab, das Feature degradiert sichtbar, statt in einem
+  Pfad zu laufen, von dem niemand weiß, wo er liegt. Ein Feature mit rohem
   `CommandRunner` würde in einer SSH-Sitzung Windows-Pfade übersetzen; über
   die Bindung bekommt es Kontextkorrektheit und den Schreibschutz aus
   Abschnitt 3 geschenkt.
@@ -1247,10 +1252,10 @@ Der Rust-Teil besteht aus zwei Crates. **`cogno-host`**
 (`src-tauri/crates/cogno-host/`) ist alles, was auf dem Rechner laufen muss,
 auf dem die Shell läuft: PTYs mit Flow-Control, Shell-Start und Umgebung,
 Login-Umgebung, Line-Editor-Kanal, die Prozesse unter einer Shell, die
-installierten Shells. Es importiert kein Tauri und kennt weder Fenster noch
-Webview. Die **App** (`src-tauri/src/`) ist der Rest: Fenster, Datenbank,
-Config, Askpass, Command-Runner, Updater, und das Koppeln mit anderen
-Rechnern.
+installierten Shells, Läufe ohne Terminal und die Dateien der Sitzungen. Es
+importiert kein Tauri und kennt weder Fenster noch Webview. Die **App**
+(`src-tauri/src/`) ist der Rest: Fenster, Datenbank, Config, Askpass,
+Anmeldungen, Updater, und das Koppeln mit anderen Rechnern.
 
 Dieser Abschnitt hat drei Teile: der Host und sein Protokoll (2.7.1), wie
 das Frontend Hosts und Sitzungen führt (2.7.2), und wie zwei Rechner sich
@@ -1296,7 +1301,8 @@ Der Host hat genau einen Eingang und einen Ausgang (`protocol.rs`):
 
 - **`Host::handle(client, Request) -> Reply`** beantwortet eine Anfrage (PTY
   starten, schreiben, Größe, beenden, quittieren; andocken, trennen,
-  Sitzungen auflisten; Prozessbaum; Shells auflisten). Die Tauri-Kommandos
+  Sitzungen auflisten; Prozessbaum; Shells auflisten; einen Prozess ohne
+  Terminal laufen lassen, Dateien lesen und beobachten). Die Tauri-Kommandos
   der App sind nur noch Hüllen, die eine Anfrage bauen.
 - **Ein `Client`** hat eine ID, den Namen aus seinem Hello und einen
   **`EventSink`**, der nimmt, was der Host für ihn meldet: Ausgabe einer
@@ -1553,6 +1559,73 @@ in einer Shell dieses Rechners tippen darf, kann dort ohnehin alles, was
 dessen Nutzer kann. Eine feinere Grenze zwischen einzelnen Anfragen gäbe nur
 den Anschein von Schutz. Die Grenze ist das Koppeln selbst (2.7.3) und was
 oben nur dieser Rechner darf.
+
+**Läufe und Dateien.** Was ein Feature im Kontext einer Sitzung startet oder
+liest (`boundSession.run`, `.fs`, 2.2), ist eine Anfrage an den Host dieser
+Sitzung, auf diesem Rechner wie auf einem anderen. Einen Weg daran vorbei
+gibt es nicht: kein Tauri-Kommando startet selbst einen Prozess für eine
+Sitzung, und das Dateisystem-Plugin liest nur noch Cognos eigene Dateien
+(Config, Cache).
+
+- **`Run`** startet einen Prozess ohne Terminal: Programm, Argumente, Ordner,
+  optional `stdin`, das Leerlauf-Timeout und eine Obergrenze für die Ausgabe.
+  Der Host antwortet einmal, mit Ausgabe, Fehlerausgabe und Exit-Code, wenn
+  der Prozess endete. Gestreamt wird nicht.
+- **Dateien:** eine Textdatei lesen, einen Ordner auflisten: die Einträge,
+  deren Name das Getippte enthält, auf Wunsch nur Ordner oder nur Dateien,
+  und höchstens so viele, wie in eine
+  Antwort passen. **Beobachten** ist ein Abo: Der Client nennt Pfad und
+  Strom, der Host meldet unter dem Strom, dass sich darunter etwas geändert
+  hat, bis der Client abbestellt oder geht. Schließt ein Fenster, bestellt
+  die App seine Abos ab. Entprellt wird im Host, und
+  `*.lock` zählt dort nicht: Über die Leitung geht ein Ereignis je Schub.
+- **Jede dieser Anfragen nennt eine Sitzung**, die auf dem Host läuft; ohne
+  sie lehnt er ab. Wer in einer Shell tippen darf, kann dort ohnehin alles,
+  aber ein gekoppelter Rechner soll auf einem Host ohne Shell für ihn nichts
+  starten können: Dafür bleibt `StartShell` mit seinem Angebot der eine
+  Eingang. Angedockt sein muss der Client nicht (oben). Dass ein Pane, das
+  nur mitliest, nichts startet, entscheidet das Frontend, wie beim Tippen.
+- **Die Grenze steht in der Anfrage.** Ausgabe und Dateiinhalt schneidet der
+  Host an der genannten Obergrenze ab und sagt in der Antwort, dass er es
+  tat. Eine Antwort ist ein Frame und hält, solange sie unterwegs ist, auf
+  derselben Verbindung die Ausgabe der Terminals auf; nichts, was der Client
+  ohnehin wegwürfe, geht deshalb über die Leitung. Eine abgeschnittene
+  Ausgabe, deren Grenze der Aufrufer nicht selbst nannte, zeigt das
+  Git-Feature als Fehler, nie als das Ganze.
+- **Ein Host, der nicht antwortet, ist kein Exit-Code.** Lässt sich das
+  Programm nicht starten, ist der Lauf gescheitert; ist die Sitzung oder die
+  Verbindung weg, lehnt `run` ab (`unreachable`). Sonst hielte das
+  Git-Feature git dort für nicht installiert.
+- **Pfade gehören dem Host.** Der Client schickt sie, wie der Shell-Kontext
+  der Sitzung sie schreibt (der Pfadadapter rechnet rein, ohne Zugriff), und
+  öffnet nie einen davon bei sich.
+- **Die Umgebung eines Laufs macht der Host** seines Rechners
+  (`Host::command_of`): den Login-PATH, `GIT_OPTIONAL_LOCKS=0`,
+  `GIT_TERMINAL_PROMPT=0`, die Helfer für Fragen (2.1) und wo git die
+  Anmeldungen dieses Rechners findet. Letzteres gibt die App ihrem Host
+  einmal mit, wenn sie ihn öffnet (`RunEnvironment`); es hängt nur an Cognos
+  Home und dem Binary. Ein Client bringt keine Umgebung mit.
+- **Ein Lauf hält keine andere Anfrage auf.** Er kann Minuten dauern (ein
+  Fetch), und viele laufen zugleich: Der Host beantwortet `Run` auf einem
+  eigenen Thread und später, unter der Id der Anfrage (`Host::run`), wie
+  eine Frage. Das Leerlauf-Timeout pausiert, solange eine Frage der
+  Prompt-Sitzung des Laufs offen ist; das weiß der Host selbst (`Relay`).
+- **Was der Prozess fragt** (2.1): Für den Lauf eines Fensters dieses
+  Rechners setzt der Host Prompt-Sitzung und Token des Aufrufers
+  (`COGNO_RUN_SESSION`, `COGNO_RUN_TOKEN`) und Askpass; die Fragen gehen wie
+  bisher an die App, die die Prompts dieser Sitzung angemeldet hat
+  (`OwnPrompts`). Im Lauf eines gekoppelten Rechners setzt er stattdessen
+  nur das Terminal der Sitzung (`COGNO_RUN_TERMINAL`): gits
+  Credential-Helper fragt damit die App *dieses* Rechners, und die
+  antwortet aus ihren Anmeldungen, wie für git in einem Terminal
+  (`TerminalOwner`). Was die Umgebung der App an Askpass mitbringt, nimmt er
+  heraus. Alles andere bleibt ohne Antwort, und git oder ssh
+  scheitert sauber. Das Git-Feature zeigt in einer solchen Sitzung statt der
+  Anmeldung im Browser, auf welchem Rechner man sich anmeldet, und sagt es
+  nach einem gescheiterten Fetch, Pull oder Push; gits Meldung liest es
+  dafür nicht. Wer auf dem Remote nicht angemeldet ist, meldet sich
+  dort an. Fragen ins Fenster des anderen Rechners zu reichen (Passphrase,
+  getippte Zugangsdaten) ist der nächste Ausbau.
 
 **Wem eine Sitzung gehört** (`SessionOwner`). Entweder einem Fenster dieses
 Rechners oder einem gepaarten Rechner, der sie hier öffnete. Alle anderen
@@ -1989,16 +2062,16 @@ Daran hängen zwei Dinge:
 
 - **Nichts von dort wird hier geöffnet oder gestartet.** Pfade eines solchen
   Kontexts gehören dem anderen Rechner. `CommandRunnerHostService` und
-  `FilesystemHostService` (`core/session/exec/`), die Stellen, die
-  im Sitzungskontext diesen Rechner anfassen, lehnen ihn ab; die
-  Sitzungs-API weist `run`, `insertInput` und `fs` mit `unknown-context`
-  zurück, wie bei einer fremden Shell. Ein Link auf einen Pfad wird dort nur
-  kopiert, nie geöffnet (`LinkHandler`); Web-Adressen öffnen sich wie überall.
-  Der History-Import liest die Datei
-  dieses Rechners und läuft für einen Host nicht. `run` und Dateien über den
-  Host zu leiten ist der nächste Ausbau; bis dahin zeigen Features in einer
-  solchen Sitzung „nicht verfügbar". Prozess-Info geht schon, weil sie über
-  die Terminal-ID läuft.
+  `FilesystemHostService` (`core/session/exec/`) fassen diesen Rechner nie
+  selbst an: Sie fragen den Host der Sitzung (2.7.1, „Läufe und Dateien"),
+  für eine Sitzung hier wie dort mit demselben Code, ohne Weiche nach dem
+  Host. So gehen `run` und `fs` der Sitzungs-API auf einem Remote wie hier,
+  und mit ihnen das Git-Panel und die Pfad-Vervollständigung. Ein Link auf
+  einen Pfad wird dort nur kopiert, nie geöffnet (`LinkHandler`);
+  Web-Adressen öffnen sich wie überall. Ebenso öffnet das Git-Feature dort
+  keine Datei und bietet keinen Ordner-Dialog an: Beides meint diesen
+  Rechner. Der History-Import liest die Datei dieses Rechners und läuft für
+  einen Host nicht.
 - **Die Historie ist je Rechner getrennt.** `shell_context` führt den Host im
   Schlüssel (2.4), Kommandos und Verzeichnisse zweier Rechner mischen sich
   nicht.
@@ -2176,10 +2249,13 @@ dessen lesendes Gegenstück
 samt Anzeigereihenfolge, plus `changes$`; Konsument: Coding-Agents-Panel,
 gruppiert nach Workspace in Tab-Reihenfolge). Das Sitzungs-Verzeichnis
 `SessionApi.sessions$` liefert jede laufende Sitzung als `SessionHandle`
-(`terminalId`, `contextRevision`, `run`); `run` prüft dieselben
+(`terminalId`, `shellContext`, `contextRevision`, `run`); `run` prüft dieselben
 Kontext-Guards wie der gebundene Handle, nur statt der Bindung, ob das
 Terminal noch genau diese Sitzung führt. Konsument: das Git-Panel, das die
-Repositories aller offenen Terminals zeigt.
+Repositories aller offenen Terminals zeigt und eine begonnene Aktion dort zu
+Ende führt, wo sie begann: Was ein Repository ändert, gibt es nur für einen
+festgehaltenen Ort (`GitOperationsService.here()`), nie für das, was das
+Panel beim nächsten Schritt gerade zeigt.
 
 Features schreiben nicht in die PTY; die API hat dafür keine Operation. Was
 in die Eingabezeile schreibt — Autocomplete, History, Composer — ist Core

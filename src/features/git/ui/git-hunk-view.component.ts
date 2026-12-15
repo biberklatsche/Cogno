@@ -26,6 +26,8 @@ type GitHunkSelection = {
   template: `
     @if (patch().binary) {
       <div class="empty">Binary file</div>
+    } @else if (patch().tooLarge) {
+      <div class="empty">Too many changes to show</div>
     } @else if (patch().hunks.length === 0) {
       <div class="empty">{{ emptyText() }}</div>
     }

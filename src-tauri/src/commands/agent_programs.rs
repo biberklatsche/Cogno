@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::commands::process_group::GroupChild;
+use cogno_host::process_group::GroupChild;
 
 /// An agent may check the server it was asked about by starting it: that
 /// takes a moment, never this long.

@@ -9,6 +9,7 @@ const github: GitAccessSituation = {
   platform: "macos",
   ssh: false,
   helpers: [],
+  machine: null,
 };
 
 describe("knownGitHost", () => {
@@ -25,6 +26,15 @@ describe("knownGitHost", () => {
 });
 
 describe("accessOptions", () => {
+  it("offers no login to type for git on another machine: nobody is asked from there", () => {
+    const options = accessOptions({ ...github, machine: "studio" });
+
+    expect(options.map((option) => option.title)).toEqual([
+      "GitHub CLI (gh)",
+      "Git Credential Manager",
+    ]);
+  });
+
   it("offers the CLI, the credential manager and a token when nothing is set up", () => {
     const options = accessOptions(github);
     expect(options.map((option) => option.title)).toEqual([
