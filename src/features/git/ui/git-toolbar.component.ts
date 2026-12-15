@@ -26,7 +26,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
         <span class="ellipsis">{{ repositoryName() }}</span>
         <!-- Compact, the changes right below name the branch. -->
         <app-icon class="small-icon subtle wide-only" name="mdiSourceBranch"></app-icon>
-        <span class="ellipsis wide-only">{{ repository.head().branch ?? detachedLabel() }}</span>
+        <span class="ellipsis wide-only">{{ repository.headName() }}</span>
       </div>
     </div>
 
@@ -177,9 +177,6 @@ import { GIT_SHARED_STYLES } from "./git-styles";
 })
 export class GitToolbarComponent {
   readonly repositoryName = computed(() => folderName(this.repository.root() ?? ""));
-  readonly detachedLabel = computed(() =>
-    `HEAD ${this.repository.head().sha?.slice(0, 7) ?? ""}`.trim(),
-  );
   readonly onBranch = computed(() => this.repository.currentBranch() !== null);
   readonly pullTooltip = computed(() => {
     if (!this.onBranch()) return "Pull is not available in a detached HEAD state";

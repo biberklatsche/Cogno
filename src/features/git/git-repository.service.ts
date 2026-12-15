@@ -31,6 +31,7 @@ import {
   GitWorktree,
 } from "./model/git-model";
 import {
+  branchOfRef,
   buildRefLabels,
   COMMIT_DETAIL_FORMAT,
   GitConflictStages,
@@ -54,6 +55,8 @@ import { machineKey } from "./model/machine-key";
 type StoppedOperation = {
   readonly operation: GitOperation;
   readonly incoming: GitIncoming | null;
+  /** The branch a rebase moves: until it is done, HEAD is on none. */
+  readonly rebasing: string | null;
 };
 
 /** The commit count the graph loads first and adds per "load more". */
@@ -132,8 +135,7 @@ export class GitRepositoryService {
   private worktreeChangesNext: (() => Promise<void>) | null = null;
   private worktreeChangesReading = false;
   private readonly commitsSignal = signal<ReadonlyArray<GitCommit>>([]);
-  private readonly operationSignal = signal<GitOperation | null>(null);
-  private readonly incomingSignal = signal<GitIncoming | null>(null);
+  private readonly stoppedSignal = signal<StoppedOperation | null>(null);
   private readonly errorSignal = signal<GitError | null>(null);
   private readonly errorDetailSignal = signal<string | null>(null);
   private readonly logErrorSignal = signal<string | null>(null);
@@ -163,8 +165,13 @@ export class GitRepositoryService {
   /** How many files differ in each other worktree that has changes, by its path. */
   readonly worktreeChanges = this.worktreeChangesSignal.asReadonly();
   readonly commits = this.commitsSignal.asReadonly();
-  readonly operation = this.operationSignal.asReadonly();
-  readonly incoming = this.incomingSignal.asReadonly();
+  readonly operation = computed(() => this.stoppedSignal()?.operation ?? null);
+  readonly incoming = computed(() => this.stoppedSignal()?.incoming ?? null);
+  /** What is checked out, to show: the branch, also while it is rebased, or else the commit. */
+  readonly headName = computed(() => {
+    const { branch, sha } = this.headSignal();
+    return branch ?? this.stoppedSignal()?.rebasing ?? `HEAD ${sha?.slice(0, 7) ?? ""}`.trim();
+  });
   readonly error = this.errorSignal.asReadonly();
   /** What git said when it failed: shown with the error, so the user can act on it. */
   readonly errorDetail = this.errorDetailSignal.asReadonly();
@@ -544,8 +551,7 @@ export class GitRepositoryService {
     this.remotesSignal.set(remotes);
     this.stashesSignal.set(stashes?.exitCode === 0 ? parseStashes(stashes.stdout) : []);
     this.worktreesSignal.set(worktrees);
-    this.operationSignal.set(stopped?.operation ?? null);
-    this.incomingSignal.set(stopped?.incoming ?? null);
+    this.stoppedSignal.set(stopped);
     if (log) {
       this.commitsSignal.set(log.commits);
       this.hasMoreCommitsSignal.set(log.hasMore);
@@ -668,7 +674,7 @@ export class GitRepositoryService {
     return { commits, hasMore: commits.length >= limit };
   }
 
-  /** The operation git stopped in and, but for a rebase, the commit it brings in. */
+  /** The operation git stopped in, with the commit it brings in or, for a rebase, the branch it moves. */
   private async readOperation(session: BoundSessionHandle): Promise<StoppedOperation | null> {
     const gitDir = this.gitDir;
     if (!gitDir) return null;
@@ -681,12 +687,15 @@ export class GitRepositoryService {
     for (const [index, [, operation]] of OPERATION_MARKERS.entries()) {
       const content = contents[index] ?? null;
       if (content === null) continue;
-      if (operation === "rebase") return { operation, incoming: null };
+      if (operation === "rebase") {
+        // The full ref; "detached HEAD" when the rebase started without a branch.
+        return { operation, incoming: null, rebasing: branchOfRef(content.trim()) };
+      }
       // An octopus merge lists one commit per line; the first stands for them.
       const sha = content.trim().split(/\s+/)[0] ?? "";
       const message = withoutComments((await read("MERGE_MSG")) ?? "");
       const name = operation === "merge" ? mergeSourceOf(message ?? "") : null;
-      return { operation, incoming: sha ? { sha, name, message } : null };
+      return { operation, incoming: sha ? { sha, name, message } : null, rebasing: null };
     }
     return null;
   }
@@ -707,8 +716,7 @@ export class GitRepositoryService {
     this.worktreeChangesSignal.set(new Map());
     this.commitsSignal.set([]);
     this.readOnceSignal.set(false);
-    this.operationSignal.set(null);
-    this.incomingSignal.set(null);
+    this.stoppedSignal.set(null);
     this.hasMoreCommitsSignal.set(false);
     this.logLimitSignal.set(GIT_LOG_PAGE_SIZE);
     this.logErrorSignal.set(null);

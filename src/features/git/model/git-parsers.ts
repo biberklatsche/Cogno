@@ -81,6 +81,11 @@ function toStatus(char: string): GitFileStatus {
   return known[char] ?? "M";
 }
 
+/** The local branch a full ref names; null for any other ref. */
+export function branchOfRef(ref: string): string | null {
+  return ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null;
+}
+
 /** Reads `git for-each-ref` with `REF_FORMAT` over heads, remotes and tags. */
 export function parseRefs(raw: string): GitRefs {
   const branches: GitBranch[] = [];
@@ -295,7 +300,7 @@ export function parseWorktrees(raw: string, root: string): GitWorktree[] {
         path,
         // Before the first commit git prints a HEAD of zeros.
         head: head && !/^0+$/.test(head) ? head : null,
-        branch: branchRef?.startsWith("refs/heads/") ? branchRef.slice("refs/heads/".length) : null,
+        branch: branchOfRef(branchRef ?? ""),
         isMain: worktrees.length === 0,
         isCurrent: samePath(path, root),
         locked: lines.some((line) => line === "locked" || line.startsWith("locked ")),

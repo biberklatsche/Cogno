@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from "@angular/common";
 import { ChangeDetectionStrategy, Component, computed, signal, viewChildren } from "@angular/core";
 import {
   IconComponent,
@@ -28,6 +29,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
   selector: "app-git-wip-panel",
   standalone: true,
   imports: [
+    NgTemplateOutlet,
     IconComponent,
     SpinnerComponent,
     ToggleSwitchComponent,
@@ -37,6 +39,13 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "[class.compact]": "view.compact()" },
   template: `
+    <ng-template #head>
+      <span class="head grow">
+        <app-icon class="small-icon subtle" name="mdiSourceBranch"></app-icon>
+        <strong class="ellipsis" [appTooltip]="repository.headName()">{{ repository.headName() }}</strong>
+      </span>
+    </ng-template>
+
     <header class="panel-header" [class.stopped]="operation()">
       @if (operation(); as operation) {
         <span class="merge-title grow">
@@ -53,8 +62,14 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
               Merging <span class="ref">{{ repository.incoming()?.name ?? repository.incoming()?.sha?.slice(0, 7) ?? "?" }}</span>
               into <span class="ref">{{ repository.head().branch ?? "detached HEAD" }}</span>
             </span>
+          } @else if (view.compact()) {
+            <ng-container *ngTemplateOutlet="head"></ng-container>
           }
         </span>
+      } @else if (view.compact()) {
+        <!-- The toolbar has no room for the branch then, and a long name needs most of this row. -->
+        <ng-container *ngTemplateOutlet="head"></ng-container>
+        <span class="small subtle">{{ repository.changeCount() }} {{ repository.changeCount() === 1 ? "change" : "changes" }}</span>
       } @else {
         <span class="ellipsis grow">
           {{ repository.changeCount() }} file changes on
@@ -237,6 +252,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
       .amend:hover:not(:disabled) { color: var(--foreground-color); }
       .commit-actions .button { flex: 1 1 0; }
       .panel-header.stopped { padding-top: 0.3rem; padding-bottom: 0.3rem; }
+      .head { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
       .merge-title { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
       .merge-state { display: inline-flex; align-items: center; gap: 0.3rem; }
       .merge-sides { font-size: var(--git-font-small); }

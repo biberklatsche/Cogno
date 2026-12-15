@@ -472,6 +472,31 @@ describe("GitRepositoryService", () => {
     expect(service.operation()).toBe("merge");
   });
 
+  it.each([
+    ["the branch that is rebased", "refs/heads/feature/x\n", "feature/x"],
+    ["the commit when the rebase started without a branch", "detached HEAD\n", "HEAD 1234567"],
+  ])("names %s, as HEAD is on no branch meanwhile", async (_what, headName, shown) => {
+    const session = sessionHandle(
+      repo("/c/repo", {
+        "symbolic-ref -q": ran("", 1),
+        "rev-parse -q": ran("1234567890\n"),
+      }),
+    );
+    vi.mocked(session.fs.readTextFile).mockImplementation((path) =>
+      path === "/c/repo/.git/rebase-merge/head-name"
+        ? Promise.resolve({ content: headName, truncated: false })
+        : Promise.reject(new Error("missing")),
+    );
+    const { service } = makeService(session);
+
+    service.start();
+    await flush();
+
+    expect(service.operation()).toBe("rebase");
+    expect(service.head().branch).toBeNull();
+    expect(service.headName()).toBe(shown);
+  });
+
   it("re-reads the repository when a command in the bound terminal finished", async () => {
     let staged = "M  a.ts";
     const base = repo("/c/repo");
