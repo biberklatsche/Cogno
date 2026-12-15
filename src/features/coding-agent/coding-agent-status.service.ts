@@ -6,6 +6,7 @@ import { TerminalMonitorPort } from "@cogno/core/api/terminal-monitor-port";
 import { TerminalPlacement, TerminalPlacementPort } from "@cogno/core/api/terminal-placement-port";
 import { ProgramRecord, ProgramState, TerminalId } from "@cogno/shared/domain";
 import { Subscription } from "rxjs";
+import { AgentIcon } from "./agent-icons";
 import { AGENT_STATUS_REGISTRATION_KEY, AGENT_STATUS_SPECS } from "./coding-agent-animation";
 import {
   CODING_AGENT_NOTIFICATION_SOURCE_ID,
@@ -18,6 +19,8 @@ export type ActiveAgent = {
   readonly terminalId: TerminalId;
   /** What Cogno calls the agent. */
   readonly name: string;
+  /** Its logo; none when only its name can stand for it. */
+  readonly icon?: AgentIcon;
   /** What the agent itself reports: its state, and its own words. */
   readonly report: ProgramRecord;
   /** What else is reported in its terminal: its subagents, its tasks. What needs the user most comes first. */
@@ -39,10 +42,10 @@ export type AgentAttention = "error" | "blocked" | undefined;
  */
 function agentOf(
   status: TerminalProgramStatus,
-): { name: string; report: ProgramRecord } | undefined {
+): Pick<ActiveAgent, "name" | "icon" | "report"> | undefined {
   const report = status.records.find((record) => record.id === "");
-  const name = status.running ? knownAgent(report?.app)?.name : undefined;
-  return report && name ? { name, report } : undefined;
+  const known = status.running ? knownAgent(report?.app) : undefined;
+  return report && known ? { name: known.name, icon: known.icon, report } : undefined;
 }
 
 /**
@@ -115,7 +118,7 @@ export class CodingAgentStatusService {
   ): ActiveAgent | undefined {
     const reporting = agentOf(status);
     if (!reporting) return undefined;
-    const { name, report } = reporting;
+    const { name, icon, report } = reporting;
     const others = status.records
       .filter((record) => record !== report)
       .sort(
@@ -126,6 +129,7 @@ export class CodingAgentStatusService {
     const agent: ActiveAgent = {
       terminalId: status.terminalId,
       name,
+      icon,
       report,
       others,
       since: known && !changed ? known.since : Date.now(),

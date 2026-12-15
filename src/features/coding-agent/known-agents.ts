@@ -1,3 +1,5 @@
+import { AGENT_ICONS, AgentIcon } from "./agent-icons";
+
 /** The name Cogno has among an agent's MCP servers. */
 const MCP_SERVER_NAME = "cogno";
 
@@ -19,6 +21,8 @@ type KnownAgent = {
   readonly name: string;
   /** The `app` values it reports under; several, should it change its name. */
   readonly apps: ReadonlyArray<string>;
+  /** Its logo; absent where there is none to use, then its name stands for it. */
+  readonly icon?: AgentIcon;
   /** How Cogno becomes its MCP server; absent where its command line has no way. */
   readonly mcp?: McpCommands;
 };
@@ -42,28 +46,34 @@ function mcpCommands(program: string, addOptions: ReadonlyArray<string> = []): M
  * guessed. The list on the site (meetcogno coding-agents.md) names the same agents.
  */
 export const KNOWN_AGENTS: ReadonlyArray<KnownAgent> = [
-  { name: "Antigravity", apps: ["antigravity"] },
+  { name: "Antigravity", icon: AGENT_ICONS.antigravity, apps: ["antigravity"] },
   {
     name: "Claude Code",
+    icon: AGENT_ICONS.claudecode,
     apps: ["claude-code", "claude"],
     // For every folder the user works in: Cogno is the same in all of them.
     mcp: mcpCommands("claude", ["--scope", "user"]),
   },
-  { name: "Codex", apps: ["codex", "codex-cli"], mcp: mcpCommands("codex") },
+  {
+    name: "Codex",
+    icon: AGENT_ICONS.codex,
+    apps: ["codex", "codex-cli"],
+    mcp: mcpCommands("codex"),
+  },
   { name: "Crush", apps: ["crush"] },
-  { name: "Docker Agent", apps: ["docker-agent"] },
+  { name: "Docker Agent", icon: AGENT_ICONS.docker, apps: ["docker-agent"] },
   { name: "Factory Droid", apps: ["droid"] },
   { name: "fx", apps: ["fx"] },
-  { name: "goose", apps: ["goose"] },
-  { name: "Hermes Agent", apps: ["hermes"] },
-  { name: "Kimi Code", apps: ["kimi-code"] },
-  { name: "MiniMax Code", apps: ["mcode"] },
-  { name: "Mistral Vibe", apps: ["vibe"] },
-  { name: "OpenClaw", apps: ["openclaw"] },
-  { name: "opencode", apps: ["opencode"] },
-  { name: "pi", apps: ["pi"] },
-  { name: "Qoder CLI", apps: ["qodercli"] },
-  { name: "Qwen Code", apps: ["qwen-code"] },
+  { name: "goose", icon: AGENT_ICONS.goose, apps: ["goose"] },
+  { name: "Hermes Agent", icon: AGENT_ICONS.hermesagent, apps: ["hermes"] },
+  { name: "Kimi Code", icon: AGENT_ICONS.kimi, apps: ["kimi-code"] },
+  { name: "MiniMax Code", icon: AGENT_ICONS.minimax, apps: ["mcode"] },
+  { name: "Mistral Vibe", icon: AGENT_ICONS.mistral, apps: ["vibe"] },
+  { name: "OpenClaw", icon: AGENT_ICONS.openclaw, apps: ["openclaw"] },
+  { name: "opencode", icon: AGENT_ICONS.opencode, apps: ["opencode"] },
+  { name: "pi", icon: AGENT_ICONS.pi, apps: ["pi"] },
+  { name: "Qoder CLI", icon: AGENT_ICONS.qoder, apps: ["qodercli"] },
+  { name: "Qwen Code", icon: AGENT_ICONS.qwen, apps: ["qwen-code"] },
 ];
 
 /** The agent that reports as `app`; none when it is another program. */

@@ -115,7 +115,17 @@ function summaryLabel(state: ProgramState, count: number): string {
                     <span class="agent-others-more">+{{ agent.others.length - maxShownOthers }}</span>
                   }
                 </span>
-                <span class="agent-name">{{ agent.name }}</span>
+                @if (agent.icon; as icon) {
+                  <span class="agent-icon" role="img" [attr.aria-label]="agent.name" [appTooltip]="agent.name">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      @for (path of icon; track $index) {
+                        <path fill-rule="evenodd" [attr.d]="path.d" [attr.opacity]="path.opacity" />
+                      }
+                    </svg>
+                  </span>
+                } @else {
+                  <span class="agent-name">{{ agent.name }}</span>
+                }
               </div>
               <span class="agent-task" [appTooltip]="agent.task ?? ''">{{ agent.task }}</span>
               <span class="agent-detail" [appTooltip]="agent.report.msg ?? ''">{{ agent.report.msg }}</span>
@@ -269,7 +279,7 @@ function summaryLabel(state: ProgramState, count: number): string {
     /* What else is reported in the terminal: the agent's face each, small
        and in its state's colour; what it says is its tooltip. Beyond the
        first few they are counted. On a card too narrow for them they are
-       cut off, not laid over the agent's name. */
+       cut off, not laid over the agent's logo or name. */
     .agent-others {
       display: flex;
       align-items: center;
@@ -288,6 +298,22 @@ function summaryLabel(state: ProgramState, count: number): string {
     .agent-name {
       white-space: nowrap;
       flex-shrink: 0;
+    }
+
+    /* The agent's logo in the text colour, as large as the face and as quiet as a name. */
+    .agent-icon {
+      flex-shrink: 0;
+      width: 22px;
+      height: 22px;
+      color: var(--foreground-color);
+      opacity: 0.65;
+    }
+
+    .agent-icon svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+      fill: currentColor;
     }
 
     .agent-task {
