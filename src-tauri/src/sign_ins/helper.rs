@@ -172,17 +172,16 @@ pub async fn answer(app: &AppHandle, session: Option<&str>, request: Request) ->
         return Reply::Nothing;
     }
 
-    if sign_ins.serves(&origin, request.username.as_deref()) {
-        if let Some(credential) = sign_ins.credential(&origin).await {
-            return credential.into();
-        }
+    let username = request.username.as_deref();
+    if let Some(credential) = sign_ins.credential(&origin, username).await {
+        return credential.into();
     }
     // Git typed in a terminal gets what is signed in and nothing else: what
     // a run's dialog took belongs to the runs, and git asks in the terminal.
     let Some(session) = session else {
         return Reply::Nothing;
     };
-    if let Some(credential) = typed.get(&origin, request.username.as_deref()) {
+    if let Some(credential) = typed.get(&origin, username) {
         return credential.into();
     }
     let answer = match questions
@@ -195,7 +194,7 @@ pub async fn answer(app: &AppHandle, session: Option<&str>, request: Request) ->
         Asked::Unanswered => return Reply::Nothing,
     };
     match answer {
-        Some(WindowAnswer::SignedIn) => match sign_ins.credential(&origin).await {
+        Some(WindowAnswer::SignedIn) => match sign_ins.credential(&origin, username).await {
             Some(credential) => credential.into(),
             None => Reply::Quit,
         },

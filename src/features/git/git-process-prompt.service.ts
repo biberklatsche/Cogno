@@ -7,7 +7,7 @@ import {
 import { DialogService } from "@cogno/shared/ui";
 import { GitRemoteAccessService } from "./git-remote-access.service";
 import { GitViewState } from "./git-view-state.service";
-import { browserSignIn, gitHostFor, knownGitHost, tokenPage } from "./hosts/git-hosts";
+import { browserSignIn, gitHostFor, tokenPage } from "./hosts/git-hosts";
 import { classifyGitPrompt, GitPrompt } from "./model/git-process-prompt";
 import { hostOf } from "./model/git-remote-url";
 import {
@@ -49,7 +49,7 @@ export class GitProcessPromptService {
    * another. `rejectedBefore` is the origin that just rejected the login of
    * the same command: its dialog says so.
    */
-  forRun(rejectedBefore: string | null = null): GitRunPrompts {
+  forRun(rejectedBefore: string | null): GitRunPrompts {
     let refused = false;
     let asked = false;
     let rejectedFor: string | null = null;
@@ -92,7 +92,7 @@ export class GitProcessPromptService {
           rejected,
           label: definition.label,
           provider: browserSignIn(definition, host, request.origin),
-          token: knownGitHost(host) ? definition.token : null,
+          token: definition.takesPassword(host) ? null : definition.token,
           tokenPage: tokenPage(definition, request.origin),
         },
         closeOnBackdropClick: false,

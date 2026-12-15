@@ -5,7 +5,6 @@ import {
   GitAccessStep,
   GitHostCli,
   gitHost,
-  knownGitHost,
   tokenPage,
 } from "./git-hosts";
 
@@ -91,13 +90,9 @@ function cliOption(
 }
 
 function signInStep(cli: GitHostCli, host: string): GitAccessStep {
-  // A self-managed GitLab takes glab's browser sign-in only with an app registered on it.
-  const needsToken = cli.name === "glab" && host !== cli.home;
   return {
     title: "Sign in",
-    detail: needsToken
-      ? "Choose to sign in with a token when glab asks."
-      : "Opens the browser; the token stays with the CLI.",
+    detail: cli.signInDetail(host),
     commands: [`${cli.name} auth login${hostFlag(cli, host)}`],
   };
 }
@@ -171,17 +166,14 @@ function managerStep(platform: GitAccessPlatform): GitAccessStep {
 function typedOption(situation: GitAccessSituation): GitAccessOption {
   const definition = gitHost(situation.provider);
   const page = tokenPage(definition, situation.origin);
-  const tokenOnly = knownGitHost(situation.host) !== null;
+  const tokenOnly = !definition.takesPassword(situation.host);
   return {
     title: tokenOnly ? "Access token" : "Password or access token",
     detail: "Nothing to install. Cogno can remember it in your system's keychain.",
     steps: [
       {
         title: tokenOnly ? "Create a token" : "Create a token, if the server takes no password",
-        detail:
-          definition.id === "other"
-            ? "Usually in your account settings there."
-            : `${definition.token}.`,
+        detail: `${definition.token}.`,
         commands: [],
         ...(page ? { link: { label: "Create a token", url: page } } : {}),
       },

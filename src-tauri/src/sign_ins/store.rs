@@ -156,15 +156,6 @@ impl Store {
         self.held.lock().unwrap().contains_key(origin)
     }
 
-    /// The name typed for `origin`; `None` for a sign-in made in the browser
-    /// or none at all.
-    pub fn typed_name(&self, origin: &str) -> Option<String> {
-        match &self.held.lock().unwrap().get(origin)?.sign_in.made {
-            Made::Typed { username } => Some(username.clone()),
-            Made::InBrowser { .. } => None,
-        }
-    }
-
     /// Keeps a sign-in, replacing the one before. Returns whether the keychain
     /// took it; if not, it is held in memory until Cogno exits.
     pub fn put(&self, origin: &str, sign_in: SignIn, tokens: &Tokens) -> bool {
@@ -380,7 +371,6 @@ pub mod tests {
             .unwrap()
             .contains("my-password"));
         let reopened = Store::open(home.clone(), Box::new(keychain));
-        assert_eq!(reopened.typed_name(ORIGIN), Some("me".to_string()));
         assert_eq!(reopened.get(ORIGIN), Some((typed, "my-password".into())));
         fs::remove_dir_all(home).unwrap();
     }

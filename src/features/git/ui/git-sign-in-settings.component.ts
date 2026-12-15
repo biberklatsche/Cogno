@@ -7,13 +7,13 @@ import {
   TooltipDirective,
 } from "@cogno/shared/ui";
 import { GitSignIns } from "../git-sign-ins.service";
-import { BrowserSignInHost, browserSignInHosts } from "../hosts/git-hosts";
+import { browserSignInHosts } from "../hosts/git-hosts";
 
 /**
  * In the settings, below the Git settings: where Cogno signs in for git in
  * the browser, whether it is signed in there, and the way in and out; and the
- * way out of every other server it remembers a login for. The
- * same sign-ins the access dialog makes when git asks.
+ * way out of every other server it remembers a login for. The same sign-ins
+ * the dialog makes when git asks.
  */
 @Component({
   selector: "app-git-sign-in-settings",
@@ -70,7 +70,7 @@ import { BrowserSignInHost, browserSignInHosts } from "../hosts/git-hosts";
         <app-settings-entry
           [name]="server.name"
           [on]="true"
-          [note]="server.persistent ? undefined : 'Until Cogno quits'"
+          [note]="note(server)"
         >
           <app-copy-edit-delete
             [enableEdit]="false"
@@ -87,7 +87,7 @@ export class GitSignInSettingsComponent {
   /** Where the person signed in by hand and asked Cogno to remember it. */
   readonly otherServers = computed(() =>
     this.signIns
-      .all()
+      .statuses()
       .filter(({ origin }) => !this.hosts.some((host) => host.origin === origin))
       .map((status) => ({ ...status, name: status.origin.replace("https://", "") })),
   );
@@ -103,7 +103,7 @@ export class GitSignInSettingsComponent {
     });
   }
 
-  note(host: BrowserSignInHost): string | undefined {
+  note(host: { readonly origin: string }): string | undefined {
     if (this.signIns.attempt(host.origin)?.waiting) return "Finish in your browser…";
     // Signed in or not, the dot says. Only how long is left to say.
     return this.signIns.status(host.origin)?.persistent === false ? "Until Cogno quits" : undefined;

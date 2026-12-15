@@ -64,6 +64,15 @@ describe("browserSignIn", () => {
   });
 });
 
+describe("takesPassword", () => {
+  it("is a matter of the provider, and of who runs the server", () => {
+    expect(gitHost("github").takesPassword("github.firma.de")).toBe(false);
+    expect(gitHost("gitlab").takesPassword("gitlab.com")).toBe(false);
+    expect(gitHost("gitlab").takesPassword("gitlab.firma.de")).toBe(true);
+    expect(gitHost("other").takesPassword("git.firma.de")).toBe(true);
+  });
+});
+
 describe("gitHostFor", () => {
   it("takes a host for its owner, then for what the person said, then for nobody's", () => {
     const remembered = { "git.firma.de": "gitlab", "gitlab.com": "github" } as const;

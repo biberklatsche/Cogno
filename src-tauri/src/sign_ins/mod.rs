@@ -301,15 +301,6 @@ impl SignIns {
         true
     }
 
-    /// Whether the sign-in of `origin` is for the user git names. One made in
-    /// the browser is for any: its token says who it is.
-    pub fn serves(&self, origin: &str, username: Option<&str>) -> bool {
-        match (self.store.typed_name(origin), username) {
-            (Some(typed), Some(asked)) => typed == asked,
-            _ => true,
-        }
-    }
-
     async fn drop_sign_in(&self, origin: &str) {
         let store = self.store.clone();
         let key = origin.to_string();
@@ -414,8 +405,10 @@ impl SignIns {
     /// What git gets for `origin`: the token, refreshed first when it is about
     /// to run out. A token that could not be refreshed for now is handed out
     /// for as long as it is valid. `None` when nobody is signed in there, or
-    /// not any more, or with a token that has run out.
-    pub async fn credential(&self, origin: &str) -> Option<Credential> {
+    /// not any more, or with a token that has run out. When git names a user, a
+    /// typed sign-in is only for that one; one made in the browser is for any,
+    /// its token says who it is.
+    pub async fn credential(&self, origin: &str, username: Option<&str>) -> Option<Credential> {
         // Git asks for every host no other helper knows: most are not ours,
         // and those need neither the lock nor the keychain.
         if !self.store.contains(origin) {
@@ -424,6 +417,11 @@ impl SignIns {
         let lock = self.lock_of(origin);
         let _one_at_a_time = lock.lock().await;
         let (sign_in, access) = self.stored(origin).await?;
+        if let (Made::Typed { username: typed }, Some(asked)) = (&sign_in.made, username) {
+            if typed != asked {
+                return None;
+            }
+        }
         let current = Credential {
             username: sign_in.username().to_string(),
             password: access,

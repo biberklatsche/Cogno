@@ -647,10 +647,10 @@ export class GitOperationsService {
     options: RunOptions,
   ): Promise<GitRun> {
     let last = await this.runOnce(args, options, null);
-    for (let first = true; loginRejected(last); first = false) {
-      if (!first && !last.prompts.asked()) break;
+    if (!loginRejected(last)) return last;
+    do {
       last = await this.runOnce(args, options, last.prompts.rejectedFor());
-    }
+    } while (loginRejected(last) && last.prompts.asked());
     return last;
   }
 

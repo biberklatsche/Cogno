@@ -44,6 +44,8 @@ export type GitHostCli = {
   readonly name: "gh" | "glab";
   /** The host the CLI assumes without `--hostname`. */
   readonly home: string;
+  /** What to do on `auth login` for `host`. */
+  readonly signInDetail: (host: string) => string;
   readonly installLink: string;
   /** Makes the CLI git's credential helper for `host`. */
   readonly setupHelper: (host: string) => string;
@@ -63,7 +65,9 @@ type GitHostDefinition = {
    * instance somebody runs themselves.
    */
   readonly signIn?: { readonly home: string; readonly provider: SignInProvider };
-  /** What to create and enter as the password; one sentence, no trailing period. */
+  /** Whether `host` takes the account password too, not only a token. */
+  readonly takesPassword: (host: string) => boolean;
+  /** Which token to create; one sentence, no trailing period. */
   readonly token: string;
   /** Where on the server that is done, below its origin; left out where the path is not known. */
   readonly tokenPath?: string;
@@ -92,7 +96,7 @@ export function tokenPage(definition: GitHostDefinition, origin: string | null):
 }
 
 /** A host Cogno signs in to in the browser. */
-export interface BrowserSignInHost {
+interface BrowserSignInHost {
   readonly label: string;
   /** `https://host`, as the backend spells an origin. */
   readonly origin: string;
@@ -157,6 +161,9 @@ function pastePublicKeyStep(where: string): GitAccessStep {
   };
 }
 
+/** What a CLI does on sign-in where it knows the server. */
+const BROWSER_SIGN_IN = "Opens the browser; the token stays with the CLI.";
+
 /** github.com and GitHub Enterprise Server, through `gh`. */
 const GITHUB_HOST: GitHostDefinition = {
   id: "github",
@@ -165,6 +172,7 @@ const GITHUB_HOST: GitHostDefinition = {
   cli: {
     name: "gh",
     home: "github.com",
+    signInDetail: () => BROWSER_SIGN_IN,
     installLink: "https://github.com/cli/cli#installation",
     setupHelper: (host) => `gh auth setup-git${host === "github.com" ? "" : ` --hostname ${host}`}`,
   },
@@ -175,6 +183,7 @@ const GITHUB_HOST: GitHostDefinition = {
     tokenUrl: "https://github.com/login/oauth/access_token",
     scopes: ["repo", "workflow"],
   }),
+  takesPassword: () => false,
   token:
     "GitHub does not accept your account password. Create a personal access token with the repo scope",
   tokenPath: "/settings/tokens/new?description=Cogno&scopes=repo,workflow",
@@ -197,6 +206,9 @@ const GITLAB_HOST: GitHostDefinition = {
   cli: {
     name: "glab",
     home: "gitlab.com",
+    // A self-managed GitLab takes the browser sign-in only with an app registered on it.
+    signInDetail: (host) =>
+      host === "gitlab.com" ? BROWSER_SIGN_IN : "Choose to sign in with a token when glab asks.",
     installLink: "https://gitlab.com/gitlab-org/cli#installation",
     setupHelper: (host) =>
       `git config --global credential.https://${host}.helper '!glab auth git-credential'`,
@@ -207,6 +219,7 @@ const GITLAB_HOST: GitHostDefinition = {
     tokenUrl: "https://gitlab.com/oauth/token",
     scopes: ["read_repository", "write_repository"],
   }),
+  takesPassword: (host) => host !== "gitlab.com",
   token: "Create a personal access token with the write_repository scope",
   tokenPath: "/-/user_settings/personal_access_tokens?name=Cogno&scopes=write_repository",
   sshKeyRegistration: () => ({
@@ -227,6 +240,7 @@ const CODEBERG_HOST: GitHostDefinition = {
     tokenUrl: "https://codeberg.org/login/oauth/access_token",
     scopes: ["write:repository"],
   }),
+  takesPassword: (host) => host !== "codeberg.org",
   token: "Create an access token under Settings → Applications, with write access to repositories",
   tokenPath: "/user/settings/applications",
   sshKeyRegistration: () => pastePublicKeyStep("under Settings → SSH / GPG Keys"),
@@ -239,6 +253,7 @@ const AZURE_HOST: GitHostDefinition = {
   owns: (host) =>
     host === "dev.azure.com" || host === "ssh.dev.azure.com" || host.endsWith(".visualstudio.com"),
   manager: () => true,
+  takesPassword: () => false,
   token: "Create a personal access token with Code read and write",
   sshKeyRegistration: () => pastePublicKeyStep("in the user settings' SSH public keys"),
 };
@@ -249,7 +264,8 @@ const OTHER_HOST: GitHostDefinition = {
   label: "Other",
   owns: () => false,
   manager: () => true,
-  token: "Use the password or token the host expects",
+  takesPassword: () => true,
+  token: "Usually in your account settings there",
   sshKeyRegistration: (host) => pastePublicKeyStep(`where ${host} keeps them`),
 };
 

@@ -12,7 +12,7 @@ export type GitCredentialDialogData = {
   readonly rejected: boolean;
   /** The provider's name, for the sign-in button. */
   readonly label: string;
-  /** How to sign in in the browser; null where only a token works. */
+  /** How to sign in in the browser; null where Cogno cannot. */
   readonly provider: SignInProvider | null;
   /**
    * Which token to create, where the host takes nothing else; one sentence, no
@@ -117,21 +117,17 @@ export type GitCredentialDialogResult = ProcessCredentialAnswer | "other";
         min-width: min(28rem, calc(100vw - 2rem));
       }
       .or,
-      .hint {
+      .hint,
+      .rejected {
         margin: 0;
         line-height: 1.5;
+        color: color-mix(in srgb, var(--foreground-color) var(--opacity-strong), transparent);
       }
       .or {
         padding-top: 0.75rem;
         border-top: 1px solid var(--git-border);
-        color: color-mix(in srgb, var(--foreground-color) var(--opacity-strong), transparent);
-      }
-      .hint {
-        color: color-mix(in srgb, var(--foreground-color) var(--opacity-strong), transparent);
       }
       .rejected {
-        margin: 0;
-        line-height: 1.5;
         color: var(--color-error);
       }
       .link {

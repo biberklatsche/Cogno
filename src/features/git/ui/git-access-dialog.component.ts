@@ -174,10 +174,13 @@ export type GitAccessDialogData = {
         font-size: 1em;
         font-weight: 600;
       }
-      .steps {
+      .steps,
+      .others {
         display: flex;
         flex-direction: column;
         gap: 0.75rem;
+      }
+      .steps {
         margin: 0.3rem 0 0;
         padding-left: 1.5rem;
       }
@@ -187,9 +190,6 @@ export type GitAccessDialogData = {
         gap: 0.3rem;
       }
       .others {
-        display: flex;
-        flex-direction: column;
-        gap: 0.75rem;
         padding-top: 0.75rem;
       }
       .step-title {

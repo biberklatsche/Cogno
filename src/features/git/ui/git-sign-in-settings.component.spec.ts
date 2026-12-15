@@ -10,7 +10,7 @@ function settingsWith(
 ) {
   const onDestroy: Array<() => void> = [];
   const signIns = {
-    all: () => statuses,
+    statuses: () => statuses,
     status: (origin: string) => statuses.find((status) => status.origin === origin) ?? null,
     attempt: (origin: string) => attempts[origin],
     cancel: vi.fn(),

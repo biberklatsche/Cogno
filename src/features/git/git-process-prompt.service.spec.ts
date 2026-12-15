@@ -33,7 +33,7 @@ describe("GitProcessPromptService", () => {
   });
 
   it("asks for credentials of a host with what its provider says about tokens", async () => {
-    const prompts = service.forRun();
+    const prompts = service.forRun(null);
 
     const answered = prompts.answers.credential?.(request("https://gitlab.com"));
     answer({ kind: "typed", username: "me", password: "token", remember: true });
@@ -60,10 +60,10 @@ describe("GitProcessPromptService", () => {
   });
 
   it("offers the browser sign-in over https, and only a token over http", async () => {
-    const overHttps = service.forRun().answers.credential?.(request("https://gitlab.com"));
+    const overHttps = service.forRun(null).answers.credential?.(request("https://gitlab.com"));
     answer(undefined);
     await overHttps;
-    const overHttp = service.forRun().answers.credential?.(request("http://gitlab.com"));
+    const overHttp = service.forRun(null).answers.credential?.(request("http://gitlab.com"));
     answer(undefined);
     await overHttp;
 
@@ -72,7 +72,9 @@ describe("GitProcessPromptService", () => {
   });
 
   it("takes a host nobody owns for what the person said it is, without a browser sign-in", async () => {
-    const answered = service.forRun().answers.credential?.(request("https://git.firma.de:8443"));
+    const answered = service
+      .forRun(null)
+      .answers.credential?.(request("https://git.firma.de:8443"));
     answer(undefined);
     await answered;
 
@@ -94,7 +96,7 @@ describe("GitProcessPromptService", () => {
   });
 
   it("refuses a dismissed request and remembers it for the run", async () => {
-    const prompts = service.forRun();
+    const prompts = service.forRun(null);
 
     const answered = prompts.answers.credential?.(request("https://gitlab.com"));
     answer(undefined);
@@ -102,11 +104,11 @@ describe("GitProcessPromptService", () => {
     expect(await answered).toBeNull();
     expect(prompts.refused()).toBe(true);
     expect(openAccess).not.toHaveBeenCalled();
-    expect(service.forRun().refused()).toBe(false);
+    expect(service.forRun(null).refused()).toBe(false);
   });
 
   it("shows the other ways in when the person asks for them", async () => {
-    const prompts = service.forRun();
+    const prompts = service.forRun(null);
 
     const answered = prompts.answers.credential?.(request("https://gitlab.com"));
     answer("other");
@@ -118,7 +120,7 @@ describe("GitProcessPromptService", () => {
 
   it("closes the dialog when git ended before it was answered", async () => {
     const closed = new AbortController();
-    const prompts = service.forRun();
+    const prompts = service.forRun(null);
 
     const answered = prompts.answers.credential?.(request("https://gitlab.com", closed));
     closed.abort();
@@ -130,7 +132,7 @@ describe("GitProcessPromptService", () => {
   });
 
   it("shows what ssh asks as a prompt of its kind", async () => {
-    const answered = service.forRun().answers.prompt?.({
+    const answered = service.forRun(null).answers.prompt?.({
       text: "Enter passphrase for key '/home/l/.ssh/id_ed25519': ",
       closed: new AbortController().signal,
     });
@@ -144,12 +146,12 @@ describe("GitProcessPromptService", () => {
   });
 
   it("remembers for the run which origin git reported its credential as rejected for", () => {
-    const prompts = service.forRun();
+    const prompts = service.forRun(null);
     expect(prompts.rejectedFor()).toBeNull();
 
     prompts.answers.credentialRejected?.("https://gitlab.com");
 
     expect(prompts.rejectedFor()).toBe("https://gitlab.com");
-    expect(service.forRun().rejectedFor()).toBeNull();
+    expect(service.forRun(null).rejectedFor()).toBeNull();
   });
 });

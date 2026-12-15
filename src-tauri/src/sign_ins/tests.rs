@@ -115,7 +115,7 @@ async fn a_fresh_token_is_handed_out_as_it_is() {
     .await;
 
     assert_eq!(
-        fixture.sign_ins.credential(ORIGIN).await,
+        fixture.sign_ins.credential(ORIGIN, None).await,
         Some(Credential {
             username: "oauth2".into(),
             password: "first".into()
@@ -134,13 +134,18 @@ async fn a_token_about_to_run_out_is_renewed_and_the_new_pair_kept() {
     let fixture = fixture();
     signed_in(&fixture, &token_url, Some(30), Some("r1")).await;
 
-    let credential = fixture.sign_ins.credential(ORIGIN).await;
+    let credential = fixture.sign_ins.credential(ORIGIN, None).await;
 
     assert_eq!(credential.unwrap().password, "second");
     assert!(requests.lock().unwrap()[0].contains("grant_type=refresh_token&refresh_token=r1"));
     // The second request uses what the first one stored: no further refresh.
     assert_eq!(
-        fixture.sign_ins.credential(ORIGIN).await.unwrap().password,
+        fixture
+            .sign_ins
+            .credential(ORIGIN, None)
+            .await
+            .unwrap()
+            .password,
         "second"
     );
     assert_eq!(requests.lock().unwrap().len(), 1);
@@ -157,8 +162,8 @@ async fn two_requests_at_once_spend_the_refresh_token_once() {
     signed_in(&fixture, &token_url, Some(30), Some("r1")).await;
 
     let (first, second) = tokio::join!(
-        fixture.sign_ins.credential(ORIGIN),
-        fixture.sign_ins.credential(ORIGIN)
+        fixture.sign_ins.credential(ORIGIN, None),
+        fixture.sign_ins.credential(ORIGIN, None)
     );
 
     assert_eq!(first.unwrap().password, "second");
@@ -172,7 +177,7 @@ async fn a_rejected_refresh_signs_the_origin_out() {
     let fixture = fixture();
     signed_in(&fixture, &token_url, Some(30), Some("r1")).await;
 
-    assert_eq!(fixture.sign_ins.credential(ORIGIN).await, None);
+    assert_eq!(fixture.sign_ins.credential(ORIGIN, None).await, None);
 
     assert!(fixture.sign_ins.statuses().is_empty());
     assert!(!git_config(&fixture).contains("gitlab.com"));
@@ -187,7 +192,12 @@ async fn an_unreachable_provider_keeps_the_sign_in() {
 
     // The token it has is good for another half minute: git gets that one.
     assert_eq!(
-        fixture.sign_ins.credential(ORIGIN).await.unwrap().password,
+        fixture
+            .sign_ins
+            .credential(ORIGIN, None)
+            .await
+            .unwrap()
+            .password,
         "first"
     );
 
@@ -199,7 +209,7 @@ async fn a_token_that_ran_out_is_not_handed_out_while_the_provider_is_unreachabl
     let fixture = fixture();
     signed_in(&fixture, "http://127.0.0.1:1/token", Some(0), Some("r1")).await;
 
-    assert_eq!(fixture.sign_ins.credential(ORIGIN).await, None);
+    assert_eq!(fixture.sign_ins.credential(ORIGIN, None).await, None);
 
     assert_eq!(fixture.sign_ins.statuses().len(), 1);
 }
@@ -211,7 +221,12 @@ async fn a_refresh_token_the_keychain_does_not_hand_out_keeps_the_sign_in() {
     *fixture.keychain.denied.lock().unwrap() = Some(format!("{ORIGIN}#refresh"));
 
     assert_eq!(
-        fixture.sign_ins.credential(ORIGIN).await.unwrap().password,
+        fixture
+            .sign_ins
+            .credential(ORIGIN, None)
+            .await
+            .unwrap()
+            .password,
         "first"
     );
 
@@ -225,7 +240,7 @@ async fn a_token_gone_from_the_keychain_signs_the_origin_out_for_git_and_the_win
     signed_in(&fixture, "http://127.0.0.1:1/unused", None, None).await;
     fixture.keychain.entries.lock().unwrap().clear();
 
-    assert_eq!(fixture.sign_ins.credential(ORIGIN).await, None);
+    assert_eq!(fixture.sign_ins.credential(ORIGIN, None).await, None);
 
     assert!(!git_config(&fixture).contains("gitlab.com"));
     assert_eq!(fixture.changes.lock().unwrap().last(), Some(&vec![]));
@@ -244,7 +259,12 @@ async fn a_rejected_token_is_renewed_once() {
     fixture.sign_ins.rejected(ORIGIN, "first").await;
 
     assert_eq!(
-        fixture.sign_ins.credential(ORIGIN).await.unwrap().password,
+        fixture
+            .sign_ins
+            .credential(ORIGIN, None)
+            .await
+            .unwrap()
+            .password,
         "second"
     );
 }
@@ -273,11 +293,17 @@ async fn a_typed_credential_kept_serves_git_until_it_is_rejected() {
 
     assert!(sign_ins.keep_typed(ORIGIN, &typed_credential()).await);
 
-    assert_eq!(sign_ins.credential(ORIGIN).await, Some(typed_credential()));
+    assert_eq!(
+        sign_ins.credential(ORIGIN, None).await,
+        Some(typed_credential())
+    );
     assert!(git_config(&fixture).contains("[credential \"https://gitlab.com\"]"));
-    assert!(sign_ins.serves(ORIGIN, None));
-    assert!(sign_ins.serves(ORIGIN, Some("me")));
-    assert!(!sign_ins.serves(ORIGIN, Some("somebody-else")));
+    assert_eq!(
+        sign_ins.credential(ORIGIN, Some("me")).await,
+        Some(typed_credential())
+    );
+    assert_eq!(sign_ins.credential(ORIGIN, Some("else")).await, None);
+    assert_eq!(sign_ins.statuses().len(), 1);
 
     sign_ins.rejected(ORIGIN, "my-password").await;
 
@@ -338,7 +364,12 @@ async fn a_sign_in_runs_from_the_browser_redirect_to_the_stored_token() {
     assert!(sent.contains("grant_type=authorization_code&code=the-code"));
     assert!(sent.contains("code_verifier="));
     assert_eq!(
-        fixture.sign_ins.credential(ORIGIN).await.unwrap().password,
+        fixture
+            .sign_ins
+            .credential(ORIGIN, None)
+            .await
+            .unwrap()
+            .password,
         "granted"
     );
 }
@@ -471,7 +502,12 @@ async fn a_token_without_a_refresh_token_is_handed_out_until_it_runs_out() {
     signed_in(&fixture, "http://127.0.0.1:1/unused", Some(30), None).await;
 
     assert_eq!(
-        fixture.sign_ins.credential(ORIGIN).await.unwrap().password,
+        fixture
+            .sign_ins
+            .credential(ORIGIN, None)
+            .await
+            .unwrap()
+            .password,
         "first"
     );
     assert_eq!(fixture.sign_ins.statuses().len(), 1);
@@ -482,7 +518,7 @@ async fn a_token_without_a_refresh_token_that_ran_out_signs_the_origin_out() {
     let fixture = fixture();
     signed_in(&fixture, "http://127.0.0.1:1/unused", Some(0), None).await;
 
-    assert_eq!(fixture.sign_ins.credential(ORIGIN).await, None);
+    assert_eq!(fixture.sign_ins.credential(ORIGIN, None).await, None);
 
     assert!(fixture.sign_ins.statuses().is_empty());
     assert!(!git_config(&fixture).contains("gitlab.com"));
