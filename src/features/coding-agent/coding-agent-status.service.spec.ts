@@ -63,6 +63,7 @@ describe("CodingAgentStatusService", () => {
       expect.objectContaining({
         terminalId: "t1",
         name: "Codex",
+        icon: "codex",
         report: expect.objectContaining({ state: "working", title: "Fix the tests", progress: 40 }),
         others: [expect.objectContaining({ id: "explore", state: "done" })],
         placement: { tabTitle: "api" },

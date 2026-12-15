@@ -11,6 +11,11 @@ describe("knownAgent", () => {
     expect(knownAgent("mcode")?.name).toBe("MiniMax Code");
   });
 
+  it("has a logo for an agent, and none where only the name can stand for it", () => {
+    expect(knownAgent("claude-code")?.icon).toBe("claudecode");
+    expect(knownAgent("droid")?.icon).toBeUndefined();
+  });
+
   it("gives every app value to one agent only", () => {
     const apps = KNOWN_AGENTS.flatMap((agent) => agent.apps);
     expect(new Set(apps).size).toBe(apps.length);

@@ -14,6 +14,7 @@ import {
   WorkspaceGroupComponent,
 } from "@cogno/shared/ui";
 import { interval } from "rxjs";
+import { AGENT_ICONS, AgentIcon, AgentIconName } from "./agent-icons";
 import { AGENT_STATUS_SPECS } from "./coding-agent-animation";
 import { ActiveAgent, CodingAgentStatusService } from "./coding-agent-status.service";
 
@@ -115,7 +116,21 @@ function summaryLabel(state: ProgramState, count: number): string {
                     <span class="agent-others-more">+{{ agent.others.length - maxShownOthers }}</span>
                   }
                 </span>
-                <span class="agent-name">{{ agent.name }}</span>
+                @if (agent.icon; as icon) {
+                  <svg
+                    class="agent-icon"
+                    viewBox="0 0 24 24"
+                    role="img"
+                    [attr.aria-label]="agent.name"
+                    [appTooltip]="agent.name"
+                  >
+                    @for (path of icons[icon]; track $index) {
+                      <path fill-rule="evenodd" [attr.d]="path.d" [attr.opacity]="path.opacity" />
+                    }
+                  </svg>
+                } @else {
+                  <span class="agent-name">{{ agent.name }}</span>
+                }
               </div>
               <span class="agent-task" [appTooltip]="agent.task ?? ''">{{ agent.task }}</span>
               <span class="agent-detail" [appTooltip]="agent.report.msg ?? ''">{{ agent.report.msg }}</span>
@@ -259,6 +274,7 @@ function summaryLabel(state: ProgramState, count: number): string {
 
     /* What is said quietly: the state is what counts. */
     .agent-name,
+    .agent-icon,
     .agent-elapsed,
     .agent-others-more {
       font-size: 0.75rem;
@@ -269,7 +285,7 @@ function summaryLabel(state: ProgramState, count: number): string {
     /* What else is reported in the terminal: the agent's face each, small
        and in its state's colour; what it says is its tooltip. Beyond the
        first few they are counted. On a card too narrow for them they are
-       cut off, not laid over the agent's name. */
+       cut off, not laid over the agent's logo or name. */
     .agent-others {
       display: flex;
       align-items: center;
@@ -288,6 +304,14 @@ function summaryLabel(state: ProgramState, count: number): string {
     .agent-name {
       white-space: nowrap;
       flex-shrink: 0;
+    }
+
+    /* The agent's logo, as large as the face. */
+    .agent-icon {
+      flex-shrink: 0;
+      width: 22px;
+      height: 22px;
+      fill: currentColor;
     }
 
     .agent-task {
@@ -431,5 +455,6 @@ export class CodingAgentsSideComponent {
     return AGENT_STATUS_SPECS[state].indicator;
   }
 
+  readonly icons: Readonly<Record<AgentIconName, AgentIcon>> = AGENT_ICONS;
   readonly maxShownOthers = MAX_SHOWN_OTHERS;
 }
