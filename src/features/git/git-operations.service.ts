@@ -45,6 +45,12 @@ const NETWORK_TIMEOUT_MS = 300_000;
  */
 const NO_EDITOR = ["-c", "core.editor=true"];
 
+/** One run of git and who answered it. */
+type GitRun = {
+  readonly prompts: GitRunPrompts;
+  readonly result: CommandRunnerResultContract | null;
+};
+
 type RunOptions = {
   readonly timeoutMs?: number;
   readonly stdin?: string;
@@ -620,11 +626,7 @@ export class GitOperationsService {
     errorHeader: string,
     options: RunOptions = {},
   ): Promise<GitOperationOutcome> {
-    const timeoutMs = options.timeoutMs ?? LOCAL_TIMEOUT_MS;
-    const prompts = this.prompts.forRun();
-    const result = options.inCwd
-      ? await this.repository.runInCwd(args, timeoutMs, options.stdin, prompts.answers)
-      : await this.repository.run(args, timeoutMs, options.stdin, prompts.answers);
+    const { prompts, result } = await this.runUntilSignedIn(args, options);
     if (options.refused && result && result.exitCode !== 0 && options.refused(result)) {
       await this.repository.refresh();
       return "rejected";
@@ -632,6 +634,37 @@ export class GitOperationsService {
     const ok = this.report(result, errorHeader, prompts, options.success, options.machineOutput);
     await this.repository.refresh();
     return ok ? "ok" : "failed";
+  }
+
+  /**
+   * Runs git, and again after each login the host rejected: whoever gave git
+   * that login has forgotten it by now, so the person is asked for another.
+   * If a second run is rejected without asking, a helper insists on its login,
+   * and it would go on forever.
+   */
+  private async runUntilSignedIn(
+    args: ReadonlyArray<string>,
+    options: RunOptions,
+  ): Promise<GitRun> {
+    let last = await this.runOnce(args, options, null);
+    if (!loginRejected(last)) return last;
+    do {
+      last = await this.runOnce(args, options, last.prompts.rejectedFor());
+    } while (loginRejected(last) && last.prompts.asked());
+    return last;
+  }
+
+  private async runOnce(
+    args: ReadonlyArray<string>,
+    options: RunOptions,
+    rejectedBefore: string | null,
+  ): Promise<GitRun> {
+    const timeoutMs = options.timeoutMs ?? LOCAL_TIMEOUT_MS;
+    const prompts = this.prompts.forRun(rejectedBefore);
+    const result = options.inCwd
+      ? await this.repository.runInCwd(args, timeoutMs, options.stdin, prompts.answers)
+      : await this.repository.run(args, timeoutMs, options.stdin, prompts.answers);
+    return { prompts, result };
   }
 
   /** Toast the outcome; false when git failed or did not run. `prompts` is the run's, when it could ask. */
@@ -649,8 +682,8 @@ export class GitOperationsService {
     if (result.exitCode !== 0) {
       // The person dismissed the credential request: they know why it failed.
       if (prompts?.refused()) return false;
-      // Git reported the credential it used as rejected: the ways in say more
-      // than git's message, and no text has to be read to know.
+      // A helper keeps handing out a login the host rejects: the ways in say
+      // more than git's message, and no text has to be read to know.
       const rejectedFor = prompts?.rejectedFor();
       if (rejectedFor) {
         void this.access.open(rejectedFor, { rejected: true });
@@ -672,6 +705,12 @@ export class GitOperationsService {
   private toast(header: string, body: string, type: "error" | "success"): void {
     this.notifications.dispatch({ header, body, type, source: "git" });
   }
+}
+
+/** Whether the run failed on a login the host rejected, and the person did not back out. */
+function loginRejected({ prompts, result }: GitRun): boolean {
+  if (!result || result.exitCode === 0 || prompts.refused()) return false;
+  return prompts.rejectedFor() !== null;
 }
 
 /**

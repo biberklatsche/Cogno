@@ -1,5 +1,6 @@
 //! Sign-ins: Cogno signs in to a host in the browser and serves git the token
-//! as its credential helper (ARCHITECTURE.md 2.1, "Anmeldungen").
+//! as its credential helper (ARCHITECTURE.md 2.1, "Anmeldungen"). A name and
+//! password typed by hand are kept the same way when the person asks for it.
 //!
 //! This is the one place that holds, refreshes and hands out tokens. Refresh
 //! tokens are single-use, and Cogno has several windows: two of them
@@ -22,7 +23,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use store::{Provider, SignIn, Store, Tokens};
+use store::{Made, Provider, SignIn, Store, Tokens};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
@@ -151,7 +152,10 @@ pub fn manage(app: &tauri::AppHandle) {
     let dev_mode = cfg!(debug_assertions);
     let cogno_home =
         crate::commands::environment::cogno_home(dev_mode).unwrap_or_else(|_| home_for_this_run());
-    let store = Store::open(cogno_home.clone(), Box::new(store::Keychain::new(dev_mode)));
+    let store = Store::open(
+        cogno_home.clone(),
+        Box::new(crate::keychain::Keychain::new(dev_mode)),
+    );
     let windows = app.clone();
     app.manage(helper::Typed::default());
     app.manage(SignIns::open(
@@ -247,10 +251,10 @@ impl SignIns {
     ) -> Option<(SignInStatus, Credential)> {
         let sign_in = SignIn {
             expires_at: grant.expires_in.map(|seconds| now() + seconds),
-            provider,
+            made: Made::InBrowser { provider },
         };
         let credential = Credential {
-            username: sign_in.provider.username.clone(),
+            username: sign_in.username().to_string(),
             password: grant.access_token.clone(),
         };
         let tokens = Tokens {
@@ -268,6 +272,33 @@ impl SignIns {
             },
             credential,
         ))
+    }
+
+    /// Keeps what the person typed for `origin` until git reports it as
+    /// rejected or they sign out. `false` over http, as for the browser.
+    pub async fn keep_typed(&self, origin: &str, credential: &Credential) -> bool {
+        let Some(origin) = git_config::sign_in_origin(origin) else {
+            return false;
+        };
+        let sign_in = SignIn {
+            made: Made::Typed {
+                username: credential.username.clone(),
+            },
+            expires_at: None,
+        };
+        let tokens = Tokens {
+            access: credential.password.clone(),
+            refresh: None,
+        };
+        let lock = self.lock_of(&origin);
+        let _one_at_a_time = lock.lock().await;
+        let store = self.store.clone();
+        let stored = blocking(move || store.put(&origin, sign_in, &tokens)).await;
+        if stored.is_none() {
+            return false;
+        }
+        self.changed();
+        true
     }
 
     async fn drop_sign_in(&self, origin: &str) {
@@ -374,8 +405,10 @@ impl SignIns {
     /// What git gets for `origin`: the token, refreshed first when it is about
     /// to run out. A token that could not be refreshed for now is handed out
     /// for as long as it is valid. `None` when nobody is signed in there, or
-    /// not any more, or with a token that has run out.
-    pub async fn credential(&self, origin: &str) -> Option<Credential> {
+    /// not any more, or with a token that has run out. When git names a user, a
+    /// typed sign-in is only for that one; one made in the browser is for any,
+    /// its token says who it is.
+    pub async fn credential(&self, origin: &str, username: Option<&str>) -> Option<Credential> {
         // Git asks for every host no other helper knows: most are not ours,
         // and those need neither the lock nor the keychain.
         if !self.store.contains(origin) {
@@ -384,8 +417,13 @@ impl SignIns {
         let lock = self.lock_of(origin);
         let _one_at_a_time = lock.lock().await;
         let (sign_in, access) = self.stored(origin).await?;
+        if let (Made::Typed { username: typed }, Some(asked)) = (&sign_in.made, username) {
+            if typed != asked {
+                return None;
+            }
+        }
         let current = Credential {
-            username: sign_in.provider.username.clone(),
+            username: sign_in.username().to_string(),
             password: access,
         };
         if !expires_within(&sign_in, REFRESH_MARGIN_SECONDS) {
@@ -428,6 +466,9 @@ impl SignIns {
     }
 
     async fn renew(&self, origin: &str, sign_in: SignIn) -> Renewal {
+        let Made::InBrowser { provider } = sign_in.made else {
+            return Renewal::NotRenewable;
+        };
         let store = self.store.clone();
         let key = origin.to_string();
         let refresh = match blocking(move || store.refresh_token(&key)).await {
@@ -440,11 +481,8 @@ impl SignIns {
             }
             None => return Renewal::Unavailable,
         };
-        match oauth::refresh(&sign_in.provider, &refresh).await {
-            Ok(grant) => match self
-                .keep(origin, sign_in.provider, grant, Some(refresh))
-                .await
-            {
+        match oauth::refresh(&provider, &refresh).await {
+            Ok(grant) => match self.keep(origin, provider, grant, Some(refresh)).await {
                 Some((_, credential)) => Renewal::Renewed(credential),
                 None => Renewal::Unavailable,
             },

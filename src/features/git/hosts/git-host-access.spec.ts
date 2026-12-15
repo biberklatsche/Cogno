@@ -4,6 +4,7 @@ import { GitAccessSituation, isGitHostId, knownGitHost } from "./git-hosts";
 
 const github: GitAccessSituation = {
   host: "github.com",
+  origin: "https://github.com",
   provider: "github",
   platform: "macos",
   ssh: false,
@@ -27,26 +28,26 @@ describe("accessOptions", () => {
   it("offers the CLI, the credential manager and a token when nothing is set up", () => {
     const options = accessOptions(github);
     expect(options.map((option) => option.title)).toEqual([
+      "Access token",
       "GitHub CLI (gh)",
       "Git Credential Manager",
-      "Enter a token",
     ]);
-    expect(options[0]?.steps.flatMap((step) => step.commands)).toEqual([
+    expect(options[1]?.steps.flatMap((step) => step.commands)).toEqual([
       "brew install gh",
       "gh auth login",
       "gh auth setup-git",
     ]);
-    expect(accessSummary(github)).toContain("No credential helper");
+    expect(accessSummary(github)).toContain("has to sign in to github.com");
   });
 
   it("only asks for a sign-in when gh already serves git for the host", () => {
     const situation = { ...github, helpers: ["!gh auth git-credential"] };
     expect(accessOptions(situation).map((option) => option.title)).toEqual(["Sign in with gh"]);
-    expect(accessSummary(situation)).toContain("gh serves git's credentials");
+    expect(accessSummary(situation)).toContain("gh is not signed in");
   });
 
   it("names the host for an enterprise instance", () => {
-    const commands = accessOptions({ ...github, host: "github.firma.de" })[0]?.steps.flatMap(
+    const commands = accessOptions({ ...github, host: "github.firma.de" })[1]?.steps.flatMap(
       (step) => step.commands,
     );
     expect(commands).toContain("gh auth login --hostname github.firma.de");
@@ -57,34 +58,25 @@ describe("accessOptions", () => {
     const situation: GitAccessSituation = {
       ...github,
       host: "gitlab.firma.de",
+      origin: "https://gitlab.firma.de:8443",
       provider: "gitlab",
     };
-    expect(accessOptions(situation).map((option) => option.title)).toEqual([
+    const options = accessOptions(situation);
+    expect(options.map((option) => option.title)).toEqual([
+      "Password or access token",
       "GitLab CLI (glab)",
-      "Enter a token",
     ]);
+    expect(options[0]?.steps[0]?.link?.url).toContain("https://gitlab.firma.de:8443/-/");
   });
 
   it("offers Codeberg a token and the manager, no CLI", () => {
     const situation: GitAccessSituation = { ...github, host: "codeberg.org", provider: "codeberg" };
     const options = accessOptions(situation);
     expect(options.map((option) => option.title)).toEqual([
+      "Access token",
       "Git Credential Manager",
-      "Enter a token",
     ]);
-    expect(options[1]?.detail).toContain("Settings → Applications");
-  });
-
-  it("says a typed token is kept when git has a storing helper", () => {
-    const situation = { ...github, helpers: ["osxkeychain"] };
-    const token = accessOptions(situation).find((option) => option.title === "Enter a token");
-    expect(token?.detail).toContain("keychain");
-    expect(accessSummary(situation)).toContain("keychain");
-  });
-
-  it("says a typed token lasts an hour without one", () => {
-    const token = accessOptions(github).find((option) => option.title === "Enter a token");
-    expect(token?.detail).toContain("for an hour");
+    expect(options[0]?.steps[0]?.detail).toContain("Settings → Applications");
   });
 
   it("explains ssh keys for an ssh remote, registered the provider's way", () => {

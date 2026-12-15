@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, Inject, signal } from "@angular/core";
 import { ProcessCredentialAnswer } from "@cogno/core/api/command-runner-port";
-import { SignInProvider } from "@cogno/platform";
+import { Opener, SignInProvider } from "@cogno/platform";
 import { DIALOG_DATA, DialogRef } from "@cogno/shared/ui";
 import { GitSignInComponent } from "./git-sign-in.component";
 import { GIT_SHARED_STYLES } from "./git-styles";
@@ -8,13 +8,19 @@ import { GIT_SHARED_STYLES } from "./git-styles";
 export type GitCredentialDialogData = {
   /** `https://host[:port]`, as git asked for it. */
   readonly origin: string;
-  readonly host: string;
+  /** The host just rejected the login before this one. */
+  readonly rejected: boolean;
   /** The provider's name, for the sign-in button. */
   readonly label: string;
-  /** How to sign in in the browser; null where only a token works. */
+  /** How to sign in in the browser; null where Cogno cannot. */
   readonly provider: SignInProvider | null;
-  /** What to create and enter as the password; one sentence, no trailing period. */
-  readonly token: string;
+  /**
+   * Which token to create, where the host takes nothing else; one sentence, no
+   * trailing period. Null where a password may do, as on a self-managed server.
+   */
+  readonly token: string | null;
+  /** The page that creates one; null where it is not known. */
+  readonly tokenPage: string | null;
 };
 
 /** The answer for git, or `"other"`: the person wants to see the other ways in. */
@@ -22,8 +28,8 @@ export type GitCredentialDialogResult = ProcessCredentialAnswer | "other";
 
 /**
  * Git needs credentials for a host and no helper had any. One click signs in
- * in the browser where Cogno can; a name and a token typed here go to git as
- * they are. Dismissing refuses the request, and git fails without asking on.
+ * in the browser where Cogno can; a name and a password or token typed here go
+ * to git as they are, and to the keychain if the person wants that. Dismissing refuses the request, and git fails without asking on.
  */
 @Component({
   selector: "app-git-credential-dialog",
@@ -32,6 +38,11 @@ export type GitCredentialDialogResult = ProcessCredentialAnswer | "other";
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="credential">
+      @if (data.rejected) {
+        <p class="rejected" role="alert">
+          Sign-in failed. Check your username and {{ data.token ? "token" : "password or token" }}.
+        </p>
+      }
       @if (data.provider; as provider) {
         <app-git-sign-in
           [origin]="data.origin"
@@ -40,10 +51,9 @@ export type GitCredentialDialogResult = ProcessCredentialAnswer | "other";
           [asked]="true"
           (signedIn)="dialogRef.close({ kind: 'signed_in' })"
         ></app-git-sign-in>
-        <p class="or">or enter a token</p>
+        <p class="or">or use an access token</p>
       }
       <form class="typed" (submit)="$event.preventDefault(); useTyped()">
-        <p class="hint">{{ data.token }}. {{ data.host }} takes it in place of a password.</p>
         <label>
           <span>Username</span>
           <input
@@ -58,7 +68,7 @@ export type GitCredentialDialogResult = ProcessCredentialAnswer | "other";
           />
         </label>
         <label>
-          <span>Token</span>
+          <span>{{ data.token ? "Access token" : "Password or access token" }}</span>
           <input
             #password
             class="text-input"
@@ -68,12 +78,27 @@ export type GitCredentialDialogResult = ProcessCredentialAnswer | "other";
             (input)="secret.set(password.value)"
           />
         </label>
+        <p class="hint">
+          {{ data.token ? data.token + "." : "Some servers only accept a token." }}
+          @if (data.tokenPage; as page) {
+            <button type="button" class="link" (click)="opener.openUrl(page)">Create a token</button>
+          }
+        </p>
+        @if (canRemember) {
+          <label class="remember">
+            <input #keep type="checkbox" [checked]="remember()" (change)="remember.set(keep.checked)" />
+            <span>Remember me</span>
+            <span class="hint">{{ remember() ? "in your system's keychain" : "for one hour only" }}</span>
+          </label>
+        } @else {
+          <p class="hint">Remembered for one hour: the connection is not encrypted.</p>
+        }
         <div class="actions">
           <button type="button" class="button" (click)="dialogRef.close('other')">Other ways…</button>
           <span class="spacer"></span>
           <button type="button" class="button" (click)="dialogRef.close()">Cancel</button>
           <button type="submit" class="button" [class.primary]="!data.provider" [disabled]="!complete()">
-            Use token
+            Sign in
           </button>
         </div>
       </form>
@@ -92,19 +117,41 @@ export type GitCredentialDialogResult = ProcessCredentialAnswer | "other";
         min-width: min(28rem, calc(100vw - 2rem));
       }
       .or,
-      .hint {
+      .hint,
+      .rejected {
         margin: 0;
         line-height: 1.5;
+        color: color-mix(in srgb, var(--foreground-color) var(--opacity-strong), transparent);
       }
       .or {
         padding-top: 0.75rem;
         border-top: 1px solid var(--git-border);
-        color: color-mix(in srgb, var(--foreground-color) var(--opacity-strong), transparent);
+      }
+      .rejected {
+        color: var(--color-error);
+      }
+      .link {
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--highlight-color);
+        font: inherit;
+        text-decoration: underline;
+        cursor: pointer;
       }
       label {
         display: flex;
         flex-direction: column;
         gap: 0.3rem;
+      }
+      .remember {
+        flex-direction: row;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      .remember input {
+        margin: 0;
+        accent-color: var(--highlight-color);
       }
       .actions {
         display: flex;
@@ -120,13 +167,19 @@ export type GitCredentialDialogResult = ProcessCredentialAnswer | "other";
 export class GitCredentialDialogComponent {
   readonly name = signal("");
   readonly secret = signal("");
+  readonly remember = signal(true);
+  /** The backend keeps a login for https only: over http anybody on the way reads it. */
+  readonly canRemember: boolean;
   /** A host takes no token without a name next to it. */
   readonly complete = computed(() => this.name().trim() !== "" && this.secret() !== "");
 
   constructor(
     readonly dialogRef: DialogRef<GitCredentialDialogResult>,
     @Inject(DIALOG_DATA) readonly data: GitCredentialDialogData,
-  ) {}
+    readonly opener: Opener,
+  ) {
+    this.canRemember = data.origin.startsWith("https://");
+  }
 
   useTyped(): void {
     if (!this.complete()) return;
@@ -134,6 +187,7 @@ export class GitCredentialDialogComponent {
       kind: "typed",
       username: this.name().trim(),
       password: this.secret(),
+      remember: this.canRemember && this.remember(),
     });
   }
 }

@@ -11,7 +11,9 @@ export type SignInAttempt = { readonly waiting: boolean; readonly failure?: stri
  */
 @Injectable({ providedIn: "root" })
 export class GitSignIns {
-  private readonly statuses = signal<ReadonlyArray<SignInStatus>>([]);
+  private readonly statusesSignal = signal<ReadonlyArray<SignInStatus>>([]);
+  /** Everything signed in, in the browser or by hand. */
+  readonly statuses = this.statusesSignal.asReadonly();
   private readonly attempts = signal<Readonly<Record<string, SignInAttempt>>>({});
   /** Origins whose waiting sign-in the user backed out of: that is no failure to show. */
   private readonly backedOut = new Set<string>();
@@ -21,10 +23,10 @@ export class GitSignIns {
     destroyRef: DestroyRef,
   ) {
     void signIns
-      .onChanged((statuses) => this.statuses.set(statuses))
+      .onChanged((statuses) => this.statusesSignal.set(statuses))
       .then((unlisten) => destroyRef.onDestroy(unlisten));
     void signIns.list().then(
-      (statuses) => this.statuses.set(statuses),
+      (statuses) => this.statusesSignal.set(statuses),
       () => undefined,
     );
   }

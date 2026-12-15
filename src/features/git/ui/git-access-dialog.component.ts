@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from "@angular/common";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -23,48 +24,53 @@ import { GitSignInComponent } from "./git-sign-in.component";
 
 export type GitAccessDialogData = {
   readonly situation: GitAccessSituation;
-  /** The origin git asks credentials for at this remote; null where it asks for none, as over ssh. */
-  readonly origin: string | null;
   /** Git just reported the credential it used for the host as rejected. */
   readonly rejected: boolean;
   /** The host is nobody's: the person says what is behind it, and it is remembered. */
   readonly askProvider: boolean;
   readonly onProvider: (provider: GitHostId) => void;
+  /** Runs git against the host, which asks for name and password; null without a remote to run it on. */
+  readonly onSignIn: (() => void) | null;
   /** Puts the command on the terminal's input line; a reason when the terminal refused. */
   readonly onInsert: (command: string) => Promise<string | null>;
 };
 
 /**
- * How to get git access to a host, as a list of ways with their commands.
- * Nothing runs by itself: a command goes on the terminal's input line (and
+ * How to get git access to a host: the recommended way as numbered steps, the
+ * others folded away below it. No shell command runs by itself: a command goes on the terminal's input line (and
  * the dialog closes, so the person can run it) or into the clipboard.
  */
 @Component({
   selector: "app-git-access-dialog",
   standalone: true,
-  imports: [GitSignInComponent],
+  imports: [GitSignInComponent, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="access">
+      @if (data.rejected) {
+        <p class="refusal">
+          {{ situation().host }} does not accept the login git has stored.
+        </p>
+      } @else {
+        <p class="text">{{ summary() }}</p>
+      }
       @if (data.askProvider) {
         <label class="provider">
-          <span>{{ situation().host }} is</span>
+          <span>This server runs</span>
           <select (change)="chooseProvider(select.value)" #select>
             @for (host of hosts; track host.id) {
-              <option [value]="host.id" [selected]="host.id === situation().provider">{{ host.label }}</option>
+              <option [value]="host.id" [selected]="host.id === situation().provider">
+                {{ host.id === "other" ? "Something else / not sure" : host.label }}
+              </option>
             }
           </select>
         </label>
       }
-      @if (data.rejected) {
-        <p class="refusal">{{ situation().host }} rejected the credentials git used.</p>
-      }
       @if (signIn(); as signIn) {
         <section class="option">
           <h3 class="title">Sign in in the browser</h3>
-          <p class="detail">
-            Cogno signs in to {{ hostLabel() }}, keeps the token in your system's keychain and hands
-            it to git - in this panel and in the terminal alike.
+          <p class="text subtle">
+            Cogno keeps the sign-in in your system's keychain. It works here and in the terminal.
           </p>
           <app-git-sign-in
             [origin]="signIn.origin"
@@ -72,42 +78,59 @@ export type GitAccessDialogData = {
             [provider]="signIn.provider"
           ></app-git-sign-in>
         </section>
-      } @else {
-        <p class="summary">{{ summary() }}</p>
+      } @else if (options()[0]; as recommended) {
+        <ng-container [ngTemplateOutlet]="way" [ngTemplateOutletContext]="{ $implicit: recommended }" />
       }
-      @for (option of options(); track option.title) {
-        <section class="option">
-          <h3 class="title">{{ option.title }}</h3>
-          <p class="detail">{{ option.detail }}</p>
-          @for (step of option.steps; track step.title) {
-            <div class="step">
-              <div class="step-head">
-                <span class="step-title">{{ step.title }}</span>
-                <span class="subtle">{{ step.detail }}</span>
-              </div>
-              @for (command of step.commands; track command) {
-                <div class="command">
-                  <code>{{ command }}</code>
-                  <button type="button" class="button" (click)="insert(command)">
-                    To terminal
-                  </button>
-                  <button type="button" class="button" (click)="clipboard.writeText(command)">Copy</button>
-                </div>
-              }
-              @if (step.link; as link) {
-                <div class="command">
-                  <code class="link">{{ link }}</code>
-                  <button type="button" class="button" (click)="opener.openUrl(link)">Open</button>
-                </div>
-              }
-            </div>
-          }
-        </section>
+      @if (otherWays().length > 0) {
+        <details>
+          <summary>Other ways to sign in</summary>
+          <div class="others">
+            @for (option of otherWays(); track option.title) {
+              <ng-container [ngTemplateOutlet]="way" [ngTemplateOutletContext]="{ $implicit: option }" />
+            }
+          </div>
+        </details>
       }
       @if (refusal()) {
         <p class="refusal">{{ refusal() }}</p>
       }
     </div>
+
+    <ng-template #way let-option>
+      <section class="option">
+        <h3 class="title">{{ option.title }}</h3>
+        <p class="text subtle">{{ option.detail }}</p>
+        <ol class="steps">
+          @for (step of option.steps; track step.title) {
+            <li>
+              <div class="step">
+                <span class="step-title">{{ step.title }}</span>
+                <span class="text subtle">{{ step.detail }}</span>
+                @if (step.link; as link) {
+                  <div>
+                    <button type="button" class="button" (click)="opener.openUrl(link.url)">
+                      {{ link.label }}
+                    </button>
+                  </div>
+                }
+                @for (command of step.commands; track command) {
+                  <div class="command">
+                    <code>{{ command }}</code>
+                    <button type="button" class="button" (click)="insert(command)">To terminal</button>
+                    <button type="button" class="button" (click)="clipboard.writeText(command)">Copy</button>
+                  </div>
+                }
+                @if (step.signsIn && data.onSignIn) {
+                  <div>
+                    <button type="button" class="button primary" (click)="signInNow()">Sign in…</button>
+                  </div>
+                }
+              </div>
+            </li>
+          }
+        </ol>
+      </section>
+    </ng-template>
   `,
   styles: [
     `
@@ -123,6 +146,7 @@ export type GitAccessDialogData = {
         display: flex;
         align-items: center;
         gap: 0.5rem;
+        white-space: nowrap;
       }
       select {
         background: var(--background-color);
@@ -132,8 +156,7 @@ export type GitAccessDialogData = {
         padding: 0.3rem 0.5rem;
         font: inherit;
       }
-      .summary,
-      .detail,
+      .text,
       .refusal {
         margin: 0;
         line-height: 1.5;
@@ -151,24 +174,29 @@ export type GitAccessDialogData = {
         font-size: 1em;
         font-weight: 600;
       }
+      .steps,
+      .others {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+      }
+      .steps {
+        margin: 0.3rem 0 0;
+        padding-left: 1.5rem;
+      }
       .step {
         display: flex;
         flex-direction: column;
         gap: 0.3rem;
-        padding-left: 0.5rem;
       }
-      .step-head {
-        display: flex;
-        gap: 0.5rem;
-        align-items: baseline;
-        flex-wrap: wrap;
+      .others {
+        padding-top: 0.75rem;
       }
       .step-title {
         font-weight: 500;
       }
       .subtle {
-        color: color-mix(in srgb, var(--foreground-color) var(--opacity-subtle), transparent);
-        font-size: 0.85em;
+        color: color-mix(in srgb, var(--foreground-color) var(--opacity-strong), transparent);
       }
       .command {
         display: flex;
@@ -199,6 +227,8 @@ export class GitAccessDialogComponent {
   /** How Cogno signs in to this host itself, and under which origin; null where it does not. */
   readonly signIn: Signal<{ readonly origin: string; readonly provider: SignInProvider } | null>;
   readonly hostLabel: Signal<string>;
+  /** What is folded away: every way but the one shown openly. */
+  readonly otherWays: Signal<ReadonlyArray<GitAccessOption>>;
   /** Why the last command did not reach the terminal. */
   readonly refusal = signal<string | null>(null);
 
@@ -212,11 +242,11 @@ export class GitAccessDialogComponent {
     this.summary = computed(() => accessSummary(this.situation()));
     this.options = computed(() => accessOptions(this.situation()));
     this.signIn = computed(() => {
-      const { provider, host } = this.situation();
-      const origin = data.origin;
+      const { provider, host, origin } = this.situation();
       const signIn = browserSignIn(gitHost(provider), host, origin);
       return origin && signIn ? { origin, provider: signIn } : null;
     });
+    this.otherWays = computed(() => (this.signIn() ? this.options() : this.options().slice(1)));
     this.hostLabel = computed(() => gitHost(this.situation().provider).label);
   }
 
@@ -224,6 +254,12 @@ export class GitAccessDialogComponent {
     if (!isGitHostId(value)) return;
     this.situation.update((situation) => ({ ...situation, provider: value }));
     this.data.onProvider(value);
+  }
+
+  /** Git asks in a dialog of its own, so this one goes away. */
+  signInNow(): void {
+    this.dialogRef.close();
+    this.data.onSignIn?.();
   }
 
   /** The command is on the line now: the dialog goes away so the person can run it. */

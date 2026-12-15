@@ -64,6 +64,15 @@ describe("browserSignIn", () => {
   });
 });
 
+describe("takesPassword", () => {
+  it("is a matter of the provider, and of who runs the server", () => {
+    expect(gitHost("github").takesPassword("github.firma.de")).toBe(false);
+    expect(gitHost("gitlab").takesPassword("gitlab.com")).toBe(false);
+    expect(gitHost("gitlab").takesPassword("gitlab.firma.de")).toBe(true);
+    expect(gitHost("other").takesPassword("git.firma.de")).toBe(true);
+  });
+});
+
 describe("gitHostFor", () => {
   it("takes a host for its owner, then for what the person said, then for nobody's", () => {
     const remembered = { "git.firma.de": "gitlab", "gitlab.com": "github" } as const;
@@ -71,5 +80,11 @@ describe("gitHostFor", () => {
     expect(gitHostFor("gitlab.com", remembered).id).toBe("gitlab");
     expect(gitHostFor("git.firma.de", remembered).id).toBe("gitlab");
     expect(gitHostFor("example.org", remembered).id).toBe("other");
+  });
+
+  it("guesses a self-managed server from its name until the person says otherwise", () => {
+    expect(gitHostFor("gitlab.firma.de", {}).id).toBe("gitlab");
+    expect(gitHostFor("github.firma.de", {}).id).toBe("github");
+    expect(gitHostFor("gitlab.firma.de", { "gitlab.firma.de": "other" }).id).toBe("other");
   });
 });

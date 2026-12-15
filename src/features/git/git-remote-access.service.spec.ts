@@ -37,7 +37,7 @@ describe("GitRemoteAccessService", () => {
     await service.open("https://me@GitLab.com:443/group/repo.git");
 
     expect(originOf).toHaveBeenCalledWith("https://me@GitLab.com:443/group/repo.git");
-    expect(shown().origin).toBe("https://gitlab.com");
+    expect(shown().situation.origin).toBe("https://gitlab.com");
     expect(shown().situation.helpers).toEqual(["osxkeychain"]);
     expect(runInCwd.mock.calls[0]?.[0]).toContain("https://gitlab.com");
   });
@@ -47,7 +47,7 @@ describe("GitRemoteAccessService", () => {
 
     await service.open("git@github.com:user/repo.git");
 
-    expect(shown().origin).toBeNull();
+    expect(shown().situation.origin).toBeNull();
     expect(shown().situation).toEqual(
       expect.objectContaining({ host: "github.com", ssh: true, helpers: [] }),
     );

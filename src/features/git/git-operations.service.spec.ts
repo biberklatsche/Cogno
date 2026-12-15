@@ -20,6 +20,8 @@ describe("GitOperationsService", () => {
   const answers = { prompt: vi.fn(), credential: vi.fn(), credentialRejected: vi.fn() };
   /** The origin git reported its credential as rejected for during the run. */
   let rejectedFor: string | null;
+  let asked: boolean;
+  let forRun: ReturnType<typeof vi.fn>;
   let openAccess: ReturnType<typeof vi.fn>;
   /** Whether the person refused a prompt during the run. */
   let refused: boolean;
@@ -40,6 +42,13 @@ describe("GitOperationsService", () => {
     wslDistroName = undefined;
     refused = false;
     rejectedFor = null;
+    asked = false;
+    forRun = vi.fn(() => ({
+      answers,
+      refused: () => refused,
+      asked: () => asked,
+      rejectedFor: () => rejectedFor,
+    }));
     stages = new Map();
     localBranches = [{ name: "main", upstream: "origin/main", ahead: 0, behind: 0 }];
     headBranch = "dev";
@@ -61,9 +70,7 @@ describe("GitOperationsService", () => {
     service = new GitOperationsService(
       repository,
       { dispatch } as unknown as NotificationCenterPort,
-      {
-        forRun: () => ({ answers, refused: () => refused, rejectedFor: () => rejectedFor }),
-      } as unknown as GitProcessPromptService,
+      { forRun } as unknown as GitProcessPromptService,
       { open: openAccess } as unknown as GitRemoteAccessService,
     );
   });
@@ -492,15 +499,32 @@ describe("GitOperationsService", () => {
     expect(await service.worktreeHasChanges("C:/app-x")).toBe(true);
   });
 
-  it("shows the ways in, not git's message, when git reports its credential as rejected", async () => {
+  it("shows the ways in, not git's message, when a helper insists on a rejected login", async () => {
     answer = ran("", 128, "remote: HTTP Basic: Access denied.\nfatal: Authentication failed");
     rejectedFor = "https://gitlab.com";
 
     const outcome = await service.fetch("origin");
 
     expect(outcome).toBe("failed");
+    expect(run).toHaveBeenCalledTimes(2);
     expect(openAccess).toHaveBeenCalledWith("https://gitlab.com", { rejected: true });
     expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("asks again after each rejected login until one is accepted", async () => {
+    asked = true;
+    rejectedFor = "https://gitlab.com";
+    const failed = ran("", 128, "fatal: Authentication failed");
+    run.mockResolvedValueOnce(failed).mockResolvedValueOnce(failed);
+
+    expect(await service.fetch("origin")).toBe("ok");
+
+    expect(forRun.mock.calls.map(([before]) => before)).toEqual([
+      null,
+      "https://gitlab.com",
+      "https://gitlab.com",
+    ]);
+    expect(openAccess).not.toHaveBeenCalled();
   });
 
   it("shows no error for a run whose credential request the person dismissed", async () => {

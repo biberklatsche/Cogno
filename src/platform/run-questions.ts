@@ -30,8 +30,13 @@ export type RunQuestionKind = RunQuestion["kind"];
 type CredentialAnswer =
   /** The person signed in in the browser; the backend hands git the token. */
   | { readonly kind: "signed_in" }
-  /** Typed by hand; git gets it as it is. */
-  | { readonly kind: "typed"; readonly username: string; readonly password: string };
+  /** Typed by hand; git gets it as it is. `remember`: kept as a sign-in, else for an hour. */
+  | {
+      readonly kind: "typed";
+      readonly username: string;
+      readonly password: string;
+      readonly remember: boolean;
+    };
 
 @Injectable({ providedIn: "root" })
 export class RunQuestions {

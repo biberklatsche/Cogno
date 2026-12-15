@@ -56,8 +56,13 @@ const REJECTED_KIND: &str = "credential_rejected";
 enum WindowAnswer {
     /// The person signed in in the browser; the backend holds the token.
     SignedIn,
-    /// Typed by hand, handed to git as it is.
-    Typed { username: String, password: String },
+    /// Typed by hand, handed to git as it is; with `remember` kept as a
+    /// sign-in, else for an hour.
+    Typed {
+        username: String,
+        password: String,
+        remember: bool,
+    },
 }
 
 /// How long a credential typed by hand is handed out again: one push must not
@@ -101,8 +106,7 @@ impl From<Credential> for Reply {
 }
 
 /// Credentials typed by hand, with the second they are forgotten at. Kept in
-/// memory only: whether one is stored for longer is up to the user's own
-/// helpers, which git calls after a successful access.
+/// memory only: one the person asked to keep is a sign-in (`keep_typed`).
 #[derive(Default)]
 pub struct Typed(Mutex<HashMap<String, (Credential, u64)>>);
 
@@ -168,7 +172,8 @@ pub async fn answer(app: &AppHandle, session: Option<&str>, request: Request) ->
         return Reply::Nothing;
     }
 
-    if let Some(credential) = sign_ins.credential(&origin).await {
+    let username = request.username.as_deref();
+    if let Some(credential) = sign_ins.credential(&origin, username).await {
         return credential.into();
     }
     // Git typed in a terminal gets what is signed in and nothing else: what
@@ -176,7 +181,7 @@ pub async fn answer(app: &AppHandle, session: Option<&str>, request: Request) ->
     let Some(session) = session else {
         return Reply::Nothing;
     };
-    if let Some(credential) = typed.get(&origin, request.username.as_deref()) {
+    if let Some(credential) = typed.get(&origin, username) {
         return credential.into();
     }
     let answer = match questions
@@ -189,18 +194,24 @@ pub async fn answer(app: &AppHandle, session: Option<&str>, request: Request) ->
         Asked::Unanswered => return Reply::Nothing,
     };
     match answer {
-        Some(WindowAnswer::SignedIn) => match sign_ins.credential(&origin).await {
+        Some(WindowAnswer::SignedIn) => match sign_ins.credential(&origin, username).await {
             Some(credential) => credential.into(),
             None => Reply::Quit,
         },
-        Some(WindowAnswer::Typed { username, password }) => {
+        Some(WindowAnswer::Typed {
+            username,
+            password,
+            remember,
+        }) => {
             let credential = Credential { username, password };
             // What git could not be told is not kept either: it would be
             // handed out for an hour and never arrive, and nobody asked again.
             if !tellable(&credential.username, &credential.password) {
                 return Reply::Nothing;
             }
-            typed.remember(&origin, credential.clone());
+            if !remember || !sign_ins.keep_typed(&origin, &credential).await {
+                typed.remember(&origin, credential.clone());
+            }
             credential.into()
         }
         None => Reply::Quit,
