@@ -1,11 +1,15 @@
 import type { StackId, TabId } from "@cogno/core/workbench/grid-layout";
 import type { TerminalId } from "@cogno/shared/domain";
 
-/** What is being dragged: a pane by its header, a tab or a stack by its slot. */
+/**
+ * What is being dragged: a pane or a pinned side panel by its header, a tab or
+ * a stack by its slot.
+ */
 export type Dragged =
   | { readonly kind: "pane"; readonly terminalId: TerminalId; readonly title: string }
   | { readonly kind: "tab"; readonly tabId: TabId }
-  | { readonly kind: "stack"; readonly stackId: StackId };
+  | { readonly kind: "stack"; readonly stackId: StackId }
+  | { readonly kind: "panel"; readonly label: string };
 
 /** The edge of a pane a dropped pane is split onto. */
 export type PaneSide = "left" | "right" | "top" | "bottom";
@@ -35,17 +39,26 @@ export type TabBarPlace = TabBarItem & { readonly side: "before" | "after" };
  * - `slot`: the middle of a tab or a stack in the bar - a dragged tab joins it
  *   as a stack, a dragged pane goes into its grid.
  * - `gap`: a new tab at that place in the bar; none given, at the end.
+ * - `panel`: directly before or after that side panel.
  */
 export type DropTarget =
   | PaneDropTarget
   | { readonly kind: "slot"; readonly id: TabId | StackId }
-  | { readonly kind: "gap"; readonly place?: TabBarPlace };
+  | { readonly kind: "gap"; readonly place?: TabBarPlace }
+  | PanelDropTarget;
 
 /** A pane under the pointer: split on one of its edges, or swapped with. */
 export type PaneDropTarget = {
   readonly kind: "pane";
   readonly terminalId: TerminalId;
   readonly side: PaneSide | "swap";
+};
+
+/** A place among the pinned side panels: before or after one of them. */
+export type PanelDropTarget = {
+  readonly kind: "panel";
+  readonly label: string;
+  readonly side: "before" | "after";
 };
 
 /** The share of a pane's size, from its middle, that swaps instead of splitting. */
@@ -74,14 +87,14 @@ export function paneZone(
 /**
  * Whether `dragged` may land on the pane of `terminalId`, and whether it may
  * swap there: a pane lands on any other pane and swaps within its own grid; a
- * tab lands on the panes of another tab. A stack lands on no pane.
+ * tab lands on the panes of another tab. A stack and a side panel land on no pane.
  */
 export function paneLanding(
   dragged: Dragged,
   terminalId: TerminalId,
   tabOf: (terminalId: TerminalId) => TabId | undefined,
 ): { canSwap: boolean } | undefined {
-  if (dragged.kind === "stack") return undefined;
+  if (dragged.kind === "stack" || dragged.kind === "panel") return undefined;
   if (dragged.kind === "tab") {
     return dragged.tabId === tabOf(terminalId) ? undefined : { canSwap: false };
   }

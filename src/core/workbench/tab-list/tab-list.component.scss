@@ -92,6 +92,20 @@
     }
   }
 
+  // What has a colour of its own is as subtle as the title. The indicator's text
+  // colour is full here, so what takes it is not made subtle twice. A stack's
+  // head has a full title, active or not.
+  &:not(.is-active, .stack-head, :hover) {
+    .busy-indicator {
+      color: var(--foreground-color);
+      opacity: var(--opacity-subtle);
+    }
+
+    app-machine-badge {
+      opacity: var(--opacity-subtle);
+    }
+  }
+
   // Dragged off the bar: its place, drawn in outline. Over the bar it rides
   // along with the pointer instead (is-lifted).
   &.is-dragging:not(.is-lifted) {
@@ -127,8 +141,8 @@
   align-items: center;
   gap: 3px;
   pointer-events: none;
-  // The equalizer and an idle face take the tab's text colour, so they are as subtle,
-  // active or hovered as the title; the other faces have the colour of their mood.
+  // The equalizer and an idle face take the tab's text colour; the other faces have
+  // the colour of their mood. On an inactive tab all are as subtle as the title (.tab).
   transform: translateY(-50%);
 }
 

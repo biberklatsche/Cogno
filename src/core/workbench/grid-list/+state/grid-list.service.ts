@@ -304,11 +304,12 @@ export class GridListService implements PaneLayoutLookup {
   /**
    * Takes the pane of `terminalId` out of its grid into a new tab of its own,
    * appended to the bar and shown. The pane keeps its session. Returns the new
-   * tab, or nothing for a pane that is its tab's only one.
+   * tab; a pane that is its tab's only one has its own already, which is that one.
    */
   movePaneToNewTab(terminalId: TerminalId): TabId | undefined {
     const source = this.locateInActiveWorkspace(terminalId);
-    if (!source?.node.data || source.node.isRoot) return undefined;
+    if (!source?.node.data) return undefined;
+    if (source.node.isRoot) return source.tabId;
     if (this.maximizedTerminalId === terminalId) this.minimizePane();
     const gridList = this.getActiveWorkspaceGridList();
     const pane: Pane = { ...source.node.data, isFocused: true };
@@ -333,7 +334,7 @@ export class GridListService implements PaneLayoutLookup {
     const source = this.locateInActiveWorkspace(terminalId);
     if (!source?.node.data) return;
     if (source.node.isRoot) {
-      if ("terminalId" in target) this.moveTab(source.tabId, target);
+      this.moveTab(source.tabId, target);
       return;
     }
     const at = this.dropPlace(target);
@@ -346,9 +347,10 @@ export class GridListService implements PaneLayoutLookup {
 
   /**
    * Splits the pane of `target.terminalId` on `target.side` and puts the whole
-   * grid of `tabId` there; the tab leaves the bar, its panes keep their sessions.
+   * grid of `tabId` there, or beside the whole grid of `target.tabId`; the tab
+   * leaves the bar, its panes keep their sessions.
    */
-  moveTab(tabId: TabId, target: { terminalId: TerminalId; side: PaneSide }): void {
+  moveTab(tabId: TabId, target: PaneDrop): void {
     const gridList = this.getActiveWorkspaceGridList();
     const grid = gridList[tabId];
     const at = this.dropPlace(target);
@@ -759,7 +761,9 @@ export class GridListService implements PaneLayoutLookup {
     return this.maximizedTerminalId === terminalId;
   }
 
+  /** Maximizes the pane or restores it, and gives it the keyboard either way. */
   togglePaneMaximize(terminalId: TerminalId): void {
+    this.deferFocusTo(terminalId);
     if (this.maximizedTerminalId === terminalId) {
       this.minimizePane();
       return;
@@ -767,7 +771,8 @@ export class GridListService implements PaneLayoutLookup {
     this.maximizePane(terminalId);
   }
 
-  private minimizePane(): void {
+  /** Puts the maximized pane, if there is one, back among the others. */
+  minimizePane(): void {
     if (!this.maximizedTerminalId) return;
     this.setActiveWorkspaceMaximizedTerminalIdentifier(undefined);
   }

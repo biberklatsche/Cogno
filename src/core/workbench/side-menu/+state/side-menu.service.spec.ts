@@ -443,14 +443,17 @@ describe("SideMenuService", () => {
       expect(openPinned()).toEqual(["Workspace"]);
     });
 
-    it("expands it again as soon as it has the keyboard back", () => {
+    it("is over for a pinned panel that lost the keyboard: a press on it leaves it at its size", () => {
       pin("Workspace");
       service.toggleExpanding("Workspace");
-      service.dismiss("Workspace");
 
-      service.toggle("Workspace");
+      service.keyboardMovedTo(undefined);
+      expect(service.isExpanded("Workspace")).toBe(false);
 
-      expect(service.isExpanded("Workspace")).toBe(true);
+      service.pointerDown("Workspace");
+
+      expect(service.isExpanding("Workspace")).toBe(false);
+      expect(service.isExpanded("Workspace")).toBe(false);
     });
 
     it("goes back to its size when another panel is opened, pinned or floating", () => {
@@ -461,6 +464,7 @@ describe("SideMenuService", () => {
       expect(service.isExpanded("Git")).toBe(false);
 
       service.pointerDown("Git");
+      service.toggleExpanding("Git");
       expect(service.isExpanded("Git")).toBe(true);
 
       pin("Workspace");
@@ -482,32 +486,26 @@ describe("SideMenuService", () => {
       expect(service.isExpanded("Git")).toBe(false);
     });
 
+    it("is taken back from a panel that expanded on request, as from any other", () => {
+      pin("Git");
+      service.expandOnce("Git");
+      expect(service.isExpanding("Git")).toBe(true);
+
+      service.toggleExpanding("Git");
+      expect(service.isExpanding("Git")).toBe(false);
+      expect(service.isExpanded("Git")).toBe(false);
+
+      service.toggleExpanding("Git");
+      expect(service.isExpanded("Git")).toBe(true);
+    });
+
     it("does not expand a closed panel on request", () => {
       service.expandOnce("Git");
 
       expect(service.isExpanded("Git")).toBe(false);
     });
 
-    it("expands only one panel at a time, also when several are set to expand", () => {
-      pin("Workspace");
-      service.toggleExpanding("Workspace");
-      pin("Git");
-      service.toggleExpanding("Git");
-
-      expect(service.isExpanded("Git")).toBe(true);
-      expect(service.isExpanded("Workspace")).toBe(false);
-    });
-
-    it("goes back to its size when a terminal takes the keyboard by itself", () => {
-      pin("Workspace");
-      service.toggleExpanding("Workspace");
-
-      service.keyboardMovedTo(undefined);
-
-      expect(service.isExpanded("Workspace")).toBe(false);
-    });
-
-    it("is kept for the panel: closed and opened again it is expanded", () => {
+    it("is kept for a floating panel: closed and opened again it is expanded", () => {
       service.open("Workspace");
       service.toggleExpanding("Workspace");
       service.close("Workspace");
@@ -517,16 +515,16 @@ describe("SideMenuService", () => {
       expect(service.isExpanded("Workspace")).toBe(true);
     });
 
-    it("comes back from the last run and leaves a panel that returns without the keyboard at its size", () => {
+    it("comes back from the last run for a floating panel, not for a pinned one", () => {
       service.restorePinnedLabels(["Git"]);
-      service.restoreExpandingLabels(["Git"]);
-
+      service.restoreExpandingLabels(["Git", "Search"]);
       service.reopen(["Git"]);
-      expect(service.isExpanded("Git")).toBe(false);
-      expect([...service.expandingLabels()]).toEqual(["Git"]);
 
       service.toggle("Git");
-      expect(service.isExpanded("Git")).toBe(true);
+      expect(service.isExpanded("Git")).toBe(false);
+
+      service.open("Search");
+      expect(service.isExpanded("Search")).toBe(true);
     });
 
     it("closes an expanded floating panel on dismiss, like any floating panel", () => {
@@ -775,6 +773,45 @@ describe("SideMenuService", () => {
 
       service.togglePin("Workspace");
       expect(service.openItems().map((menuItem) => menuItem.label)).toEqual(before);
+    });
+  });
+
+  describe("the order the pinned panels stand in", () => {
+    it("is the rail's until a panel is dragged", () => {
+      expect(service.panelOrder()).toEqual(["Workspace", "Git", "Agents", "Search", "Settings"]);
+      expect(service.draggedOrder()).toEqual([]);
+    });
+
+    it("is the one the user drags them into", () => {
+      service.placePanel("Agents", "Workspace", "before");
+      service.placePanel("Workspace", "Search", "after");
+
+      expect(service.panelOrder()).toEqual(["Agents", "Git", "Search", "Workspace", "Settings"]);
+    });
+
+    it("leaves the rail and the elements of the open panels where they are", () => {
+      pin("Workspace");
+      pin("Git");
+
+      service.placePanel("Git", "Workspace", "before");
+
+      expect(service.openItems().map((menuItem) => menuItem.label)).toEqual(["Workspace", "Git"]);
+    });
+
+    it("keeps the place of a panel whose menu item is not there", () => {
+      service.restoreOrder(["Remote", "Agents", "Git"]);
+      expect(service.panelOrder().slice(0, 3)).toEqual(["Remote", "Agents", "Git"]);
+
+      service.placePanel("Git", "Agents", "before");
+
+      expect(service.draggedOrder().slice(0, 3)).toEqual(["Remote", "Git", "Agents"]);
+    });
+
+    it("has a panel that came later after the dragged ones", () => {
+      service.placePanel("Git", "Workspace", "before");
+      service.addMenuItem(item("Remote", 0));
+
+      expect(service.panelOrder().at(-1)).toBe("Remote");
     });
   });
 

@@ -24,6 +24,7 @@ export class SideMenuStatePersistenceService {
       toObservable(this.sideMenuService.pinnedLabels),
       toObservable(this.sideMenuService.expandingLabels),
       toObservable(this.sideMenuService.panelWidths),
+      toObservable(this.sideMenuService.draggedOrder),
     ])
       .pipe(
         skip(1),
@@ -41,13 +42,15 @@ export class SideMenuStatePersistenceService {
     const expanding = this.sideMenuService.expandingLabels();
     const widths = this.sideMenuService.panelWidths();
     const open = this.sideMenuService.labelsToBringBack();
-    const labels = new Set([...pinned, ...expanding, ...widths.keys()]);
+    const order = this.sideMenuService.draggedOrder();
+    const labels = new Set([...pinned, ...expanding, ...widths.keys(), ...order]);
     return [...labels].map((label) => ({
       label,
       is_pinned: pinned.has(label) ? 1 : 0,
       is_expanded: expanding.has(label) ? 1 : 0,
       width_pixels: widths.get(label) ?? null,
       is_open: open.has(label) ? 1 : 0,
+      position: order.includes(label) ? order.indexOf(label) : null,
     }));
   }
 
@@ -59,6 +62,9 @@ export class SideMenuStatePersistenceService {
     );
     this.sideMenuService.setPanelWidths(
       new Map(panels.flatMap((p) => (p.width_pixels === null ? [] : [[p.label, p.width_pixels]]))),
+    );
+    this.sideMenuService.restoreOrder(
+      panels.filter((p) => p.position !== null).map((p) => p.label),
     );
     this.dbInitialized = true;
 

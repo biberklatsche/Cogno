@@ -2,9 +2,10 @@ import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
 import type { PaneConfig } from "@cogno/core/workbench/grid-layout";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { afterDrop } from "@cogno/core/workbench/grid-list/drop-preview/drop-layout";
+import type { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
 import { isStack, type TabList } from "@cogno/core/workbench/tab-list/+model/tab";
 import { TabListService } from "@cogno/core/workbench/tab-list/+state/tab-list.service";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import {
   clear,
   getActionKeybindingPortMock,
@@ -41,6 +42,7 @@ describe("DropService", () => {
   let drops: DropService;
   let grids: GridListService;
   let tabs: TabListService;
+  let placePanel: Mock<SideMenuService["placePanel"]>;
 
   const gridOf = (tabId: string) =>
     grids.getGridConfigs().find((grid) => grid.tabId === tabId)?.pane;
@@ -95,7 +97,8 @@ describe("DropService", () => {
     tabs.addTab(tab("C"), { pane: leaf("t5") });
     tabs.addTab(tab("A", true), { pane: split("vertical", leaf("t1"), leaf("t2")) });
     tabs.placeSlot("A", "B", "before");
-    drops = new DropService(grids, tabs);
+    placePanel = vi.fn<SideMenuService["placePanel"]>();
+    drops = new DropService(grids, tabs, { placePanel } as unknown as SideMenuService);
   });
 
   afterEach(() => clear());
@@ -152,6 +155,39 @@ describe("DropService", () => {
       expect(members).toHaveLength(3);
       expect([members[0], members[2]]).toEqual(["B", "C"]);
       expect(shape(gridOf(members[1]))).toBe("t2");
+    });
+  });
+
+  describe("a pane that is its tab's only one", () => {
+    it("brings its tab into the grid of the tab it is dropped on", () => {
+      drops.drop(pane("t5"), { kind: "slot", id: "B" });
+
+      expect(bar()).toEqual(["A", "B"]);
+      expect(shape(gridOf("B"))).toEqual(["vertical", ["horizontal", "t3", "t4"], "t5"]);
+      expect(activeTab()).toBe("B");
+      expect(getPaneSessionManager().destroy).not.toHaveBeenCalled();
+    });
+
+    it("brings its tab to the gap between two tabs, and that tab is shown", () => {
+      drops.drop(pane("t5"), { kind: "gap", place: { kind: "slot", id: "B", side: "before" } });
+
+      expect(bar()).toEqual(["A", "C", "B"]);
+      expect(activeTab()).toBe("C");
+    });
+
+    it("brings its tab to the end of the bar", () => {
+      tabs.placeSlot("C", "A", "before");
+
+      drops.drop(pane("t5"), { kind: "gap" });
+
+      expect(bar()).toEqual(["A", "B", "C"]);
+    });
+
+    it("stays where it is on its own tab", () => {
+      drops.drop(pane("t5"), { kind: "slot", id: "C" });
+
+      expect(bar()).toEqual(["A", "B", "C"]);
+      expect(shape(gridOf("C"))).toBe("t5");
     });
   });
 
@@ -226,5 +262,13 @@ describe("DropService", () => {
 
       expect(shape(gridOf("A"))).toEqual(shape(previewed));
     });
+  });
+
+  it("places a side panel beside the one it is dropped at, and nowhere else", () => {
+    drops.drop({ kind: "panel", label: "Git" }, { kind: "gap" });
+    expect(placePanel).not.toHaveBeenCalled();
+
+    drops.drop({ kind: "panel", label: "Git" }, { kind: "panel", label: "Agents", side: "after" });
+    expect(placePanel).toHaveBeenCalledExactlyOnceWith("Git", "Agents", "after");
   });
 });

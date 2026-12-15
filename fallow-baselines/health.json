@@ -307,16 +307,6 @@
         "count": 2
       }
     },
-    "src/core/workbench/grid-list/grid-list.component.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "src/core/workbench/grid-list/grid/grid.component.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
     "src/core/workbench/keybindings/keybind.service.ts": {
       "complexity_critical": {
         "count": 1

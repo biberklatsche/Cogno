@@ -13,6 +13,8 @@ import {
   ViewChild,
 } from "@angular/core";
 import { ActionKeybindingPipe } from "@cogno/core/infrastructure/keybindings/pipe/action-keybinding.pipe";
+import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
+import type { PanelDropTarget } from "@cogno/core/workbench/drag-drop/drop-target";
 import { IconComponent, SIDE_MENU_SEARCH_INPUT_SELECTOR, TooltipDirective } from "@cogno/shared/ui";
 import { SideMenuItem, SideMenuService } from "./+state/side-menu.service";
 
@@ -61,6 +63,32 @@ export function besideRight(
   return rowWidth - panel.left - (panel.left < MINIMUM_BESIDE_WIDTH_PX ? panel.width : 0);
 }
 
+/** How far left of the first panel the pointer still aims at the place before it. */
+const BEFORE_FIRST_PANEL_PX = 24;
+
+/** A pinned panel in the row, as it stands when a drag starts. */
+type StandingPanel = { readonly label: string; readonly left: number; readonly width: number };
+
+/**
+ * Where a dragged panel lands among the `panels`, given left to right: between
+ * the two whose middles the pointer is between. None over the terminals, nor
+ * where the panel stands already.
+ */
+export function panelPlace(
+  panels: ReadonlyArray<StandingPanel>,
+  dragged: string,
+  clientX: number,
+): PanelDropTarget | undefined {
+  const first = panels[0];
+  if (!first || clientX < first.left - BEFORE_FIRST_PANEL_PX) return undefined;
+  const place = panels.filter((panel) => panel.left + panel.width / 2 < clientX).length;
+  const from = panels.findIndex((panel) => panel.label === dragged);
+  if (place === from || place === from + 1) return undefined;
+  return place < panels.length
+    ? { kind: "panel", label: panels[place].label, side: "before" }
+    : { kind: "panel", label: panels[place - 1].label, side: "after" };
+}
+
 @Component({
   selector: "app-side-menu",
   imports: [
@@ -80,11 +108,11 @@ export function besideRight(
             <ng-container *ngTemplateOutlet="panel; context: { $implicit: item, floating: item.label === floatingLabel() }"></ng-container>
         }
         @if (beside(); as component) {
-            <section class="beside base-overlay" [attr.data-label]="focusedLabel()" [style.right.px]="besideRight()" tabindex="-1">
+            <section class="beside base-overlay" [attr.data-label]="focusedLabel()" [style.right.px]="besideRight()" [style.opacity]="draggingPanel() ? 0 : null" tabindex="-1">
                 <ng-container *ngComponentOutlet="component"></ng-container>
             </section>
         }
-        <menu #menuCol [class.hidden]="railItems().length === 0">
+        <menu #menuCol [style.order]="panelOrder().length" [class.hidden]="railItems().length === 0">
             @for (menuItem of visibleItems(); track menuItem.id ?? menuItem.label) {
                 <ng-container *ngTemplateOutlet="menuButton; context: { $implicit: menuItem }"></ng-container>
             }
@@ -96,8 +124,10 @@ export function besideRight(
         <ng-template #panel let-item let-floating="floating">
             @let expanded = isExpanded(item.label);
             @let inRow = !floating && !expanded;
+            @let order = panelOrder().indexOf(item.label);
+            @let landing = dropSide(item.label);
             @if (expanded && !floating) {
-                <div class="row-slot" [style.width.px]="panelWidthInPixels(item.label)"></div>
+                <div class="row-slot" [style.order]="order" [style.width.px]="panelWidthInPixels(item.label)"></div>
             }
             <aside [attr.data-label]="item.label"
                    [class.base-overlay]="!inRow"
@@ -106,13 +136,17 @@ export function besideRight(
                    [class.floating]="floating"
                    [class.without-keyboard]="!floating && focusedLabel() !== item.label"
                    [class.expanded]="expanded"
+                   [class.covered]="inRow && coveredByTerminal()"
+                   [class.drop-before]="landing === 'before'"
+                   [class.drop-after]="landing === 'after'"
+                   [style.order]="order"
                    [style.width.px]="expanded ? null : panelWidthInPixels(item.label)"
                    tabindex="-1"
             >
                 @if (!expanded) {
                     <div class="resize-handle" (pointerdown)="startResize($event, item.label)"></div>
                 }
-                <header>
+                <header (mousedown)="startDrag($event, item.label)">
                     <h3>{{ item.label }}</h3>
                     <div class="btn-list">
                         <button class="button icon-button" (click)="togglePin(item.label)"
@@ -155,8 +189,7 @@ export function besideRight(
            floating and the expanded panel are laid out against that row. */
         :host {
             display: contents;
-            /* The rail's button and its margins; what a pinned panel adds to its width. */
-            --rail-width: 32px;
+            /* What a pinned panel adds to its width. */
             --panel-padding: 6px;
             /* What hides the terminals under it. */
             --panel-opaque-background: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-1)), var(--background-color));
@@ -246,7 +279,7 @@ export function besideRight(
         /* What stands in the row with the terminals: a pinned panel, and the
            place an expanded pinned panel keeps while it spans everything, so
            the terminals do not change their width - and are not resized -
-           each time it takes or gives back the keyboard.
+           when it expands or goes back to its size.
            When the row is too narrow for the terminals' floor, these get
            narrower, each in proportion to its width, down to the minimum; the
            width they are set to stays. */
@@ -269,6 +302,12 @@ export function besideRight(
         /* The place keeps the room of the panel's frame. */
         .row-slot {
             border: var(--panel-border) solid transparent;
+        }
+
+        /* A maximized terminal lies over the pinned panels (pane.component).
+           They keep their place, so no terminal under it is resized. */
+        aside.covered {
+            visibility: hidden;
         }
 
         /* What a panel shows beside itself: from the window's edge to the panel,
@@ -338,6 +377,28 @@ export function besideRight(
                 left: var(--pane-edge);
             }
 
+            /* Where a dragged panel lands: a line in the middle of the gap.
+               Not ::before, which blurs the background image (.pane-frame). */
+            &.drop-before::after,
+            &.drop-after::after {
+                content: "";
+                position: absolute;
+                top: 0;
+                bottom: 0;
+                width: 2px;
+                border-radius: 2px;
+                background: var(--highlight-color);
+                z-index: 3;
+            }
+
+            &.drop-before::after {
+                left: calc(-1 * (var(--panel-gap) + var(--panel-border) + 1px));
+            }
+
+            &.drop-after::after {
+                right: calc(-1 * (var(--panel-gap) + var(--panel-border) + 1px));
+            }
+
             .resize-handle {
                 position: absolute;
                 top: 0;
@@ -402,6 +463,8 @@ export function besideRight(
 export class SideMenuComponent implements OnDestroy {
   /** How much wider the panels can get before the terminals reach their floor. */
   readonly roomBesideTerminals = input<() => number>(() => Number.POSITIVE_INFINITY);
+  /** A terminal is maximized and takes the pinned panels' place too. */
+  readonly coveredByTerminal = input(false);
   protected readonly minimumPanelWidthInPixels = SideMenuService.minimumPanelWidthInPixels;
 
   readonly railItems = this.menuItemService.railItems;
@@ -411,7 +474,14 @@ export class SideMenuComponent implements OnDestroy {
   readonly floatingLabel = this.menuItemService.floatingLabel;
   readonly focusedLabel = this.menuItemService.focusedLabel;
   readonly openItems = this.menuItemService.openItems;
+  /**
+   * Where the pinned panels stand, as the CSS order of the row's items: moving
+   * a panel's element instead would lose its scroll position and its focus.
+   */
+  protected readonly panelOrder = this.menuItemService.panelOrder;
   readonly beside = this.menuItemService.beside;
+  /** What lies beside a panel is not seen meanwhile: it would cover places to land at. */
+  protected readonly draggingPanel = computed(() => this.dragDrop.dragged()?.kind === "panel");
   protected readonly besideRight = signal(0);
   /** The panel that shows something beside itself: the one with the keyboard. */
   private readonly besideLabel = computed(() => (this.beside() ? this.focusedLabel() : undefined));
@@ -435,7 +505,20 @@ export class SideMenuComponent implements OnDestroy {
   constructor(
     private menuItemService: SideMenuService,
     private host: ElementRef<HTMLElement>,
+    private readonly dragDrop: DragDropService,
   ) {
+    // While a panel is dragged, the place among the pinned ones follows the
+    // pointer. They stand still until the drop, so they are measured once.
+    effect((onCleanup) => {
+      const dragged = this.dragDrop.dragged();
+      if (dragged?.kind !== "panel") return;
+      const panels = this.standingPanels();
+      const aim = (event: MouseEvent) =>
+        this.dragDrop.aim(panelPlace(panels, dragged.label, event.clientX));
+      document.addEventListener("mousemove", aim);
+      onCleanup(() => document.removeEventListener("mousemove", aim));
+    });
+
     // While a panel is open, the service is told on which panel a pointer
     // press went down or where the keyboard went, or that it was beside them all.
     this.outsideListenersEffect = effect(() => {
@@ -462,6 +545,7 @@ export class SideMenuComponent implements OnDestroy {
         if (label === undefined) return;
         this.openItems();
         this.menuItemService.panelWidths();
+        this.panelOrder();
         this.isExpanded(label);
         this.placeBeside(label);
       },
@@ -558,6 +642,25 @@ export class SideMenuComponent implements OnDestroy {
     this.menuItemService.toggleExpanding(label);
   }
 
+  /**
+   * A press on a pinned panel's header drags it to another place among the
+   * pinned ones. The floating and the expanded panel stand in no row.
+   */
+  startDrag(event: MouseEvent, label: string): void {
+    if (event.button !== 0 || this.floatingLabel() === label || this.isExpanded(label)) return;
+    if (event.target instanceof Element && event.target.closest("button")) return;
+    event.preventDefault();
+    // The press itself focuses nothing now; the panel may have lost the focus to the page.
+    focusPanel(this.panelElement(label));
+    this.dragDrop.start(event, { kind: "panel", label }, () => {});
+  }
+
+  /** The side of the panel the dragged one lands on when released now. */
+  protected dropSide(label: string): "before" | "after" | undefined {
+    const target = this.dragDrop.target();
+    return target?.kind === "panel" && target.label === label ? target.side : undefined;
+  }
+
   startResize(pointerEvent: PointerEvent, label: string): void {
     pointerEvent.preventDefault();
     pointerEvent.stopPropagation();
@@ -602,6 +705,16 @@ export class SideMenuComponent implements OnDestroy {
     this.besideRight.set(
       besideRight(row.clientWidth, { left: panel.offsetLeft, width: panel.offsetWidth }),
     );
+  }
+
+  /** The pinned panels in the row, left to right. */
+  private standingPanels(): StandingPanel[] {
+    return [...this.host.nativeElement.querySelectorAll<HTMLElement>("aside.in-row")]
+      .map((panel) => {
+        const { left, width } = panel.getBoundingClientRect();
+        return { label: panel.dataset["label"] ?? "", left, width };
+      })
+      .sort((one, other) => one.left - other.left);
   }
 
   private panelElement(label: string): HTMLElement | undefined {

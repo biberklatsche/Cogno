@@ -426,7 +426,7 @@ describe("GridListService", () => {
     });
 
     it("leaves a tab's only pane where it is instead of making a new tab of it", () => {
-      expect(service.movePaneToNewTab(initialTerminalId)).toBeUndefined();
+      expect(service.movePaneToNewTab(initialTerminalId)).toBe("tab-1");
     });
     it("should handle titleChanged fact", () => {
       const publishSpy = vi.spyOn(bus, "publish");
@@ -584,8 +584,10 @@ describe("GridListService", () => {
 
       let maximizedTerminalId: string | undefined;
       service.maximizedTerminalId$.subscribe((value) => (maximizedTerminalId = value));
+      const deferFocusTo = vi.spyOn(service, "deferFocusTo");
       service.togglePaneMaximize("term-1");
       expect(maximizedTerminalId).toBe("term-1");
+      expect(deferFocusTo).toHaveBeenCalledWith("term-1");
 
       service.togglePaneMaximize("term-1");
       expect(maximizedTerminalId).toBeUndefined();

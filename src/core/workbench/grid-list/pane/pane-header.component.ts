@@ -5,6 +5,7 @@ import { BusyIndicatorComponent } from "@cogno/core/workbench/busy-indicator/bus
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
 import { MachineNames } from "@cogno/core/workbench/hosts/machine-names.service";
+import { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
 import { IconComponent, MachineBadgeComponent, TooltipDirective } from "@cogno/shared/ui";
 import { switchMap } from "rxjs";
 import { GridListService } from "../+state/grid-list.service";
@@ -122,11 +123,15 @@ export class PaneHeaderComponent {
   terminalId = input.required<string>();
 
   /**
-   * A pane of a split grid has its header, also while a full-screen program
-   * runs in it: it is the only place to close or maximize the pane with the
-   * mouse, and a header that comes and goes would resize the program.
+   * A pane that stands beside another one, or beside a pinned side panel, has
+   * its header, also while a full-screen program runs in it: it is the only
+   * place to close or maximize the pane with the mouse, and a header that comes
+   * and goes would resize the program. A terminal alone in the window needs none.
    */
-  readonly shouldShow = toSignal(this.gridListService.activeGridIsSplit$, {
+  readonly shouldShow = computed(
+    () => this.gridIsSplit() || this.sideMenuService.hasOpenPinnedPanel(),
+  );
+  private readonly gridIsSplit = toSignal(this.gridListService.activeGridIsSplit$, {
     initialValue: false,
   });
   private readonly maximizedTerminalId = toSignal(this.gridListService.maximizedTerminalId$, {
@@ -150,6 +155,7 @@ export class PaneHeaderComponent {
     private readonly dragDrop: DragDropService,
     private readonly busyIndicatorService: BusyIndicatorService,
     private readonly machineNames: MachineNames,
+    private readonly sideMenuService: SideMenuService,
   ) {}
 
   /** A press on the header drags the pane. */
@@ -162,10 +168,8 @@ export class PaneHeaderComponent {
     );
   }
 
-  /** Maximizes this pane or restores it, and gives it the keyboard either way. */
   toggleMaximize(): void {
     this.gridListService.togglePaneMaximize(this.terminalId());
-    this.gridListService.deferFocusTo(this.terminalId());
   }
 
   closePane() {

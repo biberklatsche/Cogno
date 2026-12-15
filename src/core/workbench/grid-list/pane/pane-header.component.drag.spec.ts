@@ -8,6 +8,7 @@ import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview
 import { DropService } from "@cogno/core/workbench/drag-drop/drop.service";
 import type { DropTarget } from "@cogno/core/workbench/drag-drop/drop-target";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
+import type { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
 import { Observable, of } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { PaneHeaderComponent } from "./pane-header.component";
@@ -129,6 +130,7 @@ describe("PaneHeaderComponent drag interaction", () => {
         dragDrop,
         { forTerminal$: () => of([]) } as unknown as BusyIndicatorService,
         { forTerminal$: () => of("") } as never,
+        { hasOpenPinnedPanel: () => false } as unknown as SideMenuService,
       );
       setInput(created.title, "zsh");
       setInput(created.terminalId, "term-1");
