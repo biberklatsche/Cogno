@@ -3,7 +3,7 @@ import { GitDiffSource } from "./git-diff.service";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitHostId } from "./hosts/git-hosts";
 import { nextStop } from "./model/git-list-walk";
-import { GitPullMode } from "./model/git-model";
+import { GitPullMode, GitRecentCommit } from "./model/git-model";
 import { GitRowMarks } from "./ui/git-row-marks";
 
 /** What the detail panel on the right shows. */
@@ -127,6 +127,8 @@ export class GitViewState {
   readonly refsFilter = signal("");
   /** A commit the graph should scroll to; cleared by the graph once it did. */
   readonly reveal = signal<string | null>(null);
+  /** The commits the compact panel lists; null until git answered. */
+  readonly recentCommits = signal<ReadonlyArray<GitRecentCommit> | null>(null);
   /** Branches marked in the refs panel for one action on all of them. */
   readonly localMarks = new GitRowMarks();
   readonly remoteMarks = new GitRowMarks();
@@ -148,7 +150,6 @@ export class GitViewState {
     if (layout !== "compact") return;
     this.select({ kind: "wip" });
     this.newBranchAt.set(null);
-    this.reveal.set(null);
   }
 
   /** The branches column in the full layout, the drawer in the narrow one. */
@@ -160,18 +161,23 @@ export class GitViewState {
   select(selection: GitSelection): void {
     this.chosen.set(selection);
     this.diff.set(null);
+    this.reveal.set(null);
   }
 
   /**
    * An arrow key in the tree: selects the row above or below the selected
    * one, in the order listed - the work in progress while it is shown, then
-   * the commits. From a selection that is no row of the tree (a stash, a
+   * the commits; compact, the changes and the latest commits. From a selection that is no row of the tree (a stash, a
    * commit not loaded) there is no row above or below.
    */
   stepSelection(step: 1 | -1): void {
+    const compact = this.compact();
+    const commits = compact
+      ? (this.recentCommits() ?? []).map((entry) => entry.commit)
+      : this.repository.commits();
     const rows: GitSelection[] = [
-      ...(this.wipVisible() ? [{ kind: "wip" as const }] : []),
-      ...this.repository.commits().map((commit) => ({ kind: "commit" as const, sha: commit.sha })),
+      ...(compact || this.wipVisible() ? [{ kind: "wip" as const }] : []),
+      ...commits.map((commit) => ({ kind: "commit" as const, sha: commit.sha })),
     ];
     const selection = this.selection();
     const current = rows.findIndex((row) =>

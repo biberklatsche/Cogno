@@ -85,6 +85,7 @@ describe("terminal search behaviour", () => {
     const sideMenuLifecycle = lifecycle.create({
       dismiss: dismissMock,
       expand: vi.fn(),
+      showBeside: vi.fn(),
       registerKeybindListener: registerKeybindListenerMock,
       updateBadgeColor: vi.fn(),
     });

@@ -194,7 +194,7 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
       .compact-changes > :not(.section-header) { flex: 1 1 0; min-height: 0; }
       .compact-history { flex: 0 1 11rem; overflow: hidden; }
       /* Nothing to commit: the changes need no height, the commits follow right below. */
-      .clean .compact-changes, .clean .compact-changes > * { flex: 0 1 auto; }
+      .clean .compact-changes, .clean .compact-changes > * { flex: 0 0 auto; }
       .clean .compact-history { flex: 1 1 11rem; }
       /* The side panels follow the available width until the user drags them. */
       .body {
@@ -324,7 +324,8 @@ export class GitSideComponent implements OnDestroy {
     panel: GitPanelHost,
   ) {
     effect(() => {
-      const beside = this.view.compact() && this.view.diff() !== null;
+      const beside =
+        this.view.compact() && this.view.diff() !== null && this.repository.root() !== null;
       untracked(() => panel.showBeside(beside ? GitDiffPanelComponent : null));
     });
     // The arrow keys reach the files through whichever panel lists them.

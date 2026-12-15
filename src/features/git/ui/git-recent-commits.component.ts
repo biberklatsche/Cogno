@@ -1,17 +1,9 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  effect,
-  signal,
-  untracked,
-} from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, effect, untracked } from "@angular/core";
 import { TooltipDirective } from "@cogno/shared/ui";
 import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
 import { GitViewState } from "../git-view-state.service";
 import { upstreamOf } from "../model/git-branch-sort";
-import { GitRecentCommit } from "../model/git-model";
 import { authorInitials, formatCommitTime } from "./git-format";
 import { GIT_SHARED_STYLES } from "./git-styles";
 
@@ -37,7 +29,7 @@ const RECENT_COMMITS = 8;
     </div>
     <div class="list">
       <!-- Nothing until git answered: "No commits yet" would flash first. -->
-      @for (entry of commits() ?? []; track entry.commit.sha) {
+      @for (entry of view.recentCommits() ?? []; track entry.commit.sha) {
         <div class="row" [class.unpushed]="entry.unpushed"
              [appTooltip]="entry.commit.subject" [appTooltipSecondary]="entry.unpushed ? 'Not pushed yet' : ''"
              (click)="view.revealCommit(entry.commit.sha)"
@@ -47,7 +39,7 @@ const RECENT_COMMITS = 8;
           <span class="subtle small">{{ initials(entry.commit.author) }} · {{ time(entry.commit.timestamp) }}</span>
         </div>
       } @empty {
-        @if (commits()) {
+        @if (view.recentCommits()) {
           <div class="empty">No commits yet</div>
         }
       }
@@ -67,7 +59,6 @@ const RECENT_COMMITS = 8;
   ],
 })
 export class GitRecentCommitsComponent {
-  readonly commits = signal<ReadonlyArray<GitRecentCommit> | null>(null);
   /** The upstream's commit, while the branch has one: what is not pushed is measured against it. */
   private readonly upstream = computed(() => {
     const branch = this.repository.currentBranch();
@@ -94,7 +85,7 @@ export class GitRecentCommitsComponent {
       ? await this.repository.loadRecentCommits(this.upstream(), RECENT_COMMITS)
       : [];
     // Out of date once the source moved on while git was asked.
-    if (loaded && this.source() === source) this.commits.set(loaded);
+    if (loaded && this.source() === source) this.view.recentCommits.set(loaded);
   }
 
   initials(name: string): string {

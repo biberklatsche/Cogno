@@ -26,6 +26,7 @@ describe("NotificationSideMenuLifecycle", () => {
     handle = {
       dismiss: vi.fn(),
       expand: vi.fn(),
+      showBeside: vi.fn(),
       registerKeybindListener: vi.fn(),
       updateBadgeColor: vi.fn(),
     };

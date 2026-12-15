@@ -26,6 +26,7 @@ describe("CommandPaletteSideMenuLifecycle", () => {
     sideMenuFeatureHandle = {
       dismiss: dismissMock,
       expand: vi.fn(),
+      showBeside: vi.fn(),
       registerKeybindListener: registerKeybindListenerMock,
       updateBadgeColor: vi.fn(),
     };

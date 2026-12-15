@@ -470,10 +470,12 @@ export class SideMenuComponent implements OnDestroy {
       read: (onCleanup) => {
         const label = this.besideLabel();
         if (label === undefined) return;
-        const row = this.panelElement(label)?.offsetParent;
-        if (!row) return;
+        const panel = this.panelElement(label);
+        const row = panel?.offsetParent;
+        if (!panel || !row) return;
         const observer = new ResizeObserver(() => this.placeBeside(label));
         observer.observe(row);
+        observer.observe(panel);
         onCleanup(() => observer.disconnect());
       },
     });
