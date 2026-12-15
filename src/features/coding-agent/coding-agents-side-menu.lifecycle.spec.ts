@@ -27,6 +27,7 @@ describe("CodingAgentsSideMenuLifecycle", () => {
     sharing = { start: vi.fn(), stop: vi.fn() };
     handle = {
       dismiss: vi.fn(),
+      expand: vi.fn(),
       registerKeybindListener: vi.fn(),
       updateBadgeColor: vi.fn(),
     };

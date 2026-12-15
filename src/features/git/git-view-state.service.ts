@@ -16,6 +16,11 @@ export type GitDiffMode = "hunks" | "split" | "unified";
 /** The graph columns the user can resize; the message column takes the rest. */
 export type GitGraphColumn = "refs" | "graph" | "author" | "date" | "sha";
 export type GitFileListMode = "path" | "tree";
+/**
+ * How the panel lays itself out for its width: everything side by side, the
+ * graph above the detail, or compact - the changes and the latest commits only.
+ */
+export type GitLayout = "full" | "narrow" | "compact";
 /** The side panels of the git view the user can resize. */
 export type GitSidePanel = "refs" | "detail" | "repositories";
 /** Which list a working-tree file is in. */
@@ -49,6 +54,9 @@ type StoredView = {
 @Injectable({ providedIn: "root" })
 export class GitViewState {
   private readonly chosen = signal<GitSelection>({ kind: "wip" });
+  private readonly layoutSignal = signal<GitLayout>("full");
+  /** Set by the panel from its width (`setLayout`). */
+  readonly layout = this.layoutSignal.asReadonly();
   /**
    * The "Work in progress" row is only shown while there is something to
    * commit, as in GitKraken. An empty repository keeps it: there is no commit
@@ -64,12 +72,14 @@ export class GitViewState {
   readonly choice = this.chosen.asReadonly();
   /**
    * What is selected. A chosen "work in progress" stands for HEAD while the row
-   * is hidden, so it is back in place as soon as there are changes again.
+   * is hidden, so it is back in place as soon as there are changes again. The
+   * compact panel has no such row: it keeps to the changes, also with none left.
    */
   readonly selection = computed<GitSelection>(() => {
     const chosen = this.chosen();
     const head = this.repository.head().sha;
-    return chosen.kind === "wip" && head !== null && !this.wipVisible()
+    const compact = this.layoutSignal() === "compact";
+    return chosen.kind === "wip" && head !== null && !this.wipVisible() && !compact
       ? { kind: "commit", sha: head }
       : chosen;
   });
@@ -78,7 +88,15 @@ export class GitViewState {
   private readonly stored = readStored();
   readonly diffMode = signal<GitDiffMode>(this.stored.diffMode ?? "hunks");
   readonly fileListMode = signal<GitFileListMode>(this.stored.fileListMode ?? "path");
-  readonly refsVisible = signal(this.stored.refsVisible ?? true);
+  /** Whether the user wants the branches beside the graph in the full layout; kept. */
+  private readonly refsWanted = signal(this.stored.refsVisible ?? true);
+  /** The branches drawer of the narrow layout: opened on request, closed by every layout change. */
+  private readonly refsDrawerOpen = signal(false);
+  /** The branches show as a column in the full layout, as a drawer in the narrow one, not at all compact. */
+  readonly refsVisible = computed(() => {
+    const layout = this.layout();
+    return layout === "full" ? this.refsWanted() : layout === "narrow" && this.refsDrawerOpen();
+  });
   /** What the Pull button does; chosen in its menu, as in GitKraken. */
   readonly pullMode = signal<GitPullMode>(this.stored.pullMode ?? "merge");
   /** Column widths the user dragged, in pixels; a column not listed has its default. */
@@ -118,6 +136,27 @@ export class GitViewState {
     effect(() => this.save());
   }
 
+  /**
+   * The panel's width changed its layout. Back to compact, it shows the changes
+   * again: what the wider panel had open (a diff, a commit, a branch being
+   * named) would only wait unseen for Escape.
+   */
+  setLayout(layout: GitLayout): void {
+    if (layout === this.layoutSignal()) return;
+    this.layoutSignal.set(layout);
+    this.refsDrawerOpen.set(false);
+    if (layout !== "compact") return;
+    this.select({ kind: "wip" });
+    this.newBranchAt.set(null);
+    this.reveal.set(null);
+  }
+
+  /** The branches column in the full layout, the drawer in the narrow one. */
+  toggleRefs(): void {
+    const shown = this.layout() === "full" ? this.refsWanted : this.refsDrawerOpen;
+    shown.update((visible) => !visible);
+  }
+
   select(selection: GitSelection): void {
     this.chosen.set(selection);
     this.diff.set(null);
@@ -151,7 +190,24 @@ export class GitViewState {
     this.reveal.set(sha);
   }
 
-  hasMarks(): boolean {
+  /**
+   * Escape: undo one thing, the nearest first - the branch name being typed,
+   * the filter, the marked branches, an open diff as in GitKraken, a commit the
+   * compact panel shows in place of the changes. False when nothing was left,
+   * so the panel itself goes.
+   */
+  back(): boolean {
+    if (this.newBranchAt()) this.newBranchAt.set(null);
+    else if (this.refsFilter()) this.refsFilter.set("");
+    else if (this.hasMarks()) this.clearMarks();
+    else if (this.diff()) this.closeDiff();
+    else if (this.layout() === "compact" && this.selection().kind !== "wip")
+      this.select({ kind: "wip" });
+    else return false;
+    return true;
+  }
+
+  private hasMarks(): boolean {
     return this.localMarks.names().size > 0 || this.remoteMarks.names().size > 0;
   }
 
@@ -176,7 +232,7 @@ export class GitViewState {
     const view: StoredView = {
       diffMode: this.diffMode(),
       fileListMode: this.fileListMode(),
-      refsVisible: this.refsVisible(),
+      refsVisible: this.refsWanted(),
       pullMode: this.pullMode(),
       columnWidths: this.columnWidths(),
       hiddenColumns: [...this.hiddenColumns()],

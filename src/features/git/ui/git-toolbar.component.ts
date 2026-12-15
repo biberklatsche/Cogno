@@ -2,7 +2,6 @@ import { ChangeDetectionStrategy, Component, computed } from "@angular/core";
 import { IconComponent, SpinnerComponent, TooltipDirective } from "@cogno/shared/ui";
 import { GitCommitDraft } from "../git-commit-draft.service";
 import { GitOperationsService } from "../git-operations.service";
-import { GitRepositoriesOverviewService } from "../git-repositories-overview.service";
 import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
 import { GitViewState } from "../git-view-state.service";
@@ -15,10 +14,11 @@ import { GIT_SHARED_STYLES } from "./git-styles";
   standalone: true,
   imports: [IconComponent, SpinnerComponent, TooltipDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { "[class.compact]": "compact()" },
   template: `
     <div class="start">
-      <button type="button" class="button icon-button" appTooltip="Toggle branches panel"
-              (click)="view.refsVisible.update(toggle)">
+      <button type="button" class="button icon-button wide-only" appTooltip="Toggle branches panel"
+              (click)="view.toggleRefs()">
         <app-icon name="mdiFormatListBulleted"></app-icon>
       </button>
       <div class="repo ellipsis" [appTooltip]="repository.root() ?? ''">
@@ -54,7 +54,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
           <app-icon class="tool-icon" name="mdiCloudUploadOutline"></app-icon>
         }
       </button>
-      <button type="button" class="tool" appTooltip="Create a branch at HEAD" [disabled]="!repository.head().sha"
+      <button type="button" class="tool wide-only" appTooltip="Create a branch at HEAD" [disabled]="!repository.head().sha"
               (click)="actions.beginBranch(repository.head().sha)">
         <span class="label">Branch</span>
         <app-icon class="tool-icon" name="mdiSourceBranch"></app-icon>
@@ -64,7 +64,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
         <span class="label">Stash</span>
         <app-icon class="tool-icon" name="mdiArchiveArrowDownOutline"></app-icon>
       </button>
-      <button type="button" class="tool" appTooltip="Pop Stash" [disabled]="repository.stashes().length === 0"
+      <button type="button" class="tool wide-only" appTooltip="Pop Stash" [disabled]="repository.stashes().length === 0"
               (click)="actions.popLatestStash()">
         <span class="label">Pop</span>
         <app-icon class="tool-icon" name="mdiArchiveArrowUpOutline"></app-icon>
@@ -72,7 +72,11 @@ import { GIT_SHARED_STYLES } from "./git-styles";
     </div>
 
     <div class="end">
-      <button type="button" class="button icon-button" appTooltip="Clone a repository"
+      <button type="button" class="button icon-button compact-only" appTooltip="More"
+              (click)="actions.openToolbarMenu($event)">
+        <app-icon name="mdiDotsVertical"></app-icon>
+      </button>
+      <button type="button" class="button icon-button wide-only" appTooltip="Clone a repository"
               [disabled]="cloning()" (click)="actions.clone()">
         @if (cloning()) {
           <app-spinner></app-spinner>
@@ -80,8 +84,8 @@ import { GIT_SHARED_STYLES } from "./git-styles";
           <app-icon name="mdiDownload"></app-icon>
         }
       </button>
-      <button type="button" class="button icon-button" appTooltip="Refresh" [disabled]="repository.loading()"
-              (click)="refresh()">
+      <button type="button" class="button icon-button wide-only" appTooltip="Refresh" [disabled]="repository.loading()"
+              (click)="actions.refresh()">
         @if (repository.loading()) {
           <app-spinner></app-spinner>
         } @else {
@@ -161,6 +165,9 @@ import { GIT_SHARED_STYLES } from "./git-styles";
       @container (max-width: 640px) {
         .label { display: none; }
       }
+      /* Compact, the tools are icons only and as narrow as their icon. */
+      :host(.compact) .tool { min-width: 2.25rem; padding: 0 0.25rem; }
+      :host(.compact) .wide-only, :host(:not(.compact)) .compact-only { display: none; }
     `,
   ],
 })
@@ -187,7 +194,7 @@ export class GitToolbarComponent {
     return name ? `Stash all changes as "${name}"` : "Stash all changes";
   });
 
-  readonly toggle = (visible: boolean) => !visible;
+  readonly compact = computed(() => this.view.layout() === "compact");
 
   /** The running network operation shows as a spinner in its own button. */
   readonly pulling = computed(() => this.operations.busy()?.kind === "pull");
@@ -199,13 +206,6 @@ export class GitToolbarComponent {
     readonly operations: GitOperationsService,
     readonly actions: GitUiActions,
     readonly view: GitViewState,
-    private readonly overview: GitRepositoriesOverviewService,
     private readonly draft: GitCommitDraft,
   ) {}
-
-  /** The bound repository and the tiles of all open terminals, both asked again. */
-  refresh(): void {
-    void this.repository.refresh();
-    void this.overview.refresh();
-  }
 }

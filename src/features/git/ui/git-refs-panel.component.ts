@@ -74,7 +74,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
             <app-icon class="small-icon subtle" name="mdiSourceBranch"></app-icon>
             <span class="ellipsis grow" [appTooltip]="branch.name">{{ branch.name }}</span>
             @if (branch.worktree) {
-              <app-icon class="small-icon subtle" name="mdiFolderMultipleOutline"
+              <app-icon class="small-icon subtle" name="mdiPineTreeVariantOutline"
                         [appTooltip]="'Checked out in worktree ' + branch.worktree"></app-icon>
             }
             @if (branch.upstreamGone) {
@@ -137,7 +137,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
       <div class="section-header">
         <button type="button" class="toggle" (click)="toggle('worktrees')">
           <app-icon class="small-icon" [name]="isOpen('worktrees') ? 'mdiChevronDown' : 'mdiChevronRight'"></app-icon>
-          <app-icon class="small-icon" name="mdiFolderMultipleOutline"></app-icon>
+          <app-icon class="small-icon" name="mdiPineTreeVariantOutline"></app-icon>
           Worktrees
         </button>
         <span class="grow"></span>

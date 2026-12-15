@@ -504,7 +504,10 @@ nicht: die Tastatur geht ans Terminal zurück, angepinnt wie schwebend; das
 angepinnte bleibt dabei stehen, das schwebende schließt. Ein Panel, das auf
 Expandieren gestellt ist, spannt nur über die ganze Fläche, solange es die
 Tastatur hat — so ist nie ein Terminal verdeckt, das sie hat, und höchstens
-ein Panel expandiert. Zeigt ein Panel selbst ein Terminal und arbeitet mit ihm
+ein Panel expandiert. Ein Feature kann sein Panel auch einmal darum bitten
+(`expand()` am Handle), etwa für einen Diff, der schmal nicht passt: es nimmt
+dafür die Tastatur und steht wieder in seiner Breite, sobald es sie abgibt.
+Zeigt ein Panel selbst ein Terminal und arbeitet mit ihm
 weiter (`showTerminal`, `openTabAt`), behält es die Tastatur
 (`keepKeyboardInPanel`): das gezeigte Terminal nimmt sie nicht, wird aber das
 aktive Pane, an das sie später zurückgeht. Ein Pane ohne Tastatur sieht überall gleich aus,

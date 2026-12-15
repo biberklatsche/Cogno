@@ -17,6 +17,7 @@ import {
   GitOperationsService,
   GitResetMode,
 } from "./git-operations.service";
+import { GitPanelHost } from "./git-panel-host.service";
 import { GitRemoteAccessService } from "./git-remote-access.service";
 import { GitRepositoriesOverviewService } from "./git-repositories-overview.service";
 import { GitRepositoryService } from "./git-repository.service";
@@ -27,7 +28,7 @@ import {
   keptReason,
   remoteBranchesToDelete,
 } from "./model/git-branch-cleanup";
-import { localBranchOf } from "./model/git-branch-sort";
+import { localBranchOf, upstreamOf } from "./model/git-branch-sort";
 import { conflictsOf, GitConflictSide, parseConflicts } from "./model/git-conflict";
 import {
   GitBranch,
@@ -82,6 +83,7 @@ export class GitUiActions {
     private readonly navigator: TerminalNavigator,
     private readonly overview: GitRepositoriesOverviewService,
     private readonly draft: GitCommitDraft,
+    private readonly panel: GitPanelHost,
   ) {}
 
   // Several branches
@@ -145,6 +147,7 @@ export class GitUiActions {
   /** Open the name field in the commit's graph row, as GitKraken does. */
   beginBranch(sha: string | null): void {
     if (!sha) return;
+    this.expandIfCompact();
     this.view.revealCommit(sha);
     this.view.newBranchAt.set(sha);
   }
@@ -309,7 +312,7 @@ export class GitUiActions {
     const head = this.repository.head();
     const isHead = branch.name === head.branch;
     const current = head.branch ?? "HEAD";
-    const upstream = this.repository.refs().remoteBranches.find((r) => r.name === branch.upstream);
+    const upstream = upstreamOf(branch, this.repository.refs());
     this.openMenu(event, [
       isHead
         ? item("Pull", () => this.operations.pull("merge"), !branch.upstream)
@@ -613,7 +616,37 @@ export class GitUiActions {
 
   showDiff(source: GitDiffSource): void {
     if (source.file.isDirectory) return;
+    this.expandIfCompact();
     this.view.openDiff(source);
+  }
+
+  /** A commit with its files, in the graph: compact, there is no room for either. */
+  showCommit(sha: string): void {
+    this.expandIfCompact();
+    this.view.revealCommit(sha);
+  }
+
+  /** The bound repository and the tiles of all open terminals, both asked again. */
+  refresh(): void {
+    void this.repository.refresh();
+    void this.overview.refresh();
+  }
+
+  /** The toolbar's actions that have no button of their own in the compact panel. */
+  openToolbarMenu(event: MouseEvent): void {
+    const head = this.repository.head();
+    this.openMenu(event, [
+      item("Create branch at HEAD", () => this.beginBranch(head.sha), !head.sha),
+      item("Pop stash", () => this.popLatestStash(), this.repository.stashes().length === 0),
+      separator(),
+      item("Clone a repository…", () => this.clone(), this.operations.busy()?.kind === "clone"),
+      item("Refresh", () => this.refresh(), this.repository.loading()),
+    ]);
+  }
+
+  /** What does not fit the compact panel - a diff, the graph - spreads it over the terminals. */
+  private expandIfCompact(): void {
+    if (this.view.layout() === "compact") this.panel.expand();
   }
 
   /**
@@ -706,7 +739,7 @@ export class GitUiActions {
     let remote: string;
     let remoteBranch: string;
     let setUpstream = false;
-    const upstream = this.repository.refs().remoteBranches.find((r) => r.name === branch.upstream);
+    const upstream = upstreamOf(branch, this.repository.refs());
     if (upstream && !branch.upstreamGone) {
       remote = upstream.remote;
       remoteBranch = upstream.shortName;

@@ -9,6 +9,7 @@ describe("WorkspaceSideMenuLifecycle", () => {
   let workspaceService: Pick<WorkspaceService, "restoreSelectedWorkspace" | "selectNext">;
   let handle: {
     dismiss: ReturnType<typeof vi.fn<SideMenuFeatureHandle["dismiss"]>>;
+    expand: ReturnType<typeof vi.fn<SideMenuFeatureHandle["expand"]>>;
     registerKeybindListener: ReturnType<
       typeof vi.fn<SideMenuFeatureHandle["registerKeybindListener"]>
     >;
@@ -23,6 +24,7 @@ describe("WorkspaceSideMenuLifecycle", () => {
     };
     handle = {
       dismiss: vi.fn<SideMenuFeatureHandle["dismiss"]>(),
+      expand: vi.fn(),
       registerKeybindListener: vi.fn<SideMenuFeatureHandle["registerKeybindListener"]>(),
       updateBadgeColor: vi.fn<SideMenuFeatureHandle["updateBadgeColor"]>(),
     };

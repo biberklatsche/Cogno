@@ -108,6 +108,10 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
     this.sideMenuService.dismiss(this.config.title);
   }
 
+  expand(): void {
+    this.sideMenuService.expandOnce(this.config.title);
+  }
+
   updateBadgeColor(color?: string): void {
     this.sideMenuService.updateBadgeColor(this.config.title, color);
   }

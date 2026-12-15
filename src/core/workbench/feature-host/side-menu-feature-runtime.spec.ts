@@ -24,6 +24,7 @@ describe("SideMenuFeatureRuntime", () => {
     toggle: ReturnType<typeof vi.fn>;
     close: ReturnType<typeof vi.fn>;
     dismiss: ReturnType<typeof vi.fn>;
+    expandOnce: ReturnType<typeof vi.fn>;
     updateBadgeColor: ReturnType<typeof vi.fn>;
     resolveComponent: ReturnType<typeof vi.fn>;
   };
@@ -76,6 +77,7 @@ describe("SideMenuFeatureRuntime", () => {
       toggle: vi.fn(),
       close: vi.fn(),
       dismiss: vi.fn(),
+      expandOnce: vi.fn(),
       updateBadgeColor: vi.fn(),
       resolveComponent: vi.fn(),
     };
@@ -210,6 +212,7 @@ describe("SideMenuFeatureRuntime", () => {
     runtime.registerKeybindListener(["Enter"], vi.fn(), takes);
     runtime.updateBadgeColor("var(--color-yellow)");
     runtime.dismiss();
+    runtime.expand();
 
     expect(keybindService.registerListener).toHaveBeenCalledWith(
       "feature.workspace",
@@ -222,6 +225,7 @@ describe("SideMenuFeatureRuntime", () => {
       "var(--color-yellow)",
     );
     expect(sideMenuService.dismiss).toHaveBeenCalledWith("Workspace");
+    expect(sideMenuService.expandOnce).toHaveBeenCalledWith("Workspace");
   });
 
   it("leaves nothing subscribed after dispose (leak check)", () => {

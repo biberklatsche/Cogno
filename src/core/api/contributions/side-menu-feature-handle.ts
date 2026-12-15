@@ -15,6 +15,11 @@ export interface SideMenuFeatureHandleContract {
   ): void;
   /** Done with the panel for now; the host decides whether it closes or only gives the keyboard back. */
   dismiss(): void;
+  /**
+   * Span the whole area until the panel loses the keyboard, as a panel set to
+   * expand does; it takes the keyboard for that.
+   */
+  expand(): void;
   /** Colour the dot on the menu entry, or clear it with `undefined`. */
   updateBadgeColor(color?: string): void;
 }

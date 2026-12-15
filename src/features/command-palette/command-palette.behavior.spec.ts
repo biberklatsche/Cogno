@@ -42,6 +42,7 @@ describe("command palette behaviour", () => {
     dismissMock = vi.fn(() => sideMenuLifecycle.onClose?.());
     const sideMenuLifecycle = lifecycle.create({
       dismiss: dismissMock,
+      expand: vi.fn(),
       registerKeybindListener: registerKeybindListenerMock,
       updateBadgeColor: vi.fn(),
     });

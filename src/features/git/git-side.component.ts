@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from "@angular/common";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -5,19 +6,18 @@ import {
   ElementRef,
   effect,
   OnDestroy,
-  signal,
   viewChild,
 } from "@angular/core";
 import { IconComponent } from "@cogno/shared/ui";
 import { GitArrowKeys } from "./git-arrow-keys.service";
-import { GitOperationsService } from "./git-operations.service";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitUiActions } from "./git-ui-actions.service";
-import { GitSidePanel, GitViewState } from "./git-view-state.service";
-import { GitFile } from "./model/git-model";
+import { GitLayout, GitSidePanel, GitViewState } from "./git-view-state.service";
 import { GitCommitPanelComponent } from "./ui/git-commit-panel.component";
 import { GitDiffPanelComponent } from "./ui/git-diff-panel.component";
 import { GitGraphComponent } from "./ui/git-graph.component";
+import { GitOperationBannerComponent } from "./ui/git-operation-banner.component";
+import { GitRecentCommitsComponent } from "./ui/git-recent-commits.component";
 import { GitRefsPanelComponent } from "./ui/git-refs-panel.component";
 import { GitRepositoriesPanelComponent } from "./ui/git-repositories-panel.component";
 import { GIT_SHARED_STYLES } from "./ui/git-styles";
@@ -27,6 +27,8 @@ import { PointerResize } from "./ui/pointer-resize";
 
 /** Below this panel width the branches panel becomes a drawer over the graph. */
 const NARROW_WIDTH_PX = 760;
+/** Below this width the panel shows only the changes and the latest commits. */
+const COMPACT_WIDTH_PX = 560;
 const MIN_PANEL_WIDTH = 160;
 /** What the graph in the middle keeps at least while a side panel is dragged wider. */
 const MIN_CENTER_WIDTH = 240;
@@ -47,12 +49,15 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
   selector: "app-git-side",
   standalone: true,
   imports: [
+    NgTemplateOutlet,
     IconComponent,
     GitToolbarComponent,
     GitRefsPanelComponent,
     GitGraphComponent,
     GitDiffPanelComponent,
+    GitOperationBannerComponent,
     GitWipPanelComponent,
+    GitRecentCommitsComponent,
     GitCommitPanelComponent,
     GitRepositoriesPanelComponent,
   ],
@@ -63,26 +68,42 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
     "[style.--git-repositories-width]": "panelWidth('repositories')",
   },
   template: `
+    <!-- The changes, or the commit or stash selected. -->
+    <ng-template #detail>
+      @if (view.selection().kind === "wip") {
+        <app-git-wip-panel></app-git-wip-panel>
+      } @else {
+        <app-git-commit-panel [sha]="selectedSha()" [stashRef]="selectedStashRef()"></app-git-commit-panel>
+      }
+    </ng-template>
+
     @if (repository.root()) {
       <app-git-toolbar></app-git-toolbar>
 
-      @if (repository.operation(); as operation) {
-        <div class="banner">
-          <app-icon class="small-icon" name="mdiAlert"></app-icon>
-          <span class="ellipsis">{{ operationLabel() }}</span>
-          <span class="grow"></span>
-          @if (repository.status().conflicted[0]; as file) {
-            <button type="button" class="button small" (click)="viewConflicts(file)">View Conflicts</button>
-          }
-          <button type="button" class="button small" (click)="operations.abortOperation(operation)">Abort</button>
-          @if (operation === "rebase" || operation === "cherry-pick") {
-            <button type="button" class="button small" (click)="operations.skipCommit(operation)">Skip Commit</button>
-          }
-          <button type="button" class="button small primary" [disabled]="repository.status().conflicted.length > 0"
-                  (click)="operations.continueOperation(operation)">Continue</button>
-        </div>
-      }
+      <app-git-operation-banner></app-git-operation-banner>
 
+      @if (view.layout() === "compact") {
+        <!-- Even spread over the terminals a panel can stay this narrow, in a small
+             window: then a diff or a commit takes the changes' place. -->
+        <div class="compact">
+          <div class="compact-changes">
+            @if (view.diff()) {
+              <app-git-diff-panel></app-git-diff-panel>
+            } @else {
+              @if (view.selection().kind !== "wip") {
+                <div class="section-header">
+                  <button type="button" class="button small" (click)="view.select({ kind: 'wip' })">
+                    <app-icon class="small-icon" name="mdiArrowLeft"></app-icon>
+                    Changes
+                  </button>
+                </div>
+              }
+              <ng-container *ngTemplateOutlet="detail"></ng-container>
+            }
+          </div>
+          <app-git-recent-commits class="compact-history"></app-git-recent-commits>
+        </div>
+      } @else {
       <div class="body" [class.narrow]="narrow()" [class.with-refs]="view.refsVisible()"
            [class.with-repositories]="!narrow()">
         @if (view.refsVisible()) {
@@ -96,17 +117,7 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
           }
         </div>
         <div class="detail">
-          @switch (view.selection().kind) {
-            @case ("wip") {
-              <app-git-wip-panel></app-git-wip-panel>
-            }
-            @case ("commit") {
-              <app-git-commit-panel [sha]="selectedSha()"></app-git-commit-panel>
-            }
-            @case ("stash") {
-              <app-git-commit-panel [sha]="selectedSha()" [stashRef]="selectedStashRef()"></app-git-commit-panel>
-            }
-          }
+          <ng-container *ngTemplateOutlet="detail"></ng-container>
         </div>
         @if (!narrow()) {
           <app-git-repositories-panel class="repositories"></app-git-repositories-panel>
@@ -126,6 +137,7 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
                 (dblclick)="resetWidth('repositories')"></span>
         }
       </div>
+      }
     } @else {
       <div class="unavailable">
         @switch (repository.error()) {
@@ -179,15 +191,11 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
         min-height: 0;
         overflow: hidden;
       }
-      .banner {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        padding: 0.3rem 0.5rem;
-        background: color-mix(in srgb, var(--color-warning) 15%, transparent);
-        border-bottom: 1px solid var(--git-border);
-      }
-      .button.small { padding: 0.1rem 0.6rem; font-size: 0.85em; }
+      /* Compact: the changes and the commit form take the height, the latest commits a fixed part below. */
+      .compact { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+      .compact-changes { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+      .compact-changes > :not(.section-header) { flex: 1 1 0; min-height: 0; }
+      .compact-history { flex: 0 0 11rem; }
       /* The side panels follow the available width until the user drags them. */
       .body {
         --refs-width: var(--git-refs-width, clamp(11rem, 18%, 16rem));
@@ -286,7 +294,7 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
   ],
 })
 export class GitSideComponent implements OnDestroy {
-  readonly narrow = signal(false);
+  readonly narrow = computed(() => this.view.layout() === "narrow");
   readonly selectedSha = computed(() => {
     const selection = this.view.selection();
     return selection.kind === "wip" ? "" : selection.sha;
@@ -295,19 +303,6 @@ export class GitSideComponent implements OnDestroy {
     const selection = this.view.selection();
     return selection.kind === "stash" ? selection.ref : null;
   });
-  readonly operationLabel = computed(() => {
-    const conflicts = this.repository.status().conflicted.length;
-    const what = {
-      merge: "Merge in progress",
-      rebase: "Rebase in progress",
-      "cherry-pick": "Cherry pick in progress",
-      revert: "Revert in progress",
-    }[this.repository.operation() ?? "merge"];
-    return conflicts > 0
-      ? `${what} - ${conflicts} conflicted file${conflicts === 1 ? "" : "s"} to resolve`
-      : `${what} - resolved, ready to continue`;
-  });
-
   private readonly commitPanel = viewChild(GitCommitPanelComponent);
   private readonly wipPanel = viewChild(GitWipPanelComponent);
 
@@ -318,7 +313,6 @@ export class GitSideComponent implements OnDestroy {
 
   constructor(
     readonly repository: GitRepositoryService,
-    readonly operations: GitOperationsService,
     readonly actions: GitUiActions,
     readonly view: GitViewState,
     private readonly host: ElementRef<HTMLElement>,
@@ -326,25 +320,15 @@ export class GitSideComponent implements OnDestroy {
   ) {
     // The arrow keys reach the files through whichever panel lists them.
     effect(() => this.arrowKeys.walkFilesWith(this.commitPanel() ?? this.wipPanel() ?? null));
-    this.resizeObserver = new ResizeObserver(([entry]) => {
-      const narrow = (entry?.contentRect.width ?? 0) < NARROW_WIDTH_PX;
-      if (narrow === this.narrow()) return;
-      this.narrow.set(narrow);
-      // The branches are a column when there is room and a drawer when there is not.
-      this.view.refsVisible.set(!narrow);
-    });
+    this.resizeObserver = new ResizeObserver(([entry]) =>
+      this.view.setLayout(layoutFor(entry?.contentRect.width ?? 0)),
+    );
     this.resizeObserver.observe(host.nativeElement);
   }
 
   ngOnDestroy(): void {
     this.arrowKeys.walkFilesWith(null);
     this.resizeObserver.disconnect();
-  }
-
-  /** The work in progress with the first conflicted file open for resolving. */
-  viewConflicts(file: GitFile): void {
-    this.view.select({ kind: "wip" });
-    this.actions.showDiff({ kind: "conflicted", file });
   }
 
   /** The dragged width as a CSS length, or null to leave the panel its default. */
@@ -392,4 +376,9 @@ export class GitSideComponent implements OnDestroy {
   resetWidth(panel: GitSidePanel): void {
     this.view.panelWidths.update(({ [panel]: _dropped, ...rest }) => rest);
   }
+}
+
+function layoutFor(width: number): GitLayout {
+  if (width < COMPACT_WIDTH_PX) return "compact";
+  return width < NARROW_WIDTH_PX ? "narrow" : "full";
 }
