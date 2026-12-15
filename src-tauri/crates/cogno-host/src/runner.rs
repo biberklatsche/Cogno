@@ -345,7 +345,14 @@ mod tests {
 
     #[test]
     fn an_open_prompt_keeps_a_silent_command_alive_past_the_timeout() {
-        let result = super::run(shell("sleep 0.3"), Some(50), None, MAX_STDOUT_BYTES, &|| true).unwrap();
+        let result = super::run(
+            shell("sleep 0.3"),
+            Some(50),
+            None,
+            MAX_STDOUT_BYTES,
+            &|| true,
+        )
+        .unwrap();
 
         assert_eq!(result.exit_code, 0);
     }

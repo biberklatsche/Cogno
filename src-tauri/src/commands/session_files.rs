@@ -83,7 +83,10 @@ pub async fn session_watch_path(
 }
 
 #[tauri::command]
-pub async fn session_unwatch_path(hosts: State<'_, HostState>, watch: WatchId) -> CommandResult<()> {
+pub async fn session_unwatch_path(
+    hosts: State<'_, HostState>,
+    watch: WatchId,
+) -> CommandResult<()> {
     hosts.unwatch_path(watch).await;
     Ok(())
 }

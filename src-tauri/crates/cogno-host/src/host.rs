@@ -478,16 +478,19 @@ impl Host {
     /// it asks the Cogno of this machine that the session belongs to:
     /// nothing is asked in a window of the other machine. May wait for the
     /// login environment: not on a thread that must not block.
-    fn command_of(&self, client: &Client, terminal_id: &str, run: &RunSpec) -> std::process::Command {
+    fn command_of(
+        &self,
+        client: &Client,
+        terminal_id: &str,
+        run: &RunSpec,
+    ) -> std::process::Command {
         let mut command = std::process::Command::new(&run.program);
         command.current_dir(&run.cwd).args(&run.args);
         crate::console::without_console_window(&mut command);
         // Bounded like the shell spawn: the login shell is normally captured
         // long before the first run; if it hangs, run with the process PATH.
-        let login_path = crate::login_environment::get_login_environment(
-            std::time::Duration::from_secs(2),
-        )
-        .path;
+        let login_path =
+            crate::login_environment::get_login_environment(std::time::Duration::from_secs(2)).path;
         runner::apply_runner_environment(&mut command, login_path);
         command.env(env_vars::GIT_TERMINAL_PROMPT, "0");
         command.env(env_vars::COGNO_HOST, &self.endpoint);
@@ -586,13 +589,14 @@ impl Host {
             _ => None,
         };
         let asked = match answerer {
-            Some(answerer) => self
-                .relay
-                .ask(client.id, id, answerer, session, |relay| Event::Asked {
-                    relay,
-                    to,
-                    question,
-                }),
+            Some(answerer) => {
+                self.relay
+                    .ask(client.id, id, answerer, session, |relay| Event::Asked {
+                        relay,
+                        to,
+                        question,
+                    })
+            }
             None => Err(no_addressee()),
         };
         if let Err(error) = asked {
@@ -1031,7 +1035,12 @@ mod tests {
 
     fn host() -> Host {
         let home = std::env::temp_dir().join("cogno-host-test-home");
-        Host::new(home.clone(), home.join("host.json"), None, Default::default())
+        Host::new(
+            home.clone(),
+            home.join("host.json"),
+            None,
+            Default::default(),
+        )
     }
 
     /// The shell lives in another process: waits up to ten seconds.

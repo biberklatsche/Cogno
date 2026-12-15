@@ -100,12 +100,13 @@ impl Watches {
         watch: WatchId,
     ) -> Result<(), HostError> {
         let (changed, changes) = mpsc::channel::<()>();
-        let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            if event.is_ok_and(|event| counts(&event)) {
-                let _ = changed.send(());
-            }
-        })
-        .map_err(|error| HostError::io(path, error))?;
+        let mut watcher =
+            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                if event.is_ok_and(|event| counts(&event)) {
+                    let _ = changed.send(());
+                }
+            })
+            .map_err(|error| HostError::io(path, error))?;
         watcher
             .watch(Path::new(path), RecursiveMode::Recursive)
             .map_err(|error| HostError::io(path, error))?;
@@ -149,7 +150,10 @@ mod tests {
         let path = file.to_str().unwrap();
 
         assert_eq!(read_text(path, None).unwrap(), ("hällo".to_string(), false));
-        assert_eq!(read_text(path, Some(6)).unwrap(), ("hällo".to_string(), false));
+        assert_eq!(
+            read_text(path, Some(6)).unwrap(),
+            ("hällo".to_string(), false)
+        );
         // The cut goes through the ä: it is left out.
         assert_eq!(read_text(path, Some(2)).unwrap(), ("h".to_string(), true));
         assert!(read_text(folder.join("none").to_str().unwrap(), None).is_err());
@@ -196,11 +200,17 @@ mod tests {
             EventKind::Modify(ModifyKind::Data(DataChange::Content)),
             "/r/a.txt"
         )));
-        assert!(!counts(&of(EventKind::Create(CreateKind::File), "/r/index.lock")));
+        assert!(!counts(&of(
+            EventKind::Create(CreateKind::File),
+            "/r/index.lock"
+        )));
         assert!(!counts(&of(
             EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)),
             "/r/a.txt"
         )));
-        assert!(!counts(&of(EventKind::Access(notify::event::AccessKind::Any), "/r/a.txt")));
+        assert!(!counts(&of(
+            EventKind::Access(notify::event::AccessKind::Any),
+            "/r/a.txt"
+        )));
     }
 }
