@@ -38,6 +38,11 @@ export class GitSignIns {
     }
   }
 
+  /** Everything signed in, in the browser or by hand. */
+  all(): ReadonlyArray<SignInStatus> {
+    return this.statuses();
+  }
+
   status(origin: string): SignInStatus | null {
     return this.statuses().find((status) => status.origin === origin) ?? null;
   }

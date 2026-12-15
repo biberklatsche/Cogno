@@ -30,9 +30,12 @@ export class GitRemoteAccessService {
   /**
    * The dialog for the host `url` names - a remote's url or an origin; nothing
    * for a local path. `rejected`: git just reported the credential it used
-   * there as rejected.
+   * there as rejected. `signIn` runs git against the host, which then asks.
    */
-  async open(url: string, why: { readonly rejected?: boolean } = {}): Promise<void> {
+  async open(
+    url: string,
+    why: { readonly rejected?: boolean; readonly signIn?: () => void } = {},
+  ): Promise<void> {
     const host = hostOf(url);
     const session = this.repository.currentSession();
     if (!host || !session) return;
@@ -40,6 +43,7 @@ export class GitRemoteAccessService {
     const origin = await this.signIns.originOf(url);
     const situation: GitAccessSituation = {
       host,
+      origin,
       provider: gitHostFor(host, this.view.hosts()).id,
       platform: platformOf(session.shellContext),
       ssh: isSshUrl(url),
@@ -47,10 +51,10 @@ export class GitRemoteAccessService {
     };
     const data: GitAccessDialogData = {
       situation,
-      origin,
       rejected: why.rejected === true,
       askProvider: knownGitHost(host) === null,
       onProvider: (provider) => this.view.hosts.update((hosts) => ({ ...hosts, [host]: provider })),
+      onSignIn: why.signIn ?? null,
       onInsert: (command) => this.insert(command),
     };
     this.dialogs.open<GitAccessDialogData, void>(GitAccessDialogComponent, {

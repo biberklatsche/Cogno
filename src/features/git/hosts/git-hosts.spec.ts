@@ -72,4 +72,10 @@ describe("gitHostFor", () => {
     expect(gitHostFor("git.firma.de", remembered).id).toBe("gitlab");
     expect(gitHostFor("example.org", remembered).id).toBe("other");
   });
+
+  it("guesses a self-managed server from its name until the person says otherwise", () => {
+    expect(gitHostFor("gitlab.firma.de", {}).id).toBe("gitlab");
+    expect(gitHostFor("github.firma.de", {}).id).toBe("github");
+    expect(gitHostFor("gitlab.firma.de", { "gitlab.firma.de": "other" }).id).toBe("other");
+  });
 });

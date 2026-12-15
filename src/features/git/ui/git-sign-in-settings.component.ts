@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, DestroyRef } from "@angular/core";
 import {
   CopyEditDeleteComponent,
   IconComponent,
@@ -11,7 +11,8 @@ import { BrowserSignInHost, browserSignInHosts } from "../hosts/git-hosts";
 
 /**
  * In the settings, below the Git settings: where Cogno signs in for git in
- * the browser, whether it is signed in there, and the way in and out. The
+ * the browser, whether it is signed in there, and the way in and out; and the
+ * way out of every other server it remembers a login for. The
  * same sign-ins the access dialog makes when git asks.
  */
 @Component({
@@ -28,7 +29,7 @@ import { BrowserSignInHost, browserSignInHosts } from "../hosts/git-hosts";
   template: `
     <app-settings-entries
       title="Sign-ins"
-      hint="Cogno signs in for git in the browser and keeps the sign-in in the system keychain."
+      hint="Cogno signs in for git and keeps the sign-in in the system keychain. Other servers appear here once you sign in to them."
     >
       @for (host of hosts; track host.origin) {
         <app-settings-entry
@@ -65,11 +66,31 @@ import { BrowserSignInHost, browserSignInHosts } from "../hosts/git-hosts";
           }
         </app-settings-entry>
       }
+      @for (server of otherServers(); track server.origin) {
+        <app-settings-entry
+          [name]="server.name"
+          [on]="true"
+          [note]="server.persistent ? undefined : 'Until Cogno quits'"
+        >
+          <app-copy-edit-delete
+            [enableEdit]="false"
+            [deleteTooltip]="'Sign out of ' + server.name"
+            (onEvent)="signIns.signOut(server.origin)"
+          ></app-copy-edit-delete>
+        </app-settings-entry>
+      }
     </app-settings-entries>
   `,
 })
 export class GitSignInSettingsComponent {
   readonly hosts = browserSignInHosts();
+  /** Where the person signed in by hand and asked Cogno to remember it. */
+  readonly otherServers = computed(() =>
+    this.signIns
+      .all()
+      .filter(({ origin }) => !this.hosts.some((host) => host.origin === origin))
+      .map((status) => ({ ...status, name: status.origin.replace("https://", "") })),
+  );
 
   constructor(
     readonly signIns: GitSignIns,

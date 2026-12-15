@@ -396,7 +396,11 @@ export class GitUiActions {
     this.openMenu(event, [
       item(`Fetch ${remote.name}`, () => this.operations.fetch(remote.name)),
       item("Copy remote URL", () => this.clipboard.writeText(remote.url)),
-      item("Set up access…", () => this.access.open(remote.url)),
+      item("Set up access…", () =>
+        this.access.open(remote.url, {
+          signIn: () => void this.operations.fetch(remote.name),
+        }),
+      ),
       separator(),
       item(`Remove ${remote.name}`, () => this.removeRemote(remote)),
     ]);

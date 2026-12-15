@@ -9,6 +9,7 @@
 //! a sign-in the keychain did not take (Linux without a Secret Service) is
 //! held in memory until Cogno exits and never reaches the index.
 
+use crate::keychain::Secrets;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -36,63 +37,41 @@ pub struct Provider {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignIn {
-    pub provider: Provider,
+    #[serde(flatten)]
+    pub made: Made,
     /// Seconds since the epoch; `None` for a token that does not expire.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<u64>,
+}
+
+/// How a sign-in came about, told apart in the index by its fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Made {
+    InBrowser {
+        provider: Provider,
+    },
+    /// A name and a password (or token) typed by hand, which the person asked
+    /// to keep. The password stands where an access token does.
+    Typed {
+        username: String,
+    },
+}
+
+impl SignIn {
+    /// The name git sends next to the token.
+    pub fn username(&self) -> &str {
+        match &self.made {
+            Made::InBrowser { provider } => &provider.username,
+            Made::Typed { username } => username,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tokens {
     pub access: String,
     pub refresh: Option<String>,
-}
-
-/// A place for secrets, named by key. The keychain in the app, a map in tests.
-pub trait Secrets: Send + Sync {
-    fn get(&self, key: &str) -> Result<Option<String>, String>;
-    fn set(&self, key: &str, value: &str) -> Result<(), String>;
-    fn delete(&self, key: &str);
-}
-
-/// The system keychain, under one service name per build: a dev instance
-/// never touches the sign-ins of the release instance.
-pub struct Keychain {
-    service: String,
-}
-
-impl Keychain {
-    pub fn new(dev_mode: bool) -> Self {
-        Self {
-            service: if dev_mode { "cogno-dev" } else { "cogno" }.to_string(),
-        }
-    }
-
-    fn entry(&self, key: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(&self.service, key).map_err(|error| error.to_string())
-    }
-}
-
-impl Secrets for Keychain {
-    fn get(&self, key: &str) -> Result<Option<String>, String> {
-        match self.entry(key)?.get_password() {
-            Ok(value) => Ok(Some(value)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(error) => Err(error.to_string()),
-        }
-    }
-
-    fn set(&self, key: &str, value: &str) -> Result<(), String> {
-        self.entry(key)?
-            .set_password(value)
-            .map_err(|error| error.to_string())
-    }
-
-    fn delete(&self, key: &str) {
-        if let Ok(entry) = self.entry(key) {
-            let _ = entry.delete_credential();
-        }
-    }
 }
 
 struct Held {
@@ -133,7 +112,12 @@ impl Store {
             // somebody wrote by hand, or one from before a rule was there.
             .filter(|(origin, sign_in)| {
                 let kept = super::git_config::sign_in_origin(origin).as_ref() == Some(origin)
-                    && super::oauth::endpoints_are_protected(&sign_in.provider);
+                    && match &sign_in.made {
+                        Made::InBrowser { provider } => {
+                            super::oauth::endpoints_are_protected(provider)
+                        }
+                        Made::Typed { .. } => true,
+                    };
                 if !kept {
                     log::warn!(target: "sign_ins", "{origin}: not a sign-in Cogno makes; left out");
                 }
@@ -170,6 +154,15 @@ impl Store {
     /// Whether anybody is signed in to `origin`, without asking the keychain.
     pub fn contains(&self, origin: &str) -> bool {
         self.held.lock().unwrap().contains_key(origin)
+    }
+
+    /// The name typed for `origin`; `None` for a sign-in made in the browser
+    /// or none at all.
+    pub fn typed_name(&self, origin: &str) -> Option<String> {
+        match &self.held.lock().unwrap().get(origin)?.sign_in.made {
+            Made::Typed { username } => Some(username.clone()),
+            Made::InBrowser { .. } => None,
+        }
     }
 
     /// Keeps a sign-in, replacing the one before. Returns whether the keychain
@@ -285,41 +278,7 @@ impl Store {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use std::collections::HashMap;
-    use std::sync::Arc;
-
-    /// A keychain that can be told to refuse, and that outlives a store.
-    #[derive(Default, Clone)]
-    pub struct FakeKeychain {
-        pub entries: Arc<Mutex<HashMap<String, String>>>,
-        pub refuses: Arc<Mutex<bool>>,
-        /// The key whose read fails, as when access to one entry is denied.
-        pub denied: Arc<Mutex<Option<String>>>,
-    }
-
-    impl Secrets for FakeKeychain {
-        fn get(&self, key: &str) -> Result<Option<String>, String> {
-            if self.denied.lock().unwrap().as_deref() == Some(key) {
-                return Err("access denied".into());
-            }
-            Ok(self.entries.lock().unwrap().get(key).cloned())
-        }
-
-        fn set(&self, key: &str, value: &str) -> Result<(), String> {
-            if *self.refuses.lock().unwrap() {
-                return Err("no secret service".into());
-            }
-            self.entries
-                .lock()
-                .unwrap()
-                .insert(key.to_string(), value.to_string());
-            Ok(())
-        }
-
-        fn delete(&self, key: &str) {
-            self.entries.lock().unwrap().remove(key);
-        }
-    }
+    use crate::keychain::tests::FakeKeychain;
 
     pub fn temp_home() -> PathBuf {
         std::env::temp_dir().join(format!("cogno-sign-ins-{}", uuid::Uuid::new_v4()))
@@ -338,7 +297,9 @@ pub mod tests {
 
     fn sign_in() -> SignIn {
         SignIn {
-            provider: provider(),
+            made: Made::InBrowser {
+                provider: provider(),
+            },
             expires_at: Some(1_000),
         }
     }
@@ -356,9 +317,11 @@ pub mod tests {
     fn an_index_entry_cogno_would_not_have_written_is_no_sign_in() {
         let home = temp_home();
         let over_http = SignIn {
-            provider: Provider {
-                token_url: "http://gitlab.com/oauth/token".into(),
-                ..provider()
+            made: Made::InBrowser {
+                provider: Provider {
+                    token_url: "http://gitlab.com/oauth/token".into(),
+                    ..provider()
+                },
             },
             ..sign_in()
         };
@@ -385,6 +348,40 @@ pub mod tests {
                 .collect::<Vec<_>>(),
             vec![ORIGIN.to_string()]
         );
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn an_index_from_before_typed_sign_ins_still_reads() {
+        let before = serde_json::json!({ "provider": provider(), "expiresAt": 1_000 });
+
+        assert_eq!(serde_json::from_value::<SignIn>(before).unwrap(), sign_in());
+    }
+
+    #[test]
+    fn a_typed_sign_in_survives_a_restart_with_its_password_in_the_keychain_only() {
+        let home = temp_home();
+        let keychain = FakeKeychain::default();
+        let typed = SignIn {
+            made: Made::Typed {
+                username: "me".into(),
+            },
+            expires_at: None,
+        };
+        let secret = Tokens {
+            access: "my-password".into(),
+            refresh: None,
+        };
+        let store = Store::open(home.clone(), Box::new(keychain.clone()));
+
+        assert!(store.put(ORIGIN, typed.clone(), &secret));
+
+        assert!(!fs::read_to_string(home.join(INDEX_FILE))
+            .unwrap()
+            .contains("my-password"));
+        let reopened = Store::open(home.clone(), Box::new(keychain));
+        assert_eq!(reopened.typed_name(ORIGIN), Some("me".to_string()));
+        assert_eq!(reopened.get(ORIGIN), Some((typed, "my-password".into())));
         fs::remove_dir_all(home).unwrap();
     }
 

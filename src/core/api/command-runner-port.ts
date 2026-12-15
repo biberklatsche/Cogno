@@ -24,8 +24,13 @@ export interface ProcessCredentialRequest {
 export type ProcessCredentialAnswer =
   /** The person signed in to the origin (`platform/sign-ins`); the backend hands git the token. */
   | { readonly kind: "signed_in" }
-  /** Typed by hand; git gets it as it is. */
-  | { readonly kind: "typed"; readonly username: string; readonly password: string };
+  /** Typed by hand; git gets it as it is. `remember`: kept as a sign-in, else for an hour. */
+  | {
+      readonly kind: "typed";
+      readonly username: string;
+      readonly password: string;
+      readonly remember: boolean;
+    };
 
 /**
  * Who answers what the process of one run asks. Each part is optional: a run

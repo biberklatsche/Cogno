@@ -10,6 +10,7 @@ function settingsWith(
 ) {
   const onDestroy: Array<() => void> = [];
   const signIns = {
+    all: () => statuses,
     status: (origin: string) => statuses.find((status) => status.origin === origin) ?? null,
     attempt: (origin: string) => attempts[origin],
     cancel: vi.fn(),
@@ -41,6 +42,15 @@ describe("GitSignInSettingsComponent", () => {
       ["GitLab", "Until Cogno quits"],
       ["Codeberg", undefined],
     ]);
+  });
+
+  it("lists a server signed in to by hand, next to the hosts it knows", () => {
+    const { component } = settingsWith([
+      { origin: "https://github.com", persistent: true },
+      { origin: "https://gitlab.firma.de:8443", persistent: true },
+    ]);
+
+    expect(component.otherServers().map((server) => server.name)).toEqual(["gitlab.firma.de:8443"]);
   });
 
   it("shows a sign-in still waiting for the browser", () => {

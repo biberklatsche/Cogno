@@ -36,16 +36,21 @@ describe("GitProcessPromptService", () => {
     const prompts = service.forRun();
 
     const answered = prompts.answers.credential?.(request("https://gitlab.com"));
-    answer({ kind: "typed", username: "me", password: "token" });
+    answer({ kind: "typed", username: "me", password: "token", remember: true });
 
-    expect(await answered).toEqual({ kind: "typed", username: "me", password: "token" });
+    expect(await answered).toEqual({
+      kind: "typed",
+      username: "me",
+      password: "token",
+      remember: true,
+    });
     expect(open).toHaveBeenCalledWith(
       GitCredentialDialogComponent,
       expect.objectContaining({
         title: "Sign in to gitlab.com",
         data: expect.objectContaining({
           origin: "https://gitlab.com",
-          host: "gitlab.com",
+          rejected: false,
           label: "GitLab",
           token: "Create a personal access token with the write_repository scope",
         }),
@@ -72,8 +77,20 @@ describe("GitProcessPromptService", () => {
     await answered;
 
     expect(open.mock.calls[0]?.[1].data).toEqual(
-      expect.objectContaining({ host: "git.firma.de", label: "GitLab", provider: null }),
+      expect.objectContaining({ label: "GitLab", provider: null, token: null }),
     );
+  });
+
+  it("says so when the host just rejected the login of the same command", async () => {
+    const prompts = service.forRun("https://gitlab.com");
+    expect(prompts.asked()).toBe(false);
+
+    const answered = prompts.answers.credential?.(request("https://gitlab.com"));
+    answer(undefined);
+    await answered;
+
+    expect(open.mock.calls[0]?.[1].data.rejected).toBe(true);
+    expect(prompts.asked()).toBe(true);
   });
 
   it("refuses a dismissed request and remembers it for the run", async () => {

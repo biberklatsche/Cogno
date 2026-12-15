@@ -5,13 +5,12 @@ import {
   GitAccessStep,
   GitHostCli,
   gitHost,
+  knownGitHost,
+  tokenPage,
 } from "./git-hosts";
 
-/** The helpers git knows how to store credentials with. */
-const STORING_HELPERS = ["osxkeychain", "manager", "manager-core", "wincred", "libsecret"];
-
 /**
- * The ways in for one situation, most convenient first, built from the
+ * The ways in for one situation, the one to recommend first, built from the
  * provider's definition and what git already has on this machine. This is
  * the only place that composes them; a provider only says what differs.
  */
@@ -24,29 +23,27 @@ export function accessOptions(situation: GitAccessSituation): ReadonlyArray<GitA
   if (cli && cliAmongHelpers(situation.helpers) === cli.name) {
     return [signInOption(cli, situation.host)];
   }
-  const options: GitAccessOption[] = [];
+  // First what needs nothing installed and no terminal.
+  const options: GitAccessOption[] = [typedOption(situation)];
   if (cli) options.push(cliOption(cli, definition.label, situation.host, situation.platform));
   if (definition.manager(situation.host)) {
-    const label = definition.id === "other" ? "the host" : definition.label;
-    options.push(managerOption(label, situation.platform));
+    options.push(
+      managerOption(definition.id === "other" ? null : definition.label, situation.platform),
+    );
   }
-  options.push(tokenOption(definition.token, situation));
   return options;
 }
 
 /** What the situation comes down to, above the options. */
 export function accessSummary(situation: GitAccessSituation): string {
   if (situation.ssh) {
-    return `${situation.host} is reached over ssh. Git uses the keys and agent of your shell; Cogno adds nothing.`;
+    return `This remote uses SSH: git signs in to ${situation.host} with a key, not with a password.`;
   }
   const cli = cliAmongHelpers(situation.helpers);
   if (cli) {
-    return `${cli} serves git's credentials for ${situation.host} but is not signed in there.`;
+    return `Git signs in to ${situation.host} through ${cli}, but ${cli} is not signed in there.`;
   }
-  if (storesCredentials(situation.helpers)) {
-    return `Git stores credentials for ${situation.host} in your system's keychain, but has none yet.`;
-  }
-  return `No credential helper serves ${situation.host}. What you enter in Cogno is remembered for an hour.`;
+  return `To fetch and push, git has to sign in to ${situation.host}.`;
 }
 
 // The provider's CLI
@@ -80,7 +77,7 @@ function cliOption(
 ): GitAccessOption {
   return {
     title: `${label} CLI (${cli.name})`,
-    detail: `One sign-in in the browser; ${cli.name} then serves git in the terminal and in Cogno alike.`,
+    detail: `Sign in once; ${cli.name} then serves git in the terminal and in Cogno alike.`,
     steps: [
       installStep(cli, platform),
       signInStep(cli, host),
@@ -94,9 +91,13 @@ function cliOption(
 }
 
 function signInStep(cli: GitHostCli, host: string): GitAccessStep {
+  // A self-managed GitLab takes glab's browser sign-in only with an app registered on it.
+  const needsToken = cli.name === "glab" && host !== cli.home;
   return {
     title: "Sign in",
-    detail: "Opens the browser; the token stays with the CLI.",
+    detail: needsToken
+      ? "Choose to sign in with a token when glab asks."
+      : "Opens the browser; the token stays with the CLI.",
     commands: [`${cli.name} auth login${hostFlag(cli, host)}`],
   };
 }
@@ -105,16 +106,26 @@ function installStep(cli: GitHostCli, platform: GitAccessPlatform): GitAccessSte
   const title = `Install ${cli.name}`;
   const detail = "Skip this if it is already there.";
   if (platform === "macos") return { title, detail, commands: [`brew install ${cli.name}`] };
-  return { title, detail, commands: [], link: cli.installLink };
+  return {
+    title,
+    detail,
+    commands: [],
+    link: { label: "Open install page", url: cli.installLink },
+  };
 }
 
 // The Git Credential Manager
 
-/** The Git Credential Manager: browser sign-in on the next push, token in the system's keychain. */
-function managerOption(label: string, platform: GitAccessPlatform): GitAccessOption {
+/**
+ * The Git Credential Manager: signs in on the next push and keeps the result in
+ * the system's keychain. In the browser only where it knows the provider (`label`).
+ */
+function managerOption(label: string | null, platform: GitAccessPlatform): GitAccessOption {
   return {
     title: "Git Credential Manager",
-    detail: `Signs in to ${label} in the browser on the next push and keeps the token in your system's keychain.`,
+    detail: label
+      ? `Signs in to ${label} in the browser on the next push and keeps the token in your system's keychain.`
+      : "Asks for your username and password or token once, on the next push, and keeps them in your system's keychain.",
     steps: [managerStep(platform)],
   };
 }
@@ -146,28 +157,41 @@ function managerStep(platform: GitAccessPlatform): GitAccessStep {
         title: "Install Git Credential Manager",
         detail: "Download the package for your distribution, then register it.",
         commands: ["git credential-manager configure"],
-        link: "https://github.com/git-ecosystem/git-credential-manager/releases",
+        link: {
+          label: "Open download page",
+          url: "https://github.com/git-ecosystem/git-credential-manager/releases",
+        },
       };
   }
 }
 
-// A token
+// Typed into Cogno
 
-function storesCredentials(helpers: ReadonlyArray<string>): boolean {
-  return helpers.some((helper) =>
-    STORING_HELPERS.some((name) => helper === name || helper.endsWith(`git-credential-${name}`)),
-  );
-}
-
-/** Type a token as the password; what git does with it depends on its helpers. */
-function tokenOption(token: string, situation: GitAccessSituation): GitAccessOption {
-  const kept = storesCredentials(situation.helpers)
-    ? "Git stores it in your system's keychain."
-    : "Cogno remembers it for an hour.";
+/** Name and password or token, in the dialog Cogno shows when git needs them. */
+function typedOption(situation: GitAccessSituation): GitAccessOption {
+  const definition = gitHost(situation.provider);
+  const page = tokenPage(definition, situation.origin);
+  const tokenOnly = knownGitHost(situation.host) !== null;
   return {
-    title: "Enter a token",
-    detail: `${token}. Run the command in Cogno again and enter your username and the token as the password. ${kept}`,
-    steps: [],
+    title: tokenOnly ? "Access token" : "Password or access token",
+    detail: "Nothing to install. Cogno can remember it in your system's keychain.",
+    steps: [
+      {
+        title: tokenOnly ? "Create a token" : "Create a token, if the server takes no password",
+        detail:
+          definition.id === "other"
+            ? "Usually in your account settings there."
+            : `${definition.token}.`,
+        commands: [],
+        ...(page ? { link: { label: "Create a token", url: page } } : {}),
+      },
+      {
+        title: "Sign in",
+        detail: "Cogno asks as soon as git needs it, for example on a fetch.",
+        commands: [],
+        signsIn: true,
+      },
+    ],
   };
 }
 

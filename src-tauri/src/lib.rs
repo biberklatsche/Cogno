@@ -12,6 +12,7 @@ mod host_connection;
 pub mod host_endpoint;
 mod hosts;
 mod keep_awake;
+mod keychain;
 pub mod mcp;
 mod pairing;
 mod program_status;

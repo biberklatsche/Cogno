@@ -363,7 +363,8 @@ Besitzer:
   (`https://host[:port]`) läuft alles hintereinander, und das neue Paar ist
   gespeichert, bevor git seine Antwort bekommt. Die Anmeldung läuft immer
   auf dem Rechner des Nutzers, auch wenn git in einer WSL-Distro läuft.
-- **Tokens liegen im Schlüsselbund des Systems** (macOS Keychain, Windows
+- **Tokens liegen im Schlüsselbund des Systems** (`src-tauri/src/keychain.rs`,
+  der eine Zugang dazu für das ganze Backend; macOS Keychain, Windows
   Credential Manager, Secret Service unter Linux), Access- und Refresh-Token
   als getrennte Einträge (Windows fasst 2560 Bytes je Eintrag), unter einem
   Dienstnamen je Build, damit eine Dev-Instanz die Anmeldungen der
@@ -440,9 +441,15 @@ angefasst. Daraus folgen die Regeln:
    Ein `git push`, das der Nutzer im Terminal tippt, bekommt
    nur für angemeldete Origins eine Antwort: sonst fragt git im Terminal,
    wo es hingehört.
-4. **Getipptes merkt sich das Backend eine Stunde im Speicher**, damit ein
-   Push nicht für jeden Fetch danach neu fragt. Länger speichern die Helper
-   des Nutzers, die git nach einem erfolgreichen Zugriff selbst ruft; Cogno
+4. **Getipptes merkt sich das Backend auf Wunsch dauerhaft** („Remember me"
+   im Dialog): als Anmeldung wie eine aus dem Browser, das Passwort im
+   Schlüsselbund, der Name im Index. Für sie gilt dasselbe — nur über
+   `https`, und Cogno ist der einzige Helper des Origins, auch im Terminal —,
+   nur erneuern lässt sie sich nicht. Nennt git einen anderen Benutzer,
+   bekommt es sie nicht. Ohne den Wunsch bleibt Getipptes eine Stunde im
+   Speicher, nur für die Läufe, damit ein Push nicht für jeden Fetch danach
+   neu fragt. Nach einem erfolgreichen Zugriff ruft git auch die Helper des
+   Nutzers zum Speichern, solange der Origin nicht angemeldet ist; Cogno
    ignoriert `store`, im Helper wie in der App: sie antwortet nur auf
    `get` und `erase`.
 5. **Ein abgelehntes Token meldet git mit `erase`.** Das Backend erneuert
@@ -455,14 +462,16 @@ angefasst. Daraus folgen die Regeln:
    `erase`
    ist zugleich das Signal, dass ein Lauf an den Zugangsdaten gescheitert
    ist: der Lauf erfährt den Origin als Frage der Art `credential_rejected`,
-   bevor git endet, und das Feature öffnet den Zugangsdialog statt gits
-   Meldung zu zeigen, ohne deren Text zu lesen. Das Ergebnis eines Laufs
+   bevor git endet, und das Feature startet ihn neu, ohne gits Text zu
+   lesen: git fragt dann nach einer anderen Anmeldung. Gibt ein Helper des
+   Nutzers die abgelehnte wieder heraus, öffnet es den Zugangsdialog. Das Ergebnis eines Laufs
    trägt deshalb nichts über git.
 
 Angemeldet wird, wenn git fragt (der Zugangsdialog), oder vorab in den
 Settings: Das git-Feature zeigt dort als `settingsBlocks` (5) je Host, auf
 dem Cogno im Browser anmeldet (`browserSignInHosts`), ob es angemeldet ist,
-und An- und Abmelden.
+und An- und Abmelden; dazu zum Abmelden jeden anderen Server, dessen
+getippte Anmeldung Cogno sich merkt.
 
 Die Variablen für gits Config-Datei bekommt jeder Prozess, den Cogno
 startet, nicht nur git: eine Anmeldung gilt für die Umgebung, wie

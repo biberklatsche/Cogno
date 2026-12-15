@@ -1,7 +1,8 @@
 //! Tests of the sign-ins as a whole, against a token endpoint on this machine.
 
-use super::store::tests::{provider, temp_home, FakeKeychain};
+use super::store::tests::{provider, temp_home};
 use super::*;
+use crate::keychain::tests::FakeKeychain;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const ORIGIN: &str = "https://gitlab.com";
@@ -256,6 +257,47 @@ async fn a_rejected_token_that_cannot_be_renewed_signs_the_origin_out() {
     fixture.sign_ins.rejected(ORIGIN, "first").await;
 
     assert!(fixture.sign_ins.statuses().is_empty());
+}
+
+fn typed_credential() -> Credential {
+    Credential {
+        username: "me".into(),
+        password: "my-password".into(),
+    }
+}
+
+#[tokio::test]
+async fn a_typed_credential_kept_serves_git_until_it_is_rejected() {
+    let fixture = fixture();
+    let sign_ins = &fixture.sign_ins;
+
+    assert!(sign_ins.keep_typed(ORIGIN, &typed_credential()).await);
+
+    assert_eq!(sign_ins.credential(ORIGIN).await, Some(typed_credential()));
+    assert!(git_config(&fixture).contains("[credential \"https://gitlab.com\"]"));
+    assert!(sign_ins.serves(ORIGIN, None));
+    assert!(sign_ins.serves(ORIGIN, Some("me")));
+    assert!(!sign_ins.serves(ORIGIN, Some("somebody-else")));
+
+    sign_ins.rejected(ORIGIN, "my-password").await;
+
+    assert!(sign_ins.statuses().is_empty());
+    assert!(fixture.keychain.entries.lock().unwrap().is_empty());
+    assert!(!git_config(&fixture).contains("gitlab.com"));
+}
+
+#[tokio::test]
+async fn a_typed_credential_is_not_kept_for_http() {
+    let fixture = fixture();
+    let sign_ins = &fixture.sign_ins;
+
+    assert!(
+        !sign_ins
+            .keep_typed("http://gitlab.com", &typed_credential())
+            .await
+    );
+
+    assert!(sign_ins.statuses().is_empty());
 }
 
 #[tokio::test]

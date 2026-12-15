@@ -67,7 +67,7 @@ sysinfo = "0.33"
 keepawake = "=0.6.1"
 tauri-plugin-autostart = "2"
 
-# The system keychain for sign-ins (sign_ins/store.rs), one backend per
+# The system keychain (keychain.rs), one backend per
 # platform. Linux talks to the Secret Service over zbus, so no libdbus is
 # needed to build.
 [target.'cfg(target_os = "macos")'.dependencies]
