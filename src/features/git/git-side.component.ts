@@ -6,10 +6,12 @@ import {
   ElementRef,
   effect,
   OnDestroy,
+  untracked,
   viewChild,
 } from "@angular/core";
 import { IconComponent } from "@cogno/shared/ui";
 import { GitArrowKeys } from "./git-arrow-keys.service";
+import { GitPanelHost } from "./git-panel-host.service";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitUiActions } from "./git-ui-actions.service";
 import { GitLayout, GitSidePanel, GitViewState } from "./git-view-state.service";
@@ -83,23 +85,18 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
       <app-git-operation-banner></app-git-operation-banner>
 
       @if (view.layout() === "compact") {
-        <!-- Even spread over the terminals a panel can stay this narrow, in a small
-             window: then a diff or a commit takes the changes' place. -->
-        <div class="compact">
+        <!-- A commit takes the changes' place; a diff stands beside the panel. -->
+        <div class="compact-body" [class.clean]="clean()">
           <div class="compact-changes">
-            @if (view.diff()) {
-              <app-git-diff-panel></app-git-diff-panel>
-            } @else {
-              @if (view.selection().kind !== "wip") {
-                <div class="section-header">
-                  <button type="button" class="button small" (click)="view.select({ kind: 'wip' })">
-                    <app-icon class="small-icon" name="mdiArrowLeft"></app-icon>
-                    Changes
-                  </button>
-                </div>
-              }
-              <ng-container *ngTemplateOutlet="detail"></ng-container>
+            @if (view.selection().kind !== "wip") {
+              <div class="section-header">
+                <button type="button" class="button small" (click)="view.select({ kind: 'wip' })">
+                  <app-icon class="small-icon" name="mdiArrowLeft"></app-icon>
+                  Changes
+                </button>
+              </div>
             }
+            <ng-container *ngTemplateOutlet="detail"></ng-container>
           </div>
           <app-git-recent-commits class="compact-history"></app-git-recent-commits>
         </div>
@@ -192,10 +189,13 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
         overflow: hidden;
       }
       /* Compact: the changes and the commit form take the height, the latest commits a fixed part below. */
-      .compact { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-      .compact-changes { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+      .compact-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+      .compact-changes { flex: 1 0 20rem; min-height: 0; display: flex; flex-direction: column; }
       .compact-changes > :not(.section-header) { flex: 1 1 0; min-height: 0; }
-      .compact-history { flex: 0 0 11rem; }
+      .compact-history { flex: 0 1 11rem; min-height: 0; overflow: hidden; }
+      /* Nothing to commit: the changes need no height, the commits follow right below. */
+      .clean .compact-changes, .clean .compact-changes > * { flex: 0 1 auto; }
+      .clean .compact-history { flex: 1 1 11rem; }
       /* The side panels follow the available width until the user drags them. */
       .body {
         --refs-width: var(--git-refs-width, clamp(11rem, 18%, 16rem));
@@ -295,6 +295,10 @@ const PANEL_SELECTORS: Record<GitSidePanel, string> = {
 })
 export class GitSideComponent implements OnDestroy {
   readonly narrow = computed(() => this.view.layout() === "narrow");
+  /** The compact panel shows the changes, and there are none. */
+  readonly clean = computed(
+    () => this.view.selection().kind === "wip" && this.repository.changeCount() === 0,
+  );
   readonly selectedSha = computed(() => {
     const selection = this.view.selection();
     return selection.kind === "wip" ? "" : selection.sha;
@@ -317,7 +321,12 @@ export class GitSideComponent implements OnDestroy {
     readonly view: GitViewState,
     private readonly host: ElementRef<HTMLElement>,
     private readonly arrowKeys: GitArrowKeys,
+    panel: GitPanelHost,
   ) {
+    effect(() => {
+      const beside = this.view.layout() === "compact" && this.view.diff() !== null;
+      untracked(() => panel.showBeside(beside ? GitDiffPanelComponent : null));
+    });
     // The arrow keys reach the files through whichever panel lists them.
     effect(() => this.arrowKeys.walkFilesWith(this.commitPanel() ?? this.wipPanel() ?? null));
     this.resizeObserver = new ResizeObserver(([entry]) =>

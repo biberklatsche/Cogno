@@ -108,7 +108,7 @@ import { PacedLoad } from "./paced-load";
   styles: [
     GIT_SHARED_STYLES,
     `
-      :host { display: flex; flex-direction: column; min-height: 0; min-width: 0; height: 100%; }
+      :host { display: flex; flex-direction: column; min-height: 0; min-width: 0; height: 100%; font-size: var(--panel-font-size); }
       .path { flex: 0 1 auto; }
       .origin { flex: 0 0 auto; font-size: var(--git-font-small); }
       .mode { display: flex; gap: 2px; }

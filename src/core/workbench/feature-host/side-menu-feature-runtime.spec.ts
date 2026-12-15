@@ -25,6 +25,7 @@ describe("SideMenuFeatureRuntime", () => {
     close: ReturnType<typeof vi.fn>;
     dismiss: ReturnType<typeof vi.fn>;
     expandOnce: ReturnType<typeof vi.fn>;
+    showBeside: ReturnType<typeof vi.fn>;
     updateBadgeColor: ReturnType<typeof vi.fn>;
     resolveComponent: ReturnType<typeof vi.fn>;
   };
@@ -78,6 +79,7 @@ describe("SideMenuFeatureRuntime", () => {
       close: vi.fn(),
       dismiss: vi.fn(),
       expandOnce: vi.fn(),
+      showBeside: vi.fn(),
       updateBadgeColor: vi.fn(),
       resolveComponent: vi.fn(),
     };
@@ -213,6 +215,7 @@ describe("SideMenuFeatureRuntime", () => {
     runtime.updateBadgeColor("var(--color-yellow)");
     runtime.dismiss();
     runtime.expand();
+    runtime.showBeside(DummyComponent);
 
     expect(keybindService.registerListener).toHaveBeenCalledWith(
       "feature.workspace",
@@ -226,6 +229,7 @@ describe("SideMenuFeatureRuntime", () => {
     );
     expect(sideMenuService.dismiss).toHaveBeenCalledWith("Workspace");
     expect(sideMenuService.expandOnce).toHaveBeenCalledWith("Workspace");
+    expect(sideMenuService.showBeside).toHaveBeenCalledWith("Workspace", DummyComponent);
   });
 
   it("leaves nothing subscribed after dispose (leak check)", () => {

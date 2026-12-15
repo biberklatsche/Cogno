@@ -1,5 +1,6 @@
 import { NgComponentOutlet, NgTemplateOutlet } from "@angular/common";
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -8,6 +9,7 @@ import {
   effect,
   input,
   OnDestroy,
+  signal,
   ViewChild,
 } from "@angular/core";
 import { ActionKeybindingPipe } from "@cogno/core/infrastructure/keybindings/pipe/action-keybinding.pipe";
@@ -45,6 +47,20 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
   return Math.min(startWidth + draggedBy, startWidth + Math.max(0, room));
 }
 
+/** What lies beside a panel needs this much to be read; with less it covers the panel too. */
+const MINIMUM_BESIDE_WIDTH_PX = 400;
+
+/**
+ * How far from the row's right edge what lies beside a panel ends: at the
+ * panel's left edge, or at its right one when there is too little room beside it.
+ */
+export function besideRight(
+  rowWidth: number,
+  panel: { readonly left: number; readonly width: number },
+): number {
+  return rowWidth - panel.left - (panel.left < MINIMUM_BESIDE_WIDTH_PX ? panel.width : 0);
+}
+
 @Component({
   selector: "app-side-menu",
   imports: [
@@ -62,6 +78,11 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
   template: `
         @for (item of openItems(); track item.label) {
             <ng-container *ngTemplateOutlet="panel; context: { $implicit: item, floating: item.label === floatingLabel() }"></ng-container>
+        }
+        @if (beside(); as shown) {
+            <section class="beside base-overlay" [attr.data-label]="shown.label" [style.right.px]="besideRight()" tabindex="-1">
+                <ng-container *ngComponentOutlet="shown.component"></ng-container>
+            </section>
         }
         <menu #menuCol [class.hidden]="railItems().length === 0">
             @for (menuItem of visibleItems(); track menuItem.id ?? menuItem.label) {
@@ -248,6 +269,21 @@ export function resizedPanelWidth(startWidth: number, draggedBy: number, room: n
             border: var(--panel-border) solid transparent;
         }
 
+        /* What a panel shows beside itself: from the window's edge to the panel,
+           over the terminals and the panels between. Opaque, like an expanded panel. */
+        .beside {
+            position: absolute;
+            left: var(--pane-edge);
+            top: 2px;
+            bottom: var(--pane-edge);
+            z-index: 4;
+            box-sizing: border-box;
+            margin-right: var(--pane-gap);
+            overflow: hidden;
+            outline: none;
+            background-color: color-mix(in srgb, var(--theme-lighten-color) calc(var(--background-mix-unit) * var(--mix-step-1)), var(--background-color));
+        }
+
         aside {
             /* The offsets of every panel, floating or pinned: the ones the
                terminals' panes keep from the window's edges (grid-list.component). */
@@ -373,6 +409,8 @@ export class SideMenuComponent implements OnDestroy {
   readonly floatingLabel = this.menuItemService.floatingLabel;
   readonly focusedLabel = this.menuItemService.focusedLabel;
   readonly openItems = this.menuItemService.openItems;
+  readonly beside = this.menuItemService.beside;
+  protected readonly besideRight = signal(0);
   /** The pinned panels, each standing in the row with the terminals or keeping its place there. */
   protected readonly openPinnedPanels = computed(() => {
     const floating = this.floatingLabel();
@@ -412,6 +450,29 @@ export class SideMenuComponent implements OnDestroy {
       if (label === undefined) return;
       queueMicrotask(() => focusPanel(this.panelElement(label)));
     });
+
+    // Where the panel stands follows from the row's width and the open panels.
+    afterRenderEffect({
+      read: (onCleanup) => {
+        const label = this.beside()?.label;
+        if (label === undefined) return;
+        this.openItems();
+        this.floatingLabel();
+        this.menuItemService.panelWidths();
+        this.isExpanded(label);
+        const panel = this.panelElement(label);
+        const row = panel?.offsetParent;
+        if (!panel || !row) return;
+        const place = () =>
+          this.besideRight.set(
+            besideRight(row.clientWidth, { left: panel.offsetLeft, width: panel.offsetWidth }),
+          );
+        place();
+        const observer = new ResizeObserver(place);
+        observer.observe(row);
+        onCleanup(() => observer.disconnect());
+      },
+    });
   }
 
   ngOnDestroy() {
@@ -448,10 +509,9 @@ export class SideMenuComponent implements OnDestroy {
     return target instanceof Element && !!target.closest("app-dialog, .menu-overlay-host");
   }
 
-  /** The panel the element lies in, if any. */
+  /** The panel the element lies in or beside, if any. */
   private panelLabelOf(target: EventTarget | null): string | undefined {
-    const panel =
-      target instanceof Element ? target.closest<HTMLElement>("aside[data-label]") : null;
+    const panel = target instanceof Element ? target.closest<HTMLElement>("[data-label]") : null;
     return panel && this.host.nativeElement.contains(panel) ? panel.dataset["label"] : undefined;
   }
 

@@ -1,3 +1,5 @@
+import { Type } from "@angular/core";
+
 export interface SideMenuFeatureHandleContract {
   /**
    * Bind keys while the panel has focus; the host drops them on blur. Escape
@@ -20,6 +22,13 @@ export interface SideMenuFeatureHandleContract {
    * expand does; it takes the keyboard for that.
    */
   expand(): void;
+  /**
+   * Show a component beside the panel, over the terminals, or take it away
+   * with `null`. The panel stays as it is and takes the keyboard; it goes
+   * with the keyboard. What lies beside the panel belongs to it: a press or a
+   * key there is the panel's.
+   */
+  showBeside(component: Type<unknown> | null): void;
   /** Colour the dot on the menu entry, or clear it with `undefined`. */
   updateBadgeColor(color?: string): void;
 }

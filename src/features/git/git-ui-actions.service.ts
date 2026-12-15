@@ -616,13 +616,11 @@ export class GitUiActions {
 
   showDiff(source: GitDiffSource): void {
     if (source.file.isDirectory) return;
-    this.expandIfCompact();
     this.view.openDiff(source);
   }
 
-  /** A commit with its files, in the graph: compact, there is no room for either. */
+  /** A commit with its files: in the graph, or compact in the changes' place. */
   showCommit(sha: string): void {
-    this.expandIfCompact();
     this.view.revealCommit(sha);
   }
 
@@ -644,7 +642,7 @@ export class GitUiActions {
     ]);
   }
 
-  /** What does not fit the compact panel - a diff, the graph - spreads it over the terminals. */
+  /** A branch is named in the graph, which the compact panel does not have: it spreads over the terminals. */
   private expandIfCompact(): void {
     if (this.view.layout() === "compact") this.panel.expand();
   }

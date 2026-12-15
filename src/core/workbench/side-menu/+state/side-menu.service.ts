@@ -22,6 +22,9 @@ export type SideMenuItem = {
   defaultPanelWidthInPixels?: number;
 };
 
+/** A component a panel shows beside itself. */
+type SideMenuBeside = { readonly label: string; readonly component: Type<unknown> };
+
 /**
  * The side panels: pinned ones stand beside the terminals, side by side in the
  * rail's order, until each is closed with X; one floating panel at a time lies
@@ -55,8 +58,11 @@ export class SideMenuService {
   private readonly _expandingLabels = signal<ReadonlySet<string>>(new Set());
   /** The panel with the keyboard asked to span the whole area until it loses it (`expandOnce`). */
   private readonly _expandedOnce = signal(false);
+  /** What the panel with the keyboard shows beside itself until it loses it (`showBeside`). */
+  private readonly _beside = signal<SideMenuBeside | undefined>(undefined);
 
   readonly focusedLabel: Signal<string | undefined> = this._focusedLabel.asReadonly();
+  readonly beside: Signal<SideMenuBeside | undefined> = this._beside.asReadonly();
   readonly panelWidths: Signal<ReadonlyMap<string, number>> = this._panelWidths.asReadonly();
   readonly pinnedLabels: Signal<ReadonlySet<string>> = this._pinnedLabels.asReadonly();
   readonly expandingLabels: Signal<ReadonlySet<string>> = this._expandingLabels.asReadonly();
@@ -183,6 +189,21 @@ export class SideMenuService {
     this._expandedOnce.set(true);
   }
 
+  /**
+   * The panel shows a component beside itself, over the terminals, or nothing
+   * any more. Like an expanded panel it covers them only while the panel has
+   * the keyboard, which the panel takes for that.
+   */
+  showBeside(label: string, component: Type<unknown> | null): void {
+    if (component === null) {
+      this._beside.update((beside) => (beside?.label === label ? undefined : beside));
+      return;
+    }
+    if (!this.isOpen(label)) return;
+    this.focus(label);
+    this._beside.set({ label, component });
+  }
+
   panelWidthInPixels(label: string): number {
     return (
       this._panelWidths().get(label) ??
@@ -289,6 +310,7 @@ export class SideMenuService {
     if (label === undefined) return;
     this._focusedLabel.set(undefined);
     this._expandedOnce.set(false);
+    this._beside.set(undefined);
     this.keybinds.unregisterListener(SideMenuService.dismissKeyListenerId);
     this.bus.publish({ type: "SideMenuViewBlurred", payload: { label } });
   }
