@@ -8,6 +8,7 @@ import type {
 } from "@cogno/core/api/terminal-monitor-port";
 import type { TerminalPlacementPort } from "@cogno/core/api/terminal-placement-port";
 import type { AppWindow } from "@cogno/platform";
+import { machineKey } from "@cogno/shared/domain";
 import { BehaviorSubject, Subject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GitAvailability } from "./git-availability";
@@ -38,9 +39,16 @@ function repo(root: string, branch: string, status: string): Run {
 const noRepo: Run = () => Promise.resolve(ran("", 128, "fatal: not a git repository"));
 const rejected: Run = () => Promise.resolve({ status: "rejected", reason: "unknown-context" });
 
-function session(terminalId: string, run: Run): SessionHandle {
-  return { terminalId, contextRevision: 1, run: vi.fn(run) };
+function session(terminalId: string, run: Run, host?: string): SessionHandle {
+  const shellContext = {
+    backendOs: "linux",
+    shellType: "Bash",
+    ...(host ? { host } : {}),
+  } as const;
+  return { terminalId, shellContext, contextRevision: 1, run: vi.fn(run) };
 }
+
+const here = machineKey({ backendOs: "linux", shellType: "Bash" });
 
 describe("GitRepositoriesOverviewService", () => {
   let sessions$: BehaviorSubject<ReadonlyArray<SessionHandle>>;
@@ -99,6 +107,7 @@ describe("GitRepositoriesOverviewService", () => {
     expect(service.tiles()).toEqual([
       {
         terminalIds: ["t1"],
+        machine: here,
         root: "/c/app",
         branch: "main",
         sha: "c1",
@@ -295,13 +304,59 @@ describe("GitRepositoriesOverviewService", () => {
 
     service.start();
     await flush();
-    expect(availability.missing).toBe(true);
+    expect(availability.isMissing(here)).toBe(true);
     expect(service.tiles()).toEqual([]);
     expect(other.run).not.toHaveBeenCalled();
 
     exitCode = 128;
     await service.refresh();
     expect(service.tiles().flatMap((tile) => tile.terminalIds)).toEqual(["t2"]);
+  });
+
+  it("goes on asking here when another machine has no git", async () => {
+    const there = session("t1", () => Promise.resolve(ran("", 127)), "office");
+    const local = session("t2", repo("/c/app", "main", ""));
+    sessions$.next([there, local]);
+
+    service.start();
+    await flush();
+    const asked = vi.mocked(local.run).mock.calls.length;
+    focus$.next(true);
+    await flush();
+
+    expect(service.tiles().flatMap((tile) => tile.terminalIds)).toEqual(["t2"]);
+    expect(vi.mocked(local.run).mock.calls.length).toBeGreaterThan(asked);
+    expect(there.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes a session no host serves for no missing git", async () => {
+    sessions$.next([
+      session("t1", () => Promise.resolve({ status: "rejected", reason: "unreachable" })),
+      session("t2", repo("/c/app", "main", "")),
+    ]);
+
+    service.start();
+    await flush();
+
+    expect(availability.isMissing(here)).toBe(false);
+    expect(service.tiles().flatMap((tile) => tile.terminalIds)).toEqual(["t2"]);
+  });
+
+  it("keeps the same folder on two machines apart", async () => {
+    sessions$.next([
+      session("t1", repo("/c/app", "main", "")),
+      session("t2", repo("/c/app", "dev", ""), "office"),
+    ]);
+
+    service.start();
+    await flush();
+
+    expect(service.tiles().map((tile) => [tile.branch, tile.terminalIds])).toEqual([
+      ["main", ["t1"]],
+      ["dev", ["t2"]],
+    ]);
+    expect(await service.terminalIn("/c/app", "t2")).toBe("t2");
+    expect(await service.terminalIn("/c/app", "t1")).toBe("t1");
   });
 
   it("keeps the other terminals when one terminal's git timed out", async () => {
@@ -312,7 +367,7 @@ describe("GitRepositoriesOverviewService", () => {
     service.start();
     await flush();
 
-    expect(availability.missing).toBe(false);
+    expect(availability.isMissing(here)).toBe(false);
     expect(service.tiles().flatMap((tile) => tile.terminalIds)).toEqual(["t2"]);
   });
 

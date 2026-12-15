@@ -76,11 +76,11 @@ export class FilesystemHostService extends Filesystem {
     const backendPath = this.hostPath(path, shellContext);
     if (!backendPath) return [];
 
-    const entries = await this.files.list(terminalId, backendPath);
+    const query = options?.query?.trim().toLowerCase() ?? "";
+    const entries = await this.files.list(terminalId, backendPath, query);
     const prefixMatches: FilesystemEntryContract[] = [];
     const containsMatches: FilesystemEntryContract[] = [];
     const sep = backendPath.includes("\\") ? "\\" : "/";
-    const query = options?.query?.trim().toLowerCase() ?? "";
     const limit = Math.max(1, options?.limit ?? Number.MAX_SAFE_INTEGER);
 
     for (const entry of entries) {

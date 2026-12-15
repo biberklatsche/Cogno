@@ -26,7 +26,7 @@ describe("GitCommitDraft", () => {
     draft = TestBed.runInInjectionContext(
       () =>
         new GitCommitDraft({
-          root,
+          key: root,
           head,
           operation,
           incoming,

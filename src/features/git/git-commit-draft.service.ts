@@ -23,8 +23,8 @@ export class GitCommitDraft {
   private beforeAmend: GitMessage = EMPTY;
   /** The message git prepared, as last put in the form. */
   private prepared: GitMessage | null = null;
-  /** The repository the draft belongs to; a closed panel (no root) keeps it. */
-  private root: string | null = null;
+  /** The repository the draft belongs to (its `key`); without one the draft stays. */
+  private draftOf: string | null = null;
 
   /** Git's prepared message, compared by text: a refresh with the same message changes nothing. */
   private readonly preparedMessage = computed(() => this.repository.incoming()?.message ?? null);
@@ -39,11 +39,11 @@ export class GitCommitDraft {
 
   constructor(private readonly repository: GitRepositoryService) {
     effect(() => {
-      const root = this.repository.root();
+      const key = this.repository.key();
       untracked(() => {
-        if (root === null || root === this.root) return;
-        if (this.root !== null) this.clear();
-        this.root = root;
+        if (key === null || key === this.draftOf) return;
+        if (this.draftOf !== null) this.clear();
+        this.draftOf = key;
       });
     });
     // An operation that starts (a merge that stopped) or a repository without

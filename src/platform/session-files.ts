@@ -29,9 +29,12 @@ export class SessionFiles {
     return invokeHost<SessionTextFile>("session_read_text_file", { terminalId, path, maxBytes });
   }
 
-  /** What the folder holds; nothing when it does not exist. */
-  list(terminalId: string, path: string): Promise<SessionDirEntry[]> {
-    return invokeHost<SessionDirEntry[]>("session_list_dir", { terminalId, path });
+  /**
+   * What the folder holds whose name contains `query`, upper or lower case;
+   * nothing when it does not exist. Of a huge folder only a part.
+   */
+  list(terminalId: string, path: string, query: string): Promise<SessionDirEntry[]> {
+    return invokeHost<SessionDirEntry[]>("session_list_dir", { terminalId, path, query });
   }
 
   /**

@@ -426,10 +426,7 @@
       }
     },
     "src/features/git/git-repository.service.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "crap_critical": {
+      "crap_high": {
         "count": 1
       },
       "crap_moderate": {

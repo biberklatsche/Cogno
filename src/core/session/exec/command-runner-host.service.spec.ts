@@ -1,4 +1,5 @@
 import { CommandRunner } from "@cogno/platform/command-runner";
+import { HostError } from "@cogno/platform/host-error";
 import { RunQuestion, RunQuestions } from "@cogno/platform/run-questions";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandRunnerHostService } from "./command-runner-host.service";
@@ -271,7 +272,7 @@ describe("CommandRunnerHostService", () => {
   });
 
   it("says why a run could not be started as its failure", async () => {
-    execute.mockRejectedValue(new Error("The connection to the host was lost"));
+    execute.mockRejectedValue(new HostError("io", "git: No such file or directory"));
 
     const result = await service.run({
       terminalId: "t2",
@@ -282,8 +283,17 @@ describe("CommandRunnerHostService", () => {
 
     expect(result).toEqual({
       stdout: "",
-      stderr: "The connection to the host was lost",
+      stderr: "git: No such file or directory",
       exitCode: 1,
     });
+  });
+
+  it("does not pass off a host that cannot be asked as a failed program", async () => {
+    const lost = new HostError("connectionLost", "The connection to the host was lost");
+    execute.mockRejectedValue(lost);
+
+    await expect(
+      service.run({ terminalId: "t2", cwd: "/r", shellContext, program: "git" }),
+    ).rejects.toBe(lost);
   });
 });

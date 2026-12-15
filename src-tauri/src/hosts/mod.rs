@@ -121,6 +121,17 @@ impl Hosts {
         Ok((route, connection))
     }
 
+    /// Nothing is heard under `watch` any more, and its host is told so if
+    /// the connection it was asked over still stands.
+    fn end_path_watch(&self, watch: WatchId) -> CommandResult<()> {
+        let Some((host, connection)) = self.events.path_watches.close(watch) else {
+            return Ok(());
+        };
+        self.connections
+            .current(host.as_deref(), connection)?
+            .post(Request::UnwatchPath { watch })
+    }
+
     /// Like `route`, else what `window` reads the terminal along under: only
     /// for acknowledging its output.
     fn route_or_watch(
@@ -682,6 +693,10 @@ impl HostState {
         for (_, watch) in self.0.routes.drain_watches(|watch| watch.window == window) {
             self.0.events.streams.close(watch.stream);
         }
+        for watch in self.0.events.path_watches.of_window(window) {
+            // A connection that is gone took its watches with it.
+            let _ = self.0.end_path_watch(watch);
+        }
         for connection in self.0.connections.all() {
             // Every host is told, also one without a terminal of this
             // window: a start may still be on its way there.
@@ -730,7 +745,7 @@ impl HostState {
             let (route, connection) = hosts.route(&terminal_id, &window)?;
             let watches = &hosts.events.path_watches;
             // Registered before the host is asked: a change may come first.
-            let watch = watches.open(route.host, connection.id(), on_change);
+            let watch = watches.open(window, route.host, connection.id(), on_change);
             let watched = connection.request(Request::WatchPath {
                 terminal_id,
                 path,
@@ -738,6 +753,9 @@ impl HostState {
             });
             if watched.is_err() {
                 watches.close(watch);
+            } else if !watches.is_open(watch) {
+                // The window closed while the host set the watch up.
+                let _ = connection.post(Request::UnwatchPath { watch });
             }
             watched.map(|_| watch)
         })
@@ -748,16 +766,7 @@ impl HostState {
     /// the connection it was asked over still stands.
     pub async fn unwatch_path(&self, watch: WatchId) {
         let hosts = self.0.clone();
-        let _ = blocking(move || {
-            let Some((host, connection)) = hosts.events.path_watches.close(watch) else {
-                return Ok(());
-            };
-            hosts
-                .connections
-                .current(host.as_deref(), connection)?
-                .post(Request::UnwatchPath { watch })
-        })
-        .await;
+        let _ = blocking(move || hosts.end_path_watch(watch)).await;
     }
 
     /// This machine's host, which serves the paired machines too.

@@ -6,7 +6,7 @@ type CommandRunnerExecuteResult = {
   stdout: string;
   stderr: string;
   exitCode: number;
-  /** The process printed more than the result holds. */
+  /** The process printed more than `stdout` holds. */
   truncated: boolean;
 };
 

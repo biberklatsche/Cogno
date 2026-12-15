@@ -74,10 +74,12 @@ export type BoundSession =
  * that a feature may run a command in. `run` rechecks that this very session
  * is still the live one behind the terminal (not a successor) and guards the
  * context like the bound handle does; it does not care about focus.
- * `contextRevision` is live, to plan a run against.
+ * `contextRevision` is live, to plan a run against, and so is
+ * `shellContext`, which says on which machine it runs.
  */
 export interface SessionHandle {
   readonly terminalId: TerminalId;
+  readonly shellContext: ShellContextContract;
   readonly contextRevision: number;
   run(request: SessionRunRequest): Promise<SessionRunResult>;
 }

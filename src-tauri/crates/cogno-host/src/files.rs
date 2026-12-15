@@ -2,7 +2,7 @@
 //! a session's context (`Request::ReadTextFile`, `ListDir`),
 //! and what changes under a path (`Request::WatchPath`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
 use std::sync::mpsc;
@@ -19,6 +19,9 @@ use crate::sync::lock;
 
 /// The most a reply holds of a file: it is one frame (`runner`).
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+/// The most entries a reply holds of a folder, for the same reason: even with
+/// the longest names they fit in one frame.
+const MAX_DIR_ENTRIES: usize = 5_000;
 /// A burst of changes is over once nothing changed for this long.
 const QUIET: Duration = Duration::from_millis(300);
 /// Changes that never pause are told at least this often.
@@ -41,16 +44,23 @@ pub(crate) fn read_text(path: &str, max_bytes: Option<u64>) -> Result<TextFile, 
     })
 }
 
-/// What the folder at `path` holds. A folder that is not there holds
-/// nothing: while a path is typed that is the usual case, not a failure.
-pub(crate) fn list(path: &str) -> Result<Vec<DirEntry>, HostError> {
+/// What the folder at `path` holds whose name contains `query`, upper or lower
+/// case, `MAX_DIR_ENTRIES` at most. A folder that is not there holds nothing:
+/// while a path is typed that is the usual case, not a failure.
+pub(crate) fn list(path: &str, query: &str) -> Result<Vec<DirEntry>, HostError> {
     let entries = match std::fs::read_dir(path) {
         Ok(entries) => entries,
         Err(_) if !Path::new(path).exists() => return Ok(Vec::new()),
         Err(error) => return Err(HostError::io(path, error)),
     };
+    let query = query.to_lowercase();
     Ok(entries
         .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            name.to_string_lossy().to_lowercase().contains(&query)
+        })
+        .take(MAX_DIR_ENTRIES)
         .map(|entry| {
             // What a link points to, as the shell would see it. Only a link
             // is looked up: the listing already says what the rest is.
@@ -90,7 +100,16 @@ fn counts(event: &notify::Event) -> bool {
 /// goes.
 #[derive(Default)]
 pub(crate) struct Watches {
-    watchers: Mutex<HashMap<(ClientId, WatchId), RecommendedWatcher>>,
+    watching: Mutex<Watching>,
+}
+
+#[derive(Default)]
+struct Watching {
+    watchers: HashMap<(ClientId, WatchId), RecommendedWatcher>,
+    /// Clients that went. Setting up a watch takes a while on a large folder,
+    /// and its client may go meanwhile: a watch that comes after it would
+    /// never end. An id is never used again.
+    gone: HashSet<ClientId>,
 }
 
 impl Watches {
@@ -122,18 +141,23 @@ impl Watches {
                 sink.event(Event::PathChanged { watch });
             }
         });
-        lock(&self.watchers).insert((client, watch), watcher);
+        let mut watching = lock(&self.watching);
+        if !watching.gone.contains(&client) {
+            watching.watchers.insert((client, watch), watcher);
+        }
         Ok(())
     }
 
     pub fn unwatch(&self, client: ClientId, watch: WatchId) {
         // Dropped after the lock is released: it waits for its thread.
-        let _ended = lock(&self.watchers).remove(&(client, watch));
+        let _ended = lock(&self.watching).watchers.remove(&(client, watch));
     }
 
     /// `client` is gone: it watches nothing any more.
     pub fn gone(&self, client: ClientId) {
-        lock(&self.watchers).retain(|(watching, _), _| *watching != client);
+        let mut watching = lock(&self.watching);
+        watching.gone.insert(client);
+        watching.watchers.retain(|(of, _), _| *of != client);
     }
 }
 
@@ -172,7 +196,7 @@ mod tests {
         std::fs::write(folder.join("file"), "").unwrap();
         std::fs::create_dir(folder.join("sub")).unwrap();
 
-        let mut entries = list(folder.to_str().unwrap()).unwrap();
+        let mut entries = list(folder.to_str().unwrap(), "").unwrap();
         entries.sort_by(|a, b| a.name.cmp(&b.name));
 
         assert_eq!(
@@ -190,7 +214,58 @@ mod tests {
                 },
             ]
         );
-        assert_eq!(list(folder.join("none").to_str().unwrap()).unwrap(), vec![]);
+        assert_eq!(
+            list(folder.join("none").to_str().unwrap(), "").unwrap(),
+            vec![]
+        );
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_folder_lists_only_what_was_asked_for_and_never_more_than_a_reply_holds() {
+        let folder = folder();
+        for index in 0..MAX_DIR_ENTRIES + 10 {
+            std::fs::write(folder.join(format!("file-{index}")), "").unwrap();
+        }
+        std::fs::write(folder.join("My Notes"), "").unwrap();
+        let names = |query: &str| -> Vec<String> {
+            let entries = list(folder.to_str().unwrap(), query).unwrap();
+            entries.into_iter().map(|entry| entry.name).collect()
+        };
+
+        assert_eq!(names("note"), vec!["My Notes"]);
+        assert_eq!(names("").len(), MAX_DIR_ENTRIES);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_watch_that_stands_only_after_its_client_went_is_not_kept() {
+        struct Deaf;
+        impl EventSink for Deaf {
+            fn event(&self, _: Event) {}
+            fn reply(&self, _: u64, _: crate::protocol::Reply) {}
+            fn output(&self, _: crate::wire::Output) -> bool {
+                false
+            }
+        }
+        let folder = folder();
+        let path = folder.to_str().unwrap();
+        let client = |id| ClientId(std::num::NonZeroU64::new(id).unwrap());
+        let watches = Watches::default();
+
+        watches.gone(client(1));
+        for id in [1, 2] {
+            watches
+                .watch(client(id), Arc::new(Deaf), path, WatchId(1))
+                .unwrap();
+        }
+
+        let kept: Vec<ClientId> = lock(&watches.watching)
+            .watchers
+            .keys()
+            .map(|(client, _)| *client)
+            .collect();
+        assert_eq!(kept, vec![client(2)]);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

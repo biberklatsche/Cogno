@@ -1,4 +1,5 @@
 import { Injectable } from "@angular/core";
+import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
 import { TerminalNavigator } from "@cogno/core/api/terminal-navigator-port";
 import { ClipboardAccess, FolderPicker, Opener } from "@cogno/platform";
 import { isRemoteShellContext, isWslShellContext } from "@cogno/shared/domain";
@@ -29,7 +30,7 @@ import {
   remoteBranchesToDelete,
 } from "./model/git-branch-cleanup";
 import { localBranchOf, upstreamOf } from "./model/git-branch-sort";
-import { conflictsOf, GitConflictSide, parseConflicts } from "./model/git-conflict";
+import { GitConflictSide } from "./model/git-conflict";
 import {
   GitBranch,
   GitCommit,
@@ -84,6 +85,7 @@ export class GitUiActions {
     private readonly overview: GitRepositoriesOverviewService,
     private readonly draft: GitCommitDraft,
     private readonly panel: GitPanelHost,
+    private readonly notifications: NotificationCenterPort,
   ) {}
 
   // Several branches
@@ -454,7 +456,7 @@ export class GitUiActions {
       item(
         "Go to worktree",
         () => this.goToWorktree(worktree.path),
-        worktree.isCurrent || worktree.prunable,
+        worktree.isCurrent || worktree.prunable || !this.canGoToWorktree(worktree.path),
       ),
       item("Copy worktree path", () => this.clipboard.writeText(worktree.path)),
       ...(worktree.isMain
@@ -476,16 +478,25 @@ export class GitUiActions {
 
   /**
    * Goes to the worktree: to a terminal that already stands in it, or else to
-   * a new tab there, with the shell of the terminal the panel shows.
+   * a new tab there, with the shell of the terminal the panel shows. A new tab
+   * is always on this machine, so on another one there has to be a terminal.
    */
   goToWorktree(path: string): void {
     const terminalId = this.repository.currentSession()?.identity.terminalId;
     if (!terminalId) return;
+    const { onThisMachine } = this;
     this.overview
       .terminalIn(path, terminalId)
-      .then((open) =>
-        open ? this.navigator.showTerminal(open) : this.navigator.openTabAt(path, terminalId),
-      )
+      .then((open) => {
+        if (open) return this.navigator.showTerminal(open);
+        if (onThisMachine) return this.navigator.openTabAt(path, terminalId);
+        return this.notifications.dispatch({
+          header: `No terminal is open in ${folderName(path)}`,
+          body: "The worktree is on another machine. Open a terminal there first.",
+          type: "info",
+          source: "git",
+        });
+      })
       .catch((error: unknown) => {
         console.error("[git] Failed to go to the worktree:", error);
       });
@@ -523,7 +534,8 @@ export class GitUiActions {
     // Git answers with the folder as given; its list has it in full.
     const worktrees = await this.repository.readWorktrees();
     const created = worktrees.find((worktree) => !before.has(worktree.path));
-    if (created && (await this.confirm(`Open a tab in ${created.path}?`, "Open tab"))) {
+    if (!created || !this.canGoToWorktree(created.path)) return;
+    if (await this.confirm(`Open a tab in ${created.path}?`, "Open tab")) {
       this.goToWorktree(created.path);
     }
   }
@@ -548,7 +560,18 @@ export class GitUiActions {
   }
 
   private goToWorktreeItem(path: string): ContextMenuItem {
-    return item(`Go to worktree ${folderName(path)}`, () => this.goToWorktree(path));
+    return item(
+      `Go to worktree ${folderName(path)}`,
+      () => this.goToWorktree(path),
+      !this.canGoToWorktree(path),
+    );
+  }
+
+  /** Whether there is a terminal in the worktree, or a tab can be opened in it. */
+  private canGoToWorktree(path: string): boolean {
+    if (this.onThisMachine) return true;
+    const terminalId = this.repository.currentSession()?.identity.terminalId;
+    return terminalId !== undefined && this.overview.knownIn(path, terminalId) !== undefined;
   }
 
   /** The other worktree the local branch of `remoteBranch` is checked out in. */
@@ -649,12 +672,7 @@ export class GitUiActions {
    */
   async markResolved(paths: ReadonlyArray<string>): Promise<void> {
     if (paths.length === 0) return;
-    const files = await Promise.all(paths.map((path) => this.diffs.readWorkingFile(path)));
-    // A file read only in part may hold markers further down: it is asked about too.
-    const withMarkers = paths.filter((_, index) => {
-      const file = files[index];
-      return !file || file.truncated || conflictsOf(parseConflicts(file.content)).length > 0;
-    });
+    const withMarkers = await this.diffs.withConflictMarkers(paths);
     if (withMarkers.length > 0) {
       const message =
         withMarkers.length === 1

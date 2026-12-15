@@ -170,7 +170,8 @@ export class GitCommitPanelComponent {
   readonly subject = computed(() => this.message().summary);
   readonly body = computed(() => this.message().description);
   readonly summary = computed(() => {
-    const files = this.detail()?.files ?? [];
+    const { files = [], filesError } = this.detail() ?? {};
+    if (filesError) return filesError;
     const count = (statuses: string[]) =>
       files.filter((file) => statuses.includes(file.status)).length;
     const parts = [

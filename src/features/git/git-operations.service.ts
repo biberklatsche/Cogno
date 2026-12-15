@@ -38,6 +38,12 @@ type GitBusy = {
  */
 const LOCAL_TIMEOUT_MS = 30_000;
 const NETWORK_TIMEOUT_MS = 300_000;
+/**
+ * Of what a changing command prints, only its first lines are shown and a
+ * short machine format is read. One that prints more (a commit of very many
+ * files) has not failed for it.
+ */
+const OPERATION_OUTPUT_BYTES = 1_000_000;
 
 /**
  * Git never gets a terminal here, so nothing may wait for an editor: `--continue`
@@ -625,13 +631,15 @@ export class GitOperationsService {
     errorHeader: string,
     options: RunOptions = {},
   ): Promise<GitOperationOutcome> {
+    // Asked before the run: it may take minutes, and the focus moves on.
+    const machine = options.network ? await this.access.machine() : null;
     const { prompts, result } = await this.runUntilSignedIn(args, options);
-    if (options.refused && result && result.exitCode !== 0 && options.refused(result)) {
+    if (wasRefused(result, options)) {
       await this.repository.refresh();
       return "rejected";
     }
     const ok = this.report(result, errorHeader, prompts, options.success, options.machineOutput);
-    if (!ok && result && options.network) await this.hintAtLogin();
+    if (!ok && result && machine) this.hintAtLogin(machine);
     await this.repository.refresh();
     return ok ? "ok" : "failed";
   }
@@ -662,7 +670,11 @@ export class GitOperationsService {
     const timeoutMs = options.network ? NETWORK_TIMEOUT_MS : LOCAL_TIMEOUT_MS;
     const prompts = this.prompts.forRun(rejectedBefore);
     const { stdin } = options;
-    const run = { ...(stdin === undefined ? {} : { stdin }), answers: prompts.answers };
+    const run = {
+      ...(stdin === undefined ? {} : { stdin }),
+      answers: prompts.answers,
+      maxOutputBytes: OPERATION_OUTPUT_BYTES,
+    };
     const result = options.inCwd
       ? await this.repository.runInCwd(args, timeoutMs, run)
       : await this.repository.run(args, timeoutMs, run);
@@ -709,9 +721,7 @@ export class GitOperationsService {
    * and why it failed is not read from its message: the person is told where
    * a login would have to be.
    */
-  private async hintAtLogin(): Promise<void> {
-    const machine = await this.access.machine();
-    if (!machine) return;
+  private hintAtLogin(machine: string): void {
     this.notifications.dispatch({
       header: `Git ran on ${machine}`,
       body: `If it needs a login, sign in on ${machine}.`,
@@ -751,4 +761,9 @@ function firstLine(text: string): string | undefined {
     .split("\n")
     .find((line) => line.trim())
     ?.trim();
+}
+
+/** Whether git failed in the way the caller handles itself. */
+function wasRefused(result: CommandRunnerResultContract | null, options: RunOptions): boolean {
+  return !!result && result.exitCode !== 0 && options.refused?.(result) === true;
 }

@@ -17,6 +17,7 @@ export interface SessionRunRequest {
   /**
    * How much of what the process prints the result holds at most. More is
    * left out where the process runs, and the result says `truncated`.
+   * Without it the result still ends where a reply does.
    */
   readonly maxOutputBytes?: number;
   /**
@@ -34,6 +35,12 @@ export type SessionRunRejection =
   | "stale-context"
   /** The session is in a foreign/unauthenticated context (e.g. ssh). */
   | "unknown-context"
+  /**
+   * No host runs anything for the session: its shell ended, another Cogno
+   * took it over or the connection to its machine is gone. Says nothing
+   * about the program that was to run.
+   */
+  | "unreachable"
   /** The shell is still starting and has not told its directory yet; ask again on its cwd report. */
   | "starting";
 

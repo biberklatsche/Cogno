@@ -27,12 +27,13 @@ function sessionHandle(
   terminalId = "t1",
   files: string[] = [],
   gitDirChanges$: Subject<void> = new Subject<void>(),
+  host?: string,
 ): BoundSessionHandle {
   return {
     identity: { terminalId, sessionToken: "token" },
     mode: "following",
     cwd: "/c/repo/src",
-    shellContext: { shellType: "Bash", backendOs: "linux" },
+    shellContext: { shellType: "Bash", backendOs: "linux", ...(host ? { host } : {}) },
     contextRevision: 4,
     run: vi.fn(run),
     fs: {
@@ -134,6 +135,101 @@ describe("GitRepositoryService", () => {
 
     await service.refresh();
     expect(vi.mocked(session.run)).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows and touches nothing of the machine before once the terminal of another is bound", async () => {
+    const { service, bind } = makeService(sessionHandle(repo("/c/repo")));
+    service.start();
+    await flush();
+    const key = service.key();
+    let resolveRoot: (result: SessionRunResult) => void = () => {};
+    const office = repo("/c/repo");
+    const there = sessionHandle(
+      (request) =>
+        request.args?.includes("--show-toplevel")
+          ? new Promise((resolve) => {
+              resolveRoot = resolve;
+            })
+          : office(request),
+      "t2",
+      [],
+      new Subject<void>(),
+      "office",
+    );
+
+    bind(there);
+
+    expect(service.root()).toBeNull();
+    expect(service.status().staged).toEqual([]);
+    expect(await service.run(["restore", "--worktree", "--", "a.ts"])).toBeNull();
+    expect(there.run).toHaveBeenCalledTimes(1);
+
+    resolveRoot(ran("/c/repo\n/c/repo/.git\n.git\n"));
+    await flush();
+    expect(service.root()).toBe("/c/repo");
+    expect(service.key()).not.toBe(key);
+  });
+
+  it("keeps the repository shown while another terminal of this machine is read", async () => {
+    const { service, bind } = makeService(sessionHandle(repo("/c/repo")));
+    service.start();
+    await flush();
+
+    bind(sessionHandle(repo("/c/other"), "t2"));
+
+    expect(service.root()).toBe("/c/repo");
+    await flush();
+    expect(service.root()).toBe("/c/other");
+  });
+
+  it("goes on reading here after a machine without git", async () => {
+    const local = sessionHandle(repo("/c/repo"));
+    const without = sessionHandle(
+      () => Promise.resolve(ran("", 127)),
+      "t2",
+      [],
+      new Subject<void>(),
+      "office",
+    );
+    const { service, bind } = makeService(without);
+    service.start();
+    await flush();
+    expect(service.error()).toBe("not_installed");
+
+    bind(local);
+    await flush();
+    expect(service.root()).toBe("/c/repo");
+
+    bind(without);
+    await flush();
+    expect(service.error()).toBe("not_installed");
+    expect(without.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that git is not available where no host serves the session", async () => {
+    const { service } = makeService(
+      sessionHandle(() => Promise.resolve({ status: "rejected", reason: "unreachable" })),
+    );
+    service.start();
+    await flush();
+
+    expect(service.error()).toBe("unavailable");
+  });
+
+  it("shows an error instead of a part of the refs", async () => {
+    const cut: SessionRunResult = {
+      status: "ran",
+      result: { stdout: "refs/heads/ma", stderr: "", exitCode: 0, truncated: true },
+    };
+    const { service } = makeService(
+      sessionHandle(repo("/c/repo", { [`for-each-ref --format=${REF_FORMAT}`]: cut })),
+    );
+    service.start();
+    await flush();
+
+    expect(service.root()).toBeNull();
+    expect(service.error()).toBe("status_failed");
+    expect(service.errorDetail()).toContain("more than Cogno can read");
   });
 
   it("runs every repository command in the repository root", async () => {

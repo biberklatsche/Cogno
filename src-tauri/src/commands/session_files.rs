@@ -35,8 +35,13 @@ pub async fn session_list_dir(
     hosts: State<'_, HostState>,
     terminal_id: String,
     path: String,
+    query: String,
 ) -> CommandResult<Vec<DirEntry>> {
-    let request = Request::ListDir { terminal_id, path };
+    let request = Request::ListDir {
+        terminal_id,
+        path,
+        query,
+    };
     match hosts.request(window.label().to_string(), request).await? {
         Response::Dir { entries } => Ok(entries),
         _ => Err(CommandError::unexpected_reply()),

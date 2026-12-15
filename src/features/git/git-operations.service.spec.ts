@@ -476,7 +476,7 @@ describe("GitOperationsService", () => {
     expect(runInCwd).toHaveBeenCalledWith(
       ["clone", "--progress", "https://x/y.git", "y"],
       300_000,
-      { answers },
+      { answers, maxOutputBytes: expect.any(Number) },
     );
     expect(run).not.toHaveBeenCalled();
   });
@@ -500,7 +500,7 @@ describe("GitOperationsService", () => {
     expect(run).toHaveBeenCalledWith(
       ["apply", "--cached", "--reverse", "--whitespace=nowarn", "--recount", "-"],
       30_000,
-      { stdin: "diff --git a/x b/x\n", answers },
+      { stdin: "diff --git a/x b/x\n", answers, maxOutputBytes: expect.any(Number) },
     );
   });
 
@@ -608,5 +608,19 @@ describe("GitOperationsService", () => {
 
     expect(await service.stageAll()).toBe("failed");
     expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+  });
+
+  it("names the machine the failed push ran on, wherever the focus is by then", async () => {
+    machine = "office";
+    run.mockImplementation(() => {
+      machine = null;
+      return Promise.resolve(ran("", 128, "denied"));
+    });
+
+    await service.pushTag("origin", "v1");
+
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ header: "Git ran on office", type: "info" }),
+    );
   });
 });

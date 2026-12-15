@@ -38,7 +38,10 @@ export class NpmScriptsSpecProvider implements SpecSuggestionProvider {
     try {
       const { terminalId, shellContext } = context.queryContext;
       const file = await this.filesystem.readTextFile(packageJsonPath, terminalId, shellContext);
-      const parsed = JSON.parse(file.content) as { scripts?: Record<string, string> };
+      // Npm accepts a byte order mark, `JSON.parse` does not.
+      const parsed = JSON.parse(file.content.replace(/^\uFEFF/, "")) as {
+        scripts?: Record<string, string>;
+      };
       const scripts = Object.keys(parsed.scripts ?? {});
       this._cache.set(cacheKey, {
         expiresAt: now + NpmScriptsSpecProvider.TTL_MS,

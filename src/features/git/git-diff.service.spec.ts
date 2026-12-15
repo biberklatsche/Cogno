@@ -124,4 +124,31 @@ describe("GitDiffService", () => {
     expect(conflict.text).toBe("");
     expect(conflict.tooLarge).toBe(true);
   });
+
+  it("finds the files with conflict markers, reading only a few at a time", async () => {
+    let reading = 0;
+    let most = 0;
+    readTextFile.mockImplementation(async (path: string) => {
+      most = Math.max(most, ++reading);
+      await Promise.resolve();
+      reading--;
+      if (path.endsWith("/3")) {
+        return { content: "<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n", truncated: false };
+      }
+      return { content: "done", truncated: path.endsWith("/7") };
+    });
+
+    const paths = Array.from({ length: 10 }, (_, index) => `${index}`);
+
+    expect(await service.withConflictMarkers(paths)).toEqual(["3", "7"]);
+    expect(most).toBeLessThanOrEqual(4);
+  });
+
+  it("offers no hunks of a patch that was cut", async () => {
+    run.mockResolvedValue({ stdout: "", stderr: "", exitCode: 1, truncated: true });
+
+    const patch = await service.loadPatch({ kind: "unstaged", file: file("big.txt", "M") });
+
+    expect(patch).toEqual({ header: [], hunks: [], binary: false, tooLarge: true });
+  });
 });

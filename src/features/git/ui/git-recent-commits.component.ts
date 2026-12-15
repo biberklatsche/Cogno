@@ -66,7 +66,7 @@ export class GitRecentCommitsComponent {
   });
   /** What the list depends on: it is read again only when one of them moves, not on every refresh. */
   private readonly source = computed(() =>
-    [this.repository.root(), this.repository.head().sha, this.upstream()].join("\0"),
+    [this.repository.key(), this.repository.head().sha, this.upstream()].join("\0"),
   );
 
   constructor(

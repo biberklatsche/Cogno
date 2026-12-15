@@ -1571,10 +1571,12 @@ Sitzung, und das Dateisystem-Plugin liest nur noch Cognos eigene Dateien
   optional `stdin`, das Leerlauf-Timeout und eine Obergrenze für die Ausgabe.
   Der Host antwortet einmal, mit Ausgabe, Fehlerausgabe und Exit-Code, wenn
   der Prozess endete. Gestreamt wird nicht.
-- **Dateien:** eine Textdatei lesen, fragen, ob ein Pfad existiert, einen
-  Ordner auflisten. **Beobachten** ist ein Abo: Der Client nennt Pfad und
+- **Dateien:** eine Textdatei lesen, einen Ordner auflisten: die Einträge,
+  deren Name das Getippte enthält, und höchstens so viele, wie in eine
+  Antwort passen. **Beobachten** ist ein Abo: Der Client nennt Pfad und
   Strom, der Host meldet unter dem Strom, dass sich darunter etwas geändert
-  hat, bis der Client abbestellt oder geht. Entprellt wird im Host, und
+  hat, bis der Client abbestellt oder geht. Schließt ein Fenster, bestellt
+  die App seine Abos ab. Entprellt wird im Host, und
   `*.lock` zählt dort nicht: Über die Leitung geht ein Ereignis je Schub.
 - **Jede dieser Anfragen nennt eine Sitzung**, die auf dem Host läuft; ohne
   sie lehnt er ab. Wer in einer Shell tippen darf, kann dort ohnehin alles,
@@ -1586,7 +1588,13 @@ Sitzung, und das Dateisystem-Plugin liest nur noch Cognos eigene Dateien
   Host an der genannten Obergrenze ab und sagt in der Antwort, dass er es
   tat. Eine Antwort ist ein Frame und hält, solange sie unterwegs ist, auf
   derselben Verbindung die Ausgabe der Terminals auf; nichts, was der Client
-  ohnehin wegwürfe, geht deshalb über die Leitung.
+  ohnehin wegwürfe, geht deshalb über die Leitung. Eine abgeschnittene
+  Ausgabe, deren Grenze der Aufrufer nicht selbst nannte, zeigt das
+  Git-Feature als Fehler, nie als das Ganze.
+- **Ein Host, der nicht antwortet, ist kein Exit-Code.** Lässt sich das
+  Programm nicht starten, ist der Lauf gescheitert; ist die Sitzung oder die
+  Verbindung weg, lehnt `run` ab (`unreachable`). Sonst hielte das
+  Git-Feature git dort für nicht installiert.
 - **Pfade gehören dem Host.** Der Client schickt sie, wie der Shell-Kontext
   der Sitzung sie schreibt (der Pfadadapter rechnet rein, ohne Zugriff), und
   öffnet nie einen davon bei sich.
@@ -1609,7 +1617,8 @@ Sitzung, und das Dateisystem-Plugin liest nur noch Cognos eigene Dateien
   nur das Terminal der Sitzung (`COGNO_RUN_TERMINAL`): gits
   Credential-Helper fragt damit die App *dieses* Rechners, und die
   antwortet aus ihren Anmeldungen, wie für git in einem Terminal
-  (`TerminalOwner`). Alles andere bleibt ohne Antwort, und git oder ssh
+  (`TerminalOwner`). Was die Umgebung der App an Askpass mitbringt, nimmt er
+  heraus. Alles andere bleibt ohne Antwort, und git oder ssh
   scheitert sauber. Das Git-Feature zeigt in einer solchen Sitzung statt der
   Anmeldung im Browser, auf welchem Rechner man sich anmeldet, und sagt es
   nach einem gescheiterten Fetch, Pull oder Push; gits Meldung liest es
@@ -2239,7 +2248,7 @@ dessen lesendes Gegenstück
 samt Anzeigereihenfolge, plus `changes$`; Konsument: Coding-Agents-Panel,
 gruppiert nach Workspace in Tab-Reihenfolge). Das Sitzungs-Verzeichnis
 `SessionApi.sessions$` liefert jede laufende Sitzung als `SessionHandle`
-(`terminalId`, `contextRevision`, `run`); `run` prüft dieselben
+(`terminalId`, `shellContext`, `contextRevision`, `run`); `run` prüft dieselben
 Kontext-Guards wie der gebundene Handle, nur statt der Bindung, ob das
 Terminal noch genau diese Sitzung führt. Konsument: das Git-Panel, das die
 Repositories aller offenen Terminals zeigt.

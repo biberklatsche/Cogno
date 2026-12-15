@@ -409,9 +409,13 @@ impl Host {
                 self.sessions.runs(&terminal_id)?;
                 files::read_text(&path, max_bytes).map(Response::TextFile)
             }
-            Request::ListDir { terminal_id, path } => {
+            Request::ListDir {
+                terminal_id,
+                path,
+                query,
+            } => {
                 self.sessions.runs(&terminal_id)?;
-                files::list(&path).map(|entries| Response::Dir { entries })
+                files::list(&path, &query).map(|entries| Response::Dir { entries })
             }
             Request::WatchPath {
                 terminal_id,
@@ -511,8 +515,23 @@ impl Host {
                 ]);
             }
             (Some(_), _) => {
+                // Nobody sits in front of this machine: neither what the
+                // app's own environment names for asking nor the dialog git
+                // and ssh fall back to may open. An empty `GIT_ASKPASS` keeps
+                // git from looking further.
+                command.env(env_vars::GIT_ASKPASS, "");
+                command.env_remove(env_vars::SSH_ASKPASS);
+                command.env(env_vars::SSH_ASKPASS_REQUIRE, "never");
+                // Those of a run or terminal this app itself was started in.
+                command.env_remove(env_vars::COGNO_RUN_SESSION);
+                command.env_remove(env_vars::COGNO_RUN_TOKEN);
+                command.env_remove(env_vars::COGNO_TERMINAL_ID);
                 command.env(env_vars::COGNO_RUN_TERMINAL, terminal_id);
-                shared.push(env_vars::COGNO_RUN_TERMINAL.to_string());
+                shared.extend([
+                    env_vars::GIT_ASKPASS.to_string(),
+                    env_vars::SSH_ASKPASS_REQUIRE.to_string(),
+                    env_vars::COGNO_RUN_TERMINAL.to_string(),
+                ]);
             }
             (None, None) => {}
         }
@@ -3303,7 +3322,7 @@ mod tests {
     /// What a run prints of the environment the host gave it.
     #[cfg(unix)]
     const ENVIRONMENT: &str = "pwd -P; echo \"session=$COGNO_RUN_SESSION token=$COGNO_RUN_TOKEN \
-terminal=$COGNO_RUN_TERMINAL askpass=${GIT_ASKPASS:+set} prompt=$GIT_TERMINAL_PROMPT \
+terminal=$COGNO_RUN_TERMINAL askpass=${GIT_ASKPASS:+set} ssh=$SSH_ASKPASS_REQUIRE prompt=$GIT_TERMINAL_PROMPT \
 locks=$GIT_OPTIONAL_LOCKS host=${COGNO_HOST:+set}\"";
 
     #[cfg(unix)]
@@ -3344,7 +3363,7 @@ locks=$GIT_OPTIONAL_LOCKS host=${COGNO_HOST:+set}\"";
 
         wait_until("the run ended", || !ran_of(&in_the_app).is_empty());
         let expected = format!(
-            "{}\nsession=run-1 token=secret terminal= askpass=set prompt=0 locks=0 host=set\n",
+            "{}\nsession=run-1 token=secret terminal= askpass=set ssh=force prompt=0 locks=0 host=set\n",
             folder.display()
         );
         assert_eq!(ran_of(&in_the_app), vec![(7, expected, 0)]);
@@ -3366,7 +3385,7 @@ locks=$GIT_OPTIONAL_LOCKS host=${COGNO_HOST:+set}\"";
 
         wait_until("the run ended", || !ran_of(&on_the_laptop).is_empty());
         let expected = format!(
-            "{}\nsession= token= terminal=t1 askpass= prompt=0 locks=0 host=set\n",
+            "{}\nsession= token= terminal=t1 askpass= ssh=never prompt=0 locks=0 host=set\n",
             folder.display()
         );
         assert_eq!(ran_of(&on_the_laptop), vec![(7, expected, 0)]);
@@ -3397,6 +3416,7 @@ locks=$GIT_OPTIONAL_LOCKS host=${COGNO_HOST:+set}\"";
             Request::ListDir {
                 terminal_id: "none".into(),
                 path: path.clone(),
+                query: String::new(),
             },
         );
         let watched = host.handle(

@@ -345,7 +345,7 @@ export class GitRefsPanelComponent implements OnDestroy {
     // Marks only ever cover listed rows: a filter, a collapsed section or
     // remote, or a branch deleted elsewhere drops them; another repository starts clean.
     effect(() => {
-      this.repository.root();
+      this.repository.key();
       untracked(() => this.view.clearMarks());
     });
     effect(() => {

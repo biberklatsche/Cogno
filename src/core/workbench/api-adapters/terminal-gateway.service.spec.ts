@@ -9,6 +9,7 @@ import {
   type IdentifiedSessionFact,
   TerminalSessionRegistry,
 } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
+import { HostError } from "@cogno/platform/host-error";
 import { BehaviorSubject, firstValueFrom, Subject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -474,6 +475,18 @@ describe("TerminalGatewayService", () => {
       expect(commandRunner.run).toHaveBeenCalledWith(
         expect.objectContaining({ cwd: "/workspace", program: "git", args: ["status"] }),
       );
+    });
+
+    it("rejects when no host serves the session any more", async () => {
+      const theHost = host(4);
+      terminalSessionRegistry.entries = [{ terminalId: "t2", host: theHost } as never];
+      vi.mocked(terminalSessionRegistry.get).mockReturnValue({ host: theHost } as never);
+      vi.mocked(commandRunner.run).mockRejectedValue(new HostError("connectionLost", "lost"));
+      const [session] = currentSessions();
+
+      const result = await session!.run({ executable: "git", contextRevision: 4 });
+
+      expect(result).toEqual({ status: "rejected", reason: "unreachable" });
     });
 
     it("rejects once the terminal runs another session, or none", async () => {

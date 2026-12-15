@@ -6,6 +6,7 @@ import {
   ProcessAnswers,
 } from "@cogno/core/api/command-runner-port";
 import { CommandRunner } from "@cogno/platform/command-runner";
+import { HostError } from "@cogno/platform/host-error";
 import { RunQuestion, RunQuestionKind, RunQuestions } from "@cogno/platform/run-questions";
 import { createPathAdapter } from "../shells/shell-definitions";
 
@@ -67,6 +68,9 @@ export class CommandRunnerHostService extends CommandRunnerPort {
         maxOutputBytes: request.maxOutputBytes,
       });
     } catch (error) {
+      // Only `io` is about the program: it could not be started. Any other
+      // answer of a host is about the session, and no exit code says that.
+      if (error instanceof HostError && error.code !== "io") throw error;
       return {
         stdout: "",
         stderr: error instanceof Error ? error.message : String(error),

@@ -108,9 +108,8 @@ pub(crate) fn run(
         }
     };
 
-    let (stdout, cut_stdout) = stdout.collect(PIPE_GRACE);
-    let (stderr, cut_stderr) = stderr.collect(PIPE_GRACE);
-    let truncated = cut_stdout || cut_stderr;
+    let (stdout, truncated) = stdout.collect(PIPE_GRACE);
+    let (stderr, _) = stderr.collect(PIPE_GRACE);
 
     Ok(match status {
         Some(status) => RunResult {

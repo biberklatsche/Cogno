@@ -80,10 +80,14 @@ export interface CommandRunnerResultContract {
   readonly stdout: string;
   readonly stderr: string;
   readonly exitCode: number;
-  /** The process printed more than `stdout` or `stderr` holds. */
+  /** The process printed more than `stdout` holds. */
   readonly truncated?: boolean;
 }
 
 export abstract class CommandRunner {
+  /**
+   * A program that cannot be started is a result with an exit code. Rejects
+   * with a `HostError` when no host runs anything for the session.
+   */
   abstract run(request: CommandRunnerRequestContract): Promise<CommandRunnerResultContract>;
 }

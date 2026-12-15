@@ -22,6 +22,7 @@ import { SessionHost } from "@cogno/core/session/host/session-host";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { ProcessPromptService } from "@cogno/core/workbench/external/process-prompt.service";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
+import { HostError } from "@cogno/platform/host-error";
 import { ProcessTreeSnapshot } from "@cogno/platform/pty";
 import { SessionTextFile } from "@cogno/platform/session-files";
 import { isWslShellContext, TerminalId } from "@cogno/shared/domain";
@@ -102,6 +103,9 @@ export class TerminalGatewayService implements SessionApi {
   private createSessionHandle(terminalId: TerminalId, host: SessionHost): SessionHandle {
     return {
       terminalId,
+      get shellContext() {
+        return host.state.shellContext;
+      },
       get contextRevision() {
         return host.state.contextRevision;
       },
@@ -314,18 +318,23 @@ export class TerminalGatewayService implements SessionApi {
       ? ["-d", shellContext.wslDistroName, request.executable, ...requestedArgs]
       : requestedArgs;
 
-    const result = await this.commandRunner.run({
-      terminalId: target.terminalId,
-      cwd: target.state.cwd,
-      shellContext,
-      program,
-      args,
-      timeoutMs: request.timeoutMs,
-      stdin: request.stdin,
-      maxOutputBytes: request.maxOutputBytes,
-      answers: { prompt: (prompt) => this.processPrompts.ask(prompt), ...request.answers },
-    });
-    return { status: "ran", result };
+    try {
+      const result = await this.commandRunner.run({
+        terminalId: target.terminalId,
+        cwd: target.state.cwd,
+        shellContext,
+        program,
+        args,
+        timeoutMs: request.timeoutMs,
+        stdin: request.stdin,
+        maxOutputBytes: request.maxOutputBytes,
+        answers: { prompt: (prompt) => this.processPrompts.ask(prompt), ...request.answers },
+      });
+      return { status: "ran", result };
+    } catch (error) {
+      if (error instanceof HostError) return { status: "rejected", reason: "unreachable" };
+      throw error;
+    }
   }
 
   /**

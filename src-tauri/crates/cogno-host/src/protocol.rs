@@ -620,11 +620,13 @@ pub enum Request {
         path: String,
         max_bytes: Option<u64>,
     },
-    /// What the folder `path` on the host holds; nothing when it does not
-    /// exist. Answered with `Dir`.
+    /// What the folder `path` on the host holds whose name contains `query`,
+    /// upper or lower case; nothing when it does not exist. Answered with
+    /// `Dir`, which holds a limited number of entries.
     ListDir {
         terminal_id: TerminalId,
         path: String,
+        query: String,
     },
     /// The caller hears under `watch` whenever something under `path`
     /// changed on the host (`Event::PathChanged`), until it says
@@ -793,7 +795,7 @@ pub struct RunResult {
     pub stdout: String,
     pub stderr: String,
     pub exit_code: i32,
-    /// The process printed more than was kept.
+    /// The process printed more than `stdout` holds.
     pub truncated: bool,
 }
 

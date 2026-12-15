@@ -20,6 +20,14 @@ export function isRemoteShellContext(ctx: ShellContextContract): boolean {
 }
 
 /**
+ * The machine a context's paths and programs belong to: this one, another
+ * one, or a WSL distro, which has its own files and its own programs.
+ */
+export function machineKey(ctx: ShellContextContract): string {
+  return JSON.stringify([ctx.host ?? "", isWslShellContext(ctx) ? ctx.wslDistroName : ""]);
+}
+
+/**
  * What tells two contexts apart: the same path or command in another shell,
  * distro or machine is another one.
  */

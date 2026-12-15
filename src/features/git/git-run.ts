@@ -33,7 +33,15 @@ type GitSession = Pick<SessionHandle, "contextRevision" | "run">;
 
 export type GitRunOptions = Pick<SessionRunRequest, "stdin" | "answers" | "maxOutputBytes">;
 
-/** Run `git` in a session; null when the session rejects it. */
+/** Stands in for git's message when its output did not fit. */
+const CUT_MESSAGE = "Git printed more than Cogno can read at once, so it is not shown.";
+
+/**
+ * Run `git` in a session; null when the session rejects it. An output that
+ * was cut counts as failed: read as if it were whole, it would hide branches,
+ * files or commits. Who names `maxOutputBytes` wants no more than that and
+ * looks at `truncated` itself.
+ */
 export async function runGit(
   session: GitSession,
   args: ReadonlyArray<string>,
@@ -47,7 +55,10 @@ export async function runGit(
     timeoutMs,
     ...options,
   });
-  return outcome.status === "ran" ? outcome.result : null;
+  if (outcome.status !== "ran") return null;
+  const { result } = outcome;
+  if (!result.truncated || options.maxOutputBytes !== undefined) return result;
+  return { ...result, stdout: "", stderr: CUT_MESSAGE, exitCode: result.exitCode || 1 };
 }
 
 /**

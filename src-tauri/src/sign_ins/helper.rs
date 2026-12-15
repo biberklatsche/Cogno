@@ -269,11 +269,12 @@ pub fn run_helper(operation: &str) -> i32 {
     0
 }
 
-/// The terminal git runs in, or the one of the session a paired machine's
-/// run belongs to (`Host::run`).
+/// The terminal of the session a paired machine's run belongs to
+/// (`Host::run`), or the one git runs in. The run's comes first: the app may
+/// itself have been started in a terminal.
 fn terminal_git_runs_for() -> Option<String> {
     use cogno_host::env_vars::{COGNO_RUN_TERMINAL, COGNO_TERMINAL_ID};
-    [COGNO_TERMINAL_ID, COGNO_RUN_TERMINAL]
+    [COGNO_RUN_TERMINAL, COGNO_TERMINAL_ID]
         .into_iter()
         .filter_map(|name| std::env::var(name).ok())
         .find(|terminal_id| !terminal_id.is_empty())

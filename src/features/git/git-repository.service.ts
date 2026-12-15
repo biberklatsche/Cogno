@@ -4,6 +4,7 @@ import { CommandRunnerResultContract } from "@cogno/core/api/command-runner-port
 import { BoundSessionHandle, SessionApi } from "@cogno/core/api/session-api";
 import { TerminalMonitorPort } from "@cogno/core/api/terminal-monitor-port";
 import { AppWindow } from "@cogno/platform";
+import { machineKey } from "@cogno/shared/domain";
 import { catchError, EMPTY, filter, merge, Observable, Subject, Subscription } from "rxjs";
 import { GitAvailability } from "./git-availability";
 import { classifyRootFailure, GitError, GitRunOptions, READ_TIMEOUT_MS, runGit } from "./git-run";
@@ -91,12 +92,19 @@ export class GitRepositoryService {
   private readonly errorDetailSignal = signal<string | null>(null);
   private readonly logErrorSignal = signal<string | null>(null);
   private readonly loadingSignal = signal(false);
+  /** The machine the root lies on (`machineKey`). */
+  private readonly machineSignal = signal<string | null>(null);
   /** The repository at the root was read once; a refresh after that is not a first read. */
   private readonly readOnceSignal = signal(false);
   private readonly logLimitSignal = signal(GIT_LOG_PAGE_SIZE);
   private readonly hasMoreCommitsSignal = signal(false);
 
   readonly root = this.rootSignal.asReadonly();
+  /** Tells repositories apart: the same root on another machine is another one. */
+  readonly key = computed(() => {
+    const root = this.rootSignal();
+    return root === null ? null : `${this.machineSignal()}\0${root}`;
+  });
   readonly head = this.headSignal.asReadonly();
   readonly status = this.statusSignal.asReadonly();
   readonly refs = this.refsSignal.asReadonly();
@@ -161,6 +169,11 @@ export class GitRepositoryService {
   ) {
     sessionApi.boundSession$.pipe(takeUntilDestroyed(destroyRef)).subscribe((boundSession) => {
       this.boundSession = boundSession.status === "active" ? boundSession.session : null;
+      // What is shown stays until the next repository is read, but never
+      // across machines: what is clicked there would happen on the new one.
+      if (this.boundSession && this.rootSignal() && !this.isOnRootsMachine(this.boundSession)) {
+        this.clear(null);
+      }
       this.requestAutomaticRefresh(true);
     });
     sessionApi.cwdChanges$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => {
@@ -219,7 +232,8 @@ export class GitRepositoryService {
 
   /**
    * Run git in the repository root of the bound session. Null when there is no
-   * repository or the session refused (focus moved, remote context).
+   * repository, when it lies on another machine than the session runs on now,
+   * or when the session refused (focus moved, unknown context).
    */
   async run(
     args: ReadonlyArray<string>,
@@ -228,8 +242,12 @@ export class GitRepositoryService {
   ): Promise<CommandRunnerResultContract | null> {
     const root = this.rootSignal();
     const session = this.boundSession;
-    if (!session || !root) return null;
+    if (!session || !root || !this.isOnRootsMachine(session)) return null;
     return runGit(session, ["-C", root, ...args], timeoutMs, options);
+  }
+
+  private isOnRootsMachine(session: BoundSessionHandle): boolean {
+    return machineKey(session.shellContext) === this.machineSignal();
   }
 
   /** Run git in the bound session's cwd, without a repository (clone, init). */
@@ -281,11 +299,7 @@ export class GitRepositoryService {
     const diffArgs = firstParent
       ? ["diff-tree", "-r", "-z", "--name-status", "-M", firstParent, sha]
       : ["diff-tree", "-r", "-z", "--name-status", "--root", "--no-commit-id", sha];
-    const files = await this.run(diffArgs);
-    return parseCommitDetail(
-      show.stdout,
-      files?.exitCode === 0 ? parseNameStatus(files.stdout) : [],
-    );
+    return withFiles(parseCommitDetail(show.stdout, []), await this.run(diffArgs));
   }
 
   /** The versions of a conflicted path in the index; empty when git cannot say. */
@@ -295,7 +309,13 @@ export class GitRepositoryService {
   }
 
   private requestAutomaticRefresh(resolveContext: boolean): void {
-    if (!this.active || this.availability.missing) return;
+    if (!this.active) return;
+    const session = this.boundSession;
+    if (session && this.availability.isMissing(machineKey(session.shellContext))) {
+      // Not asked again, but said: what is shown may be of another machine.
+      if (!this.rootSignal()) this.clear("not_installed");
+      return;
+    }
     this.requestRefresh(resolveContext);
   }
 
@@ -352,15 +372,18 @@ export class GitRepositoryService {
     // Another terminal took focus meanwhile; the pending refresh resolves its repository.
     if (session !== this.boundSession) return false;
     if (outcome.status === "rejected") {
-      // A remote/unknown session has no local git; a stale binding just retries.
-      this.clear(outcome.reason === "unknown-context" ? "unavailable" : null);
+      // Git runs neither in an unknown context nor in a session no host
+      // serves; a stale binding just retries.
+      const unavailable = outcome.reason === "unknown-context" || outcome.reason === "unreachable";
+      this.clear(unavailable ? "unavailable" : null);
       return false;
     }
+    const machine = machineKey(session.shellContext);
     const { exitCode, stdout, stderr } = outcome.result;
     const [root, gitDir, commonDir] = stdout.split("\n").map((line) => line.trim());
     if (exitCode !== 0 || !root || !gitDir) {
       const error = classifyRootFailure(exitCode, stderr);
-      if (error === "not_installed") this.availability.markMissing();
+      if (error === "not_installed") this.availability.markMissing(machine);
       this.clear(error, error === "no_repo" ? null : stderr.trim() || null);
       return false;
     }
@@ -370,6 +393,7 @@ export class GitRepositoryService {
       this.readOnceSignal.set(false);
     }
     this.rootSignal.set(root);
+    this.machineSignal.set(machine);
     this.gitDir = gitDir;
     this.watchGitDirs(session, dirsToWatch(gitDir, commonDir ?? ""));
     return true;
@@ -416,16 +440,9 @@ export class GitRepositoryService {
     // A rejection (focus moved, remote) keeps the last state; the refresh that the binding
     // change triggered reads the new one.
     if (session !== this.boundSession || !status || !sha || !branch || !refs) return;
-    if (status.exitCode !== 0) {
-      this.errorSignal.set("status_failed");
-      this.errorDetailSignal.set(status.stderr.trim() || null);
-      return;
-    }
+    if (this.reportUnreadable(status, refs)) return;
 
-    const head: GitHead = {
-      sha: sha.exitCode === 0 ? sha.stdout.trim() || null : null,
-      branch: branch.exitCode === 0 ? branch.stdout.trim() || null : null,
-    };
+    const head: GitHead = { sha: answerOf(sha), branch: answerOf(branch) };
     const worktrees = listed ?? [];
     const parsedRefs =
       refs.exitCode === 0
@@ -457,6 +474,23 @@ export class GitRepositoryService {
       this.hasMoreCommitsSignal.set(commits.length >= this.logLimitSignal());
     }
     this.readOnceSignal.set(true);
+  }
+
+  /** Says why the repository cannot be shown, when it cannot. */
+  private reportUnreadable(
+    status: CommandRunnerResultContract,
+    refs: CommandRunnerResultContract,
+  ): boolean {
+    // Too much to read stays so: said in place of the repository.
+    const cut = [status, refs].find((result) => result.truncated);
+    if (cut) {
+      this.clear("status_failed", cut.stderr);
+      return true;
+    }
+    if (status.exitCode === 0) return false;
+    this.errorSignal.set("status_failed");
+    this.errorDetailSignal.set(status.stderr.trim() || null);
+    return true;
   }
 
   /**
@@ -653,4 +687,19 @@ async function listWorktrees(
 ): Promise<GitWorktree[] | null> {
   const listed = await git(["worktree", "list", "--porcelain", "-z"]);
   return listed?.exitCode === 0 ? parseWorktrees(listed.stdout, root) : null;
+}
+
+/** The one line git answered with; null when it had no answer. */
+function answerOf(result: CommandRunnerResultContract): string | null {
+  return result.exitCode === 0 ? result.stdout.trim() || null : null;
+}
+
+/** The commit with the files git listed, or with why it did not: never as one without files. */
+function withFiles(
+  detail: GitCommitDetail | null,
+  listed: CommandRunnerResultContract | null,
+): GitCommitDetail | null {
+  if (!detail) return null;
+  if (listed?.exitCode === 0) return { ...detail, files: parseNameStatus(listed.stdout) };
+  return { ...detail, filesError: listed?.stderr.trim() || "The files could not be read" };
 }
