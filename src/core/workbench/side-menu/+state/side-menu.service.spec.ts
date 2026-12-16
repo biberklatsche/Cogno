@@ -471,40 +471,6 @@ describe("SideMenuService", () => {
       expect(service.isExpanded("Git")).toBe(false);
     });
 
-    it("expands a panel on request until it loses the keyboard, and not again after", () => {
-      pin("Git");
-      service.dismiss("Git");
-
-      service.expandOnce("Git");
-      expect(service.isExpanded("Git")).toBe(true);
-      expect(service.expandingLabels().has("Git")).toBe(false);
-
-      service.dismiss("Git");
-      expect(service.isExpanded("Git")).toBe(false);
-
-      service.pointerDown("Git");
-      expect(service.isExpanded("Git")).toBe(false);
-    });
-
-    it("is taken back from a panel that expanded on request, as from any other", () => {
-      pin("Git");
-      service.expandOnce("Git");
-      expect(service.isExpanding("Git")).toBe(true);
-
-      service.toggleExpanding("Git");
-      expect(service.isExpanding("Git")).toBe(false);
-      expect(service.isExpanded("Git")).toBe(false);
-
-      service.toggleExpanding("Git");
-      expect(service.isExpanded("Git")).toBe(true);
-    });
-
-    it("does not expand a closed panel on request", () => {
-      service.expandOnce("Git");
-
-      expect(service.isExpanded("Git")).toBe(false);
-    });
-
     it("is kept for a floating panel: closed and opened again it is expanded", () => {
       service.open("Workspace");
       service.toggleExpanding("Workspace");

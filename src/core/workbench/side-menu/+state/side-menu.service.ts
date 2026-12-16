@@ -56,8 +56,6 @@ export class SideMenuService {
   private readonly _pinnedLabels = signal<ReadonlySet<string>>(new Set());
   /** Expanding panels: set to span the whole area, the terminals and the other panels, while they have the keyboard. */
   private readonly _expandingLabels = signal<ReadonlySet<string>>(new Set());
-  /** The panel with the keyboard asked to span the whole area until it loses it (`expandOnce`). */
-  private readonly _expandedOnce = signal(false);
   /** What the panel with the keyboard shows beside itself until it loses it (`showBeside`). */
   private readonly _beside = signal<Type<unknown> | undefined>(undefined);
 
@@ -182,25 +180,13 @@ export class SideMenuService {
     return this._pinnedLabels().has(label);
   }
 
-  /** Expanded, or set to expand once it has the keyboard; whether it is expanded right now is `isExpanded`. */
+  /** Set to expand while it has the keyboard; whether it is expanded right now is `isExpanded`. */
   isExpanding(label: string): boolean {
-    return this._expandingLabels().has(label) || this.isExpanded(label);
+    return this._expandingLabels().has(label);
   }
 
   isExpanded(label: string): boolean {
-    const expanding = this._expandingLabels().has(label) || this._expandedOnce();
-    return expanding && this._focusedLabel() === label;
-  }
-
-  /**
-   * The panel asks to span the whole area, as a panel set to expand does, until
-   * it loses the keyboard; it takes the keyboard for that. Not kept: the next
-   * time it has the keyboard it stands at its size again.
-   */
-  expandOnce(label: string): void {
-    if (!this.isOpen(label)) return;
-    this.focus(label);
-    this._expandedOnce.set(true);
+    return this.isExpanding(label) && this._focusedLabel() === label;
   }
 
   /**
@@ -323,7 +309,6 @@ export class SideMenuService {
     const label = this._focusedLabel();
     if (label === undefined) return;
     this._focusedLabel.set(undefined);
-    this._expandedOnce.set(false);
     if (this.isPinned(label)) {
       this._expandingLabels.update((labels) => withoutLabel(labels, label));
     }
@@ -365,13 +350,9 @@ export class SideMenuService {
     this._draggedOrder.set(labels);
   }
 
-  /**
-   * Makes the panel an expanding one, expanded while it has the keyboard, or
-   * takes that back - also from a panel that expanded itself (`expandOnce`).
-   */
+  /** Makes the panel an expanding one, expanded while it has the keyboard, or takes that back. */
   toggleExpanding(label: string): void {
     const expanding = this.isExpanding(label);
-    if (this._focusedLabel() === label) this._expandedOnce.set(false);
     this._expandingLabels.update((labels) =>
       expanding ? withoutLabel(labels, label) : withLabel(labels, label),
     );

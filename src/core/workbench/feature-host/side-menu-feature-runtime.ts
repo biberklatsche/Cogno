@@ -108,10 +108,6 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
     this.sideMenuService.dismiss(this.config.title);
   }
 
-  expand(): void {
-    this.sideMenuService.expandOnce(this.config.title);
-  }
-
   showBeside(component: Type<unknown> | null): void {
     this.sideMenuService.showBeside(this.config.title, component);
   }

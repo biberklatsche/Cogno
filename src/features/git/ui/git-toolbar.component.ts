@@ -60,7 +60,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
         <span class="label">Branch</span>
         <app-icon class="tool-icon" name="mdiSourceBranch"></app-icon>
       </button>
-      <button type="button" class="tool" [appTooltip]="stashTooltip()" [disabled]="repository.changeCount() === 0"
+      <button type="button" class="tool wide-only" [appTooltip]="stashTooltip()" [disabled]="repository.changeCount() === 0"
               (click)="actions.stash()">
         <span class="label">Stash</span>
         <app-icon class="tool-icon" name="mdiArchiveArrowDownOutline"></app-icon>
@@ -73,10 +73,6 @@ import { GIT_SHARED_STYLES } from "./git-styles";
     </div>
 
     <div class="end">
-      <button type="button" class="button icon-button compact-only" appTooltip="More"
-              (click)="actions.openToolbarMenu($event)">
-        <app-icon name="mdiDotsVertical"></app-icon>
-      </button>
       <button type="button" class="button icon-button wide-only" appTooltip="Clone a repository"
               [disabled]="cloning()" (click)="actions.clone()">
         @if (cloning()) {
@@ -85,7 +81,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
           <app-icon name="mdiDownload"></app-icon>
         }
       </button>
-      <button type="button" class="button icon-button wide-only" appTooltip="Refresh" [disabled]="repository.loading()"
+      <button type="button" class="button icon-button" appTooltip="Refresh" [disabled]="repository.loading()"
               (click)="actions.refresh()">
         @if (repository.loading()) {
           <app-spinner></app-spinner>
@@ -171,7 +167,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
       :host(.compact) { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.25rem; }
       :host(.compact) .end { padding-left: 0; border-left: none; }
       :host(.compact) .tool { min-width: 2.25rem; padding: 0 0.25rem; }
-      :host(.compact) .wide-only, :host(:not(.compact)) .compact-only { display: none; }
+      :host(.compact) .wide-only { display: none; }
     `,
   ],
 })
