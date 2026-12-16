@@ -19,8 +19,13 @@ export interface SignInProvider {
 }
 
 export interface SignInStatus {
-  /** `https://host[:port]`, as `originOf` spells it. */
+  /**
+   * `https://host[:port]`, as `originOf` spells it; with `user@` before the
+   * host where a typed login is for that user of it alone.
+   */
   readonly origin: string;
+  /** The name typed by hand; null for a sign-in in the browser. */
+  readonly username: string | null;
   /** Kept in the system keychain; false when it lasts only until Cogno exits. */
   readonly persistent: boolean;
 }

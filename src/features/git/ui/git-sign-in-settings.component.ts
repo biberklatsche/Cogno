@@ -89,7 +89,10 @@ export class GitSignInSettingsComponent {
     this.signIns
       .statuses()
       .filter(({ origin }) => !this.hosts.some((host) => host.origin === origin))
-      .map((status) => ({ ...status, name: status.origin.replace("https://", "") })),
+      .map(({ origin, username }) => ({
+        origin,
+        name: `${new URL(origin).host} (${username})`,
+      })),
   );
 
   constructor(

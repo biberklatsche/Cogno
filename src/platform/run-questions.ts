@@ -21,7 +21,10 @@ export type RunQuestion = {
   readonly sessionId: string;
 } & (
   | { readonly kind: "prompt"; readonly payload: { readonly text: string } }
-  | { readonly kind: "credential"; readonly payload: { readonly origin: string } }
+  | {
+      readonly kind: "credential";
+      readonly payload: { readonly origin: string; readonly username: string | null };
+    }
   | { readonly kind: "credential_rejected"; readonly payload: { readonly origin: string } }
 );
 
@@ -30,7 +33,7 @@ export type RunQuestionKind = RunQuestion["kind"];
 type CredentialAnswer =
   /** The person signed in in the browser; the backend hands git the token. */
   | { readonly kind: "signed_in" }
-  /** Typed by hand; git gets it as it is. `remember`: kept as a sign-in, else for an hour. */
+  /** Typed by hand; git gets it as it is. Once it worked it is kept: as a sign-in with `remember`, else for an hour. */
   | {
       readonly kind: "typed";
       readonly username: string;

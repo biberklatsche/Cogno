@@ -6,12 +6,13 @@ import {
   GitCredentialDialogResult,
 } from "./git-credential-dialog.component";
 
-function setup(origin = "https://gitlab.firma.de") {
+function setup(origin = "https://gitlab.firma.de", username: string | null = null) {
   const close = vi.fn();
   const component = new GitCredentialDialogComponent(
     { close } as unknown as DialogRef<GitCredentialDialogResult>,
     {
       origin,
+      username,
       rejected: false,
       label: "GitLab",
       provider: null,
@@ -37,6 +38,10 @@ describe("GitCredentialDialogComponent", () => {
       password: " glpat-token ",
       remember: true,
     });
+  });
+
+  it("starts with the user the remote names", () => {
+    expect(setup("https://gitlab.firma.de", "myorg").component.name()).toBe("myorg");
   });
 
   it("remembers a login only when asked to, and never over http", () => {

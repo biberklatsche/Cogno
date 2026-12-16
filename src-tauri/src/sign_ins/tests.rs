@@ -291,25 +291,57 @@ async fn a_typed_credential_kept_serves_git_until_it_is_rejected() {
     let fixture = fixture();
     let sign_ins = &fixture.sign_ins;
 
-    assert!(sign_ins.keep_typed(ORIGIN, &typed_credential()).await);
+    assert!(sign_ins.keep_typed(ORIGIN, None, &typed_credential()).await);
 
-    assert_eq!(
-        sign_ins.credential(ORIGIN, None).await,
-        Some(typed_credential())
-    );
-    assert!(git_config(&fixture).contains("[credential \"https://gitlab.com\"]"));
-    assert_eq!(
-        sign_ins.credential(ORIGIN, Some("me")).await,
-        Some(typed_credential())
-    );
+    for asked in [None, Some("me")] {
+        assert_eq!(
+            sign_ins.credential(ORIGIN, asked).await,
+            Some(typed_credential())
+        );
+    }
     assert_eq!(sign_ins.credential(ORIGIN, Some("else")).await, None);
-    assert_eq!(sign_ins.statuses().len(), 1);
+    // The user's own helpers stay in charge of the origin.
+    assert!(!git_config(&fixture).contains("gitlab.com"));
 
     sign_ins.rejected(ORIGIN, "my-password").await;
 
     assert!(sign_ins.statuses().is_empty());
     assert!(fixture.keychain.entries.lock().unwrap().is_empty());
-    assert!(!git_config(&fixture).contains("gitlab.com"));
+}
+
+#[tokio::test]
+async fn typed_credentials_of_two_users_are_kept_side_by_side() {
+    let fixture = fixture();
+    let sign_ins = &fixture.sign_ins;
+    let of_bob = Credential {
+        username: "bob".into(),
+        password: "bobs".into(),
+    };
+
+    // Git asked for an organisation, the person typed their own name.
+    sign_ins
+        .keep_typed(ORIGIN, Some("myorg"), &typed_credential())
+        .await;
+    sign_ins.keep_typed(ORIGIN, Some("bob"), &of_bob).await;
+
+    assert_eq!(
+        sign_ins.credential(ORIGIN, Some("myorg")).await,
+        Some(typed_credential())
+    );
+    assert_eq!(
+        sign_ins.credential(ORIGIN, Some("bob")).await,
+        Some(of_bob.clone())
+    );
+    assert_eq!(sign_ins.credential(ORIGIN, None).await, None);
+
+    sign_ins.rejected(ORIGIN, "my-password").await;
+
+    assert_eq!(sign_ins.credential(ORIGIN, Some("myorg")).await, None);
+    assert_eq!(sign_ins.credential(ORIGIN, Some("bob")).await, Some(of_bob));
+
+    sign_ins.sign_out("https://bob@gitlab.com").await;
+
+    assert!(sign_ins.statuses().is_empty());
 }
 
 #[tokio::test]
@@ -319,7 +351,7 @@ async fn a_typed_credential_is_not_kept_for_http() {
 
     assert!(
         !sign_ins
-            .keep_typed("http://gitlab.com", &typed_credential())
+            .keep_typed("http://gitlab.com", None, &typed_credential())
             .await
     );
 
@@ -357,6 +389,7 @@ async fn a_sign_in_runs_from_the_browser_redirect_to_the_stored_token() {
         status,
         Ok(SignInStatus {
             origin: ORIGIN.into(),
+            username: None,
             persistent: true
         })
     );

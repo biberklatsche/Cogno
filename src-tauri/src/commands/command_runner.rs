@@ -1,6 +1,7 @@
 use crate::command_error::CommandResult;
 use crate::commands::run_questions::RunQuestions;
 use crate::hosts::HostState;
+use crate::sign_ins::helper::Typed;
 use cogno_host::protocol::{RunResult, RunSpec};
 use tauri::{AppHandle, Manager};
 
@@ -51,5 +52,6 @@ pub async fn command_runner_execute(
         .await;
     app.state::<RunQuestions>()
         .close_session(&app, &prompt_session);
+    app.state::<Typed>().run_ended(&prompt_session);
     result
 }

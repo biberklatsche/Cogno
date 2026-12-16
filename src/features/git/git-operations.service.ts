@@ -52,6 +52,9 @@ const OPERATION_OUTPUT_BYTES = 1_000_000;
  */
 const NO_EDITOR = ["-c", "core.editor=true"];
 
+/** How often a login may be rejected that nobody typed before the rest is up to the person. */
+const MAX_UNASKED_REJECTIONS = 3;
+
 /** One run of git and who answered it. */
 type GitRun = {
   readonly prompts: GitRunPrompts;
@@ -697,18 +700,22 @@ export class GitOperations {
   /**
    * Runs git, and again after each login the host rejected: whoever gave git
    * that login has forgotten it by now, so the person is asked for another.
-   * If a second run is rejected without asking, a helper insists on its login,
-   * and it would go on forever.
+   * More than one helper may have had an old login; one that is rejected for
+   * the third time without asking insists on it, and it would go on forever.
    */
   private async runUntilSignedIn(
     args: ReadonlyArray<string>,
     options: RunOptions,
   ): Promise<GitRun> {
     let last = await this.runOnce(args, options, null);
-    if (!loginRejected(last)) return last;
-    do {
-      last = await this.runOnce(args, options, last.prompts.rejectedFor());
-    } while (loginRejected(last) && last.prompts.asked());
+    let unasked = 0;
+    while (loginRejected(last)) {
+      if (!last.prompts.asked() && ++unasked === MAX_UNASKED_REJECTIONS) break;
+      const next = await this.runOnce(args, options, last.prompts.rejectedFor());
+      // Out of reach by now: what is left to tell is how the last run ended.
+      if (!next.result) break;
+      last = next;
+    }
     return last;
   }
 

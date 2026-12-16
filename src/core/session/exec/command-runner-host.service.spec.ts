@@ -132,11 +132,12 @@ describe("CommandRunnerHostService", () => {
       requestId: "c1",
       sessionId: promptSession(),
       kind: "credential",
-      payload: { origin: "https://gitlab.com" },
+      payload: { origin: "https://gitlab.com", username: "me" },
     });
     await vi.waitFor(() => expect(answer).toHaveBeenCalledWith("c1", { kind: "signed_in" }));
     expect(credential).toHaveBeenCalledWith({
       origin: "https://gitlab.com",
+      username: "me",
       closed: expect.any(AbortSignal),
     });
 

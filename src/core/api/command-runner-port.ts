@@ -13,18 +13,20 @@ export interface ProcessPromptRequest {
 
 /**
  * Git needs credentials for `origin` (`https://host[:port]`) and no credential
- * helper had any. `closed` fires when the process ended before it got an
+ * helper had any. `username` is the one the remote's url names, if it names
+ * one. `closed` fires when the process ended before it got an
  * answer.
  */
 export interface ProcessCredentialRequest {
   readonly origin: string;
+  readonly username: string | null;
   readonly closed: AbortSignal;
 }
 
 export type ProcessCredentialAnswer =
   /** The person signed in to the origin (`platform/sign-ins`); the backend hands git the token. */
   | { readonly kind: "signed_in" }
-  /** Typed by hand; git gets it as it is. `remember`: kept as a sign-in, else for an hour. */
+  /** Typed by hand; git gets it as it is. Once it worked it is kept: as a sign-in with `remember`, else for an hour. */
   | {
       readonly kind: "typed";
       readonly username: string;

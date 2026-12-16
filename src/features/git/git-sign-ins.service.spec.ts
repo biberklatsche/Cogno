@@ -9,7 +9,7 @@ const provider = {
   scopes: ["write_repository"],
   username: "oauth2",
 };
-const gitlab: SignInStatus = { origin: "https://gitlab.com", persistent: true };
+const gitlab: SignInStatus = { origin: "https://gitlab.com", username: null, persistent: true };
 
 function setup(listed: ReadonlyArray<SignInStatus> = []) {
   let changed: (statuses: ReadonlyArray<SignInStatus>) => void = () => undefined;

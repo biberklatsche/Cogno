@@ -33,8 +33,8 @@ function settingsWith(
 describe("GitSignInSettingsComponent", () => {
   it("lists the hosts Cogno signs in to, and how each stands", () => {
     const { component } = settingsWith([
-      { origin: "https://github.com", persistent: true },
-      { origin: "https://gitlab.com", persistent: false },
+      { origin: "https://github.com", username: null, persistent: true },
+      { origin: "https://gitlab.com", username: null, persistent: false },
     ]);
 
     expect(component.hosts.map((host) => [host.label, component.note(host)])).toEqual([
@@ -46,11 +46,15 @@ describe("GitSignInSettingsComponent", () => {
 
   it("lists a server signed in to by hand, next to the hosts it knows", () => {
     const { component } = settingsWith([
-      { origin: "https://github.com", persistent: true },
-      { origin: "https://gitlab.firma.de:8443", persistent: true },
+      { origin: "https://github.com", username: null, persistent: true },
+      { origin: "https://gitlab.firma.de:8443", username: "me", persistent: true },
+      { origin: "https://myorg@dev.azure.com", username: "bob", persistent: true },
     ]);
 
-    expect(component.otherServers().map((server) => server.name)).toEqual(["gitlab.firma.de:8443"]);
+    expect(component.otherServers().map((server) => server.name)).toEqual([
+      "gitlab.firma.de:8443 (me)",
+      "dev.azure.com (bob)",
+    ]);
   });
 
   it("shows a sign-in still waiting for the browser", () => {

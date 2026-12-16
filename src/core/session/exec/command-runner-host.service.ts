@@ -121,7 +121,7 @@ async function ask(
     case "prompt":
       return (await answers.prompt?.({ text: question.payload.text, closed })) ?? null;
     case "credential":
-      return (await answers.credential?.({ origin: question.payload.origin, closed })) ?? null;
+      return (await answers.credential?.({ ...question.payload, closed })) ?? null;
     case "credential_rejected":
       answers.credentialRejected?.(question.payload.origin);
       return true;

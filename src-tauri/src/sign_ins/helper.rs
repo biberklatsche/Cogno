@@ -23,13 +23,15 @@ use tauri::{AppHandle, Manager};
 /// How long the helper waits for the app: longer than any question to a
 /// window stays open, so the app ends the wait and not the helper.
 const HELPER_WAIT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
-/// Git's operations (gitcredentials(7)) this helper acts on; `store` is not
-/// among them, since a sign-in is stored when it is made. A request with any
-/// other operation is none: the helper sends nothing, the app reads none.
+/// Git's operations (gitcredentials(7)) this helper acts on. `store` says that
+/// a credential worked: what was typed in a run counts from then on. A request
+/// with any other operation is none: the helper sends nothing, the app reads
+/// none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Operation {
     Get,
+    Store,
     Erase,
 }
 
@@ -37,6 +39,7 @@ impl Operation {
     fn named(name: &str) -> Option<Self> {
         match name {
             "get" => Some(Self::Get),
+            "store" => Some(Self::Store),
             "erase" => Some(Self::Erase),
             _ => None,
         }
@@ -56,8 +59,8 @@ const REJECTED_KIND: &str = "credential_rejected";
 enum WindowAnswer {
     /// The person signed in in the browser; the backend holds the token.
     SignedIn,
-    /// Typed by hand, handed to git as it is; with `remember` kept as a
-    /// sign-in, else for an hour.
+    /// Typed by hand, handed to git as it is; once it worked kept as a
+    /// sign-in with `remember`, else for an hour.
     Typed {
         username: String,
         password: String,
@@ -77,7 +80,7 @@ pub struct Request {
     pub host: Option<String>,
     /// The name git already has for the request, from the remote's url.
     pub username: Option<String>,
-    /// The credential git reports as rejected (`erase`).
+    /// The credential git reports as rejected (`erase`) or as working (`store`).
     pub password: Option<String>,
 }
 
@@ -105,43 +108,90 @@ impl From<Credential> for Reply {
     }
 }
 
-/// Credentials typed by hand, with the second they are forgotten at. Kept in
-/// memory only: one the person asked to keep is a sign-in (`keep_typed`).
+/// A credential typed by hand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Login {
+    origin: String,
+    /// The user git named when it asked; the person may have typed another.
+    asked: Option<String>,
+    credential: Credential,
+    /// Whether to keep it as a sign-in once it worked.
+    remember: bool,
+    /// The second it is forgotten at.
+    until: u64,
+    /// The run it was typed in, until git reports that it worked. A host may
+    /// turn a login down without git calling it rejected (a token without the
+    /// right scope): no other run may get it then, or nobody is asked again.
+    unproven_in: Option<String>,
+}
+
+impl Login {
+    fn is_for(&self, username: Option<&str>) -> bool {
+        match &self.asked {
+            Some(asked) => username == Some(asked.as_str()),
+            None => username.is_none_or(|name| name == self.credential.username),
+        }
+    }
+}
+
+/// Credentials typed by hand. Kept in memory only: one the person asked to
+/// keep becomes a sign-in (`keep_typed`).
 #[derive(Default)]
-pub struct Typed(Mutex<HashMap<String, (Credential, u64)>>);
+pub struct Typed(Mutex<Vec<Login>>);
 
 impl Typed {
-    fn remember(&self, origin: &str, credential: Credential) {
+    /// Takes the place of what was typed for the same question before.
+    fn add(&self, login: Login) {
+        let mut typed = self.0.lock().unwrap();
+        typed.retain(|other| other.origin != login.origin || other.asked != login.asked);
+        typed.push(login);
+    }
+
+    /// The credential typed for `origin` that `session` may use; when git
+    /// names a user, only that user's.
+    fn get(&self, origin: &str, username: Option<&str>, session: &str) -> Option<Credential> {
+        let mut typed = self.0.lock().unwrap();
+        typed.retain(|login| login.until > now());
+        typed
+            .iter()
+            .find(|login| {
+                login.origin == origin
+                    && login.is_for(username)
+                    && login
+                        .unproven_in
+                        .as_deref()
+                        .is_none_or(|run| run == session)
+            })
+            .map(|login| login.credential.clone())
+    }
+
+    /// Git reported `password` as working for `origin`: the login typed in
+    /// `session`, if it was that one.
+    fn proven(&self, origin: &str, password: &str, session: &str) -> Option<Login> {
+        let mut typed = self.0.lock().unwrap();
+        let login = typed.iter_mut().find(|login| {
+            login.origin == origin
+                && login.credential.password == password
+                && login.unproven_in.as_deref() == Some(session)
+        })?;
+        login.unproven_in = None;
+        Some(login.clone())
+    }
+
+    /// The run `session` is over: what never worked in it is of no use to another.
+    pub fn run_ended(&self, session: &str) {
         self.0
             .lock()
             .unwrap()
-            .insert(origin.to_string(), (credential, now() + TYPED_SECONDS));
-    }
-
-    /// The credential typed for `origin`; when git names a user, only that
-    /// user's.
-    fn get(&self, origin: &str, username: Option<&str>) -> Option<Credential> {
-        let mut typed = self.0.lock().unwrap();
-        match typed.get(origin) {
-            Some((credential, until)) if *until > now() => Some(credential.clone())
-                .filter(|credential| username.is_none_or(|name| name == credential.username)),
-            Some(_) => {
-                typed.remove(origin);
-                None
-            }
-            None => None,
-        }
+            .retain(|login| login.unproven_in.as_deref() != Some(session));
     }
 
     /// Git reported `password` as rejected for `origin`.
     fn forget(&self, origin: &str, password: &str) {
-        let mut typed = self.0.lock().unwrap();
-        if typed
-            .get(origin)
-            .is_some_and(|(credential, _)| credential.password == password)
-        {
-            typed.remove(origin);
-        }
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|login| login.origin != origin || login.credential.password != password);
     }
 }
 
@@ -157,7 +207,18 @@ pub async fn answer(app: &AppHandle, session: Option<&str>, request: Request) ->
     let sign_ins = app.state::<SignIns>();
     let typed = app.state::<Typed>();
     let questions = app.state::<RunQuestions>();
-    let about_origin = serde_json::json!({ "origin": origin });
+
+    if request.operation == Operation::Store {
+        if let (Some(session), Some(password)) = (session, &request.password) {
+            if let Some(login) = typed.proven(&origin, password, session) {
+                let asked = login.asked.as_deref();
+                if login.remember && sign_ins.keep_typed(&origin, asked, &login.credential).await {
+                    typed.forget(&origin, password);
+                }
+            }
+        }
+        return Reply::Nothing;
+    }
 
     if request.operation == Operation::Erase {
         if let Some(password) = &request.password {
@@ -166,7 +227,12 @@ pub async fn answer(app: &AppHandle, session: Option<&str>, request: Request) ->
         }
         if let Some(session) = session {
             questions
-                .tell(app, session, REJECTED_KIND, about_origin)
+                .tell(
+                    app,
+                    session,
+                    REJECTED_KIND,
+                    serde_json::json!({ "origin": origin }),
+                )
                 .await;
         }
         return Reply::Nothing;
@@ -181,11 +247,16 @@ pub async fn answer(app: &AppHandle, session: Option<&str>, request: Request) ->
     let Some(session) = session else {
         return Reply::Nothing;
     };
-    if let Some(credential) = typed.get(&origin, username) {
+    if let Some(credential) = typed.get(&origin, username, session) {
         return credential.into();
     }
     let answer = match questions
-        .ask(app, session, CREDENTIAL_KIND, about_origin)
+        .ask(
+            app,
+            session,
+            CREDENTIAL_KIND,
+            serde_json::json!({ "origin": origin, "username": username }),
+        )
         .await
     {
         Asked::Answered(answer) => serde_json::from_value::<WindowAnswer>(answer).ok(),
@@ -209,9 +280,14 @@ pub async fn answer(app: &AppHandle, session: Option<&str>, request: Request) ->
             if !tellable(&credential.username, &credential.password) {
                 return Reply::Nothing;
             }
-            if !remember || !sign_ins.keep_typed(&origin, &credential).await {
-                typed.remember(&origin, credential.clone());
-            }
+            typed.add(Login {
+                origin,
+                asked: request.username.clone(),
+                credential: credential.clone(),
+                remember,
+                until: now() + TYPED_SECONDS,
+                unproven_in: Some(session.to_string()),
+            });
             credential.into()
         }
         None => Reply::Quit,
@@ -260,6 +336,11 @@ pub fn run_helper(operation: &str) -> i32 {
         username: asked.remove("username"),
         password: asked.remove("password"),
     };
+    // Git says after every access that its credential worked. Only a run can
+    // have had one typed; git in a terminal need not bother the app.
+    if operation == Operation::Store && session.is_none() {
+        return 0;
+    }
     // A rejection matters to the run it happened in, or by the credential
     // that was rejected; with neither there is nothing to tell.
     if operation == Operation::Erase && session.is_none() && request.password.is_none() {
@@ -343,10 +424,11 @@ mod tests {
     }
 
     #[test]
-    fn acts_on_get_and_erase_and_on_nothing_else() {
+    fn acts_on_gits_three_operations_and_on_nothing_else() {
         assert_eq!(Operation::named("get"), Some(Operation::Get));
         assert_eq!(Operation::named("erase"), Some(Operation::Erase));
-        assert_eq!(Operation::named("store"), None);
+        assert_eq!(Operation::named("store"), Some(Operation::Store));
+        assert_eq!(Operation::named("capability"), None);
         assert_eq!(Operation::named(""), None);
     }
 
@@ -364,7 +446,7 @@ mod tests {
 
         assert_eq!(asked("get").unwrap().operation, Operation::Get);
         assert_eq!(asked("erase").unwrap().operation, Operation::Erase);
-        assert!(asked("store").is_err());
+        assert!(asked("capability").is_err());
     }
 
     #[test]
@@ -401,31 +483,88 @@ mod tests {
         }
     }
 
+    fn login(password: &str) -> Login {
+        Login {
+            origin: ORIGIN.into(),
+            asked: None,
+            credential: credential(password),
+            remember: false,
+            until: now() + TYPED_SECONDS,
+            unproven_in: Some("run".into()),
+        }
+    }
+
     #[test]
     fn a_typed_credential_is_handed_out_until_git_reports_it_rejected() {
         let typed = Typed::default();
-        typed.remember(ORIGIN, credential("token"));
+        typed.add(login("token"));
 
-        assert_eq!(typed.get(ORIGIN, None), Some(credential("token")));
-        assert_eq!(typed.get(ORIGIN, Some("me")), Some(credential("token")));
-        assert_eq!(typed.get(ORIGIN, Some("somebody-else")), None);
+        assert_eq!(typed.get(ORIGIN, None, "run"), Some(credential("token")));
+        assert_eq!(
+            typed.get(ORIGIN, Some("me"), "run"),
+            Some(credential("token"))
+        );
+        assert_eq!(typed.get(ORIGIN, Some("somebody-else"), "run"), None);
         typed.forget(ORIGIN, "another");
-        assert_eq!(typed.get(ORIGIN, None), Some(credential("token")));
+        assert_eq!(typed.get(ORIGIN, None, "run"), Some(credential("token")));
 
         typed.forget(ORIGIN, "token");
-        assert_eq!(typed.get(ORIGIN, None), None);
+        assert_eq!(typed.get(ORIGIN, None, "run"), None);
+    }
+
+    #[test]
+    fn another_run_gets_a_typed_credential_only_once_it_worked() {
+        let typed = Typed::default();
+        typed.add(login("token"));
+
+        assert_eq!(typed.get(ORIGIN, None, "next"), None);
+        assert_eq!(typed.proven(ORIGIN, "another", "run"), None);
+        assert_eq!(typed.proven(ORIGIN, "token", "next"), None);
+        assert!(typed.proven(ORIGIN, "token", "run").is_some());
+
+        assert_eq!(typed.get(ORIGIN, None, "next"), Some(credential("token")));
+        // Git says so after every access; it is news once.
+        assert_eq!(typed.proven(ORIGIN, "token", "run"), None);
+    }
+
+    #[test]
+    fn the_end_of_a_run_leaves_only_what_worked_in_it() {
+        let typed = Typed::default();
+        typed.add(login("token"));
+        typed.run_ended("another");
+        assert!(typed.proven(ORIGIN, "token", "run").is_some());
+        typed.run_ended("run");
+        assert_eq!(typed.get(ORIGIN, None, "next"), Some(credential("token")));
+
+        typed.add(login("token"));
+        typed.run_ended("run");
+        assert!(typed.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_credential_typed_for_a_user_git_named_answers_that_question_again() {
+        let typed = Typed::default();
+        typed.add(Login {
+            asked: Some("myorg".into()),
+            ..login("token")
+        });
+
+        assert_eq!(
+            typed.get(ORIGIN, Some("myorg"), "run"),
+            Some(credential("token"))
+        );
+        assert_eq!(typed.get(ORIGIN, Some("somebody-else"), "run"), None);
     }
 
     #[test]
     fn a_typed_credential_is_forgotten_when_its_time_is_up() {
         let typed = Typed::default();
-        typed
-            .0
-            .lock()
-            .unwrap()
-            .insert(ORIGIN.to_string(), (credential("token"), now() - 1));
+        typed.add(Login {
+            until: now() - 1,
+            ..login("token")
+        });
 
-        assert_eq!(typed.get(ORIGIN, None), None);
+        assert_eq!(typed.get(ORIGIN, None, "run"), None);
         assert!(typed.0.lock().unwrap().is_empty());
     }
 }

@@ -5,7 +5,7 @@
 //!
 //! The file names this binary as a helper for every host - git puts it behind
 //! the user's own helpers - and as the only helper for each origin signed in
-//! here. For those no other helper sees `get`, `store` or `erase`, so no copy
+//! in the browser. For those no other helper sees `get`, `store` or `erase`, so no copy
 //! of the token ends up in a keychain helper that forgets when it runs out.
 
 use std::io;
@@ -41,7 +41,7 @@ fn render(origins: &[String]) -> String {
     content
 }
 
-/// Rewrites the file for the origins signed in right now.
+/// Rewrites the file for the origins signed in in the browser right now.
 pub fn write(cogno_home: &Path, origins: &[String]) -> io::Result<()> {
     cogno_host::private_file::write_atomically(&path(cogno_home), render(origins).as_bytes())
 }
@@ -109,6 +109,22 @@ pub fn normalize_origin(origin: &str) -> Option<String> {
 /// goes there with every request, and over http anybody on the way reads it.
 pub fn sign_in_origin(origin: &str) -> Option<String> {
     normalize_origin(origin).filter(|origin| origin.starts_with("https://"))
+}
+
+/// Where the login of one user of `origin` is kept: the origin with the name
+/// before the host, as a remote's url has it.
+pub fn login_key(origin: &str, username: &str) -> Option<String> {
+    let mut url = reqwest::Url::parse(origin).ok()?;
+    url.set_username(username).ok()?;
+    Some(url.as_str().trim_end_matches('/').to_string())
+}
+
+/// The origin a sign-in kept under `key` is for: `key` is that origin or one
+/// of its `login_key`s. `None` for any other spelling.
+pub fn origin_of_key(key: &str) -> Option<String> {
+    let url = reqwest::Url::parse(key).ok()?;
+    let origin = sign_in_origin(&spell(&url)?)?;
+    (login_key(&origin, url.username())? == key).then_some(origin)
 }
 
 /// The origin git asks credentials for when it talks to `remote` - a remote's
@@ -249,6 +265,25 @@ mod tests {
         assert_eq!(normalize_origin("https://me@gitlab.com"), None);
         // Nothing that could break out of the section header in the file.
         assert_eq!(normalize_origin("https://a\"]\n[x"), None);
+    }
+
+    #[test]
+    fn a_login_key_names_the_user_and_leads_back_to_the_origin() {
+        let origin = "https://git.firma.de:8443";
+
+        for name in ["alice", "alice@firma.de", "a/b:c"] {
+            let key = login_key(origin, name).unwrap();
+            assert_ne!(key, origin);
+            assert_eq!(origin_of_key(&key), Some(origin.to_string()));
+        }
+        assert_eq!(
+            login_key(origin, "alice"),
+            Some("https://alice@git.firma.de:8443".into())
+        );
+        assert_eq!(origin_of_key(origin), Some(origin.into()));
+        assert_eq!(origin_of_key("http://alice@git.firma.de"), None);
+        assert_eq!(origin_of_key("https://alice:secret@git.firma.de"), None);
+        assert_eq!(origin_of_key("https://git.firma.de/repo"), None);
     }
 
     #[test]
