@@ -306,11 +306,11 @@ function summaryLabel(state: ProgramState, count: number): string {
       flex-shrink: 0;
     }
 
-    /* The agent's logo, as large as the face. */
+    /* The agent's logo, smaller than the face: the state is what counts. */
     .agent-icon {
       flex-shrink: 0;
-      width: 22px;
-      height: 22px;
+      width: 16px;
+      height: 16px;
       fill: currentColor;
     }
 
