@@ -1,20 +1,21 @@
 //! Questions a host passes on to this app (`Event::Asked`), and their
 //! answers: `cogno action run` typed in a terminal this app shows, what git
 //! and ssh ask in a run this app started, what git asks its credential
-//! helper in a run or in a terminal of this app, and what `cogno mcp` in a
-//! terminal of this app asks. What they say is this app's
-//! own format (`relayed`); the host only told whom they are for.
+//! helper in a run or in a terminal of this app, and what `cogno mcp` asks.
+//! What they say is this app's own format (`relayed`); the host only told
+//! whom they are for.
 
 use cogno_host::protocol::{Addressee, RelayId};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::actions_generated::COGNO_ACTIONS;
 use crate::agent_questions::AgentQuestions;
 use crate::cli::{action_payload, CLI_ACTION_EVENT};
 use crate::commands::askpass;
 use crate::commands::run_questions::RunQuestions;
-use crate::commands::window_registry::route;
+use crate::commands::window;
 use crate::host_connection::Answers;
+use crate::hosts::HostState;
 use crate::relayed::{self, ActionRunStatus, Answer, ListedAction, Question};
 use crate::runnable_actions::RunnableActionsState;
 use crate::sign_ins::helper::{self, Reply};
@@ -28,6 +29,14 @@ fn refusal(question: Option<Question>) -> Answer {
         }
         _ => Answer::Unknown,
     }
+}
+
+/// The window that acts for who asks: the one that shows their terminal,
+/// else the one the user last worked in. `None` when no window is open.
+fn window_for(app: &AppHandle, terminal_id: Option<&str>) -> Option<String> {
+    terminal_id
+        .and_then(|id| app.state::<HostState>().window_of(id))
+        .or_else(|| window::last_used(app).map(|window| window.label().to_string()))
 }
 
 /// Answers `question` of `host`, now or - for one the user or a provider has to
@@ -52,17 +61,26 @@ pub fn answer(
         answer_with(refusal(relayed::decode(question)));
         return;
     }
+    let terminal = match &to {
+        Addressee::Terminal { terminal_id } => Some(terminal_id.clone()),
+        _ => None,
+    };
     match (to, relayed::decode(question)) {
-        (Addressee::Terminal { terminal_id }, Some(Question::RunAction { name, args })) => {
+        (
+            Addressee::Terminal { .. } | Addressee::ThisMachine,
+            Some(Question::RunAction { name, args }),
+        ) => {
+            let Some(window) = window_for(app, terminal.as_deref()) else {
+                answer_with(Answer::NoWindow);
+                return;
+            };
             let status = app.state::<RunnableActionsState>().classify(&name);
             if status == ActionRunStatus::Dispatched {
-                // In the window of the terminal it was typed in.
-                let action = action_payload(&name, &args);
-                route(app, CLI_ACTION_EVENT, action, Some(&terminal_id));
+                let _ = app.emit_to(window, CLI_ACTION_EVENT, action_payload(&name, &args));
             }
             answer_with(Answer::ActionRun { status });
         }
-        (Addressee::Terminal { .. }, Some(Question::ListActions)) => {
+        (Addressee::Terminal { .. } | Addressee::ThisMachine, Some(Question::ListActions)) => {
             let runnable = app.state::<RunnableActionsState>();
             let actions = COGNO_ACTIONS
                 .iter()
@@ -76,12 +94,19 @@ pub fn answer(
                 .collect();
             answer_with(Answer::Actions { actions });
         }
-        (Addressee::Terminal { terminal_id }, Some(Question::AskWindow { request })) => {
+        (
+            Addressee::Terminal { .. } | Addressee::ThisMachine,
+            Some(Question::AskWindow { request }),
+        ) => {
+            let Some(window) = window_for(app, terminal.as_deref()) else {
+                answer_with(Answer::NoWindow);
+                return;
+            };
             let app = app.clone();
             later(Box::pin(async move {
                 let reply = app
                     .state::<AgentQuestions>()
-                    .ask(&app, &terminal_id, request)
+                    .ask(&app, &window, terminal, request)
                     .await;
                 Answer::Window { reply }
             }));

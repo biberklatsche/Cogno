@@ -160,18 +160,18 @@ pub fn try_run_action_in_terminal(cli: &Cli) -> Option<i32> {
         name: name.clone(),
         args: args.clone(),
     };
-    let answer = match relayed::ask_terminal(&endpoint, terminal_id, &question, ACTION_RUN_PATIENCE)
-    {
-        Ok(answer) => answer,
-        Err(AskError::Unreached(error)) => {
-            eprintln!("Could not reach the Cogno host ({error}); falling back.");
-            return None;
-        }
-        Err(error) => {
-            eprintln!("Action '{}': {error}.", name);
-            return Some(1);
-        }
-    };
+    let answer =
+        match relayed::ask_cogno(&endpoint, Some(terminal_id), &question, ACTION_RUN_PATIENCE) {
+            Ok(answer) => answer,
+            Err(AskError::Unreached(error)) => {
+                eprintln!("Could not reach the Cogno host ({error}); falling back.");
+                return None;
+            }
+            Err(error) => {
+                eprintln!("Action '{}': {error}.", name);
+                return Some(1);
+            }
+        };
     match answer {
         Some(Answer::ActionRun {
             status: ActionRunStatus::Dispatched,

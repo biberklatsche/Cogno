@@ -69,7 +69,8 @@ pub struct ClientHello {
     /// The oldest version the client still speaks.
     pub oldest: u32,
     /// What the client is called: the machine its Cogno runs on. Shown to a
-    /// client whose session this one takes over.
+    /// client whose session this one takes over. A process that is no Cogno
+    /// and has one thing to ask (`once`) gives none.
     pub name: Option<String>,
 }
 

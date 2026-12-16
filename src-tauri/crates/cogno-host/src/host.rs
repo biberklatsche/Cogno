@@ -72,7 +72,8 @@ pub type MachineId = Arc<str>;
 pub struct Client {
     pub id: ClientId,
     pub origin: Origin,
-    /// What the client calls itself: the machine its Cogno runs on.
+    /// What the client calls itself: the machine its Cogno runs on. None for
+    /// a process that only asks something (`once`).
     pub name: Option<String>,
     /// Where what this client's sessions report goes.
     pub sink: Arc<dyn EventSink>,
@@ -587,6 +588,7 @@ impl Host {
                 })
             }
             Addressee::PromptSession { session } => self.relay.prompt_owner(session),
+            Addressee::ThisMachine => self.relay.cogno_of_this_machine(),
             Addressee::Unknown => {
                 client.sink.reply(
                     id,
@@ -3209,6 +3211,30 @@ mod tests {
         assert_eq!(asked_of(&at_the_office).len(), 1);
         assert!(asked_of(&on_the_laptop).is_empty());
         host.shut_down_all();
+    }
+
+    #[test]
+    fn a_question_for_this_machine_goes_to_its_cogno_and_to_no_other_client() {
+        let (office, at_the_office) = client_of(1, Origin::ThisMachine, Some("office"));
+        let (laptop, on_the_laptop) = other_machine(2, Some("laptop"));
+        let (other_cli, at_the_other_cli) = client(3);
+        let (cli, from_the_cli) = client(4);
+        let host = host();
+        for client in [&laptop, &other_cli, &cli] {
+            host.client_came(client);
+        }
+
+        host.ask(&cli, 1, Addressee::ThisMachine, QUESTION.to_string());
+        assert_eq!(
+            replies_of(&from_the_cli),
+            [(1, Err(HostErrorCode::NoAddressee))]
+        );
+
+        host.client_came(&office);
+        host.ask(&cli, 2, Addressee::ThisMachine, QUESTION.to_string());
+        assert_eq!(asked_of(&at_the_office)[0].1, Addressee::ThisMachine);
+        assert!(asked_of(&on_the_laptop).is_empty());
+        assert!(asked_of(&at_the_other_cli).is_empty());
     }
 
     #[test]

@@ -110,6 +110,8 @@ pub enum Addressee {
     TerminalOwner { terminal_id: TerminalId },
     /// The client that owns the prompt session (`Request::OwnPrompts`).
     PromptSession { session: String },
+    /// The Cogno of this machine, for who does not know a terminal of it.
+    ThisMachine,
     /// An addressee of a later version.
     #[serde(other)]
     Unknown,
@@ -1162,6 +1164,10 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&HostErrorCode::NoAnswer).unwrap(),
             r#""noAnswer""#
+        );
+        assert_eq!(
+            serde_json::to_string(&Addressee::ThisMachine).unwrap(),
+            r#"{"type":"thisMachine"}"#
         );
         let later: Addressee = serde_json::from_str(r#"{"type":"teleport"}"#).unwrap();
         assert_eq!(later, Addressee::Unknown);

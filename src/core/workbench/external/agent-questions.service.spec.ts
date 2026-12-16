@@ -95,6 +95,13 @@ describe("AgentQuestionsService", () => {
     });
   });
 
+  it("marks no pane as the agent's own when its terminal is not known", async () => {
+    const reply = await service.answer(undefined, { tool: "get_state" });
+
+    expect(JSON.stringify(reply)).toContain("/repo/docs");
+    expect(JSON.stringify(reply)).not.toContain('"own"');
+  });
+
   it("reads a setting with what it takes, its default and its value", async () => {
     const reply = await service.answer("b", {
       tool: "read_settings",

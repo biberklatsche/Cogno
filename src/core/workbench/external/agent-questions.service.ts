@@ -31,8 +31,7 @@ type AgentRequest = {
 type AgentReply = Readonly<Record<string, unknown>>;
 
 /**
- * Answers what a coding agent in a terminal of this window asks through
- * `cogno mcp`: what is open here, and the settings - read as the settings
+ * Answers what a coding agent asks this window through `cogno mcp`: what is open here, and the settings - read as the settings
  * panel shows them, changed through the one way the file is written
  * (`ConfigService.update`). Actions take another way: the app answers
  * those itself, as for `cogno action run`.
@@ -53,7 +52,7 @@ export class AgentQuestionsService {
       .then((unlisten) => ref.onDestroy(() => unlisten()));
   }
 
-  async answer(terminalId: string, request: unknown): Promise<AgentReply> {
+  async answer(terminalId: string | undefined, request: unknown): Promise<AgentReply> {
     const { tool, arguments: given } = (request ?? {}) as AgentRequest;
     const args = given ?? {};
     switch (tool) {
@@ -76,7 +75,7 @@ export class AgentQuestionsService {
     await this.questions.answer(question.requestId, reply).catch(() => undefined);
   }
 
-  private state(ownTerminalId: string): AgentReply {
+  private state(ownTerminalId: string | undefined): AgentReply {
     const workspaces = this.workspaces.workspaceEntries().map((workspace, index) => {
       const action = workspaceShortcutAction(index);
       const listed = {
@@ -98,7 +97,7 @@ export class AgentQuestionsService {
             folder: leaf.workingDir,
             title: leaf.terminalId && this.grids.findProgramTitleByTerminalId(leaf.terminalId),
             shell: leaf.shellName,
-            own: leaf.terminalId === ownTerminalId,
+            ...(ownTerminalId ? { own: leaf.terminalId === ownTerminalId } : {}),
           })),
         };
       });

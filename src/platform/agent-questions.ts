@@ -3,18 +3,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { UnlistenFn } from "@tauri-apps/api/event";
 import { listenInThisWindow } from "./window-events";
 
-/** What `cogno mcp` in a terminal of this window asks it. */
+/** What `cogno mcp` asks this window. */
 export type AgentQuestion = {
   readonly requestId: string;
-  /** The terminal the agent runs in. */
-  readonly terminalId: string;
+  /** The terminal the agent runs in; not every agent says it. */
+  readonly terminalId?: string;
   readonly request: unknown;
 };
 
 /**
  * The questions a coding agent asks through `cogno mcp` and that only this
  * window can answer: what is open here, the settings. The backend sends each
- * to the window that shows the agent's terminal and waits for the answer.
+ * to the window that shows the agent's terminal, or to the one last used, and
+ * waits for the answer.
  */
 @Injectable({ providedIn: "root" })
 export class AgentQuestions {

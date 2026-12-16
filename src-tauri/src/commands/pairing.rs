@@ -115,11 +115,11 @@ struct WebviewPairingEvents {
 
 impl PairingEvents for WebviewPairingEvents {
     fn asked(&self, request: AskedRequest) {
-        route(&self.app, PAIRING_ASKED_EVENT, request, None);
+        route(&self.app, PAIRING_ASKED_EVENT, request);
     }
 
     fn request(&self, request: PairRequest) {
-        route(&self.app, PAIRING_REQUEST_EVENT, request, None);
+        route(&self.app, PAIRING_REQUEST_EVENT, request);
     }
 
     fn request_ended(&self, id: u64) {

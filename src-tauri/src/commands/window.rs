@@ -323,15 +323,18 @@ pub fn reveal(window: &tauri::WebviewWindow) {
     sync_dock(window.app_handle(), None);
 }
 
+/// The window the user last worked in, or any; `None` when there is none.
+pub fn last_used(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+    app.state::<WindowRegistry>()
+        .last_focused()
+        .and_then(|label| app.get_webview_window(&label))
+        .or_else(|| app.webview_windows().into_values().next())
+}
+
 /// Brings Cogno to the front: the window the user last worked in, or any, or
 /// a new one when there is none.
 pub fn bring_to_front(app: &tauri::AppHandle) {
-    let window = app
-        .state::<WindowRegistry>()
-        .last_focused()
-        .and_then(|label| app.get_webview_window(&label))
-        .or_else(|| app.webview_windows().into_values().next());
-    match window {
+    match last_used(app) {
         Some(window) => reveal(&window),
         None => {
             if let Err(error) = spawn_window(app) {

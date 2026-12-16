@@ -258,9 +258,8 @@ nicht berührt.
 **Was Prozesse Cogno sagen, geht über den Host ihres Rechners.** Einen
 HTTP-Server hat die App nicht. Drei Dinge kommen von Prozessen, die nicht die
 App sind: `cogno action run`, in einem
-Terminal getippt, `cogno mcp`, das ein Coding-Agent in einem Terminal startet
-(unten), und was git und ssh fragen (unten). Alle drei sprechen
-mit dem Host ihres Rechners (2.7.1, „Weitergabe"), über dieselbe
+Terminal getippt, `cogno mcp`, das ein Coding-Agent startet (unten), und was
+git und ssh fragen (unten). Alle drei sprechen mit dem Host ihres Rechners (2.7.1, „Weitergabe"), über dieselbe
 Endpoint-Datei `host.json` und dasselbe Token wie die App; welche Datei, sagt
 `COGNO_HOST`, das der Host jeder Shell mitgibt. Der Host reicht weiter,
 was er nicht selbst beantwortet: an den Cogno, der das Terminal zeigt - auf
@@ -280,24 +279,29 @@ Eine Shell erbt kein `COGNO_*` aus der Umgebung, mit der Cogno gestartet
 wurde: Diese Variablen setzt nur der Host selbst.
 
 **`cogno mcp`** ist ein MCP-Server auf stdin/stdout (`src-tauri/src/mcp.rs`),
-für einen Coding-Agent in einem Cogno-Terminal. Jeder Tool-Aufruf ist eine
-Frage wie `cogno action run`, an den Cogno, der das Terminal zeigt
-(`COGNO_TERMINAL_ID`), mit derselben Grenze: Zeigt ihn ein anderer Rechner,
-lehnt dieser ab. Aktionen (`RunAction`, `ListActions`) beantwortet die App
+für einen Coding-Agent. Jeder Tool-Aufruf ist eine Frage wie
+`cogno action run`. Aktionen (`RunAction`, `ListActions`) beantwortet die App
 selbst aus `set_runnable_actions`; was nur das Fenster weiß - was dort offen
-ist, die Settings -, reicht sie als `AskWindow` an dessen Fenster weiter
+ist, die Settings -, reicht sie als `AskWindow` an ein Fenster weiter
 (`agent_questions.rs`): Werkzeug und Argumente, wie der Agent sie gab, und
 `AgentQuestionsService` (`core/workbench/external/`) antwortet. Offene
 Fragen an ein Fenster, auf die nur dieses antworten darf, halten
-`agent_questions.rs` und `run_questions.rs` gleich (`window_asks.rs`). Eine Einstellung ändert er über
-`ConfigService.update`, den einen Weg in die Datei (5). Manche Agenten
-starten ihre MCP-Server nur mit wenigen Variablen (Codex: HOME, PATH und
-ähnliche); dann liest der Server `COGNO_TERMINAL_ID` und `COGNO_HOST` aus
-dem nächsten Prozess über ihm, der sie hat - dem Agenten, den die Shell des
-Terminals mit allem gestartet hat (`ancestor_environment.rs`). Die Config
-des Agenten fasst Cogno dafür nicht an. Hat auch kein Prozess darüber
-`COGNO_TERMINAL_ID`, startet der Server und hat keine Tools: Der Eintrag
-gilt für alle Terminals des Agenten, auch die außerhalb von Cogno.
+`agent_questions.rs` und `run_questions.rs` gleich (`window_asks.rs`). Eine
+Einstellung ändert er über `ConfigService.update`, den einen Weg in die
+Datei (5).
+
+**Das Terminal des Agenten muss `cogno mcp` nicht kennen.** Steht
+`COGNO_TERMINAL_ID` in seiner Umgebung, geht die Frage an den Cogno, der das
+Terminal zeigt, und wirkt in dessen Fenster, mit derselben Grenze wie
+`cogno action run`: Zeigt es ein anderer Rechner, lehnt dieser ab. Fehlt sie,
+geht die Frage an den Cogno dieses Rechners (`ThisMachine`, 2.7.1) und wirkt
+in dem Fenster, das zuletzt benutzt wurde; `get_state` markiert dann kein
+eigenes Pane. Geraten wird das Terminal nicht, auch nicht aus den Prozessen
+darüber: Codex startet die MCP-Server aller Sitzungen aus einem Dienst, mit
+wenigen Variablen, und der Dienst trägt die ID des Terminals, aus dem er
+einmal gestartet wurde. Damit bedient auch ein Agent außerhalb von Cogno den
+Cogno dieses Rechners, wenn der Nutzer ihn dort eingetragen hat; wer als
+dieser Nutzer läuft, kann die Config ohnehin ändern.
 
 **Prozesse ohne Terminal fragen über denselben Weg.** Was `run` startet
 (2.2), hat keine PTY; git und ssh würden Zugangsdaten, Passphrasen und
@@ -1840,7 +1844,9 @@ er etwas sagen könnte:
   Client, der das Terminal zeigt, `TerminalOwner` an den, dem die Sitzung
   des Terminals gehört (der sie gestartet hat: der Cogno dieses Rechners,
   wer auch immer sie zeigt), `PromptSession` an den, der die
-  Prompt-Sitzung angemeldet hat (`OwnPrompts`). Frage und Antwort reicht er
+  Prompt-Sitzung angemeldet hat (`OwnPrompts`), `ThisMachine` an den Cogno
+  dieses Rechners: den Client von hier, der sich mit Namen vorstellt
+  (`ClientHello`) - wer nur fragt, nennt keinen. Frage und Antwort reicht er
   als Text durch, ohne sie zu lesen: Er weiß nichts von Aktionen oder
   Prompts. Nimmt sie niemand, kommt sofort `noAddressee`;
   geht der Gefragte, bekommt der Fragende `noAnswer`. Nur der Gefragte kann

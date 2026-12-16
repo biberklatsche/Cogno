@@ -134,7 +134,7 @@ impl Updater {
             inner.announced_version = Some(version);
             inner.state.clone()
         };
-        route(app, ANNOUNCEMENT_EVENT, state, None);
+        route(app, ANNOUNCEMENT_EVENT, state);
     }
 }
 
