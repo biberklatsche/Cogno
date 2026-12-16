@@ -72,9 +72,10 @@ pub type MachineId = Arc<str>;
 pub struct Client {
     pub id: ClientId,
     pub origin: Origin,
-    /// What the client calls itself: the machine its Cogno runs on. None for
-    /// a process that only asks something (`once`).
+    /// What the client calls itself: the machine its Cogno runs on.
     pub name: Option<String>,
+    /// Whether it is a Cogno, not a process that only asks something.
+    pub cogno: bool,
     /// Where what this client's sessions report goes.
     pub sink: Arc<dyn EventSink>,
 }
@@ -1042,6 +1043,7 @@ mod tests {
                 id: client_id(id),
                 origin,
                 name: name.map(str::to_string),
+                cogno: true,
                 sink: sink.clone(),
             },
             sink,
@@ -3215,10 +3217,12 @@ mod tests {
 
     #[test]
     fn a_question_for_this_machine_goes_to_its_cogno_and_to_no_other_client() {
-        let (office, at_the_office) = client_of(1, Origin::ThisMachine, Some("office"));
+        let (office, at_the_office) = client(1);
         let (laptop, on_the_laptop) = other_machine(2, Some("laptop"));
-        let (other_cli, at_the_other_cli) = client(3);
-        let (cli, from_the_cli) = client(4);
+        let (mut other_cli, at_the_other_cli) = client(3);
+        let (mut cli, from_the_cli) = client(4);
+        other_cli.cogno = false;
+        cli.cogno = false;
         let host = host();
         for client in [&laptop, &other_cli, &cli] {
             host.client_came(client);

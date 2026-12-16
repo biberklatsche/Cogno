@@ -1845,8 +1845,8 @@ er etwas sagen könnte:
   des Terminals gehört (der sie gestartet hat: der Cogno dieses Rechners,
   wer auch immer sie zeigt), `PromptSession` an den, der die
   Prompt-Sitzung angemeldet hat (`OwnPrompts`), `ThisMachine` an den Cogno
-  dieses Rechners: den Client von hier, der sich mit Namen vorstellt
-  (`ClientHello`) - wer nur fragt, nennt keinen. Frage und Antwort reicht er
+  dieses Rechners: den Client von hier, der sich als Cogno vorstellt
+  (`ClientHello`), nicht als einer, der nur fragt. Frage und Antwort reicht er
   als Text durch, ohne sie zu lesen: Er weiß nichts von Aktionen oder
   Prompts. Nimmt sie niemand, kommt sofort `noAddressee`;
   geht der Gefragte, bekommt der Fragende `noAnswer`. Nur der Gefragte kann

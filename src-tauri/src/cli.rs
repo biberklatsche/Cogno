@@ -196,6 +196,10 @@ pub fn try_run_action_in_terminal(cli: &Cli) -> Option<i32> {
             eprintln!("Action '{}': {}", name, relayed::SHOWN_ELSEWHERE);
             Some(1)
         }
+        Some(Answer::NoWindow) => {
+            eprintln!("Action '{}': {}", name, relayed::NO_WINDOW);
+            Some(1)
+        }
         _ => {
             eprintln!("Unexpected response for action '{}'.", name);
             Some(1)

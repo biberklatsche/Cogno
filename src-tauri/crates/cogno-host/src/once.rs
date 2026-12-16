@@ -118,7 +118,7 @@ pub(crate) fn introduced(endpoint: &Path) -> io::Result<TcpStream> {
     wire::introduce(
         &mut &stream,
         &mut &stream,
-        &ClientHello::of_this_build(None),
+        &ClientHello::of_an_asker(),
     )?;
     Ok(stream)
 }

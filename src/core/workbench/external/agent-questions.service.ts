@@ -31,8 +31,9 @@ type AgentRequest = {
 type AgentReply = Readonly<Record<string, unknown>>;
 
 /**
- * Answers what a coding agent asks this window through `cogno mcp`: what is open here, and the settings - read as the settings
- * panel shows them, changed through the one way the file is written
+ * Answers what a coding agent asks this window through `cogno mcp`:
+ * what is open here, and the settings - read as the settings panel shows
+ * them, changed through the one way the file is written
  * (`ConfigService.update`). Actions take another way: the app answers
  * those itself, as for `cogno action run`.
  */

@@ -23,7 +23,7 @@ use cogno_host::once::AskError;
 use cogno_host::protocol::HostErrorCode;
 use serde_json::{json, Value};
 
-use crate::relayed::{self, ActionRunStatus, Answer, Question, SHOWN_ELSEWHERE};
+use crate::relayed::{self, ActionRunStatus, Answer, Question, NO_WINDOW, SHOWN_ELSEWHERE};
 
 /// The protocol version this server speaks when the client names none.
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -189,20 +189,16 @@ impl Ask for HostAsker {
 fn no_answer(error: &AskError, of_a_terminal: bool) -> String {
     match error {
         AskError::Unreached(_) => NOT_RUNNING.into(),
-        AskError::Refused(refused) if refused.code == HostErrorCode::NoAddressee => {
-            if of_a_terminal {
-                "No Cogno shows your terminal. Nothing was done.".into()
-            } else {
-                NOT_RUNNING.into()
-            }
-        }
         AskError::Incompatible(_) => format!("{error}. Nothing was done."),
-        AskError::Refused(refused) if refused.code == HostErrorCode::InvalidRequest => {
-            format!("{error}. Nothing was done.")
-        }
-        AskError::Unanswered(_) | AskError::Refused(_) => {
-            format!("Cogno did not answer ({error}). {MAY_STILL_HAPPEN}")
-        }
+        AskError::Refused(refused) => match refused.code {
+            HostErrorCode::NoAddressee if of_a_terminal => {
+                "No Cogno shows your terminal. Nothing was done.".into()
+            }
+            HostErrorCode::NoAddressee => NOT_RUNNING.into(),
+            HostErrorCode::InvalidRequest => format!("{error}. Nothing was done."),
+            _ => format!("Cogno did not answer ({error}). {MAY_STILL_HAPPEN}"),
+        },
+        AskError::Unanswered(_) => format!("Cogno did not answer ({error}). {MAY_STILL_HAPPEN}"),
     }
 }
 
@@ -410,7 +406,7 @@ fn outcome(tool: &str, answer: Answer) -> Value {
         Answer::Window { reply: None } => tool_error(&format!(
             "Cogno's window did not answer in time. {MAY_STILL_HAPPEN}"
         )),
-        Answer::NoWindow => tool_error("Cogno has no window open. Nothing was done."),
+        Answer::NoWindow => tool_error(NO_WINDOW),
         Answer::Refused => tool_error(SHOWN_ELSEWHERE),
         _ => tool_error(&format!("This Cogno does not know {tool} yet.")),
     }
@@ -513,8 +509,8 @@ mod tests {
 
     #[test]
     fn it_offers_its_tools() {
-        let inside = Fake::answering(Ok(Answer::Unknown));
-        let listed = reply(r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#, &inside);
+        let asker = Fake::answering(Ok(Answer::Unknown));
+        let listed = reply(r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#, &asker);
         let names: Vec<&str> = listed["result"]["tools"]
             .as_array()
             .unwrap()
@@ -714,12 +710,9 @@ mod tests {
 
     #[test]
     fn cogno_not_running_is_a_tool_error_not_a_crash() {
-        let asker = Fake::answering(Err("Cogno is not running.".into()));
+        let asker = Fake::answering(Err(NOT_RUNNING.into()));
         let called = reply(&call_line("list_actions", json!({})), &asker);
         assert_eq!(called["result"]["isError"], true);
-        assert_eq!(
-            called["result"]["content"][0]["text"],
-            "Cogno is not running."
-        );
+        assert_eq!(called["result"]["content"][0]["text"], NOT_RUNNING);
     }
 }

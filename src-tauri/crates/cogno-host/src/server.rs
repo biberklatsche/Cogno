@@ -190,6 +190,7 @@ pub(crate) fn serve_client<W: Write + Send + 'static>(
         id: client_id,
         origin,
         name: hello.name,
+        cogno: hello.cogno,
         sink: writer.clone(),
     };
     // Also when handling a request panics on this thread: the client's

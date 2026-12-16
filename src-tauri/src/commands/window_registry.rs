@@ -92,7 +92,7 @@ impl WindowRegistry {
             .cloned()
     }
 
-    /// The window focused last: where an event without a terminal goes.
+    /// The window focused last.
     pub fn last_focused(&self) -> Option<String> {
         self.inner.lock().unwrap().last_focused.clone()
     }

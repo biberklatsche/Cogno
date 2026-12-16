@@ -39,6 +39,48 @@ fn window_for(app: &AppHandle, terminal_id: Option<&str>) -> Option<String> {
         .or_else(|| window::last_used(app).map(|window| window.label().to_string()))
 }
 
+/// Does what `cogno action run` or `cogno mcp` asks, in the window of the
+/// terminal it was asked in, if that is known.
+async fn act(app: AppHandle, terminal_id: Option<String>, question: Question) -> Answer {
+    if question == Question::ListActions {
+        return Answer::Actions {
+            actions: listed_actions(&app.state::<RunnableActionsState>()),
+        };
+    }
+    let Some(window) = window_for(&app, terminal_id.as_deref()) else {
+        return Answer::NoWindow;
+    };
+    match question {
+        Question::RunAction { name, args } => {
+            let status = app.state::<RunnableActionsState>().classify(&name);
+            if status == ActionRunStatus::Dispatched {
+                let _ = app.emit_to(window, CLI_ACTION_EVENT, action_payload(&name, &args));
+            }
+            Answer::ActionRun { status }
+        }
+        Question::AskWindow { request } => Answer::Window {
+            reply: app
+                .state::<AgentQuestions>()
+                .ask(&app, &window, terminal_id, request)
+                .await,
+        },
+        _ => Answer::Unknown,
+    }
+}
+
+fn listed_actions(runnable: &RunnableActionsState) -> Vec<ListedAction> {
+    COGNO_ACTIONS
+        .iter()
+        .map(|(name, description)| ListedAction {
+            name: name.to_string(),
+            description: description.to_string(),
+            status: runnable.classify(name),
+        })
+        // Known to the build, not to this window: nothing would run it.
+        .filter(|action| action.status != ActionRunStatus::NotFound)
+        .collect()
+}
+
 /// Answers `question` of `host`, now or - for one the user or a provider has to
 /// answer - later. Every question gets an answer: the one asking waits for it.
 pub fn answer(
@@ -61,55 +103,12 @@ pub fn answer(
         answer_with(refusal(relayed::decode(question)));
         return;
     }
-    let terminal = match &to {
-        Addressee::Terminal { terminal_id } => Some(terminal_id.clone()),
-        _ => None,
-    };
     match (to, relayed::decode(question)) {
-        (
-            Addressee::Terminal { .. } | Addressee::ThisMachine,
-            Some(Question::RunAction { name, args }),
-        ) => {
-            let Some(window) = window_for(app, terminal.as_deref()) else {
-                answer_with(Answer::NoWindow);
-                return;
-            };
-            let status = app.state::<RunnableActionsState>().classify(&name);
-            if status == ActionRunStatus::Dispatched {
-                let _ = app.emit_to(window, CLI_ACTION_EVENT, action_payload(&name, &args));
-            }
-            answer_with(Answer::ActionRun { status });
+        (Addressee::Terminal { terminal_id }, Some(question)) => {
+            later(Box::pin(act(app.clone(), Some(terminal_id), question)));
         }
-        (Addressee::Terminal { .. } | Addressee::ThisMachine, Some(Question::ListActions)) => {
-            let runnable = app.state::<RunnableActionsState>();
-            let actions = COGNO_ACTIONS
-                .iter()
-                .map(|(name, description)| ListedAction {
-                    name: name.to_string(),
-                    description: description.to_string(),
-                    status: runnable.classify(name),
-                })
-                // Known to the build, not to this window: nothing would run it.
-                .filter(|action| action.status != ActionRunStatus::NotFound)
-                .collect();
-            answer_with(Answer::Actions { actions });
-        }
-        (
-            Addressee::Terminal { .. } | Addressee::ThisMachine,
-            Some(Question::AskWindow { request }),
-        ) => {
-            let Some(window) = window_for(app, terminal.as_deref()) else {
-                answer_with(Answer::NoWindow);
-                return;
-            };
-            let app = app.clone();
-            later(Box::pin(async move {
-                let reply = app
-                    .state::<AgentQuestions>()
-                    .ask(&app, &window, terminal, request)
-                    .await;
-                Answer::Window { reply }
-            }));
+        (Addressee::ThisMachine, Some(question)) => {
+            later(Box::pin(act(app.clone(), None, question)));
         }
         (Addressee::PromptSession { session }, Some(Question::Prompt { token, prompt })) => {
             let app = app.clone();

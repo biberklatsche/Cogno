@@ -1,7 +1,7 @@
 //! What `cogno mcp` asks a window (`Question::AskWindow`): what is open
-//! there, the settings. Only the window knows; this is the channel from the host's question to that window
-//! and back. The request and the reply are the window's own format, read by
-//! nobody on the way.
+//! there, the settings. Only the window knows; this is the channel from the
+//! host's question to that window and back. The request and the reply are the
+//! window's own format, read by nobody on the way.
 
 use serde::Serialize;
 use serde_json::Value;

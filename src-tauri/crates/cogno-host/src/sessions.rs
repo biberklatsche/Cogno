@@ -1195,6 +1195,7 @@ pub(crate) mod test_support {
             id: client_id(id),
             origin: crate::host::Origin::ThisMachine,
             name: None,
+            cogno: true,
             sink: Arc::new(TakesEverything),
         }
     }
@@ -1608,6 +1609,7 @@ mod output_tests {
             id: client_id(2),
             origin: crate::host::Origin::ThisMachine,
             name: None,
+            cogno: true,
             sink: records.clone(),
         };
         shared.watch(Attachment::new(&reader, "office".to_string(), StreamId(1)));

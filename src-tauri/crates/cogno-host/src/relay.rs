@@ -1,7 +1,7 @@
 //! What one client of the host has for another: a question to answer, for
 //! the client that shows a terminal or owns a prompt session, or for the
-//! Cogno of this machine. The host
-//! routes it and passes it on; what it says is the clients' business.
+//! Cogno of this machine. The host routes it and passes it on; what it says
+//! is the clients' business.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -111,12 +111,12 @@ impl Relay {
         self.state().prompt_owners.get(session).copied()
     }
 
-    /// The Cogno of this machine: the client here that has a name. One that
-    /// connected anew counts before the connection it lost.
+    /// The Cogno of this machine. One that connected anew counts before the
+    /// connection it lost.
     pub fn cogno_of_this_machine(&self) -> Option<ClientId> {
         let state = self.state();
         let here = state.clients.values().filter(|c| c.machine().is_none());
-        here.filter(|client| client.name.is_some())
+        here.filter(|client| client.cogno)
             .map(|client| client.id)
             .max_by_key(|id| id.0)
     }
