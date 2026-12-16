@@ -9,7 +9,6 @@ const notificationFeatureId = "notification";
 const notificationSideMenuFeatureDefinition = {
   id: notificationFeatureId,
   title: "Notification",
-  description: "Read the notifications you missed.",
   icon: "mdiBell",
   order: 70,
   actionName: "open_notification",

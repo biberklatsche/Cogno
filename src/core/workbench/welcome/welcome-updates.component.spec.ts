@@ -10,14 +10,14 @@ TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 describe("WelcomeUpdatesComponent", () => {
   afterEach(() => TestBed.resetTestingModule());
 
-  it("says no until the user says yes, and opens the privacy page in the browser", () => {
+  it("says yes until the user says no, and opens the privacy page in the browser", () => {
     TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
     const openUrl = vi.fn().mockResolvedValue(undefined);
     const component = TestBed.runInInjectionContext(
       () => new WelcomeUpdatesComponent({ openUrl } as unknown as Opener),
     );
 
-    expect(component.check()).toBe(false);
+    expect(component.check()).toBe(true);
     (component as unknown as { openPrivacy(): void }).openPrivacy();
 
     expect(openUrl).toHaveBeenCalledWith("https://cogno.rocks/privacy/");

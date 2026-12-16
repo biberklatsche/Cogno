@@ -3,11 +3,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-
-  &.two-columns {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-  }
 }
 
 .row {
@@ -74,10 +69,4 @@
 .row .path,
 .row .default {
   color: color-mix(in srgb, var(--foreground-color) 65%, transparent);
-}
-
-@media (max-width: 560px) {
-  .rows.two-columns {
-    grid-template-columns: 1fr;
-  }
 }

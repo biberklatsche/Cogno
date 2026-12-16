@@ -9,7 +9,6 @@ const processInfoFeatureId = "process-info";
 const processInfoSideMenuFeatureDefinition = {
   id: processInfoFeatureId,
   title: "Process Info",
-  description: "See what runs in each terminal.",
   icon: "mdiListBox",
   order: 50,
   actionName: "open_process_info",

@@ -19,7 +19,7 @@ Apply changes to the settings file as soon as it is saved.
 
 ### `general.update_check`
 
-Look for a new version when Cogno starts and about every six hours. Cogno only goes online for this if you turn it on. Under About Cogno you can always look by hand.
+Look for a new version when Cogno starts and about every six hours. Cogno only goes online for this while it is on. Under About Cogno you can always look by hand.
 
 **Type:** boolean, **Default:** `false`
 

@@ -2674,16 +2674,14 @@ in seinen Ladeoptionen und schreibt nichts, solange er läuft;
 ersten Laden des Fensters (eine zur Laufzeit gelöschte Datei wird wie
 bisher mit den Defaults neu geschrieben). Gefragt werden Theme (siehe
 unten), Shells (`ShellConfigurator.detect`, nur die
-gewählten werden Profile, die Default-Shell zuerst), Features (je eines
-aus mit `feature.<name>.mode = off`; Titel und `description` ihres
-Seitenmenü-Eintrags), unter Linux und Windows die Tastenkürzel und
-`general.update_check`. „Like a terminal“ hängt `keybind`-Zeilen an
+gewählten werden Profile, die Default-Shell zuerst), unter Linux und
+Windows die Tastenkürzel und `general.update_check`. „Like a terminal“ hängt `keybind`-Zeilen an
 (`terminal-shortcuts.ts`), die Cognos Aktionen auf Ctrl+Shift verschieben,
 damit die Shell die Ctrl-Tasten behält; der Writer schreibt von `keybind`
 nur die Zeilen nach den Defaults. Der Bildschirm füllt das
 Fenster unter der Titelleiste und hat keinen Ausweg: Jeder Schritt beginnt
-mit der Antwort, die am wenigsten ändert (Cogno-Look, alle Shells, alle
-Features, Tastenkürzel wie in einer App, keine Update-Prüfung). Bis er fertig ist, gibt es kein
+mit der Antwort, die die meisten wollen (Cogno-Look, alle Shells,
+Tastenkürzel wie in einer App, Update-Prüfung an). Bis er fertig ist, gibt es kein
 `ConfigLoaded`, also keine Datenbank, keine Sitzung und kein Terminal.
 Bestehende Installationen sehen ihn nie.
 

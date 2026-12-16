@@ -9,7 +9,7 @@ export const GeneralConfigSchema = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Look for a new version when Cogno starts and about every six hours. Cogno only goes online for this if you turn it on. Under About Cogno you can always look by hand.",
+      "Look for a new version when Cogno starts and about every six hours. Cogno only goes online for this while it is on. Under About Cogno you can always look by hand.",
     ),
   update_install: z
     .enum(["background", "ask"])
