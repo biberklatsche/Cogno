@@ -585,9 +585,9 @@ Text inserted between segments.
 
 ### `prompt.segment.<name>.foreground`
 
-Text color: a terminal color name or hex.
+Text color: a terminal color name, hex, or `background` for the theme's background color.
 
-**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color
+**Type:** `background` | `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color
 
 ### `prompt.segment.<name>.background`
 

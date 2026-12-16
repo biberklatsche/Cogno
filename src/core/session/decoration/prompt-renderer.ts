@@ -394,7 +394,10 @@ export class PromptMarkerRenderer {
 
   private applyColors(element: HTMLElement, segment: PromptSegment): void {
     if (segment.foreground) {
-      element.style.color = themeColorCssValue(segment.foreground);
+      element.style.color =
+        segment.foreground === "background"
+          ? "var(--background-color)"
+          : themeColorCssValue(segment.foreground);
     }
     if (segment.background) {
       element.style.backgroundColor = themeColorCssValue(segment.background);

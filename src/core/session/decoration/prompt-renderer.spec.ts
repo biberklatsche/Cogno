@@ -120,6 +120,21 @@ describe("PromptMarkerRenderer", () => {
     expect(marker?.textContent).toBe("tester@localhost:~/projects");
   });
 
+  it("writes in the theme's background color when a segment asks for it", () => {
+    stateManager.updateCommand({ id: "cmd-1" });
+
+    const renderer = new PromptMarkerRenderer(
+      stateManager,
+      [{ text: "Cut out", foreground: "background", background: "blue" }],
+      clipboardStub,
+    );
+    renderer.render(hostElement, { commandIndex: 0 });
+
+    const span = hostElement.querySelector<HTMLElement>(".prompt-segment");
+    expect(span?.style.color).toBe("var(--background-color)");
+    expect(span?.style.backgroundColor).toBe("var(--color-blue)");
+  });
+
   it("resolves bright color names to their theme variable", () => {
     stateManager.updateCommand({ id: "cmd-1" });
 
