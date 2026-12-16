@@ -131,7 +131,7 @@ describe("PromptMarkerRenderer", () => {
     renderer.render(hostElement, { commandIndex: 0 });
 
     const span = hostElement.querySelector<HTMLElement>(".prompt-segment");
-    expect(span?.style.color).toBe("var(--background-color)");
+    expect(span?.style.color).toBe("var(--color-background)");
     expect(span?.style.backgroundColor).toBe("var(--color-blue)");
   });
 

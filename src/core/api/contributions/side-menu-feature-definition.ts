@@ -22,5 +22,4 @@ export interface SideMenuFeatureDefinitionContract<TActionName = string> {
   readonly configPath: string;
   readonly targetComponent: Type<unknown> | (() => Promise<Type<unknown>>);
   readonly createLifecycle?: SideMenuFeatureLifecycleFactory;
-  readonly isAvailable?: (configuration: Record<string, unknown>) => boolean;
 }

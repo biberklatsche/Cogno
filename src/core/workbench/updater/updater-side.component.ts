@@ -68,7 +68,7 @@ const CHANGES_URL = "https://cogno.rocks/docs/changes/";
         }
       }
 
-      <div class="more">
+      <div class="links more">
         <button type="button" class="link" (click)="openDocumentation()">Documentation</button>
         <button type="button" class="link" (click)="openLog()">Open log</button>
         <button type="button" class="link" (click)="openLicenses()">Third-party licenses</button>
@@ -149,12 +149,9 @@ const CHANGES_URL = "https://cogno.rocks/docs/changes/";
       text-decoration: underline;
     }
 
-    /* Side by side; in a narrow panel they wrap. */
     .more {
       border-top: 1px solid var(--frame-border-color);
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.3rem 1rem;
+      justify-content: flex-start;
       margin-top: 1rem;
       padding-top: 0.75rem;
     }

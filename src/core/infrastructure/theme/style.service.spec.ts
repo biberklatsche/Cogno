@@ -190,6 +190,16 @@ describe("StyleService", () => {
       );
     });
 
+    it("offers the background as a color to write in, without its alpha", () => {
+      _styleService = new StyleService(configService, destroyRef, pathsStub, fs);
+      configService.setConfig(baseConfig);
+
+      expect(document.documentElement.style.setProperty).toHaveBeenCalledWith(
+        "--color-background",
+        "rgb(from var(--background-color) r g b / 1)",
+      );
+    });
+
     it("should set font variables correctly", () => {
       _styleService = new StyleService(configService, destroyRef, pathsStub, fs);
       configService.setConfig(baseConfig);

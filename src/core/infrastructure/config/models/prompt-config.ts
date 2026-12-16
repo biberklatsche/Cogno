@@ -26,11 +26,6 @@ import { ThemeColorSchema } from "./shared";
  * }
  */
 
-/* ----------------------------- colors ----------------------------- */
-const PromptColorSchema = ThemeColorSchema;
-/** `background`: the text looks cut out of a colored segment, readable in light and dark themes alike. */
-const PromptForegroundSchema = z.union([z.literal("background"), ...ThemeColorSchema.options]);
-
 /* ---------------------------- segments ---------------------------- */
 
 const PromptFormatSchema = z.union([
@@ -52,10 +47,10 @@ const WhenExpressionSchema = z.string().min(1);
 
 const SegmentCommonSchema = z
   .object({
-    foreground: PromptForegroundSchema.optional().describe(
+    foreground: ThemeColorSchema.optional().describe(
       "Text color: a terminal color name, hex, or `background` for the theme's background color.",
     ),
-    background: PromptColorSchema.optional().describe(
+    background: ThemeColorSchema.optional().describe(
       "Background color: a terminal color name or hex.",
     ),
 
