@@ -163,13 +163,14 @@ impl Store {
     /// Whether the sign-in kept under `origin` is for the user git names. One
     /// made in the browser is for any: its token says who it is.
     pub fn serves(&self, origin: &str, username: Option<&str>) -> bool {
-        match self.held.lock().unwrap().get(origin) {
-            Some(held) => match &held.sign_in.made {
+        self.held
+            .lock()
+            .unwrap()
+            .get(origin)
+            .is_some_and(|held| match &held.sign_in.made {
                 Made::Typed { username: typed } => username.is_none_or(|asked| asked == typed),
                 Made::InBrowser { .. } => true,
-            },
-            None => false,
-        }
+            })
     }
 
     /// Whether anybody is signed in to `origin`, without asking the keychain.

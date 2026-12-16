@@ -1,11 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  Inject,
-  signal,
-  WritableSignal,
-} from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, Inject, signal } from "@angular/core";
 import { ProcessCredentialAnswer } from "@cogno/core/api/command-runner-port";
 import { Opener, SignInProvider } from "@cogno/platform";
 import { DIALOG_DATA, DialogRef } from "@cogno/shared/ui";
@@ -102,7 +95,7 @@ export type GitCredentialDialogResult = ProcessCredentialAnswer | "other";
         } @else {
           <p class="hint">Cogno does not save it: the connection is not encrypted.</p>
         }
-        @if (!canRemember || !remember()) {
+        @if (!kept()) {
           <p class="hint">
             Cogno forgets it after an hour. If git has a credential helper of its own, that one may
             still save it.
@@ -180,11 +173,12 @@ export type GitCredentialDialogResult = ProcessCredentialAnswer | "other";
   ],
 })
 export class GitCredentialDialogComponent {
-  readonly name: WritableSignal<string>;
+  readonly name = signal("");
   readonly secret = signal("");
   readonly remember = signal(true);
   /** The backend keeps a login for https only: over http anybody on the way reads it. */
   readonly canRemember: boolean;
+  readonly kept = computed(() => this.canRemember && this.remember());
   /** A host takes no token without a name next to it. */
   readonly complete = computed(() => this.name().trim() !== "" && this.secret() !== "");
 
@@ -193,7 +187,7 @@ export class GitCredentialDialogComponent {
     @Inject(DIALOG_DATA) readonly data: GitCredentialDialogData,
     readonly opener: Opener,
   ) {
-    this.name = signal(data.username ?? "");
+    this.name.set(data.username ?? "");
     this.canRemember = data.origin.startsWith("https://");
   }
 
@@ -203,7 +197,7 @@ export class GitCredentialDialogComponent {
       kind: "typed",
       username: this.name().trim(),
       password: this.secret(),
-      remember: this.canRemember && this.remember(),
+      remember: this.kept(),
     });
   }
 }

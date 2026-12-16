@@ -127,9 +127,10 @@ struct Login {
 
 impl Login {
     fn is_for(&self, username: Option<&str>) -> bool {
-        self.asked.as_deref() == username
-            || (self.asked.is_none()
-                && username.is_none_or(|name| name == self.credential.username))
+        match &self.asked {
+            Some(asked) => username == Some(asked.as_str()),
+            None => username.is_none_or(|name| name == self.credential.username),
+        }
     }
 }
 
@@ -153,12 +154,13 @@ impl Typed {
         typed.retain(|login| login.until > now());
         typed
             .iter()
-            .filter(|login| login.origin == origin && login.is_for(username))
             .find(|login| {
-                login
-                    .unproven_in
-                    .as_deref()
-                    .is_none_or(|run| run == session)
+                login.origin == origin
+                    && login.is_for(username)
+                    && login
+                        .unproven_in
+                        .as_deref()
+                        .is_none_or(|run| run == session)
             })
             .map(|login| login.credential.clone())
     }
@@ -174,6 +176,14 @@ impl Typed {
         })?;
         login.unproven_in = None;
         Some(login.clone())
+    }
+
+    /// The run `session` is over: what never worked in it is of no use to another.
+    pub fn run_ended(&self, session: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|login| login.unproven_in.as_deref() != Some(session));
     }
 
     /// Git reported `password` as rejected for `origin`.
@@ -515,6 +525,20 @@ mod tests {
         assert_eq!(typed.get(ORIGIN, None, "next"), Some(credential("token")));
         // Git says so after every access; it is news once.
         assert_eq!(typed.proven(ORIGIN, "token", "run"), None);
+    }
+
+    #[test]
+    fn the_end_of_a_run_leaves_only_what_worked_in_it() {
+        let typed = Typed::default();
+        typed.add(login("token"));
+        typed.run_ended("another");
+        assert!(typed.proven(ORIGIN, "token", "run").is_some());
+        typed.run_ended("run");
+        assert_eq!(typed.get(ORIGIN, None, "next"), Some(credential("token")));
+
+        typed.add(login("token"));
+        typed.run_ended("run");
+        assert!(typed.0.lock().unwrap().is_empty());
     }
 
     #[test]

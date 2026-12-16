@@ -409,15 +409,14 @@ impl SignIns {
         }
     }
 
+    /// `origin` as `SignInStatus` has it.
     pub async fn sign_out(&self, origin: &str) {
-        // A typed login is named by its key, which is no origin to normalize.
-        let key = git_config::origin_of_key(origin).map(|_| origin.to_string());
-        let Some(origin) = key.or_else(|| git_config::normalize_origin(origin)) else {
+        if git_config::origin_of_key(origin).is_none() {
             return;
-        };
-        let lock = self.lock_of(&origin);
+        }
+        let lock = self.lock_of(origin);
         let _one_at_a_time = lock.lock().await;
-        self.drop_sign_in(&origin).await;
+        self.drop_sign_in(origin).await;
     }
 
     /// What git gets for `origin`: the token, refreshed first when it is about

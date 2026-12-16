@@ -708,9 +708,9 @@ export class GitOperations {
     options: RunOptions,
   ): Promise<GitRun> {
     let last = await this.runOnce(args, options, null);
-    for (let unasked = 0; loginRejected(last); ) {
-      if (!last.prompts.asked()) unasked++;
-      if (unasked === MAX_UNASKED_REJECTIONS) break;
+    let unasked = 0;
+    while (loginRejected(last)) {
+      if (!last.prompts.asked() && ++unasked === MAX_UNASKED_REJECTIONS) break;
       const next = await this.runOnce(args, options, last.prompts.rejectedFor());
       // Out of reach by now: what is left to tell is how the last run ended.
       if (!next.result) break;

@@ -91,7 +91,7 @@ export class GitSignInSettingsComponent {
       .filter(({ origin }) => !this.hosts.some((host) => host.origin === origin))
       .map(({ origin, username }) => ({
         origin,
-        name: `${origin.replace(/^https:\/\/(.*@)?/, "")} (${username})`,
+        name: `${new URL(origin).host} (${username})`,
       })),
   );
 

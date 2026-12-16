@@ -124,13 +124,7 @@ pub fn login_key(origin: &str, username: &str) -> Option<String> {
 pub fn origin_of_key(key: &str) -> Option<String> {
     let url = reqwest::Url::parse(key).ok()?;
     let origin = sign_in_origin(&spell(&url)?)?;
-    let name = url.username();
-    let spelled = if name.is_empty() {
-        origin.clone()
-    } else {
-        origin.replacen("://", &format!("://{name}@"), 1)
-    };
-    (spelled == key).then_some(origin)
+    (login_key(&origin, url.username())? == key).then_some(origin)
 }
 
 /// The origin git asks credentials for when it talks to `remote` - a remote's
