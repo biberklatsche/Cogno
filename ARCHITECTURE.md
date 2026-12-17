@@ -525,11 +525,10 @@ Expandieren gestellt ist, spannt nur über die ganze Fläche, solange es die
 Tastatur hat — so ist nie ein Terminal verdeckt, das sie hat, und höchstens
 ein Panel expandiert. Ein angepinntes ist danach nicht mehr auf Expandieren
 gestellt, ein schwebendes geht beim nächsten Mal wieder expandiert auf. Ein
-Feature kann sein Panel auch einmal darum bitten (`expand()` am Handle), etwa
-für den Graphen, der schmal nicht passt: es nimmt dafür die Tastatur und steht wieder in seiner Breite, sobald es sie abgibt.
-Oder es zeigt eine eigene Komponente neben sich über den Terminals
-(`showBeside()`), etwa einen Diff: das Panel bleibt stehen, wie es ist, und
-was neben ihm liegt, gehört zu ihm und geht mit der Tastatur.
+Feature kann eine eigene Komponente neben seinem Panel über den Terminals
+zeigen (`showBeside()` am Handle), etwa einen Diff: das Panel nimmt dafür die
+Tastatur und bleibt stehen, wie es ist, und was neben ihm liegt, gehört zu ihm
+und geht mit der Tastatur.
 Zeigt ein Panel selbst ein Terminal und arbeitet mit ihm
 weiter (`showTerminal`, `openTabAt`), behält es die Tastatur
 (`keepKeyboardInPanel`): das gezeigte Terminal nimmt sie nicht, wird aber das

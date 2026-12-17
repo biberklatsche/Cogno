@@ -15,7 +15,6 @@ describe("GitSideMenuLifecycle", () => {
         if (keys.includes("Escape")) onEscape = handler;
       },
       dismiss: vi.fn(),
-      expand: vi.fn(),
       showBeside: vi.fn(),
     } as unknown as SideMenuFeatureHandleContract;
     let left = steps;
@@ -43,12 +42,12 @@ describe("GitSideMenuLifecycle", () => {
     expect(handle.dismiss).toHaveBeenCalled();
   });
 
-  it("gives the git view its panel to spread", () => {
+  it("gives the git view its panel to show something beside", () => {
     const { handle, host } = setUp(0);
 
-    host.expand();
+    host.showBeside(null);
 
-    expect(handle.expand).toHaveBeenCalled();
+    expect(handle.showBeside).toHaveBeenCalledWith(null);
   });
 
   it("closes the diff beside the compact panel with the keyboard, not the one in the wide panel", () => {

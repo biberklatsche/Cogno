@@ -13,11 +13,6 @@ export class GitPanelHost {
     this.handle = handle;
   }
 
-  /** Spread the panel over the terminals until it loses the keyboard: for what does not fit narrow. */
-  expand(): void {
-    this.handle?.expand();
-  }
-
   /** Show a component beside the panel, which stays as it is; `null` takes it away. */
   showBeside(component: Type<unknown> | null): void {
     this.handle?.showBeside(component);

@@ -38,7 +38,6 @@ describe("GitUiActions", () => {
       navigator as never,
       overview as never,
       unused,
-      unused,
       { dispatch } as never,
     );
   });

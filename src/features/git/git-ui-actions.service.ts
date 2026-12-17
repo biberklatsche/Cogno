@@ -19,7 +19,6 @@ import {
   GitOperationsService,
   GitResetMode,
 } from "./git-operations.service";
-import { GitPanelHost } from "./git-panel-host.service";
 import { GitRemoteAccessService } from "./git-remote-access.service";
 import { GitRepositoriesOverviewService } from "./git-repositories-overview.service";
 import { GitRepositoryService } from "./git-repository.service";
@@ -85,7 +84,6 @@ export class GitUiActions {
     private readonly navigator: TerminalNavigator,
     private readonly overview: GitRepositoriesOverviewService,
     private readonly draft: GitCommitDraft,
-    private readonly panel: GitPanelHost,
     private readonly notifications: NotificationCenterPort,
   ) {}
 
@@ -152,8 +150,6 @@ export class GitUiActions {
   /** Open the name field in the commit's graph row, as GitKraken does. */
   beginBranch(sha: string | null): void {
     if (!sha) return;
-    // The name is typed in the graph, which the compact panel does not have.
-    if (this.view.compact()) this.panel.expand();
     this.view.revealCommit(sha);
     this.view.newBranchAt.set(sha);
   }
@@ -656,18 +652,6 @@ export class GitUiActions {
   refresh(): void {
     void this.repository.refresh();
     void this.overview.refresh();
-  }
-
-  /** The toolbar's actions that have no button of their own in the compact panel. */
-  openToolbarMenu(event: MouseEvent): void {
-    const head = this.repository.head();
-    this.openMenu(event, [
-      item("Create branch at HEAD", () => this.beginBranch(head.sha), !head.sha),
-      item("Pop stash", () => this.popLatestStash(), this.repository.stashes().length === 0),
-      separator(),
-      item("Clone a repository…", () => this.clone(), this.operations.busy()?.kind === "clone"),
-      item("Refresh", () => this.refresh(), this.repository.loading()),
-    ]);
   }
 
   /**
