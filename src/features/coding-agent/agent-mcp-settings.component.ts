@@ -29,7 +29,7 @@ import { AgentMcpSetupService } from "./agent-mcp-setup.service";
     @if (setup.entries().length > 0) {
       <app-settings-entries
         title="Let agents work Cogno"
-        hint="An agent in a Cogno terminal can then open tabs, switch workspaces and change settings."
+        hint="An agent can then open tabs, switch workspaces and change settings."
       >
         @for (entry of setup.entries(); track entry.name) {
           <app-settings-entry

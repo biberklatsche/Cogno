@@ -1004,6 +1004,7 @@ mod sequences {
                             3 => Some("tablet".to_string()),
                             _ => None,
                         },
+                        cogno: true,
                         sink: sink.clone(),
                     },
                 );

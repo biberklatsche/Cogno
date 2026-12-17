@@ -1,7 +1,6 @@
 #[path = "actions.generated.rs"]
 pub mod actions_generated;
 mod agent_questions;
-mod ancestor_environment;
 mod app_identity;
 mod background;
 pub mod cli;
@@ -93,7 +92,7 @@ pub fn run(cli: Cli) {
                 return;
             };
             if let Some(action_payload) = cli.action_payload() {
-                route(app, cli::CLI_ACTION_EVENT, &action_payload, None);
+                route(app, cli::CLI_ACTION_EVENT, &action_payload);
             }
             // `--config` and `--set` shape a process at its start; the one
             // already running cannot take them on, and the second process
@@ -103,7 +102,6 @@ pub fn run(cli: Cli) {
                     app,
                     "cli-notice",
                     "Cogno is already running: --config and --set only apply to a fresh start and were ignored.",
-                    None,
                 );
             }
             // A second start means "show me Cogno": the window the user last
@@ -240,7 +238,7 @@ pub fn run(cli: Cli) {
 
             // Run the requested command on first launch when present.
             if let Some(action_payload) = cli.action_payload() {
-                route(app.handle(), cli::CLI_ACTION_EVENT, &action_payload, None);
+                route(app.handle(), cli::CLI_ACTION_EVENT, &action_payload);
             }
 
             Ok(())

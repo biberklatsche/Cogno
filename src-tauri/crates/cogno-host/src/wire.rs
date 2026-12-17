@@ -71,15 +71,28 @@ pub struct ClientHello {
     /// What the client is called: the machine its Cogno runs on. Shown to a
     /// client whose session this one takes over.
     pub name: Option<String>,
+    /// Whether it is a Cogno: it can be asked. A process that only has
+    /// something to ask itself (`once`) is none.
+    #[serde(default)]
+    pub cogno: bool,
 }
 
 impl ClientHello {
-    /// The hello of a client of this build.
+    /// The hello of a Cogno of this build.
     pub fn of_this_build(name: Option<String>) -> Self {
         Self {
             protocol: PROTOCOL_VERSION,
             oldest: OLDEST_PROTOCOL_VERSION,
             name,
+            cogno: true,
+        }
+    }
+
+    /// The hello of a process of this build that only has something to ask.
+    pub fn of_an_asker() -> Self {
+        Self {
+            cogno: false,
+            ..Self::of_this_build(None)
         }
     }
 }

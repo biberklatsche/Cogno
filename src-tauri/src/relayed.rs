@@ -7,18 +7,19 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 /// A question for the Cogno that shows a terminal (`Addressee::Terminal`),
 /// owns its session (`Addressee::TerminalOwner`) or owns a prompt session
-/// (`Addressee::PromptSession`).
+/// (`Addressee::PromptSession`), or for the Cogno of this machine
+/// (`Addressee::ThisMachine`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Question {
     /// `cogno action run`, typed in the terminal, or `run_action` of
-    /// `cogno mcp` in it.
+    /// `cogno mcp`.
     RunAction { name: String, args: Vec<String> },
-    /// `cogno mcp` in the terminal: which actions there are.
+    /// `cogno mcp`: which actions there are.
     ListActions,
-    /// `cogno mcp` in the terminal: something only the window that shows it
-    /// knows - what is open there, the settings. The request is the window's
-    /// own format (`agent_questions.rs`), passed on unread.
+    /// `cogno mcp`: something only a window knows - what is open there, the
+    /// settings. The request is the window's own format
+    /// (`agent_questions.rs`), passed on unread.
     AskWindow { request: serde_json::Value },
     /// What git or ssh asks; `token` is the one the session's processes got.
     Prompt { token: String, prompt: String },
@@ -54,6 +55,8 @@ pub enum Answer {
     Window {
         reply: Option<serde_json::Value>,
     },
+    /// Cogno runs, but has no window open to act in.
+    NoWindow,
     /// Asked from a terminal another machine shows: nothing is done for it.
     Refused,
     /// The question was not one this Cogno knows.
@@ -87,6 +90,9 @@ pub struct ListedAction {
 pub const SHOWN_ELSEWHERE: &str =
     "Refused: this terminal is shown on another machine, and it does not act for this one.";
 
+/// What is said when Cogno runs without a window to act in.
+pub const NO_WINDOW: &str = "Cogno has no window open. Nothing was done.";
+
 /// The terminal this process runs in, as the host that started its shell
 /// named it; none outside a Cogno terminal.
 pub fn own_terminal_id() -> Option<String> {
@@ -95,18 +101,23 @@ pub fn own_terminal_id() -> Option<String> {
         .filter(|id| !id.is_empty())
 }
 
-/// Asks the Cogno that shows `terminal_id`, through the host of this
-/// machine at `endpoint`. `Ok(None)`: it answered in words this one cannot
-/// read.
-pub fn ask_terminal(
+/// Asks the Cogno that shows `terminal_id` - the one of this machine when
+/// `None` -, through the host of this machine at `endpoint`. `Ok(None)`: it
+/// answered in words this one cannot read.
+pub fn ask_cogno(
     endpoint: &std::path::Path,
-    terminal_id: String,
+    terminal_id: Option<String>,
     question: &Question,
     patience: std::time::Duration,
 ) -> Result<Option<Answer>, cogno_host::once::AskError> {
+    use cogno_host::protocol::Addressee;
+    let to = match terminal_id {
+        Some(terminal_id) => Addressee::Terminal { terminal_id },
+        None => Addressee::ThisMachine,
+    };
     let answer = cogno_host::once::ask(
         endpoint,
-        cogno_host::protocol::Addressee::Terminal { terminal_id },
+        to,
         encode(question),
         Some(std::time::Instant::now() + patience),
     )?;

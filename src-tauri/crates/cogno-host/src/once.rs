@@ -115,11 +115,7 @@ pub(crate) fn introduced(endpoint: &Path) -> io::Result<TcpStream> {
     let stream = local_host::connect(endpoint)?;
     stream.set_read_timeout(Some(EXCHANGE_PATIENCE))?;
     stream.set_write_timeout(Some(EXCHANGE_PATIENCE))?;
-    wire::introduce(
-        &mut &stream,
-        &mut &stream,
-        &ClientHello::of_this_build(None),
-    )?;
+    wire::introduce(&mut &stream, &mut &stream, &ClientHello::of_an_asker())?;
     Ok(stream)
 }
 

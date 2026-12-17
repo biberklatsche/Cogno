@@ -4,26 +4,11 @@ use std::sync::Mutex;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::hosts::HostState;
-
-/// Emit `event` to the window that owns `terminal_id` (or the last-focused
-/// window when no terminal is given or known), falling back to a broadcast
-/// when no target window is known yet. A terminal's window is known by its
-/// session in the host alone, which carries the window that spawned it as its
-/// owner (ARCHITECTURE.md 2.6).
-/// Everything that resolves a target window goes through here; code that
-/// already holds its window's label (a session's exit, a quit request) emits
-/// to it directly.
-pub fn route<P: Serialize + Clone>(
-    app: &AppHandle,
-    event: &str,
-    payload: P,
-    terminal_id: Option<&str>,
-) {
-    let target = terminal_id
-        .and_then(|id| app.state::<HostState>().window_of(id))
-        .or_else(|| app.state::<WindowRegistry>().last_focused());
-    match target {
+/// Emit `event` to the window focused last, falling back to a broadcast when
+/// none is known yet. Code that already holds its window's label (a session's
+/// exit, a quit request) emits to it directly.
+pub fn route<P: Serialize + Clone>(app: &AppHandle, event: &str, payload: P) {
+    match app.state::<WindowRegistry>().last_focused() {
         Some(label) => {
             let _ = app.emit_to(label, event, payload);
         }
@@ -48,7 +33,8 @@ pub struct WindowRegistry {
 #[derive(Default)]
 struct Inner {
     workspace_to_label: HashMap<String, String>,
-    last_focused: Option<String>,
+    /// The windows that had the focus, the last one at the end.
+    focused: Vec<String>,
 }
 
 impl WindowRegistry {
@@ -58,7 +44,9 @@ impl WindowRegistry {
 
     /// Record `label` as the most recently focused window.
     pub fn set_focus(&self, label: &str) {
-        self.inner.lock().unwrap().last_focused = Some(label.to_string());
+        let mut inner = self.inner.lock().unwrap();
+        inner.focused.retain(|focused| focused != label);
+        inner.focused.push(label.to_string());
     }
 
     /// Claim a workspace for `label`. Fails with the holding label when another
@@ -93,9 +81,7 @@ impl WindowRegistry {
     pub fn on_destroyed(&self, label: &str) {
         let mut inner = self.inner.lock().unwrap();
         inner.workspace_to_label.retain(|_, owner| owner != label);
-        if inner.last_focused.as_deref() == Some(label) {
-            inner.last_focused = None;
-        }
+        inner.focused.retain(|focused| focused != label);
     }
 
     pub fn label_for_workspace(&self, workspace_id: &str) -> Option<String> {
@@ -107,9 +93,9 @@ impl WindowRegistry {
             .cloned()
     }
 
-    /// The window focused last: where an event without a terminal goes.
+    /// The window focused last, of those still open.
     pub fn last_focused(&self) -> Option<String> {
-        self.inner.lock().unwrap().last_focused.clone()
+        self.inner.lock().unwrap().focused.last().cloned()
     }
 }
 
@@ -124,6 +110,19 @@ mod tests {
         registry.set_focus("win-a");
         registry.set_focus("win-b");
         assert_eq!(registry.last_focused().as_deref(), Some("win-b"));
+    }
+
+    #[test]
+    fn the_window_focused_before_follows_the_one_that_closed() {
+        let registry = WindowRegistry::new();
+        for label in ["win-a", "win-b", "win-c", "win-a"] {
+            registry.set_focus(label);
+        }
+
+        registry.on_destroyed("win-a");
+        assert_eq!(registry.last_focused().as_deref(), Some("win-c"));
+        registry.on_destroyed("win-b");
+        assert_eq!(registry.last_focused().as_deref(), Some("win-c"));
     }
 
     #[test]

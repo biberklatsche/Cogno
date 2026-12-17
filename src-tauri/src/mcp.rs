@@ -1,14 +1,14 @@
-//! `cogno mcp`: an MCP server on stdin and stdout, for a coding agent that
-//! runs in a Cogno terminal. It lets the agent work Cogno itself - run an
-//! action, see what is open, read and change a setting - in the window that
-//! shows its terminal. Each tool call is one question through the host of
-//! this machine, the way `cogno action run` asks (`relayed.rs`): the host
-//! passes it to the Cogno that shows the terminal, and that Cogno refuses
-//! it when it is on another machine.
+//! `cogno mcp`: an MCP server on stdin and stdout, for a coding agent. It
+//! lets the agent work Cogno itself - run an action, see what is open, read
+//! and change a setting. Each tool call is one question through the host of
+//! this machine, the way `cogno action run` asks (`relayed.rs`).
 //!
-//! Outside a Cogno terminal there is no window to act in: the server still
-//! answers - an agent takes a server that fails to start for a fault - but
-//! has no tools.
+//! An agent that gave this server its terminal (`COGNO_TERMINAL_ID`) asks the
+//! Cogno that shows it, which acts in that window and refuses when it is on
+//! another machine. Some agents do not give it (Codex starts its servers from
+//! one service for all its sessions, with a few variables only): then the
+//! Cogno of this machine is asked and acts in the window last used. The
+//! terminal is not guessed: a wrong one is worse than none.
 //!
 //! The protocol is JSON-RPC 2.0, one message per line. Only what a server
 //! with tools needs is here: `initialize`, `ping`, `tools/list`, `tools/call`.
@@ -20,9 +20,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cogno_host::once::AskError;
+use cogno_host::protocol::HostErrorCode;
 use serde_json::{json, Value};
 
-use crate::relayed::{self, ActionRunStatus, Answer, Question, SHOWN_ELSEWHERE};
+use crate::relayed::{self, ActionRunStatus, Answer, Question, NO_WINDOW, SHOWN_ELSEWHERE};
 
 /// The protocol version this server speaks when the client names none.
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -33,6 +34,7 @@ const PROTOCOL_VERSIONS: [&str; 3] = ["2024-11-05", "2025-03-26", PROTOCOL_VERSI
 /// longer than that Cogno waits for its window.
 const PATIENCE: Duration = Duration::from_secs(15);
 
+const NOT_RUNNING: &str = "Cogno is not running.";
 /// Said when Cogno did not answer in time: it may still do what was asked.
 const MAY_STILL_HAPPEN: &str =
     "What was asked may still happen. Check with get_state or read_settings before trying again.";
@@ -47,7 +49,9 @@ const PARSE_ERROR: i64 = -32700;
 /// Serves until stdin closes, and until the calls under way are answered.
 /// Returns the exit code.
 pub fn run() -> i32 {
-    let asker = own_terminal().map(Arc::new);
+    let asker = Arc::new(HostAsker {
+        terminal_id: relayed::own_terminal_id(),
+    });
     let stdout = Arc::new(Mutex::new(std::io::stdout()));
     let mut stdin = std::io::stdin().lock();
     let mut calls: Vec<std::thread::JoinHandle<()>> = Vec::new();
@@ -73,15 +77,13 @@ pub fn run() -> i32 {
             let (asker, stdout) = (asker.clone(), stdout.clone());
             calls.retain(|call| !call.is_finished());
             calls.push(std::thread::spawn(move || {
-                let asker = asker.as_deref().map(|asker| asker as &dyn Ask);
-                if let Some(reply) = respond(&message, asker) {
+                if let Some(reply) = respond(&message, asker.as_ref()) {
                     send(&stdout, &reply);
                 }
             }));
             continue;
         }
-        let asker = asker.as_deref().map(|asker| asker as &dyn Ask);
-        if let Some(reply) = respond(&message, asker) {
+        if let Some(reply) = respond(&message, asker.as_ref()) {
             if !send(&stdout, &reply) {
                 break;
             }
@@ -160,63 +162,49 @@ fn is_tool_call(message: &Value) -> bool {
         && message.get("method").and_then(Value::as_str) == Some("tools/call")
 }
 
-/// Asks the Cogno that shows the agent's terminal. There is none outside a
-/// Cogno terminal: there `None` stands where an asker would.
+/// Asks the Cogno that acts for the agent.
 trait Ask {
     fn ask(&self, question: Question) -> Result<Answer, String>;
 }
 
 struct HostAsker {
-    terminal_id: String,
-    /// The host's endpoint file, when it had to be read from the agent.
-    endpoint: Option<std::path::PathBuf>,
-}
-
-/// The terminal the agent runs in. Its own environment says it, unless the
-/// agent started this server with a few variables only (Codex does): then
-/// the agent's own environment, which the terminal's shell gave it, says it.
-fn own_terminal() -> Option<HostAsker> {
-    use cogno_host::env_vars::{COGNO_HOST, COGNO_TERMINAL_ID};
-    if let Some(terminal_id) = relayed::own_terminal_id() {
-        return Some(HostAsker {
-            terminal_id,
-            endpoint: None,
-        });
-    }
-    let inherited = crate::ancestor_environment::nearest_with(COGNO_TERMINAL_ID)?;
-    let value = |name: &str| {
-        inherited
-            .iter()
-            .find(|(variable, value)| variable == name && !value.is_empty())
-            .map(|(_, value)| value.clone())
-    };
-    Some(HostAsker {
-        terminal_id: value(COGNO_TERMINAL_ID)?,
-        endpoint: value(COGNO_HOST).map(std::path::PathBuf::from),
-    })
+    /// The terminal the agent runs in, if it said so.
+    terminal_id: Option<String>,
 }
 
 impl Ask for HostAsker {
     fn ask(&self, question: Question) -> Result<Answer, String> {
-        let endpoint = match &self.endpoint {
-            Some(endpoint) => endpoint.clone(),
-            None => crate::host_endpoint::host_endpoint()
-                .map_err(|error| format!("Cogno could not be found: {error}"))?,
-        };
-        match relayed::ask_terminal(&endpoint, self.terminal_id.clone(), &question, PATIENCE) {
+        let endpoint = crate::host_endpoint::host_endpoint()
+            .map_err(|error| format!("Cogno could not be found: {error}"))?;
+        match relayed::ask_cogno(&endpoint, self.terminal_id.clone(), &question, PATIENCE) {
             Ok(Some(answer)) => Ok(answer),
             Ok(None) => Err("Cogno answered in words this one does not know.".into()),
-            Err(AskError::Unreached(_)) => Err("Cogno is not running.".into()),
-            Err(other) => Err(format!(
-                "Cogno did not answer in time ({other}). {MAY_STILL_HAPPEN}"
-            )),
+            Err(error) => Err(no_answer(&error, self.terminal_id.is_some())),
         }
+    }
+}
+
+/// What the agent is told when no answer came: whether it was asked at all
+/// decides whether something may still happen.
+fn no_answer(error: &AskError, of_a_terminal: bool) -> String {
+    match error {
+        AskError::Unreached(_) => NOT_RUNNING.into(),
+        AskError::Incompatible(_) => format!("{error}. Nothing was done."),
+        AskError::Refused(refused) => match refused.code {
+            HostErrorCode::NoAddressee if of_a_terminal => {
+                "No Cogno shows your terminal. Nothing was done.".into()
+            }
+            HostErrorCode::NoAddressee => NOT_RUNNING.into(),
+            HostErrorCode::InvalidRequest => format!("{error}. Nothing was done."),
+            _ => format!("Cogno did not answer ({error}). {MAY_STILL_HAPPEN}"),
+        },
+        AskError::Unanswered(_) => format!("Cogno did not answer ({error}). {MAY_STILL_HAPPEN}"),
     }
 }
 
 /// The reply to one message, a batch answered as one; none for
 /// notifications.
-fn respond(message: &Value, asker: Option<&dyn Ask>) -> Option<Value> {
+fn respond(message: &Value, asker: &dyn Ask) -> Option<Value> {
     match message {
         Value::Array(batch) if batch.is_empty() => {
             Some(error(Value::Null, INVALID_REQUEST, "An empty batch"))
@@ -232,7 +220,7 @@ fn respond(message: &Value, asker: Option<&dyn Ask>) -> Option<Value> {
     }
 }
 
-fn respond_one(message: &Value, asker: Option<&dyn Ask>) -> Option<Value> {
+fn respond_one(message: &Value, asker: &dyn Ask) -> Option<Value> {
     if !message.is_object() {
         return Some(error(Value::Null, INVALID_REQUEST, "Not a request"));
     }
@@ -241,9 +229,9 @@ fn respond_one(message: &Value, asker: Option<&dyn Ask>) -> Option<Value> {
     let method = message.get("method").and_then(Value::as_str).unwrap_or("");
     let params = message.get("params").cloned().unwrap_or(Value::Null);
     let reply = match method {
-        "initialize" => result(id, initialize(&params, asker)),
+        "initialize" => result(id, initialize(&params)),
         "ping" => result(id, json!({})),
-        "tools/list" => result(id, json!({ "tools": tools(asker) })),
+        "tools/list" => result(id, json!({ "tools": tools() })),
         "tools/call" => match call(&params, asker) {
             Ok(called) => result(id, called),
             Err(message) => error(id, INVALID_PARAMS, &message),
@@ -261,41 +249,30 @@ fn error(id: Value, code: i64, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
-fn initialize(params: &Value, asker: Option<&dyn Ask>) -> Value {
+fn initialize(params: &Value) -> Value {
     let version = params
         .get("protocolVersion")
         .and_then(Value::as_str)
         .filter(|asked| PROTOCOL_VERSIONS.contains(asked))
         .unwrap_or(PROTOCOL_VERSION);
-    let instructions = if asker.is_some() {
-        "Works the Cogno terminal app you run in, in the window that shows your terminal: \
-         run its actions, see which workspaces, tabs and panes are open, read and change its settings."
-    } else {
-        "This is not a Cogno terminal, so there is nothing to work here."
-    };
     json!({
         "protocolVersion": version,
         "capabilities": { "tools": {} },
         "serverInfo": { "name": "cogno", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": instructions,
+        "instructions": "Works the Cogno terminal app on this machine: run its actions, see which \
+            workspaces, tabs and panes are open, read and change its settings. It acts in the \
+            window that shows your terminal or, when that is not known, in the one last used.",
     })
-}
-
-fn tools(asker: Option<&dyn Ask>) -> Value {
-    if asker.is_none() {
-        return json!([]);
-    }
-    all_tools()
 }
 
 /// Whether `name` is one of the tools this server offers.
 fn offered(name: &str) -> bool {
-    all_tools()
+    tools()
         .as_array()
         .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == name))
 }
 
-fn all_tools() -> Value {
+fn tools() -> Value {
     let nothing = json!({ "type": "object", "properties": {} });
     json!([
         {
@@ -307,9 +284,8 @@ fn all_tools() -> Value {
         },
         {
             "name": "run_action",
-            "description": "Runs one of Cogno's actions in the window that shows your terminal, \
-                for example `new_tab`, `select_workspace_1` or `open_settings`. \
-                Use list_actions for the names.",
+            "description": "Runs one of Cogno's actions, for example `new_tab`, \
+                `select_workspace_1` or `open_settings`. Use list_actions for the names.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -325,8 +301,8 @@ fn all_tools() -> Value {
         },
         {
             "name": "get_state",
-            "description": "What is open in the window that shows your terminal: workspaces, \
-                their tabs and panes with their folders. Your own pane is marked `own`.",
+            "description": "What is open in the window: workspaces, their tabs and panes with their \
+                folders. Your own pane is marked `own` when your terminal is known.",
             "inputSchema": nothing,
         },
         {
@@ -362,17 +338,12 @@ fn all_tools() -> Value {
     ])
 }
 
-fn call(params: &Value, asker: Option<&dyn Ask>) -> Result<Value, String> {
+fn call(params: &Value, asker: &dyn Ask) -> Result<Value, String> {
     let tool = params
         .get("name")
         .and_then(Value::as_str)
         .ok_or("A tool call names its tool")?;
     let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
-    let Some(asker) = asker else {
-        return Ok(tool_error(
-            "Not in a Cogno terminal: there is no window to act in.",
-        ));
-    };
     let question = match tool {
         "list_actions" => Question::ListActions,
         "run_action" => Question::RunAction {
@@ -433,8 +404,9 @@ fn outcome(tool: &str, answer: Answer) -> Value {
             None => tool_text(&reply.to_string()),
         },
         Answer::Window { reply: None } => tool_error(&format!(
-            "The window that shows this terminal did not answer in time. {MAY_STILL_HAPPEN}"
+            "Cogno's window did not answer in time. {MAY_STILL_HAPPEN}"
         )),
+        Answer::NoWindow => tool_error(NO_WINDOW),
         Answer::Refused => tool_error(SHOWN_ELSEWHERE),
         _ => tool_error(&format!("This Cogno does not know {tool} yet.")),
     }
@@ -475,14 +447,14 @@ mod tests {
     }
 
     /// The reply to one line, as `run` gives it.
-    fn handle_line(line: &str, asker: Option<&dyn Ask>) -> Option<Value> {
+    fn handle_line(line: &str, asker: &dyn Ask) -> Option<Value> {
         match serde_json::from_str::<Value>(line) {
             Ok(message) => respond(&message, asker),
             Err(_) => Some(error(Value::Null, PARSE_ERROR, "Not JSON")),
         }
     }
 
-    fn reply(line: &str, asker: Option<&dyn Ask>) -> Value {
+    fn reply(line: &str, asker: &dyn Ask) -> Value {
         handle_line(line, asker).expect("a reply")
     }
 
@@ -497,7 +469,7 @@ mod tests {
         let asker = Fake::answering(Ok(Answer::Unknown));
         let answer = reply(
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#,
-            Some(&asker),
+            &asker,
         );
         assert_eq!(answer["id"], 1);
         assert_eq!(answer["result"]["protocolVersion"], "2025-03-26");
@@ -506,7 +478,7 @@ mod tests {
 
         let unknown = reply(
             r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2099-01-01"}}"#,
-            Some(&asker),
+            &asker,
         );
         assert_eq!(unknown["result"]["protocolVersion"], PROTOCOL_VERSION);
     }
@@ -517,7 +489,7 @@ mod tests {
         assert_eq!(
             handle_line(
                 r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-                Some(&asker)
+                &asker
             ),
             None
         );
@@ -528,20 +500,17 @@ mod tests {
         let asker = Fake::answering(Ok(Answer::Unknown));
         let unknown = reply(
             r#"{"jsonrpc":"2.0","id":2,"method":"resources/list"}"#,
-            Some(&asker),
+            &asker,
         );
         assert_eq!(unknown["error"]["code"], METHOD_NOT_FOUND);
-        let broken = reply("{not json", Some(&asker));
+        let broken = reply("{not json", &asker);
         assert_eq!(broken["error"]["code"], PARSE_ERROR);
     }
 
     #[test]
-    fn in_a_cogno_terminal_there_are_tools_and_outside_none() {
-        let inside = Fake::answering(Ok(Answer::Unknown));
-        let listed = reply(
-            r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#,
-            Some(&inside),
-        );
+    fn it_offers_its_tools() {
+        let asker = Fake::answering(Ok(Answer::Unknown));
+        let listed = reply(r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#, &asker);
         let names: Vec<&str> = listed["result"]["tools"]
             .as_array()
             .unwrap()
@@ -558,11 +527,6 @@ mod tests {
                 "change_setting"
             ]
         );
-
-        let listed = reply(r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#, None);
-        assert_eq!(listed["result"]["tools"], json!([]));
-        let called = reply(&call_line("get_state", json!({})), None);
-        assert_eq!(called["result"]["isError"], true);
     }
 
     #[test]
@@ -575,7 +539,7 @@ mod tests {
                 "run_action",
                 json!({ "name": "select_tab_1", "args": ["x"] }),
             ),
-            Some(&asker),
+            &asker,
         );
         assert_eq!(called["result"]["isError"], false);
         assert_eq!(
@@ -594,7 +558,7 @@ mod tests {
         }));
         reply(
             &call_line("run_action", json!({ "name": "a", "args": [42, true] })),
-            Some(&asker),
+            &asker,
         );
         assert_eq!(
             asker.asked.borrow()[0],
@@ -607,7 +571,7 @@ mod tests {
         for args in [json!("x"), json!([["x"]])] {
             let refused = reply(
                 &call_line("run_action", json!({ "name": "a", "args": args })),
-                Some(&asker),
+                &asker,
             );
             assert!(refused.get("error").is_some());
         }
@@ -624,7 +588,7 @@ mod tests {
                 "change_setting",
                 json!({ "key": "color.theme", "value": "pink" }),
             ),
-            Some(&asker),
+            &asker,
         );
         assert_eq!(called["result"]["isError"], true);
         assert_eq!(
@@ -652,7 +616,7 @@ mod tests {
                 "change_setting",
                 json!({ "key": "font.size", "value": "16" }),
             ),
-            Some(&asker),
+            &asker,
         );
         assert_eq!(called["result"]["isError"], false);
         assert_eq!(
@@ -664,10 +628,7 @@ mod tests {
     #[test]
     fn a_window_that_does_not_answer_in_time_may_still_act() {
         let asker = Fake::answering(Ok(Answer::Window { reply: None }));
-        let called = reply(
-            &call_line("change_setting", json!({ "key": "a" })),
-            Some(&asker),
-        );
+        let called = reply(&call_line("change_setting", json!({ "key": "a" })), &asker);
         assert_eq!(called["result"]["isError"], true);
         assert!(called["result"]["content"][0]["text"]
             .as_str()
@@ -678,7 +639,7 @@ mod tests {
     #[test]
     fn an_unknown_tool_is_an_error_and_asks_nobody() {
         let asker = Fake::answering(Ok(Answer::Unknown));
-        let called = reply(&call_line("delete_everything", json!({})), Some(&asker));
+        let called = reply(&call_line("delete_everything", json!({})), &asker);
         assert_eq!(called["error"]["code"], INVALID_PARAMS);
         assert!(asker.asked.borrow().is_empty());
     }
@@ -690,17 +651,17 @@ mod tests {
             r#"[{"jsonrpc":"2.0","id":1,"method":"ping"},
                 {"jsonrpc":"2.0","method":"notifications/initialized"},
                 {"jsonrpc":"2.0","id":2,"method":"ping"}]"#,
-            Some(&asker),
+            &asker,
         );
         let ids: Vec<&Value> = batch.as_array().unwrap().iter().map(|r| &r["id"]).collect();
         assert_eq!(ids, [&json!(1), &json!(2)]);
 
-        assert_eq!(reply("[]", Some(&asker))["error"]["code"], INVALID_REQUEST);
-        assert_eq!(reply("5", Some(&asker))["error"]["code"], INVALID_REQUEST);
+        assert_eq!(reply("[]", &asker)["error"]["code"], INVALID_REQUEST);
+        assert_eq!(reply("5", &asker)["error"]["code"], INVALID_REQUEST);
         assert_eq!(
             handle_line(
                 r#"[{"jsonrpc":"2.0","method":"notifications/initialized"}]"#,
-                Some(&asker)
+                &asker
             ),
             None
         );
@@ -724,19 +685,34 @@ mod tests {
     #[test]
     fn a_terminal_another_machine_shows_is_refused() {
         let asker = Fake::answering(Ok(Answer::Refused));
-        let called = reply(&call_line("get_state", json!({})), Some(&asker));
+        let called = reply(&call_line("get_state", json!({})), &asker);
         assert_eq!(called["result"]["isError"], true);
         assert_eq!(called["result"]["content"][0]["text"], SHOWN_ELSEWHERE);
     }
 
     #[test]
-    fn cogno_not_running_is_a_tool_error_not_a_crash() {
-        let asker = Fake::answering(Err("Cogno is not running.".into()));
-        let called = reply(&call_line("list_actions", json!({})), Some(&asker));
-        assert_eq!(called["result"]["isError"], true);
+    fn only_what_cogno_took_may_still_happen() {
+        use cogno_host::protocol::HostError;
+        let refused = |code| AskError::Refused(HostError::new(code, "refused"));
+
+        let nobody = refused(HostErrorCode::NoAddressee);
+        assert_eq!(no_answer(&nobody, false), NOT_RUNNING);
         assert_eq!(
-            called["result"]["content"][0]["text"],
-            "Cogno is not running."
+            no_answer(&nobody, true),
+            "No Cogno shows your terminal. Nothing was done."
         );
+        let went_away = refused(HostErrorCode::NoAnswer);
+        let late = AskError::Unanswered(std::io::ErrorKind::TimedOut.into());
+        for taken in [went_away, late] {
+            assert!(no_answer(&taken, true).ends_with(MAY_STILL_HAPPEN));
+        }
+    }
+
+    #[test]
+    fn cogno_not_running_is_a_tool_error_not_a_crash() {
+        let asker = Fake::answering(Err(NOT_RUNNING.into()));
+        let called = reply(&call_line("list_actions", json!({})), &asker);
+        assert_eq!(called["result"]["isError"], true);
+        assert_eq!(called["result"]["content"][0]["text"], NOT_RUNNING);
     }
 }

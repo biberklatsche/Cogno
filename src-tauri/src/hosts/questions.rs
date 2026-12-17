@@ -1,20 +1,21 @@
 //! Questions a host passes on to this app (`Event::Asked`), and their
 //! answers: `cogno action run` typed in a terminal this app shows, what git
 //! and ssh ask in a run this app started, what git asks its credential
-//! helper in a run or in a terminal of this app, and what `cogno mcp` in a
-//! terminal of this app asks. What they say is this app's
-//! own format (`relayed`); the host only told whom they are for.
+//! helper in a run or in a terminal of this app, and what `cogno mcp` asks.
+//! What they say is this app's own format (`relayed`); the host only told
+//! whom they are for.
 
 use cogno_host::protocol::{Addressee, RelayId};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::actions_generated::COGNO_ACTIONS;
 use crate::agent_questions::AgentQuestions;
 use crate::cli::{action_payload, CLI_ACTION_EVENT};
 use crate::commands::askpass;
 use crate::commands::run_questions::RunQuestions;
-use crate::commands::window_registry::route;
+use crate::commands::window;
 use crate::host_connection::Answers;
+use crate::hosts::HostState;
 use crate::relayed::{self, ActionRunStatus, Answer, ListedAction, Question};
 use crate::runnable_actions::RunnableActionsState;
 use crate::sign_ins::helper::{self, Reply};
@@ -28,6 +29,56 @@ fn refusal(question: Option<Question>) -> Answer {
         }
         _ => Answer::Unknown,
     }
+}
+
+/// The window that acts for who asks: the one that shows their terminal,
+/// else the one the user last worked in. `None` when no window is open.
+fn window_for(app: &AppHandle, terminal_id: Option<&str>) -> Option<String> {
+    terminal_id
+        .and_then(|id| app.state::<HostState>().window_of(id))
+        .or_else(|| window::last_used(app).map(|window| window.label().to_string()))
+}
+
+/// Does what `cogno action run` or `cogno mcp` asks, in the window of the
+/// terminal it was asked in, if that is known.
+async fn act(app: AppHandle, terminal_id: Option<String>, question: Question) -> Answer {
+    if question == Question::ListActions {
+        return Answer::Actions {
+            actions: listed_actions(&app.state::<RunnableActionsState>()),
+        };
+    }
+    let Some(window) = window_for(&app, terminal_id.as_deref()) else {
+        return Answer::NoWindow;
+    };
+    match question {
+        Question::RunAction { name, args } => {
+            let status = app.state::<RunnableActionsState>().classify(&name);
+            if status == ActionRunStatus::Dispatched {
+                let _ = app.emit_to(window, CLI_ACTION_EVENT, action_payload(&name, &args));
+            }
+            Answer::ActionRun { status }
+        }
+        Question::AskWindow { request } => Answer::Window {
+            reply: app
+                .state::<AgentQuestions>()
+                .ask(&app, &window, terminal_id, request)
+                .await,
+        },
+        _ => Answer::Unknown,
+    }
+}
+
+fn listed_actions(runnable: &RunnableActionsState) -> Vec<ListedAction> {
+    COGNO_ACTIONS
+        .iter()
+        .map(|(name, description)| ListedAction {
+            name: name.to_string(),
+            description: description.to_string(),
+            status: runnable.classify(name),
+        })
+        // Known to the build, not to this window: nothing would run it.
+        .filter(|action| action.status != ActionRunStatus::NotFound)
+        .collect()
 }
 
 /// Answers `question` of `host`, now or - for one the user or a provider has to
@@ -53,38 +104,11 @@ pub fn answer(
         return;
     }
     match (to, relayed::decode(question)) {
-        (Addressee::Terminal { terminal_id }, Some(Question::RunAction { name, args })) => {
-            let status = app.state::<RunnableActionsState>().classify(&name);
-            if status == ActionRunStatus::Dispatched {
-                // In the window of the terminal it was typed in.
-                let action = action_payload(&name, &args);
-                route(app, CLI_ACTION_EVENT, action, Some(&terminal_id));
-            }
-            answer_with(Answer::ActionRun { status });
+        (Addressee::Terminal { terminal_id }, Some(question)) => {
+            later(Box::pin(act(app.clone(), Some(terminal_id), question)));
         }
-        (Addressee::Terminal { .. }, Some(Question::ListActions)) => {
-            let runnable = app.state::<RunnableActionsState>();
-            let actions = COGNO_ACTIONS
-                .iter()
-                .map(|(name, description)| ListedAction {
-                    name: name.to_string(),
-                    description: description.to_string(),
-                    status: runnable.classify(name),
-                })
-                // Known to the build, not to this window: nothing would run it.
-                .filter(|action| action.status != ActionRunStatus::NotFound)
-                .collect();
-            answer_with(Answer::Actions { actions });
-        }
-        (Addressee::Terminal { terminal_id }, Some(Question::AskWindow { request })) => {
-            let app = app.clone();
-            later(Box::pin(async move {
-                let reply = app
-                    .state::<AgentQuestions>()
-                    .ask(&app, &terminal_id, request)
-                    .await;
-                Answer::Window { reply }
-            }));
+        (Addressee::ThisMachine, Some(question)) => {
+            later(Box::pin(act(app.clone(), None, question)));
         }
         (Addressee::PromptSession { session }, Some(Question::Prompt { token, prompt })) => {
             let app = app.clone();
