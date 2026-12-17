@@ -33,7 +33,8 @@ pub struct WindowRegistry {
 #[derive(Default)]
 struct Inner {
     workspace_to_label: HashMap<String, String>,
-    last_focused: Option<String>,
+    /// The windows that had the focus, the last one at the end.
+    focused: Vec<String>,
 }
 
 impl WindowRegistry {
@@ -43,7 +44,9 @@ impl WindowRegistry {
 
     /// Record `label` as the most recently focused window.
     pub fn set_focus(&self, label: &str) {
-        self.inner.lock().unwrap().last_focused = Some(label.to_string());
+        let mut inner = self.inner.lock().unwrap();
+        inner.focused.retain(|focused| focused != label);
+        inner.focused.push(label.to_string());
     }
 
     /// Claim a workspace for `label`. Fails with the holding label when another
@@ -78,9 +81,7 @@ impl WindowRegistry {
     pub fn on_destroyed(&self, label: &str) {
         let mut inner = self.inner.lock().unwrap();
         inner.workspace_to_label.retain(|_, owner| owner != label);
-        if inner.last_focused.as_deref() == Some(label) {
-            inner.last_focused = None;
-        }
+        inner.focused.retain(|focused| focused != label);
     }
 
     pub fn label_for_workspace(&self, workspace_id: &str) -> Option<String> {
@@ -92,9 +93,9 @@ impl WindowRegistry {
             .cloned()
     }
 
-    /// The window focused last.
+    /// The window focused last, of those still open.
     pub fn last_focused(&self) -> Option<String> {
-        self.inner.lock().unwrap().last_focused.clone()
+        self.inner.lock().unwrap().focused.last().cloned()
     }
 }
 
@@ -109,6 +110,19 @@ mod tests {
         registry.set_focus("win-a");
         registry.set_focus("win-b");
         assert_eq!(registry.last_focused().as_deref(), Some("win-b"));
+    }
+
+    #[test]
+    fn the_window_focused_before_follows_the_one_that_closed() {
+        let registry = WindowRegistry::new();
+        for label in ["win-a", "win-b", "win-c", "win-a"] {
+            registry.set_focus(label);
+        }
+
+        registry.on_destroyed("win-a");
+        assert_eq!(registry.last_focused().as_deref(), Some("win-c"));
+        registry.on_destroyed("win-b");
+        assert_eq!(registry.last_focused().as_deref(), Some("win-c"));
     }
 
     #[test]

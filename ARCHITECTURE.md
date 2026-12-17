@@ -299,7 +299,9 @@ in dem Fenster, das zuletzt benutzt wurde; `get_state` markiert dann kein
 eigenes Pane. Geraten wird das Terminal nicht, auch nicht aus den Prozessen
 darüber: Codex startet die MCP-Server aller Sitzungen aus einem Dienst, mit
 wenigen Variablen, und der Dienst trägt die ID des Terminals, aus dem er
-einmal gestartet wurde. Damit bedient auch ein Agent außerhalb von Cogno den
+einmal gestartet wurde. Fehlt auch `COGNO_HOST`, ist es der Cogno, dessen
+Binary beim Agenten eingetragen ist, auch wenn der Agent im Terminal eines
+anderen Builds läuft. Damit bedient auch ein Agent außerhalb von Cogno den
 Cogno dieses Rechners, wenn der Nutzer ihn dort eingetragen hat; wer als
 dieser Nutzer läuft, kann die Config ohnehin ändern.
 
