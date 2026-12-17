@@ -3,11 +3,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-
-  &.two-columns {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-  }
 }
 
 .row {
@@ -38,9 +33,19 @@
 
   .what {
     flex: 1;
+    min-width: 0;
   }
 
+  .name {
+    flex: none;
+  }
+
+  /* A long path is cut; the name and the default beside it are not. */
   .path {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-family: var(--font-family);
     font-size: 0.9em;
   }
@@ -64,10 +69,4 @@
 .row .path,
 .row .default {
   color: color-mix(in srgb, var(--foreground-color) 65%, transparent);
-}
-
-@media (max-width: 560px) {
-  .rows.two-columns {
-    grid-template-columns: 1fr;
-  }
 }

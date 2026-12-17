@@ -36,11 +36,16 @@ export const terminalColorConfigKey = (name: TerminalNamedColor) => splitCamelCa
 export const terminalColorCssVariable = (name: TerminalNamedColor) =>
   `--color-${splitCamelCase(name, "-")}`;
 
-/** A color of the theme by its name, or one of its own as hex. */
-export const ThemeColorSchema = z.union([TerminalNamedColorSchema, hexColorSchema]);
+/** A color of the theme by its name, `background` included, or one of its own as hex. */
+export const ThemeColorSchema = z.union([
+  z.literal("background"),
+  TerminalNamedColorSchema,
+  hexColorSchema,
+]);
 
 /** The CSS value of a `ThemeColorSchema` color: a name follows the theme; anything else is hex, stored without `#`. */
 export function themeColorCssValue(color: string): string {
+  if (color === "background") return "var(--color-background)";
   const name = terminalColorNames.find((candidate) => candidate === color);
   return name ? `var(${terminalColorCssVariable(name)})` : `#${color}`;
 }

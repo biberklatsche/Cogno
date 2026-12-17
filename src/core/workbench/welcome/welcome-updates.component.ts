@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, model } from "@angular/core";
 import { Opener } from "@cogno/platform/opener";
 
-/** The welcome screen's updates step: Cogno goes online only after a yes. */
+/** The welcome screen's updates step: whether Cogno goes online to look for a new version. */
 @Component({
   selector: "app-welcome-updates",
   standalone: true,
@@ -54,7 +54,7 @@ import { Opener } from "@cogno/platform/opener";
 })
 export class WelcomeUpdatesComponent {
   /** Whether Cogno looks for updates. */
-  readonly check = model(false);
+  readonly check = model.required<boolean>();
 
   constructor(private readonly opener: Opener) {}
 

@@ -99,6 +99,11 @@ export class StyleService {
       `#${config.color?.foreground}`,
     );
     document.documentElement.style.setProperty("--highlight-color", `#${config.color?.highlight}`);
+    // The background as a color to write in: without the alpha it may carry, so the text shows.
+    document.documentElement.style.setProperty(
+      "--color-background",
+      "rgb(from var(--background-color) r g b / 1)",
+    );
     // What a state means: `--color-error`, `--color-warning`, ... Each follows the
     // terminal color it names, or is one of its own.
     for (const meaning of semanticColorNames) {

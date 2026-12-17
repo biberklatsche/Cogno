@@ -119,7 +119,7 @@ import { TERMINAL_SHORTCUTS } from "./terminal-shortcuts";
 })
 export class WelcomeShortcutsComponent {
   /** Whether the user chose "Like a terminal". */
-  readonly terminal = model(false);
+  readonly terminal = model.required<boolean>();
 
   protected readonly shortcuts = TERMINAL_SHORTCUTS;
 }

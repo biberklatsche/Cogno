@@ -108,7 +108,7 @@ export const defaultSettings = {
       user: {
         field: "user",
         padding_left: "5",
-        foreground: "black",
+        foreground: "background",
         background: "yellow",
         bold: "false",
         margin_left: "-5",
@@ -119,12 +119,12 @@ export const defaultSettings = {
       },
       at: {
         text: "@",
-        foreground: "black",
+        foreground: "background",
         background: "green",
       },
       dir: {
         field: "directory",
-        foreground: "black",
+        foreground: "background",
         background: "blue",
         padding_left: "5",
         padding_right: "5",
@@ -132,7 +132,7 @@ export const defaultSettings = {
       },
       machine: {
         field: "machine",
-        foreground: "black",
+        foreground: "background",
         background: "green",
         padding_right: "5",
         radius_right: "5",

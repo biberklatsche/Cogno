@@ -16,13 +16,10 @@ type SideMenuFeatureLifecycleFactory = (
 export interface SideMenuFeatureDefinitionContract<TActionName = string> {
   readonly id: string;
   readonly title: string;
-  /** One sentence on what it does for the user; the welcome screen shows it beside the title. */
-  readonly description: string;
   readonly icon: Icon;
   readonly order: number;
   readonly actionName: TActionName;
   readonly configPath: string;
   readonly targetComponent: Type<unknown> | (() => Promise<Type<unknown>>);
   readonly createLifecycle?: SideMenuFeatureLifecycleFactory;
-  readonly isAvailable?: (configuration: Record<string, unknown>) => boolean;
 }

@@ -68,10 +68,10 @@ const CHANGES_URL = "https://cogno.rocks/docs/changes/";
         }
       }
 
-      <div class="rows">
-        <button type="button" class="row" (click)="openDocumentation()">Documentation</button>
-        <button type="button" class="row" (click)="openLog()">Open log</button>
-        <button type="button" class="row" (click)="openLicenses()">Third-party licenses</button>
+      <div class="links more">
+        <button type="button" class="link" (click)="openDocumentation()">Documentation</button>
+        <button type="button" class="link" (click)="openLog()">Open log</button>
+        <button type="button" class="link" (click)="openLicenses()">Third-party licenses</button>
       </div>
     </div>
   `,
@@ -149,26 +149,11 @@ const CHANGES_URL = "https://cogno.rocks/docs/changes/";
       text-decoration: underline;
     }
 
-    .rows {
+    .more {
       border-top: 1px solid var(--frame-border-color);
+      justify-content: flex-start;
       margin-top: 1rem;
-      padding-top: 0.4rem;
-    }
-
-    .row {
-      background: none;
-      border: none;
-      border-radius: var(--button-border-radius);
-      color: inherit;
-      display: block;
-      padding: 0.35rem 0.4rem;
-      margin-left: -0.4rem;
-      text-align: left;
-      width: calc(100% + 0.4rem);
-    }
-
-    .row:hover {
-      background: var(--hover-background);
+      padding-top: 0.75rem;
     }
   `,
 })

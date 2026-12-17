@@ -19,7 +19,7 @@ Apply changes to the settings file as soon as it is saved.
 
 ### `general.update_check`
 
-Look for a new version when Cogno starts and about every six hours. Cogno only goes online for this if you turn it on. Under About Cogno you can always look by hand.
+Look for a new version when Cogno starts and about every six hours. Cogno only goes online for this while it is on. Under About Cogno you can always look by hand.
 
 **Type:** boolean, **Default:** `false`
 
@@ -155,25 +155,25 @@ Accent color for highlighted UI elements, e.g. the active tab.
 
 Color of what failed: an error notification, an agent with an error. A terminal color name or hex.
 
-**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color, **Default:** `red`
+**Type:** `background` | `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color, **Default:** `red`
 
 ### `color.warning`
 
 Color of what needs you: a warning, an agent that waits for an answer. A terminal color name or hex.
 
-**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color, **Default:** `yellow`
+**Type:** `background` | `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color, **Default:** `yellow`
 
 ### `color.success`
 
 Color of what went well: a success notification, an agent that is done. A terminal color name or hex.
 
-**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color, **Default:** `green`
+**Type:** `background` | `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color, **Default:** `green`
 
 ### `color.info`
 
 Color of what is going on: an info notification, a working agent. A terminal color name or hex.
 
-**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color, **Default:** `blue`
+**Type:** `background` | `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color, **Default:** `blue`
 
 ### `color.black`
 
@@ -585,15 +585,15 @@ Text inserted between segments.
 
 ### `prompt.segment.<name>.foreground`
 
-Text color: a terminal color name or hex.
+Text color: a terminal color name, hex, or `background` for the theme's background color.
 
-**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color
+**Type:** `background` | `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color
 
 ### `prompt.segment.<name>.background`
 
 Background color: a terminal color name or hex.
 
-**Type:** `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color
+**Type:** `background` | `black` | `red` | `green` | `yellow` | `blue` | `magenta` | `cyan` | `white` | `brightBlack` | `brightRed` | `brightGreen` | `brightYellow` | `brightBlue` | `brightMagenta` | `brightCyan` | `brightWhite` | hex color
 
 ### `prompt.segment.<name>.bold`
 

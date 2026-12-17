@@ -28,7 +28,6 @@ interface Screen {
   isLastStep: Signal<boolean>;
   ngOnInit(): void;
   chooseTheme(theme: Theme): void;
-  featuresOff: { set(value: ReadonlySet<string>): void };
   next(): void;
 }
 
@@ -52,10 +51,6 @@ describe("WelcomeComponent", () => {
     tryTheme = vi.fn();
     const request: WelcomeRequest = {
       shells: [zsh, bash, pwsh],
-      features: [
-        { title: "Git", description: "Your changes.", configPath: "feature.git" },
-        { title: "Remote Machines", description: "Other computers.", configPath: "feature.remote" },
-      ],
       asksShortcuts: true,
       tryTheme,
       finish,
@@ -71,13 +66,12 @@ describe("WelcomeComponent", () => {
 
   afterEach(() => TestBed.resetTestingModule());
 
-  it("gives the answers that change the least when the user only clicks Next", () => {
+  it("gives the preselected answers when the user only clicks Next", () => {
     expect(finishAll()).toEqual({
       theme: themes[0],
       shells: [zsh, bash, pwsh],
-      featuresOff: [],
       terminalShortcuts: false,
-      updateCheck: false,
+      updateCheck: true,
     });
   });
 
@@ -87,7 +81,6 @@ describe("WelcomeComponent", () => {
   });
 
   it("finishes only after the last step", () => {
-    screen.next();
     screen.next();
     screen.next();
     screen.next();
@@ -119,15 +112,9 @@ describe("WelcomeComponent", () => {
     expect(finishAll().shells).toEqual([bash, pwsh]);
   });
 
-  it("turns off the features the user unchecks", () => {
-    screen.featuresOff.set(new Set(["feature.remote"]));
+  it("does not look for updates after a no", () => {
+    screen.updateCheck.set(false);
 
-    expect(finishAll().featuresOff).toEqual(["feature.remote"]);
-  });
-
-  it("looks for updates only after a yes", () => {
-    screen.updateCheck.set(true);
-
-    expect(finishAll().updateCheck).toBe(true);
+    expect(finishAll().updateCheck).toBe(false);
   });
 });

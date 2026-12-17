@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, input, model } from "@angular/core";
 import { Shell } from "@cogno/platform/shells";
+import { TooltipDirective } from "@cogno/shared/ui";
 
 /** The welcome screen's shells step: which shells become profiles, and the default one. */
 @Component({
   selector: "app-welcome-shells",
   standalone: true,
+  imports: [TooltipDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (shells().length === 0) {
@@ -16,8 +18,8 @@ import { Shell } from "@cogno/platform/shells";
           <div class="row" [class.is-on]="isOn">
             <label class="what">
               <input type="checkbox" [checked]="isOn" (change)="toggle(shell, $event)" />
-              <span>{{ shell.name }}</span>
-              <span class="path">{{ shell.path }}</span>
+              <span class="name">{{ shell.name }}</span>
+              <span class="path" [appTooltip]="shell.path">{{ shell.path }}</span>
             </label>
             <label class="default">
               <input

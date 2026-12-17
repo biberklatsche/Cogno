@@ -26,9 +26,6 @@ import { ThemeColorSchema } from "./shared";
  * }
  */
 
-/* ----------------------------- colors ----------------------------- */
-const PromptColorSchema = ThemeColorSchema;
-
 /* ---------------------------- segments ---------------------------- */
 
 const PromptFormatSchema = z.union([
@@ -50,8 +47,10 @@ const WhenExpressionSchema = z.string().min(1);
 
 const SegmentCommonSchema = z
   .object({
-    foreground: PromptColorSchema.optional().describe("Text color: a terminal color name or hex."),
-    background: PromptColorSchema.optional().describe(
+    foreground: ThemeColorSchema.optional().describe(
+      "Text color: a terminal color name, hex, or `background` for the theme's background color.",
+    ),
+    background: ThemeColorSchema.optional().describe(
       "Background color: a terminal color name or hex.",
     ),
 

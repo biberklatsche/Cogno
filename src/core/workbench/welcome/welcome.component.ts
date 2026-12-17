@@ -3,26 +3,24 @@ import { defaultTheme, Theme } from "@cogno/core/infrastructure/config/themes";
 import { ThemePickerComponent } from "@cogno/core/workbench/theme/theme-picker.component";
 import { Shell } from "@cogno/platform/shells";
 import { WelcomeRequest } from "./welcome.service";
-import { WelcomeFeaturesComponent } from "./welcome-features.component";
 import { WelcomeShellsComponent } from "./welcome-shells.component";
 import { WelcomeShortcutsComponent } from "./welcome-shortcuts.component";
 import { WelcomeUpdatesComponent } from "./welcome-updates.component";
 
-const STEPS = ["Theme", "Shells", "Features", "Shortcuts", "Updates"] as const;
+const STEPS = ["Theme", "Shells", "Shortcuts", "Updates"] as const;
 type Step = (typeof STEPS)[number];
 
 /**
  * The welcome screen of the first start. It fills the window below the title
- * bar; there is no way around it, but every step starts with the answer that
- * changes the least: Cogno's look, every shell, every feature, shortcuts like an
- * app, no update check. Only the body scrolls: Back and Next stay in view.
+ * bar; there is no way around it, but every step starts with the answer most
+ * people want: Cogno's look, every shell, shortcuts like an app, looking for
+ * updates. Only the body scrolls: Back and Next stay in view.
  */
 @Component({
   selector: "app-welcome",
   standalone: true,
   imports: [
     ThemePickerComponent,
-    WelcomeFeaturesComponent,
     WelcomeShellsComponent,
     WelcomeShortcutsComponent,
     WelcomeUpdatesComponent,
@@ -61,10 +59,6 @@ type Step = (typeof STEPS)[number];
                 [defaultShell]="defaultShell()"
                 [(off)]="shellsOff"
                 [(chosen)]="chosenDefaultShell" />
-            }
-            @case ("Features") {
-              <h2>What do you want to use?</h2>
-              <app-welcome-features [features]="features()" [(off)]="featuresOff" />
             }
             @case ("Shortcuts") {
               <h2>How should shortcuts work?</h2>
@@ -216,10 +210,8 @@ export class WelcomeComponent implements OnInit {
   protected readonly current = computed(() => this.steps()[this.step()]);
   protected readonly theme = signal<Theme>(defaultTheme);
   protected readonly shells = computed(() => this.request().shells);
-  protected readonly features = computed(() => this.request().features);
-  /** What the user unchecked. Nothing at first: every shell and every feature is on. */
+  /** What the user unchecked. Nothing at first: every shell is on. */
   protected readonly shellsOff = signal<ReadonlySet<Shell>>(new Set());
-  protected readonly featuresOff = signal<ReadonlySet<string>>(new Set());
   protected readonly chosenDefaultShell = signal<Shell | undefined>(undefined);
   /** The one the user chose while it is checked, else the first checked one. */
   protected readonly defaultShell = computed(() => {
@@ -230,7 +222,7 @@ export class WelcomeComponent implements OnInit {
       : this.shells().find((shell) => !shellsOff.has(shell));
   });
   protected readonly terminalShortcuts = signal(false);
-  protected readonly updateCheck = signal(false);
+  protected readonly updateCheck = signal(true);
   protected readonly isLastStep = computed(() => this.step() === this.steps().length - 1);
 
   ngOnInit(): void {
@@ -255,7 +247,6 @@ export class WelcomeComponent implements OnInit {
     this.request().finish({
       theme: this.theme(),
       shells: defaultShell ? [defaultShell, ...otherShells] : otherShells,
-      featuresOff: [...this.featuresOff()],
       terminalShortcuts: this.terminalShortcuts(),
       updateCheck: this.updateCheck(),
     });

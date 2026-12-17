@@ -11,7 +11,6 @@ const codingAgentsFeatureId = "coding-agents";
 const codingAgentsSideMenuFeatureDefinition = {
   id: codingAgentsFeatureId,
   title: "Coding Agents",
-  description: "See what your coding agents are doing.",
   icon: "mdiRobot",
   order: 20,
   actionName: "open_coding_agents",
