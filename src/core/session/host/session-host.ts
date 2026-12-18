@@ -15,7 +15,7 @@ import { ScrollStateHandler } from "@cogno/core/terminal/handlers/scroll-state.h
 import { SelectionHandler } from "@cogno/core/terminal/handlers/selection.handler";
 import { MachineState, MachineStateSnapshot } from "@cogno/core/terminal/machine-state";
 import { IPty, Pty } from "@cogno/core/terminal/pty";
-import { ReadAlong, ReadAlongListener } from "@cogno/core/terminal/read-along";
+import { ReadAlong } from "@cogno/core/terminal/read-along";
 import { IRenderer, Renderer } from "@cogno/core/terminal/renderer";
 import {
   isHostError,
@@ -38,6 +38,7 @@ import type { Terminal } from "@xterm/xterm";
 import {
   BehaviorSubject,
   combineLatest,
+  distinctUntilChanged,
   map,
   merge,
   Observable,
@@ -193,6 +194,7 @@ export class SessionHost {
   private readonly pty: IPty;
   private readonly hostFacts = new Subject<SessionFact>();
   private readonly runtime$$ = new BehaviorSubject<SessionRuntime>({ status: "allocated" });
+  private readonly canReadAlong$$ = new BehaviorSubject(true);
   private _display: SessionDisplay = "detached";
   /** A focus asked for while off screen, honoured on attach. */
   private _focusOnAttach = false;
@@ -622,14 +624,27 @@ export class SessionHost {
   /**
    * While another Cogno shows the shell: shows it in `container` as it is
    * shown there, read only, in a terminal of its own. Ends with the returned
-   * handle, and by itself when the shell comes back or ends.
+   * handle, and by itself when the shell comes back or ends. Once it failed
+   * or was stopped, `readsAlong$` says so.
    */
-  readAlong(container: HTMLDivElement, listener: ReadAlongListener): IDisposable {
+  readAlong(container: HTMLDivElement): IDisposable {
+    const terminalId = this._terminalId;
     const config = this.configService.config;
     const renderer = new Renderer(toTerminalMachineOptions(config), this.backend.os);
     // Before it opens: what was kept is played back at once, its prompts with it.
     const prompts = this.showPromptsReadAlong(renderer);
-    const readAlong = new ReadAlong(this.pty, renderer, listener);
+    const readAlong = new ReadAlong(this.pty, renderer, {
+      onFailed: (error) => {
+        ErrorReporter.reportException({
+          error,
+          handled: true,
+          source: "SessionHost",
+          context: { operation: "readAlong", terminalId },
+        });
+        this.canReadAlong$$.next(false);
+      },
+      onStopped: () => this.canReadAlong$$.next(false),
+    });
     readAlong.open(container, config.font?.enable_ligatures ?? false);
     const configChanges = this.configService.config$.subscribe((changed) =>
       readAlong.setOptions(toTerminalMachineOptions(changed)),
@@ -687,6 +702,17 @@ export class SessionHost {
         model.dispose();
       },
     };
+  }
+
+  /**
+   * Whether the shell, shown by another Cogno, is read along here: until that
+   * failed or was stopped, and again once the shell is taken over anew.
+   */
+  get readsAlong$(): Observable<boolean> {
+    return combineLatest([this.runtime$, this.canReadAlong$$]).pipe(
+      map(([runtime, canReadAlong]) => runtime.status === "takenOver" && canReadAlong),
+      distinctUntilChanged(),
+    );
   }
 
   /**
@@ -1151,6 +1177,7 @@ export class SessionHost {
 
   private setRuntime(runtime: SessionRuntime): void {
     if (this.runtime$$.closed) return;
+    if (isNewTakeover(this.runtime, runtime)) this.canReadAlong$$.next(true);
     this.runtime$$.next(runtime);
   }
 
@@ -1245,4 +1272,13 @@ function createSessionToken(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Whether `runtime` is a takeover that `previous` was not: the shell was
+ * not taken over before, or by another one.
+ */
+function isNewTakeover(previous: SessionRuntime, runtime: SessionRuntime): boolean {
+  if (runtime.status !== "takenOver") return false;
+  return previous.status !== "takenOver" || previous.takenBy !== runtime.takenBy;
 }

@@ -1,15 +1,19 @@
 import { Component, computed, input } from "@angular/core";
 import { toObservable, toSignal } from "@angular/core/rxjs-interop";
 import { ActionKeybindingPipe } from "@cogno/core/infrastructure/keybindings/pipe/action-keybinding.pipe";
+import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { BusyIndicatorComponent } from "@cogno/core/workbench/busy-indicator/busy-indicator.component";
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
 import { MachineNames } from "@cogno/core/workbench/hosts/machine-names.service";
 import { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
+import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
 import { IconComponent, MachineBadgeComponent, TooltipDirective } from "@cogno/shared/ui";
-import { switchMap } from "rxjs";
+import { combineLatest, distinctUntilChanged, map, of, startWith, switchMap } from "rxjs";
 import { GridListService } from "../+state/grid-list.service";
 import { startPaneDrag } from "./pane-drag";
+import { PaneTag, readingTag, typingTag } from "./pane-tag";
+import { PaneTagComponent } from "./pane-tag.component";
 
 @Component({
   selector: "app-pane-header",
@@ -17,6 +21,7 @@ import { startPaneDrag } from "./pane-drag";
   imports: [
     IconComponent,
     MachineBadgeComponent,
+    PaneTagComponent,
     BusyIndicatorComponent,
     TooltipDirective,
     ActionKeybindingPipe,
@@ -32,6 +37,9 @@ import { startPaneDrag } from "./pane-drag";
         <span class="title">{{ title() }}</span>
         @if (machine(); as machine) {
           <app-machine-badge [name]="machine"></app-machine-badge>
+        }
+        @if (tag(); as tag) {
+          <app-pane-tag [tag]="tag" (act)="actOnTag(tag.kind)"></app-pane-tag>
         }
         <div class="buttons">
           <button class="button icon-button" type="button" [class.maximized]="isMaximized()"
@@ -72,6 +80,7 @@ import { startPaneDrag } from "./pane-drag";
       text-align: center;
       /* Programs set the title via OSC; a long one must not wrap over the terminal. */
       min-width: 0;
+      flex-shrink: 100;
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
@@ -79,6 +88,10 @@ import { startPaneDrag } from "./pane-drag";
 
     app-machine-badge {
       max-width: 40%;
+      margin-left: 8px;
+    }
+
+    app-pane-tag {
       margin-left: 8px;
     }
 
@@ -126,10 +139,11 @@ export class PaneHeaderComponent {
    * A pane that stands beside another one, or beside a pinned side panel, has
    * its header, also while a full-screen program runs in it: it is the only
    * place to close or maximize the pane with the mouse, and a header that comes
-   * and goes would resize the program. A terminal alone in the window needs none.
+   * and goes would resize the program. A terminal alone in the window needs
+   * none, unless another Cogno is at its shell: only the header says so.
    */
   readonly shouldShow = computed(
-    () => this.gridIsSplit() || this.sideMenuService.hasOpenPinnedPanel(),
+    () => this.gridIsSplit() || this.sideMenuService.hasOpenPinnedPanel() || !!this.tag(),
   );
   private readonly gridIsSplit = toSignal(this.gridListService.activeGridIsSplit$, {
     initialValue: false,
@@ -145,9 +159,38 @@ export class PaneHeaderComponent {
     ),
     { initialValue: [] },
   );
-  readonly machine = toSignal(
+  /** The pane's session; another one after the shell was taken over. */
+  private readonly session$ = toObservable(this.terminalId).pipe(
+    switchMap((id) =>
+      this.sessions.changes$.pipe(
+        startWith(undefined),
+        map(() => this.sessions.get(id)?.host),
+      ),
+    ),
+    distinctUntilChanged(),
+  );
+  /** What other Cognos do at the pane's shell. */
+  readonly tag = toSignal(
+    this.session$.pipe(
+      switchMap((session) =>
+        session
+          ? combineLatest([session.runtime$, session.readsAlong$, session.readers$]).pipe(
+              map(([runtime, readsAlong, readers]) =>
+                readsAlong ? typingTag(runtime.takenBy) : readingTag(readers),
+              ),
+            )
+          : of(undefined),
+      ),
+    ),
+  );
+  private readonly machineName = toSignal(
     toObservable(this.terminalId).pipe(switchMap((id) => this.machineNames.forTerminal$(id))),
   );
+  /** The other machine the shell runs on, unless the tag names it already. */
+  readonly machine = computed(() => {
+    const name = this.machineName();
+    return name && !this.tag()?.machines.includes(name) ? name : undefined;
+  });
   readonly hasBusyRegistrations = computed(() => this.busyRegistrations().length > 0);
 
   constructor(
@@ -156,6 +199,8 @@ export class PaneHeaderComponent {
     private readonly busyIndicatorService: BusyIndicatorService,
     private readonly machineNames: MachineNames,
     private readonly sideMenuService: SideMenuService,
+    private readonly sessions: TerminalSessionRegistry,
+    private readonly bus: AppBus,
   ) {}
 
   /** A press on the header drags the pane. */
@@ -166,6 +211,15 @@ export class PaneHeaderComponent {
       this.dragDrop,
       this.gridListService,
     );
+  }
+
+  /** Takes over a shell another Cogno types in, or ends reading along this one. */
+  actOnTag(kind: PaneTag["kind"]): void {
+    if (kind === "typing") {
+      this.bus.publish({ type: "ReattachTerminal", payload: this.terminalId() });
+    } else {
+      this.sessions.get(this.terminalId())?.host.stopReadAlong();
+    }
   }
 
   toggleMaximize(): void {

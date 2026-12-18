@@ -79,6 +79,7 @@ type HeaderCommandViewModel = {
       font-family: var(--font-family);
       position: relative;
       overflow: hidden;
+      cursor: default;
     }
 
     .progress {

@@ -16,7 +16,6 @@ import { TerminalId } from "@cogno/shared/domain";
 import { of, switchMap } from "rxjs";
 import { Pane } from "../+model/model";
 import { GridListService } from "../+state/grid-list.service";
-import { startPaneDrag } from "./pane-drag";
 import { PaneHeaderComponent } from "./pane-header.component";
 
 /** One stay of the pointer on a pane during a drag. */
@@ -37,7 +36,7 @@ type Visit = {
       @if (pane().terminalId) {
           <app-pane-header [title]="title()" [terminalId]="pane().terminalId!"></app-pane-header>
       }
-      <div #dock class="dock" (mousedown)="dragFromHandle($event)"></div>
+      <div #dock class="dock"></div>
   `,
   styles: [
     `:host{
@@ -135,18 +134,6 @@ export class PaneComponent implements AfterViewInit {
         this._attachedTerminalId = id;
       }
     });
-  }
-
-  /**
-   * What the pane shows may offer a handle of its own (`data-drags-pane`),
-   * as a terminal that is read along does in place of its header: a press
-   * on it drags the pane, as one on the pane's header does.
-   */
-  dragFromHandle(event: MouseEvent): void {
-    const terminalId = this.pane().terminalId;
-    const target = event.target instanceof Element ? event.target : null;
-    if (!terminalId || !target?.closest("[data-drags-pane]") || target.closest("button")) return;
-    startPaneDrag(event, { terminalId, title: this.title() }, this.dragDrop, this.gridListService);
   }
 
   ngAfterViewInit() {

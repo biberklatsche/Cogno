@@ -7,14 +7,12 @@ import {
   ElementRef,
   effect,
   Signal,
-  signal,
   untracked,
   ViewChild,
   ViewEncapsulation,
   viewChild,
 } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
 import { TerminalAutocompleteComponent } from "@cogno/core/session/autocomplete/terminal-autocomplete.component";
 import { TerminalAutocompleteService } from "@cogno/core/session/autocomplete/terminal-autocomplete.service";
 import { TerminalComposerComponent } from "@cogno/core/session/composer/terminal-composer.component";
@@ -64,24 +62,8 @@ export class TerminalComponent implements AfterViewInit {
   isWebglContextLost: Signal<boolean>;
   runtime: Signal<SessionRuntime>;
 
-  /**
-   * Whether the shell, while another Cogno shows it, can be read along here:
-   * tried again each time it is taken over anew, not when the same takeover
-   * is said again.
-   */
-  readonly canReadAlong = signal(true);
   /** Whether the shell is read along here: then the pane's own terminal is hidden under it. */
-  readonly readsAlong = computed(
-    () => this.runtime().status === "takenOver" && this.canReadAlong(),
-  );
-  /** The machine that shows the shell, while one does and says which. */
-  readonly takenBy = computed(() => {
-    const runtime = this.runtime();
-    return runtime.status === "takenOver" ? runtime.takenBy : undefined;
-  });
-  /** Who reads along the shell this pane shows, in words; none when nobody does. */
-  readonly readersText = computed(() => readersText(this.readers()));
-  private readonly readers: Signal<readonly (string | undefined)[]>;
+  readonly readsAlong: Signal<boolean>;
   private readonly readAlongScroll = viewChild<ElementRef<HTMLDivElement>>("readAlongScroll");
   private readonly readAlongTerminal = viewChild<ElementRef<HTMLDivElement>>("readAlongTerminal");
 
@@ -106,15 +88,8 @@ export class TerminalComponent implements AfterViewInit {
     );
     this.isWebglContextLost = toSignal(this.host.isWebglContextLost$, { initialValue: false });
     this.runtime = toSignal(this.host.runtime$, { initialValue: this.host.runtime });
-    this.readers = toSignal(this.host.readers$, { initialValue: [] });
-    // Every takeover counts, also one the view never got to see.
-    let previous: SessionRuntime | undefined;
-    const takeovers = this.host.runtime$.subscribe((runtime) => {
-      if (isNewTakeover(previous, runtime)) this.canReadAlong.set(true);
-      previous = runtime;
-    });
+    this.readsAlong = toSignal(this.host.readsAlong$, { initialValue: false });
     destroyRef.onDestroy(() => {
-      takeovers.unsubscribe();
       // The view goes, the session stays: closing is PaneSessionManager's decision.
       this.host.detach();
     });
@@ -124,21 +99,7 @@ export class TerminalComponent implements AfterViewInit {
       const scroll = this.readAlongScroll()?.nativeElement;
       if (!terminal || !scroll) return;
       // Untracked: what it reads on the way must not open it anew.
-      const readAlong = untracked(() =>
-        this.host.readAlong(terminal, {
-          onFailed: (error) => {
-            ErrorReporter.reportException({
-              error,
-              handled: true,
-              source: "TerminalComponent",
-              context: { operation: "readAlong", terminalId: this.host.terminalId },
-            });
-            this.canReadAlong.set(false);
-          },
-          // What is left says who uses the shell, and offers to take it over.
-          onStopped: () => this.canReadAlong.set(false),
-        }),
-      );
+      const readAlong = untracked(() => this.host.readAlong(terminal));
       // What grows below is followed, as long as the user stays at the
       // bottom. Heard outside the template: scrolling changes no view.
       let follows = true;
@@ -156,10 +117,6 @@ export class TerminalComponent implements AfterViewInit {
         readAlong.dispose();
       });
     });
-  }
-
-  stopReadAlong(): void {
-    this.host.stopReadAlong();
   }
 
   ngAfterViewInit(): void {
@@ -218,22 +175,4 @@ export class TerminalComponent implements AfterViewInit {
     if (!terminalId) return;
     this.bus.publish(ActionFired.create("close_terminal", undefined, undefined, terminalId));
   }
-}
-
-/**
- * Whether `runtime` is a takeover that `previous` was not: the shell was
- * not taken over before, or by another one.
- */
-function isNewTakeover(previous: SessionRuntime | undefined, runtime: SessionRuntime): boolean {
-  if (runtime.status !== "takenOver") return false;
-  return previous?.status !== "takenOver" || previous.takenBy !== runtime.takenBy;
-}
-
-/** Who reads along, as the pane says it: by name, an unnamed one as another Cogno. */
-export function readersText(readers: readonly (string | undefined)[]): string | undefined {
-  const names = [...new Set(readers.map((name) => name || "Another Cogno"))];
-  if (names.length === 0) return undefined;
-  if (names.length === 1) return `${names[0]} reads along`;
-  if (names.length === 2) return `${names[0]} and ${names[1]} read along`;
-  return `${names[0]} and ${names.length - 1} others read along`;
 }
