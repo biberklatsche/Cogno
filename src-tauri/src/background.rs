@@ -16,7 +16,9 @@ use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_autostart::ManagerExt;
 
-use crate::commands::window::{bring_to_front, has_visible_window, quit, sync_dock, QuitState};
+use crate::commands::window::{
+    all_windows_visible, bring_to_front, has_visible_window, quit, sync_dock, QuitState,
+};
 
 /// The argument a start at login comes with: no window is shown.
 pub const BACKGROUND_ARG: &str = "--background";
@@ -73,8 +75,9 @@ pub fn background_set(app: AppHandle, state: tauri::State<'_, BackgroundState>, 
         !tray_shown
     };
     start_at_login(&app, on);
-    // Neither tray nor window: Cogno could not be reached, it shows one.
-    if unreachable && !has_visible_window(&app, None) {
+    // Without the tray nothing leads back to a hidden window, also beside a
+    // visible one, and without any window Cogno could not be reached.
+    if unreachable && !all_windows_visible(&app) {
         bring_to_front(&app);
     }
 }

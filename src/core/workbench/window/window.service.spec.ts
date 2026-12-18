@@ -191,6 +191,28 @@ describe("WindowService", () => {
       expect(appWindowMock.close).not.toHaveBeenCalled();
     });
 
+    it("hides the window once when it is closed again meanwhile", async () => {
+      let finish!: (hidden: boolean) => void;
+      hideWindow.mockReturnValue(
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        }),
+      );
+      const first = createActionEvent("close_window");
+      const second = createActionEvent("close_window");
+      bus.publish(first);
+      bus.publish(second);
+      expect(hideWindow).toHaveBeenCalledTimes(1);
+
+      finish(true);
+      await vi.waitFor(() => expect(second.performed).toBe(true));
+      expect(first.performed).toBe(true);
+
+      const later = createActionEvent("close_window");
+      bus.publish(later);
+      expect(hideWindow).toHaveBeenCalledTimes(2);
+    });
+
     it("tells the user when the window cannot be hidden, and ends nothing", async () => {
       hideWindow.mockRejectedValueOnce(new Error("not hidden"));
       const event = createActionEvent("close_window");
@@ -302,7 +324,7 @@ describe("WindowService", () => {
   });
 
   describe("onCloseRequested$", () => {
-    it("should publish close_window when window close is requested", () => {
+    it("should publish close_window when window close is requested", async () => {
       (appWindowMock.onCloseRequested$ as Subject<any>).next({ preventDefault: vi.fn() });
 
       expect(bus.publish).toHaveBeenCalledWith(
@@ -311,6 +333,8 @@ describe("WindowService", () => {
           payload: "close_window",
         }),
       );
+      // The close it starts ends here, not in the next test.
+      await vi.waitFor(() => expect(appWindowMock.close).toHaveBeenCalled());
     });
 
     it("should close the window when the native close request is received", async () => {

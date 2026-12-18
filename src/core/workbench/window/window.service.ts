@@ -19,6 +19,8 @@ const SESSION_PERSIST_BUDGET_MS = 3000;
 })
 export class WindowService {
   private isClosing = false;
+  /** The window is being hidden; leaving full screen first takes a while. */
+  private hiding: Promise<boolean> | undefined;
 
   constructor(
     private readonly appWindow: AppWindow,
@@ -108,7 +110,7 @@ export class WindowService {
 
   private async closeWindow(): Promise<boolean> {
     try {
-      if (await this.background.hideWindow()) {
+      if (await this.hideWindow()) {
         // Nothing ends, so nobody is asked. Saved all the same, as on a close.
         await this.workspaceHost.persistOpenWorkspaces();
         return true;
@@ -135,6 +137,14 @@ export class WindowService {
       this.reportFailure("close_window", "Could not close the window", error);
       return false;
     }
+  }
+
+  /** Closed again meanwhile, it is not hidden twice: that would cut short leaving full screen. */
+  private hideWindow(): Promise<boolean> {
+    this.hiding ??= this.background.hideWindow().finally(() => {
+      this.hiding = undefined;
+    });
+    return this.hiding;
   }
 
   /**

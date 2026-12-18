@@ -376,6 +376,12 @@ pub fn has_visible_window(app: &tauri::AppHandle, except: Option<&str>) -> bool 
         .any(|(label, window)| Some(label.as_str()) != except && is_on_screen(&window))
 }
 
+/// Whether there is a window, and none is hidden.
+pub fn all_windows_visible(app: &tauri::AppHandle) -> bool {
+    let windows = app.webview_windows();
+    !windows.is_empty() && windows.values().all(is_on_screen)
+}
+
 /// macOS: Cogno is in the Dock while a window other than `except` can be
 /// seen. Elsewhere an app without windows has no place to leave.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]

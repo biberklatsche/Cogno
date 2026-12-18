@@ -76,17 +76,6 @@ describe("PaneHeaderComponent", () => {
     });
   });
 
-  it("shows beside another pane or a pinned side panel, not for a terminal alone", () => {
-    expect(component.shouldShow()).toBe(true);
-
-    gridListService.activeGridIsSplit$.next(false);
-    expect(component.shouldShow()).toBe(false);
-
-    hasOpenPinnedPanel.set(true);
-    expect(component.shouldShow()).toBe(true);
-    hasOpenPinnedPanel.set(false);
-  });
-
   it("names the machine the shell runs on, and only once when it also reads along", () => {
     TestBed.tick();
     expect(component.machine()).toBe("office");
@@ -99,13 +88,9 @@ describe("PaneHeaderComponent", () => {
     expect(component.machine()).toBe("office");
   });
 
-  it("shows for a terminal alone while another Cogno is at its shell", () => {
+  it("ends another Cogno's reading along", () => {
     TestBed.tick();
-    gridListService.activeGridIsSplit$.next(false);
-    expect(component.shouldShow()).toBe(false);
-
     const host = register(["laptop"]);
-    expect(component.shouldShow()).toBe(true);
 
     component.actOnTag("reading");
     expect(host.stopReadAlong).toHaveBeenCalled();
@@ -120,6 +105,20 @@ describe("PaneHeaderComponent", () => {
     component.actOnTag("typing");
 
     expect(bus.publish).toHaveBeenCalledWith({ type: "ReattachTerminal", payload: "term-1" });
+  });
+
+  it("can be maximized beside another pane or a pinned side panel, not alone", () => {
+    expect(component.canToggleMaximize()).toBe(true);
+
+    gridListService.activeGridIsSplit$.next(false);
+    expect(component.canToggleMaximize()).toBe(false);
+
+    hasOpenPinnedPanel.set(true);
+    expect(component.canToggleMaximize()).toBe(true);
+    hasOpenPinnedPanel.set(false);
+
+    maximizedTerminalId.next("term-1");
+    expect(component.canToggleMaximize()).toBe(true);
   });
 
   it("maximizes this pane", () => {

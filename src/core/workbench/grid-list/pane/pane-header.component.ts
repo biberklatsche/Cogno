@@ -15,6 +15,10 @@ import { startPaneDrag } from "./pane-drag";
 import { PaneTag, readingTag, typingTag } from "./pane-tag";
 import { PaneTagComponent } from "./pane-tag.component";
 
+/**
+ * Every pane has its header, also a terminal alone and one a full-screen
+ * program runs in: a header that comes and goes would resize the program.
+ */
 @Component({
   selector: "app-pane-header",
   standalone: true,
@@ -27,33 +31,31 @@ import { PaneTagComponent } from "./pane-tag.component";
     ActionKeybindingPipe,
   ],
   template: `
-    @if (shouldShow()) {
-      <div class="pane-header" (mousedown)="startPaneDrag($event)">
-        @if (hasBusyRegistrations()) {
-          <span class="busy-indicator">
-            <app-busy-indicator targetKind="terminal" [targetId]="terminalId()"></app-busy-indicator>
-          </span>
-        }
-        <span class="title">{{ title() }}</span>
-        @if (machine(); as machine) {
-          <app-machine-badge [name]="machine"></app-machine-badge>
-        }
-        @if (tag(); as tag) {
-          <app-pane-tag [tag]="tag" (act)="actOnTag(tag.kind)"></app-pane-tag>
-        }
-        <div class="buttons">
-          <button class="button icon-button" type="button" [class.maximized]="isMaximized()"
-                  (mousedown)="$event.stopPropagation()" (click)="$event.stopPropagation(); toggleMaximize()"
-                  [appTooltip]="isMaximized() ? 'Restore pane' : 'Maximize pane'"
-                  [appTooltipSecondary]="(isMaximized() ? 'minimize_pane' : 'maximize_pane') | actionkeybinding">
-            <app-icon [name]="isMaximized() ? 'mdiArrowCollapse' : 'mdiArrowExpand'"></app-icon>
-          </button>
-          <button class="button icon-button" type="button" (mousedown)="$event.stopPropagation()" (click)="$event.stopPropagation(); closePane()">
-            <app-icon name="mdiClose"></app-icon>
-          </button>
-        </div>
+    <div class="pane-header" (mousedown)="startPaneDrag($event)">
+      @if (hasBusyRegistrations()) {
+        <span class="busy-indicator">
+          <app-busy-indicator targetKind="terminal" [targetId]="terminalId()"></app-busy-indicator>
+        </span>
+      }
+      <span class="title">{{ title() }}</span>
+      @if (machine(); as machine) {
+        <app-machine-badge [name]="machine"></app-machine-badge>
+      }
+      @if (tag(); as tag) {
+        <app-pane-tag [tag]="tag" (act)="actOnTag(tag.kind)"></app-pane-tag>
+      }
+      <div class="buttons">
+        <button class="button icon-button" type="button" [class.maximized]="isMaximized()" [disabled]="!canToggleMaximize()"
+                (mousedown)="$event.stopPropagation()" (click)="$event.stopPropagation(); toggleMaximize()"
+                [appTooltip]="isMaximized() ? 'Restore pane' : 'Maximize pane'"
+                [appTooltipSecondary]="(isMaximized() ? 'minimize_pane' : 'maximize_pane') | actionkeybinding">
+          <app-icon [name]="isMaximized() ? 'mdiArrowCollapse' : 'mdiArrowExpand'"></app-icon>
+        </button>
+        <button class="button icon-button" type="button" (mousedown)="$event.stopPropagation()" (click)="$event.stopPropagation(); closePane()">
+          <app-icon name="mdiClose"></app-icon>
+        </button>
       </div>
-    }
+    </div>
   `,
   styles: `
     :host {
@@ -135,23 +137,17 @@ export class PaneHeaderComponent {
   title = input.required<string>();
   terminalId = input.required<string>();
 
-  /**
-   * A pane that stands beside another one, or beside a pinned side panel, has
-   * its header, also while a full-screen program runs in it: it is the only
-   * place to close or maximize the pane with the mouse, and a header that comes
-   * and goes would resize the program. A terminal alone in the window needs
-   * none, unless another Cogno is at its shell: only the header says so.
-   */
-  readonly shouldShow = computed(
-    () => this.gridIsSplit() || this.sideMenuService.hasOpenPinnedPanel() || !!this.tag(),
-  );
-  private readonly gridIsSplit = toSignal(this.gridListService.activeGridIsSplit$, {
-    initialValue: false,
-  });
   private readonly maximizedTerminalId = toSignal(this.gridListService.maximizedTerminalId$, {
     initialValue: undefined,
   });
   readonly isMaximized = computed(() => this.maximizedTerminalId() === this.terminalId());
+  private readonly gridIsSplit = toSignal(this.gridListService.activeGridIsSplit$, {
+    initialValue: false,
+  });
+  /** A pane with nothing beside it fills the window already; a maximized one can always go back. */
+  readonly canToggleMaximize = computed(
+    () => this.isMaximized() || this.gridIsSplit() || this.sideMenuService.hasOpenPinnedPanel(),
+  );
 
   private readonly busyRegistrations = toSignal(
     toObservable(this.terminalId).pipe(
