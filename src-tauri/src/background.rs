@@ -16,7 +16,9 @@ use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_autostart::ManagerExt;
 
-use crate::commands::window::{bring_to_front, has_visible_window, quit, sync_dock, QuitState};
+use crate::commands::window::{
+    all_windows_visible, bring_to_front, has_visible_window, quit, sync_dock, QuitState,
+};
 
 /// The argument a start at login comes with: no window is shown.
 pub const BACKGROUND_ARG: &str = "--background";
@@ -73,8 +75,9 @@ pub fn background_set(app: AppHandle, state: tauri::State<'_, BackgroundState>, 
         !tray_shown
     };
     start_at_login(&app, on);
-    // Neither tray nor window: Cogno could not be reached, it shows one.
-    if unreachable && !has_visible_window(&app, None) {
+    // Without the tray nothing leads back to a hidden window, also beside a
+    // visible one, and without any window Cogno could not be reached.
+    if unreachable && !all_windows_visible(&app) {
         bring_to_front(&app);
     }
 }
@@ -84,8 +87,8 @@ pub fn background_set(app: AppHandle, state: tauri::State<'_, BackgroundState>, 
 #[tauri::command]
 pub async fn background_hide_window(window: tauri::WebviewWindow) -> Result<bool, String> {
     let app = window.app_handle();
-    let in_tray = app.tray_by_id(TRAY_ID).is_some();
-    if !in_tray || has_visible_window(app, Some(window.label())) {
+    let in_tray = || app.tray_by_id(TRAY_ID).is_some();
+    if !in_tray() || has_visible_window(app, Some(window.label())) {
         return Ok(false);
     }
     #[cfg(target_os = "macos")]
@@ -94,6 +97,10 @@ pub async fn background_hide_window(window: tauri::WebviewWindow) -> Result<bool
             .set_fullscreen(false)
             .map_err(|error| error.to_string())?;
         tokio::time::sleep(LEAVE_FULLSCREEN).await;
+        // Switched off meanwhile: nothing would lead back to the window.
+        if !in_tray() {
+            return Ok(false);
+        }
     }
     window.hide().map_err(|error| error.to_string())?;
     sync_dock(app, Some(window.label()));
