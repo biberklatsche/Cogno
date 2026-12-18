@@ -87,8 +87,8 @@ pub fn background_set(app: AppHandle, state: tauri::State<'_, BackgroundState>, 
 #[tauri::command]
 pub async fn background_hide_window(window: tauri::WebviewWindow) -> Result<bool, String> {
     let app = window.app_handle();
-    let in_tray = app.tray_by_id(TRAY_ID).is_some();
-    if !in_tray || has_visible_window(app, Some(window.label())) {
+    let in_tray = || app.tray_by_id(TRAY_ID).is_some();
+    if !in_tray() || has_visible_window(app, Some(window.label())) {
         return Ok(false);
     }
     #[cfg(target_os = "macos")]
@@ -97,6 +97,10 @@ pub async fn background_hide_window(window: tauri::WebviewWindow) -> Result<bool
             .set_fullscreen(false)
             .map_err(|error| error.to_string())?;
         tokio::time::sleep(LEAVE_FULLSCREEN).await;
+        // Switched off meanwhile: nothing would lead back to the window.
+        if !in_tray() {
+            return Ok(false);
+        }
     }
     window.hide().map_err(|error| error.to_string())?;
     sync_dock(app, Some(window.label()));
