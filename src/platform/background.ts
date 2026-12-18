@@ -12,4 +12,13 @@ export class Background {
   set(on: boolean): Promise<void> {
     return invoke("background_set", { on });
   }
+
+  /**
+   * Hides this window instead of closing it, when Cogno runs in the
+   * background and no other window is on the screen: it runs on, and opening
+   * Cogno shows it again. False when it is to close for real.
+   */
+  hideWindow(): Promise<boolean> {
+    return invoke("background_hide_window");
+  }
 }

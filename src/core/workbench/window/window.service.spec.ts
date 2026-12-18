@@ -20,7 +20,7 @@ const { appWindowMock, quit } = vi.hoisted(() => {
       setFocus: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
       minimize: vi.fn().mockResolvedValue(undefined),
-      unminimize: vi.fn().mockResolvedValue(undefined),
+      reveal: vi.fn().mockResolvedValue(undefined),
       maximize: vi.fn().mockResolvedValue(undefined),
       unmaximize: vi.fn().mockResolvedValue(undefined),
       windowSize$: undefined as unknown,
@@ -43,6 +43,7 @@ vi.mock("@cogno/platform/logger", () => ({
 import { ActionFired, type ActionFiredEvent } from "@cogno/core/workbench/bus/action.models";
 import type { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import type { TerminalBusyStateService } from "@cogno/core/workbench/terminal/terminal-busy-state.service";
+import type { Background } from "@cogno/platform/background";
 import { Logger } from "@cogno/platform/logger";
 import { AppWindow } from "@cogno/platform/window";
 import { WindowCore } from "@cogno/platform/window-core";
@@ -58,6 +59,8 @@ const windowCoreStub = {
   newWindow: vi.fn(() => Promise.resolve()),
 } as unknown as WindowCore;
 
+const hideWindow = vi.fn<() => Promise<boolean>>();
+
 describe("WindowService", () => {
   let service: WindowService;
   let bus: AppBus;
@@ -72,7 +75,10 @@ describe("WindowService", () => {
     bus = getAppBus();
     terminalBusyStateService = getTerminalBusyStateService();
     vi.spyOn(bus, "publish");
-    service = getWindowService(appWindowMock as unknown as AppWindow, windowCoreStub);
+    hideWindow.mockResolvedValue(false);
+    service = getWindowService(appWindowMock as unknown as AppWindow, windowCoreStub, {
+      hideWindow,
+    } as unknown as Background);
   });
 
   afterEach(() => {
@@ -172,6 +178,34 @@ describe("WindowService", () => {
       });
     });
 
+    it("only saves when the window goes on hidden: nothing ends, nobody is asked", async () => {
+      hideWindow.mockResolvedValue(true);
+      const workspaceHost = (service as any).workspaceHost;
+      const event = createActionEvent("close_window");
+      bus.publish(event);
+
+      await vi.waitFor(() => expect(event.performed).toBe(true));
+      expect(workspaceHost.persistOpenWorkspaces).toHaveBeenCalled();
+      expect(workspaceHost.recordAbortedCommands).not.toHaveBeenCalled();
+      expect(terminalBusyStateService.confirmProceedIfNoBusyTerminals).not.toHaveBeenCalled();
+      expect(appWindowMock.close).not.toHaveBeenCalled();
+    });
+
+    it("tells the user when the window cannot be hidden, and ends nothing", async () => {
+      hideWindow.mockRejectedValueOnce(new Error("not hidden"));
+      const event = createActionEvent("close_window");
+      bus.publish(event);
+
+      await vi.waitFor(() => expect(event.performed).toBe(false));
+      expect(bus.publish).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "Notification",
+          payload: expect.objectContaining({ header: "Could not close the window" }),
+        }),
+      );
+      expect(appWindowMock.close).not.toHaveBeenCalled();
+    });
+
     it("tells the user when the window cannot be closed, and can try again", async () => {
       appWindowMock.close.mockRejectedValueOnce(new Error("not allowed"));
       const event = createActionEvent("close_window");
@@ -236,13 +270,12 @@ describe("WindowService", () => {
     it("brings a busy window forward before asking", async () => {
       vi.mocked(terminalBusyStateService.hasBusyTerminals).mockReturnValue(true);
       await expect(answerQuit("confirm")).resolves.toBe(true);
-      expect(appWindowMock.unminimize).toHaveBeenCalled();
-      expect(appWindowMock.setFocus).toHaveBeenCalled();
+      expect(appWindowMock.reveal).toHaveBeenCalled();
     });
 
     it("still asks when the window cannot come forward", async () => {
       vi.mocked(terminalBusyStateService.hasBusyTerminals).mockReturnValue(true);
-      appWindowMock.setFocus.mockRejectedValueOnce(new Error("not allowed"));
+      appWindowMock.reveal.mockRejectedValueOnce(new Error("not allowed"));
       await expect(answerQuit("confirm")).resolves.toBe(true);
       expect(terminalBusyStateService.confirmProceedIfNoBusyTerminals).toHaveBeenCalled();
     });

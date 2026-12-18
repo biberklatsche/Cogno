@@ -6,6 +6,7 @@ import { ActionFired } from "@cogno/core/workbench/bus/action.models";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { TerminalBusyStateService } from "@cogno/core/workbench/terminal/terminal-busy-state.service";
 import { WorkspaceHostApplicationService } from "@cogno/core/workbench/workspace/workspace-host-application.service";
+import { Background } from "@cogno/platform/background";
 import { Logger } from "@cogno/platform/logger";
 import { AppWindow, QuitPhase } from "@cogno/platform/window";
 import { WindowCore } from "@cogno/platform/window-core";
@@ -22,6 +23,7 @@ export class WindowService {
   constructor(
     private readonly appWindow: AppWindow,
     private readonly windowCore: WindowCore,
+    private readonly background: Background,
     private readonly bus: AppBus,
     private readonly terminalBusyStateService: TerminalBusyStateService,
     private readonly workspaceHost: WorkspaceHostApplicationService,
@@ -95,8 +97,7 @@ export class WindowService {
       if (this.terminalBusyStateService.hasBusyTerminals()) {
         // Best effort: a window that cannot come forward still asks.
         await this.appWindow
-          .unminimize()
-          .then(() => this.appWindow.setFocus())
+          .reveal()
           .catch((error) => Logger.warn(`Could not bring the window forward: ${String(error)}`));
       }
       return this.terminalBusyStateService.confirmProceedIfNoBusyTerminals("quit the application");
@@ -106,6 +107,16 @@ export class WindowService {
   }
 
   private async closeWindow(): Promise<boolean> {
+    try {
+      if (await this.background.hideWindow()) {
+        // Nothing ends, so nobody is asked. Saved all the same, as on a close.
+        await this.workspaceHost.persistOpenWorkspaces();
+        return true;
+      }
+    } catch (error) {
+      this.reportFailure("close_window", "Could not close the window", error);
+      return false;
+    }
     if (
       !(await this.terminalBusyStateService.confirmProceedIfNoBusyTerminals(
         "close the application window",
