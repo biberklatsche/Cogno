@@ -347,6 +347,7 @@ function ptyOf(host: SessionHost) {
         onExit: ReturnType<typeof vi.fn>;
         onTakenOver: ReturnType<typeof vi.fn>;
         onHandedBack: ReturnType<typeof vi.fn>;
+        onReadAlongStopped: ReturnType<typeof vi.fn>;
         watchShownElsewhere: ReturnType<typeof vi.fn>;
       };
     }
@@ -650,12 +651,29 @@ describe("SessionHost read along", () => {
     await settle();
     const facts: string[] = [];
     host.facts$.subscribe((fact) => facts.push(fact.type));
-    const readAlong = host.readAlong(document.createElement("div"), {
-      onFailed: vi.fn(),
-      onStopped: vi.fn(),
-    });
+    const readAlong = host.readAlong(document.createElement("div"));
     return { host, recorder, facts, readAlong, renderer: lastRenderer() };
   }
+
+  it("reads along until it is stopped, and again once the shell is taken over anew", async () => {
+    const host = createHost();
+    host.initialize("terminal-1", bashProfile);
+    host.start();
+    await settle();
+    const takenOver = ptyOf(host).onTakenOver.mock.calls[0][0] as (by?: string) => void;
+    takenOver("laptop");
+    host.readAlong(document.createElement("div"));
+    const states: boolean[] = [];
+    host.readsAlong$.subscribe((reads) => states.push(reads));
+    const stop = ptyOf(host).onReadAlongStopped.mock.calls.at(-1)?.[0] as () => void;
+
+    stop();
+    takenOver("laptop");
+    expect(states).toEqual([true, false]);
+
+    takenOver("tablet");
+    expect(states).toEqual([true, false, true]);
+  });
 
   it("draws the prompts it reads along, as this Cogno draws its own", async () => {
     const { renderer } = await readingAlong(true);

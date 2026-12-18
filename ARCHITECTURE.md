@@ -2036,10 +2036,11 @@ Zeitfenster.
   zeichnet es wie die eigenen, nach der eigenen Konfiguration, aus einem
   Wegwerf-Modell (`SessionModel` mit `RECORDS_NOTHING`), dem niemand zuhört;
   ohne Menü, denn was das anbietet, wirkt auf die Sitzung. Die Dauer fehlt
-  dort: Sie misst Cogno vom Enter an, und hier wird nichts getippt. Eine
-  Lasche oben am Pane sagt, wer tippt und wer nur liest, auf beiden Seiten
-  gleich: beim Mitleser kräftig mit „Take over“, bei dem, der zeigt, leise
-  mit „Stop“. Ein gestoppter Mitleser sieht nur noch, wer die Shell benutzt,
+  dort: Sie misst Cogno vom Enter an, und hier wird nichts getippt. Der
+  Kopf des Panes sagt, wer tippt und wer nur liest (`pane-tag.ts`), auf beiden
+  Seiten gleich: beim Mitleser kräftig mit „Take over“, bei dem, der zeigt,
+  leise mit „Stop“. Den Rechner, auf dem die Shell läuft, nennt er dann nicht
+  noch einmal. Ein Terminal, das allein steht, hat solange einen Kopf. Ein gestoppter Mitleser sieht nur noch, wer die Shell benutzt,
   bis sie erneut übernommen wird: Dann versucht das Pane es wieder. Das Andocken
   geschieht auch von selbst, wenn der Host meldet, dass die Shell wieder frei
   ist: Die Sitzung, die noch wartet, nennt das als Fakt (`handedBack`), die

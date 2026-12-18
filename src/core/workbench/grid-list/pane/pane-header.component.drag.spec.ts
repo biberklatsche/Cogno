@@ -2,6 +2,7 @@ import { InputSignal, provideZonelessChangeDetection } from "@angular/core";
 import { SIGNAL } from "@angular/core/primitives/signals";
 import { TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
+import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
 import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview.service";
@@ -9,6 +10,7 @@ import { DropService } from "@cogno/core/workbench/drag-drop/drop.service";
 import type { DropTarget } from "@cogno/core/workbench/drag-drop/drop-target";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import type { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
+import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
 import { Observable, of } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { PaneHeaderComponent } from "./pane-header.component";
@@ -131,6 +133,8 @@ describe("PaneHeaderComponent drag interaction", () => {
         { forTerminal$: () => of([]) } as unknown as BusyIndicatorService,
         { forTerminal$: () => of("") } as never,
         { hasOpenPinnedPanel: () => false } as unknown as SideMenuService,
+        new TerminalSessionRegistry(),
+        new AppBus(),
       );
       setInput(created.title, "zsh");
       setInput(created.terminalId, "term-1");
