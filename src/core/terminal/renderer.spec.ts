@@ -11,6 +11,7 @@ let webglAddonDisposeSpy: ReturnType<typeof vi.fn> | undefined;
 vi.mock("@xterm/xterm", () => {
   class TerminalMock {
     loadAddon = vi.fn();
+    onResize = vi.fn();
     open = vi.fn();
     dispose = vi.fn();
     unicode = { activeVersion: "" };

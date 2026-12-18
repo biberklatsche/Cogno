@@ -8,6 +8,7 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { BehaviorSubject, Observable, Subject } from "rxjs";
+import { fitAlternateBuffer } from "./alternate-buffer";
 import {
   IFitHandler,
   ISearchHandler,
@@ -168,6 +169,7 @@ export class Renderer implements IRenderer, IDisposable, WebglPoolMember {
       fontWeightBold: options.fontWeightBold,
     });
 
+    fitAlternateBuffer(this._terminal);
     this._terminal.loadAddon(this._fitAddon);
     this._terminal.loadAddon(this._searchAddon);
     this._terminal.loadAddon(this._unicodeAddon);
