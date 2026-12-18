@@ -1,19 +1,22 @@
 //! Cogno in the background, while the config asks for it
 //! (`general.background`): it starts at login without a window, has an icon
 //! in the tray, and keeps running when the last window closes, so paired
-//! machines can still reach this machine.
+//! machines can still reach this machine. That window is only hidden: its
+//! shells run on, and opening Cogno shows it as it was.
 //!
 //! Off, Cogno is an ordinary app again: no tray, no start at login, and it
 //! ends with its last window.
 
 use std::sync::Mutex;
+#[cfg(target_os = "macos")]
+use std::time::Duration;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_autostart::ManagerExt;
 
-use crate::commands::window::{bring_to_front, has_visible_window, quit, QuitState};
+use crate::commands::window::{bring_to_front, has_visible_window, quit, sync_dock, QuitState};
 
 /// The argument a start at login comes with: no window is shown.
 pub const BACKGROUND_ARG: &str = "--background";
@@ -23,6 +26,11 @@ const QUIT_ITEM: &str = "background-quit";
 /// Tauri holds the tray icon by this id until it is removed by it: dropping
 /// the icon does not take it out of the tray.
 const TRAY_ID: &str = "background";
+
+/// How long macOS takes to leave full screen. A window hidden before that
+/// leaves a black screen behind, and Tauri does not say when it is over.
+#[cfg(target_os = "macos")]
+const LEAVE_FULLSCREEN: Duration = Duration::from_secs(1);
 
 /// Whether Cogno runs in the background: `None` until a window said what
 /// the config wants, the first word, off too, is always carried out.
@@ -69,6 +77,27 @@ pub fn background_set(app: AppHandle, state: tauri::State<'_, BackgroundState>, 
     if unreachable && !has_visible_window(&app, None) {
         bring_to_front(&app);
     }
+}
+
+/// Hides `window` instead of closing it, when it is the last one on the screen
+/// and the tray leads back to it. False when it is to close for real.
+#[tauri::command]
+pub async fn background_hide_window(window: tauri::WebviewWindow) -> Result<bool, String> {
+    let app = window.app_handle();
+    let in_tray = app.tray_by_id(TRAY_ID).is_some();
+    if !in_tray || has_visible_window(app, Some(window.label())) {
+        return Ok(false);
+    }
+    #[cfg(target_os = "macos")]
+    if window.is_fullscreen().unwrap_or(false) {
+        window
+            .set_fullscreen(false)
+            .map_err(|error| error.to_string())?;
+        tokio::time::sleep(LEAVE_FULLSCREEN).await;
+    }
+    window.hide().map_err(|error| error.to_string())?;
+    sync_dock(app, Some(window.label()));
+    Ok(true)
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {

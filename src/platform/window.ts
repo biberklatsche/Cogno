@@ -83,8 +83,9 @@ export class AppWindow {
     return currentWindow().minimize();
   }
 
-  unminimize(): Promise<void> {
-    return currentWindow().unminimize();
+  /** Brings this window to the front, also from the Dock or the background. */
+  reveal(): Promise<void> {
+    return invoke("window_reveal");
   }
 
   maximize(): Promise<void> {

@@ -27,7 +27,7 @@ export const GeneralConfigSchema = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Start Cogno at login without a window and keep it running in the tray when the last window closes. Paired machines can reach this computer all the time.",
+      "Start Cogno at login without a window and keep it running in the tray when you close the last window. Your terminals keep running, and opening Cogno brings them back as they were. Paired machines can reach this computer all the time.",
     ),
   session_restore: z
     .strictObject({

@@ -1204,7 +1204,8 @@ Entscheidungen:
    geschlossen wurde oder verschwunden ist (Absturz, hartes Schließen).
    Die PTYs gibt es auf einem eigenen Thread frei, damit die anderen
    Fenster nicht warten, und wartet ihn beim Exit ab, damit keine Shell
-   die App überlebt; ein Spawn, der noch lief, als das Fenster ging, wird
+   die App überlebt (mit `general.background` wird das letzte Fenster nur
+   versteckt, Punkt 8); ein Spawn, der noch lief, als das Fenster ging, wird
    verworfen, statt eine wiedergeöffnete Session gleicher `terminalId` zu
    ersetzen.
 5. **Feature-Host und Status sind pro Fenster.** `mode` ist global (Config),
@@ -1234,18 +1235,26 @@ Entscheidungen:
      `--background` (Plugin `autostart`, unter macOS ein Launch Agent) und
      baut dann das erste Fenster unsichtbar: es lädt und läuft wie jedes
      andere, ohne Fenster im Dock. Das Tray-Symbol (`background.rs`) hat nur
-     „Open Cogno“ und „Quit Cogno“, ohne Status. Schließt das letzte
-     Fenster, verhindert Rust das Ende (`ExitRequested` ohne Code; ein
-     Beenden über `QuitState::prepare` hat einen Code und endet). Das
-     Schließen behält seine Bedeutung: die Shells des Fensters enden. Host,
-     Kopplung und Wachhalten sind Rust-Zustand und laufen weiter. „Open“ und
-     ein zweiter Start holen das zuletzt benutzte Fenster nach vorn oder
-     bauen eines. Ist der Schalter aus, entfernt Rust Tray und Autostart.
+     „Open Cogno“ und „Quit Cogno“, ohne Status. Schließt der Nutzer das
+     letzte Fenster auf dem Bildschirm (ein minimiertes zählt dazu),
+     versteckt Rust es nur (`background_hide_window`): Webview, Sessions und
+     Shells laufen weiter, also fragt niemand nach, es wird nur gespeichert.
+     Damit macOS das versteckte Fenster nicht anhält, ist seine Drosselung
+     aus (`background_throttling`). Jedes andere Fenster schließt wirklich,
+     und seine Shells enden; so bleibt auch ohne Tray-Symbol nichts
+     unerreichbar zurück. Geht das letzte Fenster doch einmal verloren,
+     verhindert Rust das Ende der App (`ExitRequested` ohne Code; ein
+     Beenden über `QuitState::prepare` hat einen Code und endet). Beim
+     Beenden zeigt sich ein verstecktes Fenster wieder, wenn es nach
+     laufenden Programmen fragen muss. „Open“, ein zweiter Start und unter
+     macOS ein Klick auf die App (`RunEvent::Reopen`) zeigen jedes versteckte
+     Fenster wieder, das zuletzt benutzte vorn, oder bauen eines. Ist der Schalter aus, entfernt Rust Tray und Autostart.
      Gibt es kein Tray (aus oder fehlgeschlagen) und kein sichtbares
      Fenster, zeigt es eines, damit Cogno nie unerreichbar im Hintergrund
      bleibt. Ob Cogno im Dock steht, folgt an einer Stelle den sichtbaren
-     Fenstern (`commands/window.rs`: `reveal`, `sync_dock`). Solange kein Fenster offen ist,
-     liest niemand die Config; eine Änderung gilt mit dem nächsten Fenster.
+     Fenstern (`commands/window.rs`: `reveal`, `sync_dock`). Ein verstecktes Fenster
+     liest die Config weiter; nur ganz ohne Fenster gilt eine Änderung erst
+     mit dem nächsten.
    - **`general.keep_awake`:** Cogno verhindert den Ruhezustand bei
      Inaktivität, solange es läuft. Der Bildschirm darf ausgehen und die
      Sitzung darf gesperrt sein. Die App hält pro Prozess höchstens eine

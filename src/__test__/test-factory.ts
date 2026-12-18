@@ -13,6 +13,7 @@ import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/t
 import type { TerminalBusyStateService } from "@cogno/core/workbench/terminal/terminal-busy-state.service";
 import { WindowService } from "@cogno/core/workbench/window/window.service";
 import { WorkspaceHostApplicationService } from "@cogno/core/workbench/workspace/workspace-host-application.service";
+import { Background } from "@cogno/platform/background";
 import { AppWindow } from "@cogno/platform/window";
 import { WindowCore } from "@cogno/platform/window-core";
 import { TerminalId } from "@cogno/shared/domain";
@@ -130,11 +131,13 @@ export function getPaneSessionManager(): PaneSessionManager {
 export function getWindowService(
   appWindow: AppWindow = {} as AppWindow,
   windowCore: WindowCore = {} as WindowCore,
+  background: Background = {} as Background,
 ): WindowService {
   if (!windowService) {
     windowService = new WindowService(
       appWindow,
       windowCore,
+      background,
       getAppBus(),
       getTerminalBusyStateService(),
       {

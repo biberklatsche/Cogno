@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::window::Color;
 use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -304,6 +305,9 @@ pub fn open_window(app: &tauri::AppHandle, label: &str) -> tauri::Result<tauri::
         .title("")
         .inner_size(800.0, 600.0)
         .background_color(Color(0x0e, 0x19, 0x25, 0xff))
+        // Its shells run on while it is hidden (`general.background`), and it
+        // reads them: macOS would suspend it after a few minutes.
+        .background_throttling(BackgroundThrottlingPolicy::Disabled)
         .visible(false);
 
     #[cfg(target_os = "macos")]
@@ -323,6 +327,12 @@ pub fn reveal(window: &tauri::WebviewWindow) {
     sync_dock(window.app_handle(), None);
 }
 
+/// The window shows itself: it has something to ask.
+#[tauri::command]
+pub fn window_reveal(window: tauri::WebviewWindow) {
+    reveal(&window);
+}
+
 /// The window the user last worked in, or any; `None` when there is none.
 pub fn last_used(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
     app.state::<WindowRegistry>()
@@ -332,10 +342,18 @@ pub fn last_used(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
 }
 
 /// Brings Cogno to the front: the window the user last worked in, or any, or
-/// a new one when there is none.
+/// a new one when there is none. Every hidden window shows again with it:
+/// nothing else would lead back to its shells.
 pub fn bring_to_front(app: &tauri::AppHandle) {
     match last_used(app) {
-        Some(window) => reveal(&window),
+        Some(front) => {
+            for window in app.webview_windows().into_values() {
+                if window.label() != front.label() && !is_on_screen(&window) {
+                    let _ = window.show();
+                }
+            }
+            reveal(&front);
+        }
         None => {
             if let Err(error) = spawn_window(app) {
                 log::warn!(target: "window", "Window could not be opened: {error}");
@@ -344,11 +362,18 @@ pub fn bring_to_front(app: &tauri::AppHandle) {
     }
 }
 
-/// Whether a window other than `except` can be seen.
+/// Whether the user can get at the window: it is shown, or minimized, which
+/// macOS does not count as visible.
+fn is_on_screen(window: &tauri::WebviewWindow) -> bool {
+    window.is_visible().unwrap_or(false)
+        || (cfg!(target_os = "macos") && window.is_minimized().unwrap_or(false))
+}
+
+/// Whether a window other than `except` is on the screen, minimized or not.
 pub fn has_visible_window(app: &tauri::AppHandle, except: Option<&str>) -> bool {
-    app.webview_windows().into_iter().any(|(label, window)| {
-        Some(label.as_str()) != except && window.is_visible().unwrap_or(false)
-    })
+    app.webview_windows()
+        .into_iter()
+        .any(|(label, window)| Some(label.as_str()) != except && is_on_screen(&window))
 }
 
 /// macOS: Cogno is in the Dock while a window other than `except` can be

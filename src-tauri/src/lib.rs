@@ -178,6 +178,7 @@ pub fn run(cli: Cli) {
             crate::commands::pairing::pairing_remove,
             crate::keep_awake::keep_awake_set,
             crate::background::background_set,
+            crate::background::background_hide_window,
             crate::commands::keyboard::get_keyboard_layout,
             crate::commands::pty::pty_spawn,
             crate::commands::pty::pty_attach,
@@ -201,6 +202,7 @@ pub fn run(cli: Cli) {
             crate::commands::environment::get_cogno_log_file_path,
             crate::commands::environment::get_cli_config_set_overrides,
             crate::commands::window::new_window,
+            crate::commands::window::window_reveal,
             crate::commands::window::window_claim_workspace,
             crate::commands::window::window_release_workspace,
             crate::commands::notification::send_os_notification,
@@ -255,6 +257,16 @@ pub fn run(cli: Cli) {
                 if crate::background::keeps_running(app) {
                     api.prevent_exit();
                 }
+            }
+            // macOS: opening an app that runs starts no second one, it says
+            // this instead.
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = &event
+            {
+                crate::commands::window::bring_to_front(app);
             }
             if let RunEvent::Exit = event {
                 // Nothing is reachable any more, and this machine's shells
