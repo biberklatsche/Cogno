@@ -143,6 +143,22 @@ describe("KeybindService", () => {
     );
   });
 
+  it("leaves pasting to a text field of an open dialog, also when paste is marked always", () => {
+    platform = "macos";
+    config$.next({ keybind: ["always:command+v=paste"] as never[] });
+    const publishSpy = vi.spyOn(bus, "publish");
+    dialogOpen = true;
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+
+    const dispatchResult = input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "v", metaKey: true, bubbles: true, cancelable: true }),
+    );
+
+    expect(publishSpy).not.toHaveBeenCalled();
+    expect(dispatchResult).toBe(true);
+  });
+
   it("leaves a key its listener does not take to whoever comes next", () => {
     const handler = vi.fn();
     const inField = (event: KeyboardEvent) => event.target instanceof HTMLInputElement;

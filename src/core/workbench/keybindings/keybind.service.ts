@@ -67,8 +67,10 @@ export class KeybindService {
             e.stopPropagation();
             return;
           }
-          if (this.shouldUseNativeEditableFieldHandling(e)) return;
         }
+        // A text field keeps its own editing keys, also in an open dialog: not
+        // even a keybinding marked `always` takes them.
+        if (this.shouldUseNativeEditableFieldHandling(e)) return;
 
         const ActionFiredEvent = this._keybindMatcher.match(e);
         if (!ActionFiredEvent) return;
