@@ -67,8 +67,10 @@ export class KeybindService {
             e.stopPropagation();
             return;
           }
-          if (this.shouldUseNativeEditableFieldHandling(e)) return;
         }
+        // Also in an open dialog: a text field there pastes into itself, not
+        // into the terminal behind it.
+        if (this.shouldUseNativeEditableFieldHandling(e)) return;
 
         const ActionFiredEvent = this._keybindMatcher.match(e);
         if (!ActionFiredEvent) return;
