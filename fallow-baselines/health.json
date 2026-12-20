@@ -2,9 +2,6 @@
   "kind": "health",
   "finding_counts": {
     "infra/dl-worker/src/index.js": {
-      "crap_critical": {
-        "count": 1
-      },
       "crap_high": {
         "count": 1
       },
@@ -39,7 +36,7 @@
         "count": 3
       },
       "crap_moderate": {
-        "count": 11
+        "count": 10
       }
     },
     "src/core/command-log/derive/command-pattern.ts": {

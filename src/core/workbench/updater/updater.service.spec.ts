@@ -19,6 +19,9 @@ function state(overrides: Partial<UpdaterState>): UpdaterState {
   };
 }
 
+/** The setting reaches Rust before the first check. */
+const settled = () => vi.advanceTimersByTimeAsync(0);
+
 describe("UpdaterService", () => {
   let state$: Subject<UpdaterState>;
   let announcement$: Subject<UpdaterState>;
@@ -26,11 +29,16 @@ describe("UpdaterService", () => {
     state$: Subject<UpdaterState>;
     announcement$: Subject<UpdaterState>;
     check: ReturnType<typeof vi.fn>;
+    setPrereleases: ReturnType<typeof vi.fn>;
   };
   let dispatch: ReturnType<typeof vi.fn>;
   let openUrl: ReturnType<typeof vi.fn>;
   type Configuration = {
-    general?: { update_check?: boolean; update_install?: "background" | "ask" };
+    general?: {
+      update_check?: boolean;
+      update_install?: "background" | "ask";
+      update_prereleases?: boolean;
+    };
   };
   let config$: BehaviorSubject<Configuration>;
   let service: UpdaterService;
@@ -39,7 +47,12 @@ describe("UpdaterService", () => {
     vi.useFakeTimers();
     state$ = new Subject<UpdaterState>();
     announcement$ = new Subject<UpdaterState>();
-    updater = { state$, announcement$, check: vi.fn().mockResolvedValue(undefined) };
+    updater = {
+      state$,
+      announcement$,
+      check: vi.fn().mockResolvedValue(undefined),
+      setPrereleases: vi.fn().mockResolvedValue(undefined),
+    };
     dispatch = vi.fn();
     openUrl = vi.fn().mockResolvedValue(undefined);
     config$ = new BehaviorSubject<Configuration>({ general: { update_check: true } });
@@ -62,42 +75,75 @@ describe("UpdaterService", () => {
     vi.useRealTimers();
   });
 
-  it("checks on start and then on its interval, downloading in the background by default", () => {
+  it("checks on start and then on its interval, downloading in the background by default", async () => {
     service.start();
+    await settled();
     expect(updater.check).toHaveBeenLastCalledWith({ force: false, download: true });
 
-    vi.advanceTimersByTime(CHECK_INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
     expect(updater.check).toHaveBeenCalledTimes(2);
   });
 
-  it("does not check on its own while update checks are off", () => {
+  it("does not check on its own while update checks are off", async () => {
     config$.next({ general: { update_check: false } });
     service.start();
-    vi.advanceTimersByTime(CHECK_INTERVAL_MS * 2);
+    await settled();
+    await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS * 2);
     expect(updater.check).not.toHaveBeenCalled();
   });
 
-  it("starts checking when update checks are switched on, and stops when they are switched off", () => {
+  it("starts checking when update checks are switched on, and stops when they are switched off", async () => {
     config$.next({ general: { update_check: false } });
     service.start();
+    await settled();
 
     config$.next({ general: { update_check: true } });
+    await settled();
     expect(updater.check).toHaveBeenCalledOnce();
 
     config$.next({ general: { update_check: false } });
-    vi.advanceTimersByTime(CHECK_INTERVAL_MS * 2);
+    await settled();
+    await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS * 2);
     expect(updater.check).toHaveBeenCalledOnce();
   });
 
-  it("does not check again when a reload leaves update checks on", () => {
+  it("does not check again when a reload leaves update checks on", async () => {
     service.start();
+    await settled();
     config$.next({ general: { update_check: true, update_install: "ask" } });
+    await settled();
     expect(updater.check).toHaveBeenCalledOnce();
   });
 
-  it("does not download on its own when set to ask", () => {
+  it("checks again when prereleases are switched on, and when they are switched off", async () => {
+    service.start();
+    await settled();
+
+    config$.next({ general: { update_check: true, update_prereleases: true } });
+    await settled();
+    expect(updater.setPrereleases).toHaveBeenLastCalledWith(true);
+    expect(updater.check).toHaveBeenCalledTimes(2);
+
+    config$.next({ general: { update_check: true } });
+    await settled();
+    expect(updater.setPrereleases).toHaveBeenLastCalledWith(false);
+    expect(updater.check).toHaveBeenCalledTimes(3);
+  });
+
+  it("only passes switched prereleases on while update checks are off", async () => {
+    config$.next({ general: { update_check: false } });
+    service.start();
+    await settled();
+    config$.next({ general: { update_check: false, update_prereleases: true } });
+    await settled();
+    expect(updater.setPrereleases).toHaveBeenLastCalledWith(true);
+    expect(updater.check).not.toHaveBeenCalled();
+  });
+
+  it("does not download on its own when set to ask", async () => {
     config$.next({ general: { update_check: true, update_install: "ask" } });
     service.start();
+    await settled();
     expect(updater.check).toHaveBeenLastCalledWith({ force: false, download: false });
   });
 
@@ -137,5 +183,13 @@ describe("UpdaterService", () => {
   it("opens the download page for this platform", async () => {
     await service.openDownloadPage();
     expect(openUrl).toHaveBeenCalledWith("https://dl.cogno.rocks/download/linux");
+  });
+
+  it("opens the download of the prerelease when those are on offer", async () => {
+    config$.next({ general: { update_prereleases: true } });
+    await service.openDownloadPage();
+    expect(openUrl).toHaveBeenCalledWith(
+      "https://dl.cogno.rocks/download/linux?channel=prerelease",
+    );
   });
 });

@@ -1154,7 +1154,12 @@ Entscheidungen:
    von sich aus nur solange `general.update_check` an ist (Default aus; die
    Antwort kommt aus dem Willkommensbildschirm, 5); Rust
    beantwortet dicht aufeinanderfolgende aus dem letzten Ergebnis und lädt
-   nie doppelt. Die Ankündigung einer neuen Version ist eine globale Aktion
+   nie doppelt. Vorabversionen sind kein eigener Build: Der Server führt zwei
+   Feeds, die neueste Version für alle und die neueste überhaupt, beide auf
+   dieselben Dateien. `general.update_prereleases` (Default aus) wählt den Feed. Jede
+   Änderung geht sofort an Rust, auch wenn `update_check` aus ist: Rust verwirft
+   das bisherige Angebot und alles, was noch dafür läuft, geht aber nicht von
+   sich aus online. Die Ankündigung einer neuen Version ist eine globale Aktion
    ohne Ziel: einmal je App und Version, an das fokussierte Fenster.
    **Beenden koordiniert Rust über alle Fenster, und Beenden gewinnt**
    (`window.rs`, `QuitState::prepare`): erst fragt ein Fenster nach dem

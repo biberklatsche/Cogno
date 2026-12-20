@@ -8,9 +8,10 @@
 // It builds and uploads the tag. The machine that finds every platform uploaded
 // offers to publish. Run again, it goes on where it stopped.
 //
-// `pnpm release --channel dev` does the same for the dev channel, to try a tag
-// before everyone gets it. Each channel is built for itself: the app carries the
-// channel it looks for updates in.
+// `pnpm release --prerelease` publishes the tag only to those who chose
+// prereleases (`general.update_prereleases`). `pnpm release` then gives the same
+// files to everyone, without a new build. A prerelease that turns out bad is
+// followed by a new version, never by the same one built anew.
 //
 // What counts is the tag on GitHub, never a local one. A tag on the wrong commit
 // is deleted there and set anew: builds of the old one are not used.
@@ -19,17 +20,30 @@ import { existsSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import {
+  assertNotPublishedFromAnotherCommit,
   findMissingPlatforms,
+  isNewer,
   loadReleaseSettings,
-  readPublishedVersion,
+  readPublishedRelease,
   resolveCurrentPlatformName,
   resolveHeadCommit,
   resolveValidatedProjectVersion,
   runCommand,
   runCommandAndCollectOutput,
-  validateChannel,
   validateVersionConsistency,
 } from "./release-build.mjs";
+
+/** What sets publishing in each feed apart. */
+const publishing = {
+  prerelease: {
+    audience: "as a prerelease",
+    options: ["--prerelease"],
+  },
+  release: {
+    audience: "for everyone",
+    options: [],
+  },
+};
 
 try {
   await main();
@@ -39,35 +53,38 @@ try {
 }
 
 async function main() {
-  const releaseChannel = parseChannel();
+  const feed = parseFeed();
 
   if (git("status", "--porcelain") !== "") {
     throw new Error("There are uncommitted changes. Commit or stash them first.");
   }
 
-  const releaseSettings = loadReleaseSettings({ releaseChannel });
+  const releaseSettings = loadReleaseSettings();
   const version = newestTaggedVersion();
-  const publishedVersion = await readPublishedVersion({ releaseChannel, releaseSettings });
+  const published = await readPublishedRelease({ feed, releaseSettings });
 
-  if (!isNewer(version, publishedVersion)) {
+  if (!isNewer(version, published?.version)) {
     throw new Error(
-      `Nothing to release: ${publishedVersion} is published in "${releaseChannel}", and no tag on GitHub is newer. Is the new tag pushed?`,
+      `Nothing to release: ${published.version} is already published ${publishing[feed].audience}, and no tag on GitHub is newer. Is the new tag pushed?`,
     );
   }
 
   returnToCheckoutOnExit();
   checkOutTag(version);
-  await buildAndPublish({ releaseChannel, releaseSettings, releaseTag: `v${version}` });
+  await assertNotPublishedFromAnotherCommit({
+    commit: resolveHeadCommit(),
+    releaseSettings,
+    version,
+  });
+  await buildAndPublish({ feed, releaseSettings, releaseTag: `v${version}` });
 }
 
-function parseChannel() {
-  const { channel } = parseArgs({
-    options: { channel: { default: "release", type: "string" } },
+function parseFeed() {
+  const { prerelease } = parseArgs({
+    options: { prerelease: { default: false, type: "boolean" } },
   }).values;
 
-  validateChannel(channel);
-
-  return channel;
+  return prerelease ? "prerelease" : "release";
 }
 
 /** Back to the branch, or the commit when none is checked out, also after Ctrl+C. */
@@ -96,7 +113,8 @@ function checkOutTag(version) {
 }
 
 async function buildAndPublish(release) {
-  const command = `pnpm release --channel ${release.releaseChannel}`;
+  const { audience, options } = publishing[release.feed];
+  const command = ["pnpm release", ...options].join(" ");
   let missingPlatforms = await findMissingPlatforms(release);
 
   if (missingPlatforms.includes(resolveCurrentPlatformName())) {
@@ -109,7 +127,7 @@ async function buildAndPublish(release) {
 
   if (missingPlatforms.length > 0) {
     console.log(`\nStill missing: ${missingPlatforms.join(", ")}. Run there: ${command}`);
-  } else if (await confirm(`\nAll platforms are uploaded. Publish ${release.releaseTag.slice(1)} in "${release.releaseChannel}" now?`)) {
+  } else if (await confirm(`\nAll platforms are uploaded. Publish ${release.releaseTag.slice(1)} ${audience} now?`)) {
     publish(release);
   } else {
     console.log(`Not published. To publish it later: ${command}`);
@@ -123,15 +141,13 @@ function publish(release) {
     );
   }
 
-  runReleaseBuild(release, "--finalize");
+  runReleaseBuild(release, "--finalize", ...publishing[release.feed].options);
 }
 
 /** In a process of its own: what is checked out now is the code of the tag. */
-function runReleaseBuild({ releaseChannel, releaseTag }, ...options) {
+function runReleaseBuild({ releaseTag }, ...options) {
   runCommand("node", [
     "scripts/release-build.mjs",
-    "--channel",
-    releaseChannel,
     "--tag",
     releaseTag,
     ...options,
@@ -154,10 +170,6 @@ function taggedCommit(tag) {
   const lines = git("ls-remote", "origin", `refs/tags/${tag}`, `refs/tags/${tag}^{}`).split("\n");
 
   return lines.at(-1).split("\t")[0];
-}
-
-function isNewer(version, other) {
-  return other === undefined || version.localeCompare(other, "en", { numeric: true }) > 0;
 }
 
 async function confirm(question) {

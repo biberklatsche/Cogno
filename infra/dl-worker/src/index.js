@@ -8,12 +8,15 @@
  *       The Tauri updater's feed (update.json, written by `release:build --finalize`).
  *       The updater compares the versions itself.
  *   GET /files/{key}
- *       A published release file. Only `{base}/{channel}/releases/...` is public.
+ *       A published release file. Only `{base}/releases/...` is public.
  *   GET /download/{platform}?channel=release
  *       Redirects to the newest download for macos, windows or linux.
+ *
+ * The channels are `release`, the newest version for everyone, and `prerelease`,
+ * the newest version there is. Both name the same release files.
  */
 
-const CHANNELS = new Set(["release", "dev"]);
+const CHANNELS = new Set(["release", "prerelease"]);
 
 export default {
   async fetch(request, env) {
@@ -59,12 +62,14 @@ async function serveUpdateFeed(segments, request, env, url) {
     return new Response(null, { status: 204 });
   }
 
-  // Marks the download that follows as an update from `currentVersion`.
+  // Marks the download that follows as an update from `currentVersion`; the
+  // file itself belongs to no channel.
   const platforms = Object.fromEntries(
     Object.entries(feed.platforms ?? {}).map(([key, entry]) => {
       const downloadUrl = new URL(entry.url, url);
       downloadUrl.searchParams.set("via", "update");
       downloadUrl.searchParams.set("from", currentVersion);
+      downloadUrl.searchParams.set("channel", channel);
       return [key, { ...entry, url: downloadUrl.toString() }];
     }),
   );
@@ -74,10 +79,10 @@ async function serveUpdateFeed(segments, request, env, url) {
 
 async function serveFile(segments, request, env, url) {
   const key = segments.map(decodeURIComponent).join("/");
-  // {base}/{channel}/releases/{tag}/{platform}/{file}
-  const [base, channel, area, tag, platform, fileName] = key.split("/");
+  // {base}/releases/{tag}/{platform}/{file}
+  const [base, area, tag, platform, fileName] = key.split("/");
 
-  if (base !== env.BASE_PATH || !CHANNELS.has(channel) || area !== "releases" || !fileName) {
+  if (base !== env.BASE_PATH || area !== "releases" || !fileName) {
     return notFound();
   }
 
@@ -102,9 +107,9 @@ async function serveFile(segments, request, env, url) {
   record(env, request, {
     arch: undefined,
     bundleType: bundleTypeOf(fileName),
-    channel,
+    channel: url.searchParams.get("channel"),
     event: "download",
-    from: url.searchParams.get("from") ?? undefined,
+    from: url.searchParams.get("from"),
     platform,
     version: tag.replace(/^v/u, ""),
     via: url.searchParams.get("via") ?? "direct",
@@ -130,6 +135,7 @@ async function redirectToDownload(segments, env, url) {
 
   const target = new URL(downloadUrl);
   target.searchParams.set("via", "site");
+  target.searchParams.set("channel", channel);
   return Response.redirect(target.toString(), 302);
 }
 
@@ -158,14 +164,14 @@ function record(env, request, { event, channel, platform, arch, bundleType, vers
     blobs: [
       event,
       channel,
-      platform ?? "",
-      arch ?? "",
-      bundleType ?? "",
-      version ?? "",
-      from ?? "",
-      via ?? "",
-      request.cf?.country ?? "",
-    ],
+      platform,
+      arch,
+      bundleType,
+      version,
+      from,
+      via,
+      request.cf?.country,
+    ].map((value) => value ?? ""),
     doubles: [1],
     indexes: [event],
   });

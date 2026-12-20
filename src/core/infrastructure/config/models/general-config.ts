@@ -17,6 +17,12 @@ export const GeneralConfigSchema = z.strictObject({
     .describe(
       "How Cogno keeps itself up to date. `background` downloads a new version as soon as it is found and offers a restart. `ask` only announces it and downloads when you choose to update.",
     ),
+  update_prereleases: z
+    .boolean()
+    .optional()
+    .describe(
+      "Also offer new versions that are still being tried out. You get them earlier, but they may have more bugs. When you turn this off, you keep the version you have until a newer one is released for everyone.",
+    ),
   keep_awake: z
     .boolean()
     .optional()

@@ -44,6 +44,14 @@ export class Updater {
   );
 
   /**
+   * Whether versions not yet released for everyone count too. A change
+   * withdraws the version on offer, but never goes online by itself.
+   */
+  setPrereleases(prereleases: boolean): Promise<void> {
+    return invoke("updater_set_prereleases", { prereleases });
+  }
+
+  /**
    * Asks for a check. Without `force`, a check shortly after the last one is
    * skipped, so every window may ask on its own schedule. With `download`, an
    * installable update is fetched right away.
