@@ -212,6 +212,7 @@ pub fn run(cli: Cli) {
             crate::commands::agent_programs::run_agent_program,
             crate::commands::agent_programs::cogno_starter_path,
             crate::updater::updater_state,
+            crate::updater::updater_set_prereleases,
             crate::updater::updater_check,
             crate::updater::updater_install
         ])

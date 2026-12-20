@@ -9,15 +9,22 @@ use crate::commands::window_registry::route;
 use crate::db::Db;
 use serde::Serialize;
 use std::fmt::Display;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Notify;
 
 const STATE_EVENT: &str = "updater-state";
 const ANNOUNCEMENT_EVENT: &str = "updater-announcement";
 const MIN_CHECK_INTERVAL: Duration = Duration::from_secs(10 * 60);
+
+/// The newest version for everyone, and the newest version there is. Which of
+/// them names a version is all that makes it a prerelease: the files are the
+/// same, and the build does not know. The updater fills in the placeholders.
+const RELEASE_FEED: &str =
+    "https://dl.cogno.rocks/update/release/{{target}}/{{arch}}/{{bundle_type}}/{{current_version}}";
+const PRERELEASE_FEED: &str = "https://dl.cogno.rocks/update/prerelease/{{target}}/{{arch}}/{{bundle_type}}/{{current_version}}";
 
 #[derive(Clone, Copy, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -46,9 +53,35 @@ pub struct UpdaterState {
 struct Inner {
     state: UpdaterState,
     update: Option<Update>,
-    bytes: Option<Vec<u8>>,
+    bytes: Option<Arc<Vec<u8>>>,
     last_check: Option<Instant>,
+    /// Whether prereleases count, as the user chose.
+    prereleases: bool,
+    /// Counts the changes of `prereleases`. What a check or download brings
+    /// back only counts when nothing changed since it began.
+    epoch: u64,
     announced_version: Option<String>,
+}
+
+impl Inner {
+    /// A changed choice withdraws the offer and disowns what still runs, so the
+    /// next check starts from nothing.
+    fn choose_prereleases(&mut self, prereleases: bool) {
+        if self.prereleases == prereleases {
+            return;
+        }
+        self.prereleases = prereleases;
+        self.epoch += 1;
+        self.last_check = None;
+        self.state.phase = UpdaterPhase::Idle;
+        self.drop_offer();
+    }
+
+    fn drop_offer(&mut self) {
+        self.state.version = None;
+        self.update = None;
+        self.bytes = None;
+    }
 }
 
 pub struct Updater {
@@ -70,6 +103,8 @@ impl Updater {
                 update: None,
                 bytes: None,
                 last_check: None,
+                prereleases: false,
+                epoch: 0,
                 announced_version: None,
             }),
             changed: Notify::new(),
@@ -95,6 +130,17 @@ impl Updater {
             self.changed.notify_waiters();
         }
         result
+    }
+
+    /// `set` for the result of a check or download begun in `epoch`; None when
+    /// the choice of versions changed since.
+    fn set_current<T>(
+        &self,
+        app: &AppHandle,
+        epoch: u64,
+        change: impl FnOnce(&mut Inner) -> T,
+    ) -> Option<T> {
+        self.set(app, |inner| (inner.epoch == epoch).then(|| change(inner)))
     }
 
     /// The windows only say that it failed; the log says why.
@@ -159,6 +205,12 @@ pub fn updater_state(updater: State<'_, Updater>) -> UpdaterState {
     updater.snapshot()
 }
 
+/// Whether prereleases count from now on. Never goes online by itself.
+#[tauri::command]
+pub fn updater_set_prereleases(app: AppHandle, updater: State<'_, Updater>, prereleases: bool) {
+    updater.set(&app, |inner| inner.choose_prereleases(prereleases));
+}
+
 /// Checks for an update and, with `download`, fetches an installable one right
 /// away. Without `force`, a check within `MIN_CHECK_INTERVAL` of the last one
 /// is skipped; a check or download already running is never doubled.
@@ -169,8 +221,8 @@ pub async fn updater_check(
     force: bool,
     download: bool,
 ) -> Result<(), String> {
-    // `Some(fetch)`: skip the check, and fetch the known update when asked to.
-    let skip = updater.set(&app, |inner| {
+    // `Err(fetch)`: skip the check, and fetch the known update when asked to.
+    let claimed = updater.set(&app, |inner| {
         let busy = matches!(
             inner.state.phase,
             UpdaterPhase::Checking | UpdaterPhase::Downloading
@@ -179,35 +231,47 @@ pub async fn updater_check(
             .last_check
             .is_some_and(|last| last.elapsed() < MIN_CHECK_INTERVAL);
         if busy || (recent && !force) {
-            Some(
-                download
-                    && !busy
-                    && inner.state.phase == UpdaterPhase::Available
-                    && inner.state.installable,
-            )
+            Err(download
+                && !busy
+                && inner.state.phase == UpdaterPhase::Available
+                && inner.state.installable)
         } else {
             inner.state.phase = UpdaterPhase::Checking;
             inner.last_check = Some(Instant::now());
-            None
+            Ok((inner.prereleases, inner.epoch))
         }
     });
-    match skip {
-        Some(true) => fetch_update(&app, &updater).await,
-        Some(false) => {}
-        None => run_check(&app, &updater, download).await,
+    match claimed {
+        Ok((prereleases, epoch)) => {
+            run_check(&app, &updater, download, prereleases, epoch).await;
+        }
+        Err(true) => fetch_update(&app, &updater).await,
+        Err(false) => {}
     }
     updater.announce(&app);
     Ok(())
 }
 
-async fn run_check(app: &AppHandle, updater: &Updater, download: bool) {
+async fn run_check(
+    app: &AppHandle,
+    updater: &Updater,
+    download: bool,
+    prereleases: bool,
+    epoch: u64,
+) {
+    let feed = if prereleases {
+        PRERELEASE_FEED
+    } else {
+        RELEASE_FEED
+    };
     // On Windows the installer ends the process with `exit(0)`, which skips
     // `RunEvent::Exit`, so the database is closed beforehand.
     let handle = app.clone();
     let checked = match app
         .updater_builder()
         .on_before_exit(move || handle.state::<Db>().close())
-        .build()
+        .endpoints(vec![Url::parse(feed).expect("a valid feed address")])
+        .and_then(|builder| builder.build())
     {
         Ok(plugin_updater) => plugin_updater.check().await,
         Err(error) => Err(error),
@@ -215,7 +279,7 @@ async fn run_check(app: &AppHandle, updater: &Updater, download: bool) {
     match checked {
         Ok(Some(update)) => {
             let version = update.version.clone();
-            let already_ready = updater.set(app, |inner| {
+            let already_ready = updater.set_current(app, epoch, |inner| {
                 let already_ready = inner.bytes.is_some()
                     && inner.state.version.as_deref() == Some(version.as_str());
                 inner.state.phase = if already_ready {
@@ -230,30 +294,32 @@ async fn run_check(app: &AppHandle, updater: &Updater, download: bool) {
                 inner.update = Some(update);
                 already_ready
             });
-            if download && !already_ready && updater.snapshot().installable {
+            if download && already_ready == Some(false) && updater.snapshot().installable {
                 fetch_update(app, updater).await;
             }
         }
-        Ok(None) => updater.set(app, |inner| {
-            inner.state.phase = UpdaterPhase::UpToDate;
-            inner.state.version = None;
-            inner.update = None;
-            inner.bytes = None;
-        }),
+        Ok(None) => {
+            updater.set_current(app, epoch, |inner| {
+                inner.state.phase = UpdaterPhase::UpToDate;
+                inner.drop_offer();
+            });
+        }
         // A version already on offer stays on offer; only the check failed.
-        Err(error) => updater.set(app, |inner| {
-            if inner.update.is_none() {
-                log::error!("[updater] Check failed: {error}");
-                inner.state.phase = UpdaterPhase::Failed;
-                return;
-            }
-            log::warn!("[updater] Check failed, keeping the known update: {error}");
-            inner.state.phase = if inner.bytes.is_some() {
-                UpdaterPhase::Ready
-            } else {
-                UpdaterPhase::Available
-            };
-        }),
+        Err(error) => {
+            updater.set_current(app, epoch, |inner| {
+                if inner.update.is_none() {
+                    log::error!("[updater] Check failed: {error}");
+                    inner.state.phase = UpdaterPhase::Failed;
+                    return;
+                }
+                log::warn!("[updater] Check failed, keeping the known update: {error}");
+                inner.state.phase = if inner.bytes.is_some() {
+                    UpdaterPhase::Ready
+                } else {
+                    UpdaterPhase::Available
+                };
+            });
+        }
     }
 }
 
@@ -277,31 +343,32 @@ pub async fn updater_install(
     if updater.inner.lock().unwrap().bytes.is_none() {
         fetch_update(&app, &updater).await;
     }
-    if updater.inner.lock().unwrap().bytes.is_none() {
-        return Err(nothing_to_install(&app, &updater));
-    }
-    let Some(quit) = quit.prepare(&app).await else {
-        return Ok(());
-    };
-    // The bytes move out: an installer is used once, and a failed install
-    // downloads again next time instead of retrying stale bytes.
+    // What the user agrees to below is installed, whatever happens to the offer
+    // meanwhile.
     let downloaded = {
-        let mut inner = updater.inner.lock().unwrap();
-        match (inner.update.clone(), inner.bytes.take()) {
-            (Some(update), Some(bytes)) => Some((update, bytes)),
-            _ => None,
+        let inner = updater.inner.lock().unwrap();
+        if inner.update.is_none() {
+            // Withdrawn: the user no longer wants prereleases.
+            return Ok(());
         }
+        inner.update.clone().zip(inner.bytes.clone())
     };
     let Some((update, bytes)) = downloaded else {
         return Err(nothing_to_install(&app, &updater));
     };
-    let installed = tauri::async_runtime::spawn_blocking(move || update.install(bytes)).await;
+    let Some(quit) = quit.prepare(&app).await else {
+        return Ok(());
+    };
+    let installed =
+        tauri::async_runtime::spawn_blocking(move || update.install(bytes.as_slice())).await;
     let error = match installed {
         Ok(Ok(())) => None,
         Ok(Err(error)) => Some(error.to_string()),
         Err(error) => Some(error.to_string()),
     };
     if let Some(error) = error {
+        // A failed install downloads again next time instead of retrying stale bytes.
+        updater.set(&app, |inner| inner.bytes = None);
         updater.fail(&app, &error);
         return Err(error);
     }
@@ -319,27 +386,60 @@ fn nothing_to_install(app: &AppHandle, updater: &Updater) -> String {
 }
 
 async fn fetch_update(app: &AppHandle, updater: &Updater) {
-    let update = updater.set(app, |inner| {
+    let claimed = updater.set(app, |inner| {
         if inner.state.phase == UpdaterPhase::Downloading {
             return None;
         }
         let update = inner.update.clone()?;
         inner.state.phase = UpdaterPhase::Downloading;
-        Some(update)
+        Some((update, inner.epoch))
     });
-    let Some(update) = update else {
+    let Some((update, epoch)) = claimed else {
         return;
     };
     match update.download(|_, _| {}, || {}).await {
-        Ok(bytes) => updater.set(app, |inner| {
-            inner.state.phase = UpdaterPhase::Ready;
-            inner.bytes = Some(bytes);
-        }),
-        Err(error) => updater.fail(app, error),
+        Ok(bytes) => {
+            updater.set_current(app, epoch, |inner| {
+                inner.state.phase = UpdaterPhase::Ready;
+                inner.bytes = Some(Arc::new(bytes));
+            });
+        }
+        Err(error) => {
+            log::error!("[updater] Download failed: {error}");
+            updater.set_current(app, epoch, |inner| {
+                inner.state.phase = UpdaterPhase::Failed;
+            });
+        }
     }
 }
 
 /// Registers the state; call from `setup`, where the app handle exists.
 pub fn manage(app: &AppHandle) {
     app.manage(Updater::new(app.package_info().version.to_string()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_changed_choice_withdraws_the_offer_and_disowns_what_runs() {
+        let updater = Updater::new("0.5.0".into());
+        let mut inner = updater.inner.lock().unwrap();
+        inner.state.phase = UpdaterPhase::Downloading;
+        inner.state.version = Some("0.6.0".into());
+        inner.last_check = Some(Instant::now());
+        let epoch = inner.epoch;
+
+        inner.choose_prereleases(false);
+        assert!(inner.epoch == epoch && inner.state.phase == UpdaterPhase::Downloading);
+
+        inner.choose_prereleases(true);
+        assert!(inner.epoch != epoch && inner.state.phase == UpdaterPhase::Idle);
+        assert!(inner.state.version.is_none() && inner.last_check.is_none());
+
+        // Back and forth does not make the old download count again.
+        inner.choose_prereleases(false);
+        assert!(inner.epoch != epoch);
+    }
 }

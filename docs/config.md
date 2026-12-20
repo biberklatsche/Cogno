@@ -29,6 +29,12 @@ How Cogno keeps itself up to date. `background` downloads a new version as soon 
 
 **Type:** `background` | `ask`, **Default:** `background`
 
+### `general.update_prereleases`
+
+Also offer new versions that are still being tried out. You get them earlier, but they may have more bugs. When you turn this off, you keep the version you have until a newer one is released for everyone.
+
+**Type:** boolean, **Default:** `false`
+
 ### `general.keep_awake`
 
 Keep this computer from going to sleep when idle, while Cogno runs. Paired machines can still reach it. The display may turn off and the session may lock.

@@ -7,6 +7,7 @@ export const defaultSettings = {
     enable_watch_config: "true",
     update_check: "false",
     update_install: "background",
+    update_prereleases: "false",
     keep_awake: "false",
     background: "false",
     session_restore: {

@@ -26,7 +26,6 @@ const releaseSettingsFilePath = join(homedir(), ".cogno-secrets", "release.setti
 const tauriBundleDirectoryPath = join("src-tauri", "target", "release", "bundle");
 const tauriCargoTomlPath = "src-tauri/Cargo.toml";
 const tauriConfigPath = "src-tauri/tauri.conf.json";
-const supportedChannels = ["dev", "release"];
 const supportedPlatforms = {
   darwin: "macos",
   linux: "linux",
@@ -58,9 +57,7 @@ async function main() {
   }
 
   const currentPlatformName = resolveCurrentPlatformName();
-  const releaseChannel = parsedArguments.channel ?? "release";
 
-  validateChannel(releaseChannel);
   validateCommandLineArguments(parsedArguments);
 
   if (!parsedArguments.allowDirtyWorkingTree) {
@@ -79,21 +76,20 @@ async function main() {
     validateVersionConsistency(releaseVersion, projectVersion);
   }
 
-  const releaseSettings = loadReleaseSettings({
-    releaseChannel,
-  });
+  const releaseSettings = loadReleaseSettings();
 
   if (parsedArguments.finalize) {
+    const feeds = parsedArguments.prerelease ? ["prerelease"] : ["prerelease", "release"];
     const finalizedReleaseDirectoryPath = await finalizeRelease({
-      releaseChannel,
+      feeds,
       releaseSettings,
       releaseTag,
       releaseVersion,
     });
 
     printFinalizeSummary({
+      feeds,
       finalizedReleaseDirectoryPath,
-      releaseChannel,
       releaseTag,
       releaseVersion,
     });
@@ -118,7 +114,6 @@ async function main() {
     }
     runBuild({
       currentPlatformName,
-      releaseChannel,
       releaseSettings,
       releaseTag,
       releaseVersion,
@@ -138,7 +133,6 @@ async function main() {
   const manifest = createManifest({
     collectedArtifacts,
     currentPlatformName,
-    releaseChannel,
     releaseTag,
     releaseVersion,
   });
@@ -150,7 +144,6 @@ async function main() {
 
   if (!shouldSkipUpload) {
     await uploadStagedArtifacts({
-      releaseChannel,
       releaseOutputDirectoryPath,
       releaseSettings,
       releaseTag,
@@ -162,7 +155,6 @@ async function main() {
     collectedArtifacts,
     currentPlatformName,
     manifestPath,
-    releaseChannel,
     releaseOutputDirectoryPath,
     releaseTag,
     shouldSkipUpload,
@@ -174,6 +166,7 @@ function parseCommandLineArguments(commandLineArguments) {
     allowDirtyWorkingTree: false,
     finalize: false,
     help: false,
+    prerelease: false,
     skipBuild: false,
     skipUpload: false,
     testBuild: false,
@@ -198,9 +191,8 @@ function parseCommandLineArguments(commandLineArguments) {
         parsedArguments.tag = requireArgumentValue(currentArgument, nextArgument);
         currentArgumentIndex += 1;
         break;
-      case "--channel":
-        parsedArguments.channel = requireArgumentValue(currentArgument, nextArgument);
-        currentArgumentIndex += 1;
+      case "--prerelease":
+        parsedArguments.prerelease = true;
         break;
       case "--skip-build":
         parsedArguments.skipBuild = true;
@@ -234,6 +226,10 @@ function validateCommandLineArguments(parsedArguments) {
     throw new Error('The arguments "--finalize" and "--test" cannot be combined.');
   }
 
+  if (parsedArguments.prerelease && !parsedArguments.finalize) {
+    throw new Error('The argument "--prerelease" needs "--finalize": every build is the same.');
+  }
+
   if (parsedArguments.finalize && parsedArguments.skipBuild) {
     throw new Error('The arguments "--finalize" and "--skip-build" cannot be combined.');
   }
@@ -245,10 +241,10 @@ function printHelp() {
   console.log("A release needs only `pnpm release`; it runs the steps below.");
   console.log("");
   console.log("Build current platform:");
-  console.log("  pnpm run release:build -- --channel release");
+  console.log("  pnpm run release:build");
   console.log("");
   console.log("Finalize after all three platforms are built:");
-  console.log("  pnpm run release:build -- --channel release --finalize");
+  console.log("  pnpm run release:build -- --finalize");
   console.log("");
   console.log("Local test without tag:");
   console.log("  pnpm run release:build -- --test");
@@ -256,10 +252,10 @@ function printHelp() {
   console.log("Options:");
   console.log("  --tag <tag>         Build or finalize metadata for a specific Git tag.");
   console.log("  --test              Local test build without Git tag and without upload.");
-  console.log("  --channel <value>   dev | release (default: release)");
   console.log("  --skip-build        Reuse existing bundle output.");
   console.log("  --skip-upload       Build only, do not upload.");
   console.log("  --finalize          Publish latest metadata.");
+  console.log("  --prerelease        With --finalize: only for those who chose prereleases.");
   console.log("  --allow-dirty       Allow a dirty working tree.");
   console.log("  --help              Show this help.");
   console.log("");
@@ -276,7 +272,6 @@ function printBuildSummary({
   collectedArtifacts,
   currentPlatformName,
   manifestPath,
-  releaseChannel,
   releaseOutputDirectoryPath,
   releaseTag,
   shouldSkipUpload,
@@ -284,7 +279,6 @@ function printBuildSummary({
   console.log("");
   console.log("Release build completed.");
   console.log(`Tag: ${releaseTag}`);
-  console.log(`Channel: ${releaseChannel}`);
   console.log(`Platform: ${currentPlatformName}`);
   console.log(`Artifacts: ${collectedArtifacts.length}`);
   console.log(`Upload skipped: ${shouldSkipUpload ? "yes" : "no"}`);
@@ -293,8 +287,8 @@ function printBuildSummary({
 }
 
 function printFinalizeSummary({
+  feeds,
   finalizedReleaseDirectoryPath,
-  releaseChannel,
   releaseTag,
   releaseVersion,
 }) {
@@ -302,7 +296,7 @@ function printFinalizeSummary({
   console.log("Release finalization completed.");
   console.log(`Tag: ${releaseTag}`);
   console.log(`Version: ${releaseVersion}`);
-  console.log(`Channel: ${releaseChannel}`);
+  console.log(`Feeds: ${feeds.join(", ")}`);
   console.log(`Output directory: ${resolve(finalizedReleaseDirectoryPath)}`);
 }
 
@@ -312,14 +306,6 @@ function requireArgumentValue(argumentName, argumentValue) {
   }
 
   return argumentValue;
-}
-
-export function validateChannel(releaseChannel) {
-  if (!supportedChannels.includes(releaseChannel)) {
-    throw new Error(
-      `Unsupported channel "${releaseChannel}". Supported channels: ${supportedChannels.join(", ")}.`,
-    );
-  }
 }
 
 export function resolveCurrentPlatformName() {
@@ -366,16 +352,14 @@ function createTestBuildTag(projectVersion) {
   return `test-v${projectVersion}`;
 }
 
-export function loadReleaseSettings({ releaseChannel }) {
+export function loadReleaseSettings() {
   const settingsFilePath = releaseSettingsFilePath;
   const parsedSettings =
     existsSync(settingsFilePath) && statSync(settingsFilePath).isFile()
       ? parseReleaseSettingsFile(settingsFilePath)
       : {};
-  const releaseChannelSettings = parsedSettings.channels?.[releaseChannel] ?? {};
 
   return {
-    channels: parsedSettings.channels ?? {},
     apple: {
       appleId: parsedSettings.apple?.appleId,
       appleIdPassword: parsedSettings.apple?.appleIdPassword,
@@ -403,9 +387,7 @@ export function loadReleaseSettings({ releaseChannel }) {
       signCommand: parsedSettings.windows?.signCommand,
       timestampUrl: parsedSettings.windows?.timestampUrl,
     },
-    requiredPlatforms: normalizeRequiredPlatforms(
-      releaseChannelSettings.requiredPlatforms ?? parsedSettings.requiredPlatforms,
-    ),
+    requiredPlatforms: normalizeRequiredPlatforms(parsedSettings.requiredPlatforms),
   };
 }
 
@@ -506,7 +488,6 @@ function recreateDirectory(directoryPath) {
 
 function runBuild({
   currentPlatformName,
-  releaseChannel,
   releaseSettings,
   releaseTag,
   releaseVersion,
@@ -516,7 +497,7 @@ function runBuild({
 
   cleanBundleOutputDirectory();
 
-  const buildConfig = createChannelBuildConfig(releaseChannel);
+  const buildConfig = createReleaseBuildConfig();
   const buildEnvironment = {
     ...process.env,
     ...createUpdaterSigningEnvironment(releaseSettings),
@@ -576,32 +557,17 @@ function createTauriWindowsBuildConfig(tauriConfig, releaseSettings) {
 }
 
 /**
- * The Tauri config for a release: updater artifacts are built and signed (only
- * here, so a plain `tauri build` needs no key), and the app asks the update
- * feed of the channel it was built for.
+ * The Tauri config for a release: updater artifacts are built and signed only
+ * here, so a plain `tauri build` needs no key.
  */
-function createChannelBuildConfig(releaseChannel) {
+function createReleaseBuildConfig() {
   const tauriConfig = JSON.parse(readFileSync(tauriConfigPath, "utf-8"));
-  const updaterConfig = tauriConfig.plugins?.updater;
-
-  if (!Array.isArray(updaterConfig?.endpoints) || updaterConfig.endpoints.length === 0) {
-    throw new Error(`No updater endpoints in ${tauriConfigPath}.`);
-  }
 
   return {
     ...tauriConfig,
     bundle: {
       ...tauriConfig.bundle,
       createUpdaterArtifacts: true,
-    },
-    plugins: {
-      ...tauriConfig.plugins,
-      updater: {
-        ...updaterConfig,
-        endpoints: updaterConfig.endpoints.map((endpoint) =>
-          endpoint.replace("/update/release/", `/update/${releaseChannel}/`),
-        ),
-      },
     },
   };
 }
@@ -729,7 +695,7 @@ function createTauriMacosBuildConfig(tauriConfig) {
 }
 
 function resolveAppleCredentials() {
-  const appleSettings = loadReleaseSettings({ releaseChannel: "release" }).apple;
+  const appleSettings = loadReleaseSettings().apple;
 
   if (
     appleSettings.appleId === undefined ||
@@ -747,7 +713,7 @@ function resolveAppleCredentials() {
 }
 
 function resolveAppleSigningIdentity() {
-  const appleSettings = loadReleaseSettings({ releaseChannel: "release" }).apple;
+  const appleSettings = loadReleaseSettings().apple;
   const appleSigningIdentity = appleSettings.signingIdentity;
 
   if (typeof appleSigningIdentity !== "string" || appleSigningIdentity.length === 0) {
@@ -1081,7 +1047,6 @@ function normalizeVersionToken(value) {
 function createManifest({
   collectedArtifacts,
   currentPlatformName,
-  releaseChannel,
   releaseTag,
   releaseVersion,
 }) {
@@ -1100,7 +1065,6 @@ function createManifest({
       sourcePath: relative(process.cwd(), currentArtifact.sourcePath),
       updaterTargets: currentArtifact.updaterTargets,
     })),
-    channel: releaseChannel,
     commit: resolveHeadCommit(),
     createdAt: new Date().toISOString(),
     platform: currentPlatformName,
@@ -1139,7 +1103,6 @@ function findArtifactByPreferredKinds(collectedArtifacts, preferredArtifactKinds
 
 async function uploadStagedArtifacts({
   currentPlatformName,
-  releaseChannel,
   releaseOutputDirectoryPath,
   releaseSettings,
   releaseTag,
@@ -1147,7 +1110,6 @@ async function uploadStagedArtifacts({
   const remoteStorageSettings = resolveRemoteStorageSettings(releaseSettings);
   const stagingRelativeDirectoryPath = createStagingRelativeDirectoryPath({
     currentPlatformName,
-    releaseChannel,
     releaseTag,
     remoteStorageSettings,
   });
@@ -1173,35 +1135,41 @@ async function uploadStagedArtifacts({
   }
 }
 
+/**
+ * Publishes the staged builds and names them in `feeds`, in that order. A
+ * version released for everyone goes into the prerelease feed too, or those who
+ * chose prereleases would miss it.
+ */
 async function finalizeRelease({
-  releaseChannel,
+  feeds,
   releaseSettings,
   releaseTag,
   releaseVersion,
 }) {
-  const remoteStorageSettings = resolveRemoteStorageSettings(releaseSettings);
   const finalizedReleaseDirectoryPath = join(
     artifactRootDirectoryPath,
     "finalized",
-    releaseChannel,
     releaseTag,
   );
   const expectedCommit = runCommandAndCollectOutput("git", ["rev-parse", `${releaseTag}^{commit}`]);
   const publishedPlatformManifests = [];
 
+  await assertNotPublishedFromAnotherCommit({
+    commit: expectedCommit,
+    releaseSettings,
+    version: releaseVersion,
+  });
   recreateDirectory(finalizedReleaseDirectoryPath);
 
   for (const currentPlatformName of releaseSettings.requiredPlatforms) {
     const stagedManifest = await downloadStagedManifest({
       currentPlatformName,
-      releaseChannel,
       releaseSettings,
       releaseTag,
     });
 
     validateStagedManifest({
       currentPlatformName,
-      expectedChannel: releaseChannel,
       expectedCommit,
       expectedTag: releaseTag,
       expectedVersion: releaseVersion,
@@ -1210,7 +1178,6 @@ async function finalizeRelease({
 
     await promoteStagedPlatformDirectory({
       currentPlatformName,
-      releaseChannel,
       stagedManifest,
       releaseSettings,
       releaseTag,
@@ -1224,29 +1191,10 @@ async function finalizeRelease({
 
     publishedPlatformManifests.push(publishedManifest);
 
-    const publishedPlatformManifestPath = join(
-      finalizedReleaseDirectoryPath,
-      currentPlatformName,
-      "manifest.json",
-    );
-
-    mkdirSync(join(finalizedReleaseDirectoryPath, currentPlatformName), { recursive: true });
-    writeFileSync(publishedPlatformManifestPath, JSON.stringify(publishedManifest, null, 2));
-
-    await uploadJsonDocument({
-      documentContent: publishedManifest,
-      releaseSettings,
-      targetRelativePath: createLatestPlatformManifestRelativePath({
-        currentPlatformName,
-        releaseChannel,
-        remoteStorageSettings,
-      }),
-    });
   }
 
   const latestManifest = createLatestManifest({
     publishedPlatformManifests,
-    releaseChannel,
     releaseSettings,
     releaseTag,
     releaseVersion,
@@ -1255,17 +1203,8 @@ async function finalizeRelease({
 
   writeFileSync(latestManifestPath, JSON.stringify(latestManifest, null, 2));
 
-  await uploadJsonDocument({
-    documentContent: latestManifest,
-    releaseSettings,
-    targetRelativePath: createLatestReleaseRelativePath({
-      releaseChannel,
-      remoteStorageSettings,
-    }),
-  });
-
-  // Last: from here on, installed apps see the new version.
   const updateManifest = createUpdateManifest({
+    commit: expectedCommit,
     publishedPlatformManifests,
     releaseVersion,
   });
@@ -1275,16 +1214,35 @@ async function finalizeRelease({
     JSON.stringify(updateManifest, null, 2),
   );
 
+  for (const feed of feeds) {
+    await publishInFeed({ feed, latestManifest, releaseSettings, updateManifest });
+  }
+
+  return finalizedReleaseDirectoryPath;
+}
+
+/** A feed never goes back to an older version. */
+async function publishInFeed({ feed, latestManifest, releaseSettings, updateManifest }) {
+  const remoteStorageSettings = resolveRemoteStorageSettings(releaseSettings);
+  const published = await readPublishedRelease({ feed, releaseSettings });
+
+  if (published !== undefined && isNewer(published.version, updateManifest.version)) {
+    console.log(`The ${feed} feed keeps ${published.version}, which is newer.`);
+    return;
+  }
+
+  await uploadJsonDocument({
+    documentContent: latestManifest,
+    releaseSettings,
+    targetRelativePath: createLatestReleaseRelativePath({ feed, remoteStorageSettings }),
+  });
+
+  // Last: from here on, installed apps see the new version.
   await uploadJsonDocument({
     documentContent: updateManifest,
     releaseSettings,
-    targetRelativePath: createUpdateManifestRelativePath({
-      releaseChannel,
-      remoteStorageSettings,
-    }),
+    targetRelativePath: createUpdateManifestRelativePath({ feed, remoteStorageSettings }),
   });
-
-  return finalizedReleaseDirectoryPath;
 }
 
 function resolveRemoteStorageSettings(releaseSettings) {
@@ -1342,13 +1300,11 @@ function resolveRemoteStorageSettings(releaseSettings) {
 
 function createStagingRelativeDirectoryPath({
   currentPlatformName,
-  releaseChannel,
   releaseTag,
   remoteStorageSettings,
 }) {
   return joinRemotePathSegments([
     remoteStorageSettings.basePath,
-    releaseChannel,
     "staging",
     releaseTag,
     currentPlatformName,
@@ -1357,39 +1313,23 @@ function createStagingRelativeDirectoryPath({
 
 function createPublishedRelativeDirectoryPath({
   currentPlatformName,
-  releaseChannel,
   releaseTag,
   remoteStorageSettings,
 }) {
   return joinRemotePathSegments([
     remoteStorageSettings.basePath,
-    releaseChannel,
     "releases",
     releaseTag,
     currentPlatformName,
   ]);
 }
 
-function createLatestPlatformManifestRelativePath({
-  currentPlatformName,
-  releaseChannel,
-  remoteStorageSettings,
-}) {
-  return joinRemotePathSegments([
-    remoteStorageSettings.basePath,
-    releaseChannel,
-    "latest",
-    currentPlatformName,
-    "manifest.json",
-  ]);
+function createLatestReleaseRelativePath({ feed, remoteStorageSettings }) {
+  return joinRemotePathSegments([remoteStorageSettings.basePath, feed, "latest.json"]);
 }
 
-function createLatestReleaseRelativePath({ releaseChannel, remoteStorageSettings }) {
-  return joinRemotePathSegments([remoteStorageSettings.basePath, releaseChannel, "latest.json"]);
-}
-
-function createUpdateManifestRelativePath({ releaseChannel, remoteStorageSettings }) {
-  return joinRemotePathSegments([remoteStorageSettings.basePath, releaseChannel, "update.json"]);
+function createUpdateManifestRelativePath({ feed, remoteStorageSettings }) {
+  return joinRemotePathSegments([remoteStorageSettings.basePath, feed, "update.json"]);
 }
 
 function normalizeRemotePathSegment(pathValue) {
@@ -1404,13 +1344,13 @@ function joinRemotePathSegments(pathSegments) {
 }
 
 /** The required platforms without an uploaded build of the commit checked out. */
-export async function findMissingPlatforms({ releaseChannel, releaseSettings, releaseTag }) {
+export async function findMissingPlatforms({ releaseSettings, releaseTag }) {
   const commit = resolveHeadCommit();
   const missingPlatforms = [];
 
   for (const currentPlatformName of releaseSettings.requiredPlatforms) {
     const stagedManifest = await undefinedWhenNotFound(
-      downloadStagedManifest({ currentPlatformName, releaseChannel, releaseSettings, releaseTag }),
+      downloadStagedManifest({ currentPlatformName, releaseSettings, releaseTag }),
     );
 
     if (stagedManifest?.commit !== commit) {
@@ -1422,19 +1362,37 @@ export async function findMissingPlatforms({ releaseChannel, releaseSettings, re
 }
 
 /**
- * The version installed apps are offered; undefined before the first release.
+ * The version and commit a feed offers installed apps; undefined before the first one.
  * The update feed is written last, so a publish that broke off does not count.
  */
-export async function readPublishedVersion({ releaseChannel, releaseSettings }) {
+export async function readPublishedRelease({ feed, releaseSettings }) {
   const remoteStorageSettings = resolveRemoteStorageSettings(releaseSettings);
   const updateManifestText = await undefinedWhenNotFound(
     downloadTextFromS3({
-      objectKey: createUpdateManifestRelativePath({ releaseChannel, remoteStorageSettings }),
+      objectKey: createUpdateManifestRelativePath({ feed, remoteStorageSettings }),
       remoteStorageSettings,
     }),
   );
 
-  return updateManifestText === undefined ? undefined : JSON.parse(updateManifestText).version;
+  return updateManifestText === undefined ? undefined : JSON.parse(updateManifestText);
+}
+
+/**
+ * Those who have a version would never get another build of it. Every published
+ * version is in the prerelease feed.
+ */
+export async function assertNotPublishedFromAnotherCommit({ commit, releaseSettings, version }) {
+  const published = await readPublishedRelease({ feed: "prerelease", releaseSettings });
+
+  if (published?.version === version && published.commit !== commit) {
+    throw new Error(
+      `${version} is already published, built from another commit. Release a new version instead.`,
+    );
+  }
+}
+
+export function isNewer(version, other) {
+  return other === undefined || version.localeCompare(other, "en", { numeric: true }) > 0;
 }
 
 async function undefinedWhenNotFound(download) {
@@ -1451,7 +1409,6 @@ async function undefinedWhenNotFound(download) {
 
 async function downloadStagedManifest({
   currentPlatformName,
-  releaseChannel,
   releaseSettings,
   releaseTag,
 }) {
@@ -1459,7 +1416,6 @@ async function downloadStagedManifest({
   const stagedManifestRelativePath = joinRemotePathSegments([
     createStagingRelativeDirectoryPath({
       currentPlatformName,
-      releaseChannel,
       releaseTag,
       remoteStorageSettings,
     }),
@@ -1481,18 +1437,11 @@ async function downloadStagedManifest({
 
 function validateStagedManifest({
   currentPlatformName,
-  expectedChannel,
   expectedCommit,
   expectedTag,
   expectedVersion,
   stagedManifest,
 }) {
-  if (stagedManifest.channel !== expectedChannel) {
-    throw new Error(
-      `Staged manifest for "${currentPlatformName}" belongs to channel "${stagedManifest.channel}" instead of "${expectedChannel}".`,
-    );
-  }
-
   if (stagedManifest.platform !== currentPlatformName) {
     throw new Error(
       `Staged manifest platform mismatch: expected "${currentPlatformName}" but found "${stagedManifest.platform}".`,
@@ -1521,7 +1470,6 @@ function validateStagedManifest({
 
 async function promoteStagedPlatformDirectory({
   currentPlatformName,
-  releaseChannel,
   stagedManifest,
   releaseSettings,
   releaseTag,
@@ -1529,13 +1477,11 @@ async function promoteStagedPlatformDirectory({
   const remoteStorageSettings = resolveRemoteStorageSettings(releaseSettings);
   const stagedRelativeDirectoryPath = createStagingRelativeDirectoryPath({
     currentPlatformName,
-    releaseChannel,
     releaseTag,
     remoteStorageSettings,
   });
   const publishedRelativeDirectoryPath = createPublishedRelativeDirectoryPath({
     currentPlatformName,
-    releaseChannel,
     releaseTag,
     remoteStorageSettings,
   });
@@ -1563,7 +1509,6 @@ function createPublishedPlatformManifest({ releaseSettings, releaseTag, stagedMa
   const remoteStorageSettings = resolveRemoteStorageSettings(releaseSettings);
   const publishedRelativeDirectoryPath = createPublishedRelativeDirectoryPath({
     currentPlatformName: stagedManifest.platform,
-    releaseChannel: stagedManifest.channel,
     releaseTag,
     remoteStorageSettings,
   });
@@ -1583,30 +1528,17 @@ function createPublishedPlatformManifest({ releaseSettings, releaseTag, stagedMa
   return {
     ...stagedManifest,
     artifacts: publishedArtifacts,
-    latestPath: `${stagedManifest.channel}/latest/${stagedManifest.platform}/manifest.json`,
-    manifestUrl: createPublicDocumentUrl({
-      relativePath: createLatestPlatformManifestRelativePath({
-        currentPlatformName: stagedManifest.platform,
-        releaseChannel: stagedManifest.channel,
-        remoteStorageSettings,
-      }),
-      releaseSettings,
-    }),
     preferredDownload: preferredDownloadArtifact,
-    publishedAt: new Date().toISOString(),
-    releasePath: `${stagedManifest.channel}/releases/${releaseTag}/${stagedManifest.platform}`,
   };
 }
 
 function createLatestManifest({
   publishedPlatformManifests,
-  releaseChannel,
   releaseSettings,
   releaseTag,
   releaseVersion,
 }) {
   return {
-    channel: releaseChannel,
     platforms: Object.fromEntries(
       publishedPlatformManifests
         .sort((leftManifest, rightManifest) =>
@@ -1619,7 +1551,6 @@ function createLatestManifest({
             artifactFileName: currentManifest.preferredDownload?.fileName,
             artifactKind: currentManifest.preferredDownload?.kind,
             downloadUrl: currentManifest.preferredDownload?.downloadUrl,
-            manifestUrl: currentManifest.manifestUrl,
           },
         ]),
     ),
@@ -1631,7 +1562,7 @@ function createLatestManifest({
 }
 
 /** The update feed in the format of the Tauri updater's static JSON. */
-function createUpdateManifest({ publishedPlatformManifests, releaseVersion }) {
+function createUpdateManifest({ commit, publishedPlatformManifests, releaseVersion }) {
   const platforms = {};
 
   for (const currentManifest of publishedPlatformManifests) {
@@ -1660,6 +1591,7 @@ function createUpdateManifest({ publishedPlatformManifests, releaseVersion }) {
   }
 
   return {
+    commit,
     platforms,
     pub_date: new Date().toISOString(),
     version: releaseVersion,
@@ -1680,18 +1612,6 @@ function createPublicArtifactUrl({
   const normalizedPublicBaseUrl = publicBaseUrl.replace(/\/+$/u, "");
 
   return `${normalizedPublicBaseUrl}/${publishedRelativeDirectoryPath}/${artifactFileName}`;
-}
-
-function createPublicDocumentUrl({ relativePath, releaseSettings }) {
-  const publicBaseUrl = releaseSettings.storage.publicBaseUrl;
-
-  if (publicBaseUrl === undefined || publicBaseUrl.length === 0) {
-    return undefined;
-  }
-
-  const normalizedPublicBaseUrl = publicBaseUrl.replace(/\/+$/u, "");
-
-  return `${normalizedPublicBaseUrl}/${relativePath}`;
 }
 
 async function uploadJsonDocument({ documentContent, releaseSettings, targetRelativePath }) {
