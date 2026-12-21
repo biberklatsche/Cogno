@@ -6,7 +6,9 @@ use std::sync::Arc;
 use crate::flow_control::FlowControl;
 use crate::host::{Client, ClientId, EventSink, MachineId};
 use crate::kept_output::ReplayPiece;
-use crate::protocol::{Event, ProgramStatus, SessionView, StreamId, TerminalSize, WindowLabel};
+use crate::protocol::{
+    Event, OtherCogno, ProgramStatus, SessionView, StreamId, TerminalSize, WindowLabel,
+};
 use crate::wire::{Output, Replayed};
 
 /// Whom a session belongs to, and ends with.
@@ -79,6 +81,14 @@ impl Attachment {
         Owner {
             client: self.client,
             window: self.window.clone(),
+        }
+    }
+
+    /// The Cogno it is of, as another client is told of it.
+    pub fn cogno(&self) -> OtherCogno {
+        OtherCogno {
+            name: self.client_name.clone(),
+            machine: self.machine.as_deref().map(str::to_string),
         }
     }
 

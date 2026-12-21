@@ -1,6 +1,8 @@
 import {
   HostErrorCode,
   isHostError,
+  isSameCogno,
+  OtherCognoContract,
   PtyChunkContract,
   PtyExitEventContract,
   PtyOpenHandleContract,
@@ -66,12 +68,12 @@ export interface IPty extends IDisposable {
    * it was handed back or ended before. A shell of this machine ends with
    * its terminal.
    */
-  watchShownElsewhere(terminalId: string, by?: string): Promise<void>;
+  watchShownElsewhere(terminalId: string, by?: OtherCognoContract): Promise<void>;
   /**
    * Another Cogno took the shell over: it runs on, but not here any more.
    * A listener that subscribes afterwards is told at once.
    */
-  onTakenOver(listener: (by?: string) => void): IDisposable;
+  onTakenOver(listener: (by?: OtherCognoContract) => void): IDisposable;
   /**
    * The Cogno that took the shell over let it go: it can be shown here
    * again. A listener that subscribes afterwards is told at once.
@@ -104,11 +106,10 @@ export interface IPty extends IDisposable {
    */
   stopReadingAlong(): void;
   /**
-   * Who reads along the shell this terminal shows, each by what its machine
-   * is called, when it said; none while it shows nothing. A listener that
-   * subscribes is told at once.
+   * Who reads along the shell this terminal shows; none while it shows
+   * nothing. A listener that subscribes is told at once.
    */
-  onReaders(listener: (readers: readonly (string | undefined)[]) => void): IDisposable;
+  onReaders(listener: (readers: readonly OtherCognoContract[]) => void): IDisposable;
   /** Ends everybody reading along the shell this terminal shows. */
   stopReadAlong(): void;
   resize(dimensions: TerminalDimensions): void;
@@ -133,8 +134,8 @@ type PtyState =
   | { readonly kind: "idle" }
   | { readonly kind: "opening"; readonly terminalId: string; readonly output?: OpenOutput }
   | { readonly kind: "live"; readonly terminalId: string; readonly output: OpenOutput }
-  | { readonly kind: "takenOver"; readonly terminalId: string; readonly by?: string }
-  | { readonly kind: "handedBack"; readonly terminalId: string; readonly by?: string }
+  | { readonly kind: "takenOver"; readonly terminalId: string; readonly by?: OtherCognoContract }
+  | { readonly kind: "handedBack"; readonly terminalId: string; readonly by?: OtherCognoContract }
   /** `endsShell`: disposed for good, not released to another session. */
   | { readonly kind: "disposed"; readonly endsShell: boolean };
 
@@ -164,15 +165,13 @@ export class Pty implements IPty {
   private _unlisten: (() => void) | undefined = undefined;
   private _exit: PtyExitEventContract | undefined = undefined;
   private readonly _exitListeners = new Set<PtyExitListener>();
-  private readonly _takenOverListeners = new Set<(by?: string) => void>();
+  private readonly _takenOverListeners = new Set<(by?: OtherCognoContract) => void>();
   private readonly _handedBackListeners = new Set<() => void>();
   private readonly _readAlongEndedListeners = new Set<() => void>();
   private readonly _readAlongStoppedListeners = new Set<() => void>();
-  private readonly _readersListeners = new Set<
-    (readers: readonly (string | undefined)[]) => void
-  >();
+  private readonly _readersListeners = new Set<(readers: readonly OtherCognoContract[]) => void>();
   /** Who reads along what this terminal shows: only while it is live. */
-  private _readers: readonly (string | undefined)[] = [];
+  private _readers: readonly OtherCognoContract[] = [];
   /** Reading along here, while the host counts this window as reading along. */
   private _readingAlong?: ReadingAlong;
   /** The last watch or unwatch asked for: the next goes out once it is answered. */
@@ -310,7 +309,7 @@ export class Pty implements IPty {
     this.flushPendingResize();
   }
 
-  async watchShownElsewhere(terminalId: string, by?: string): Promise<void> {
+  async watchShownElsewhere(terminalId: string, by?: OtherCognoContract): Promise<void> {
     if (this.state.kind !== "idle") return;
     this.state = { kind: "takenOver", terminalId, by };
     const unlisten = await this.listen(terminalId);
@@ -396,13 +395,12 @@ export class Pty implements IPty {
     const shown = state.shown;
     const current = this.state;
     if (shown.kind === "other") {
-      const by = shown.by ?? undefined;
-      const known = current.kind === "takenOver" && current.by === by;
-      if (!known) this.notifyTakenOver(terminalId, by);
+      const known = current.kind === "takenOver" && isSameCogno(current.by, shown.by);
+      if (!known) this.notifyTakenOver(terminalId, shown.by);
     } else if (shown.kind === "nobody" && shown.yours) {
       this.notifyHandedBack(terminalId);
     } else if (shown.kind === "you" && current.kind === "live") {
-      this.setReaders(state.readers.map((name) => name ?? undefined));
+      this.setReaders(state.readers);
     }
   }
 
@@ -523,7 +521,7 @@ export class Pty implements IPty {
     );
   }
 
-  onReaders(listener: (readers: readonly (string | undefined)[]) => void): IDisposable {
+  onReaders(listener: (readers: readonly OtherCognoContract[]) => void): IDisposable {
     this._readersListeners.add(listener);
     listener(this._readers);
     return { dispose: () => this._readersListeners.delete(listener) };
@@ -559,7 +557,7 @@ export class Pty implements IPty {
     for (const listener of listeners) listener();
   }
 
-  private setReaders(readers: readonly (string | undefined)[]): void {
+  private setReaders(readers: readonly OtherCognoContract[]): void {
     if (readers.length === 0 && this._readers.length === 0) return;
     this._readers = readers;
     for (const listener of this._readersListeners) listener(readers);
@@ -674,7 +672,7 @@ export class Pty implements IPty {
     for (const listener of this._exitListeners) listener(exit);
   }
 
-  onTakenOver(listener: (by?: string) => void): IDisposable {
+  onTakenOver(listener: (by?: OtherCognoContract) => void): IDisposable {
     this._takenOverListeners.add(listener);
     if (this.state.kind === "takenOver" || this.state.kind === "handedBack") {
       listener(this.state.by);
@@ -692,7 +690,7 @@ export class Pty implements IPty {
    * The shell is another Cogno's now. Nothing of it is this machine's to
    * touch any more: disposing must not kill what runs on elsewhere.
    */
-  private notifyTakenOver(terminalId: string, by?: string): void {
+  private notifyTakenOver(terminalId: string, by?: OtherCognoContract): void {
     if (this.terminalId !== terminalId || this.state.kind === "disposed") return;
     this.closeOutput();
     this._pendingResize = undefined;

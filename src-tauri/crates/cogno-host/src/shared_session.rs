@@ -24,8 +24,9 @@ use crate::host::{Client, ClientId, MachineId};
 use crate::kept_output::{KeptOutput, Noticed};
 use crate::program_status::ProgramRecords;
 use crate::protocol::{
-    Attached, ExitReason, HostError, HostErrorCode, OpenedBy, ProgramStatus, SessionInfo,
-    SessionPlacement, SessionView, ShellProfile, Shown, StreamId, TerminalId, TerminalSize,
+    Attached, ExitReason, HostError, HostErrorCode, OpenedBy, OtherCogno, ProgramStatus,
+    SessionInfo, SessionPlacement, SessionView, ShellProfile, Shown, StreamId, TerminalId,
+    TerminalSize,
 };
 use crate::sync::lock;
 
@@ -78,7 +79,7 @@ struct SessionState {
 #[derive(Clone, PartialEq, Eq)]
 struct Reader {
     window: Owner,
-    name: Option<String>,
+    cogno: OtherCogno,
 }
 
 /// Who leaves: a window that closed, or a client that is gone with all its
@@ -452,7 +453,7 @@ impl SharedSession {
         watcher.replay(state.kept.replay());
         let reader = Reader {
             window,
-            name: watcher.client_name.clone(),
+            cogno: watcher.cogno(),
         };
         follow(&mut state, Follower::of_attachment(&watcher));
         let (client, machine) = (watcher.client, watcher.machine.clone());
@@ -698,7 +699,7 @@ impl SharedSession {
         let shown = match &state.attached {
             Some(attached) if attached.owner() == *window => Shown::You,
             Some(attached) => Shown::Other {
-                by: attached.client_name.clone(),
+                by: attached.cogno(),
                 owner: attached.is_on_side_of(&state.owner),
             },
             None => Shown::Nobody {
@@ -710,7 +711,11 @@ impl SharedSession {
             window: window.window.clone(),
             version: state.version,
             readers: if shown == Shown::You {
-                names_of(&state.readers)
+                state
+                    .readers
+                    .iter()
+                    .map(|reader| reader.cogno.clone())
+                    .collect()
             } else {
                 Vec::new()
             },
@@ -753,7 +758,7 @@ impl SharedSession {
             None => Attached::Nowhere,
             Some(attachment) if attachment.client == client => Attached::ThisClient,
             Some(attachment) => Attached::OtherClient {
-                by: attachment.client_name.clone(),
+                by: attachment.cogno(),
                 owner: match &state.owner {
                     SessionOwner::Window(owner) => attachment.client == owner.client,
                     SessionOwner::Machine(_) => attachment.is_of(&state.owner),
@@ -790,10 +795,6 @@ fn status_of(state: &SessionState, terminal_id: &TerminalId) -> ProgramStatus {
 /// tell a client that comes.
 fn said_status(state: &SessionState, terminal_id: &TerminalId) -> Option<ProgramStatus> {
     Some(status_of(state, terminal_id)).filter(|status| !status.records.is_empty())
-}
-
-fn names_of(readers: &[Reader]) -> Vec<Option<String>> {
-    readers.iter().map(|reader| reader.name.clone()).collect()
 }
 
 /// `follower`'s window follows the session, once.
@@ -877,6 +878,15 @@ mod sequences {
                 Win::Tablet => Some("tablet".to_string()),
             }
         }
+        fn cogno(self) -> OtherCogno {
+            OtherCogno {
+                name: self.name(),
+                machine: match self.client() {
+                    1 => None,
+                    id => Some(format!("machine-{id}")),
+                },
+            }
+        }
         fn owner(self) -> Owner {
             Owner {
                 client: client_id(self.client()),
@@ -951,11 +961,11 @@ mod sequences {
             self.stopped.clear();
         }
 
-        fn view(&self, window: Win) -> (Shown, Vec<Option<String>>, bool) {
+        fn view(&self, window: Win) -> (Shown, Vec<OtherCogno>, bool) {
             let shown = match self.shower {
                 Some(shower) if shower == window => Shown::You,
                 Some(shower) => Shown::Other {
-                    by: shower.name(),
+                    by: shower.cogno(),
                     owner: self.on_owner_side(shower),
                 },
                 None => Shown::Nobody {
@@ -963,7 +973,7 @@ mod sequences {
                 },
             };
             let readers = if shown == Shown::You {
-                self.readers.iter().map(|reader| reader.name()).collect()
+                self.readers.iter().map(|reader| reader.cogno()).collect()
             } else {
                 Vec::new()
             };

@@ -1,4 +1,5 @@
 import {
+  OtherCognoContract,
   PtyChunkContract,
   PtyReplayedContract,
   PtyShellProfileContract,
@@ -36,7 +37,7 @@ export type PtyHandlerListener = {
    */
   readonly onSpawned?: (mode: PtyOpenMode) => void;
   /** Another Cogno took the shell over; it runs on, but not here. */
-  readonly onTakenOver?: (by?: string) => void;
+  readonly onTakenOver?: (by?: OtherCognoContract) => void;
   /** The Cogno that took the shell over let it go. */
   readonly onHandedBack?: () => void;
   /** The shell could not be started (`spawn`) or shown (`attach`). */

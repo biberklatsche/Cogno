@@ -16,7 +16,7 @@ type Fact = { terminalId: string; fact: { type: string; exit?: { kind: string } 
 function shownByLaptop(terminalId: string): SeenSessionContract {
   return {
     ...TauriMockFactory.createSessionInfo(terminalId),
-    attached: { to: "otherClient", by: "laptop", owner: false },
+    attached: { to: "otherClient", by: { name: "laptop", machine: null }, owner: false },
   };
 }
 
@@ -206,7 +206,7 @@ describe("PaneSessionManager", () => {
 
       paneSessionManager.ensureSession(localPane);
 
-      expect(opened[0]?.start).toMatchObject({ kind: "shownElsewhere", by: "laptop" });
+      expect(opened[0]?.start).toMatchObject({ kind: "shownElsewhere", by: { name: "laptop" } });
     });
 
     it("starts a shell after all when the one said to be shown elsewhere is gone by now", async () => {

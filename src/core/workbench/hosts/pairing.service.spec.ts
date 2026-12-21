@@ -72,6 +72,21 @@ describe("PairingService", () => {
 
   afterEach(() => vi.useRealTimers());
 
+  it("calls another Cogno's machine as the user does, whatever it calls itself today", async () => {
+    pairing.state.mockResolvedValue(stateOf({ machines: [{ name: "Mac", endpointId: "mac-id" }] }));
+    create();
+    await settled();
+    const said = (machine: string | null) => ({ name: "MacBook-Air.local", machine });
+
+    // At a shell of this machine it is another one; at its own, the host's.
+    expect(service.nameOfCogno(said("mac-id"), undefined)).toBe("Mac");
+    expect(service.nameOfCogno(said(null), "mac-id")).toBe("Mac");
+    // One that is not paired here, and another Cogno of this machine.
+    expect(service.nameOfCogno(said("tablet-id"), "mac-id")).toBe("MacBook-Air.local");
+    expect(service.nameOfCogno(said(null), undefined)).toBe("MacBook-Air.local");
+    expect(service.nameOfCogno({ name: null, machine: null }, undefined)).toBeUndefined();
+  });
+
   it("passes on what another machine asks, and the answer to it", async () => {
     create();
     const requests: { id: number; name: string; check?: string }[] = [];

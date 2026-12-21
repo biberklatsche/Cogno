@@ -1,24 +1,24 @@
 import { ChangeDetectionStrategy, Component, input, output } from "@angular/core";
-import { IconComponent } from "@cogno/shared/ui";
+import { IconComponent, TooltipDirective } from "@cogno/shared/ui";
 import { PaneTag } from "./pane-tag";
 
 /** The pane header's word on the other Cognos at its shell, and what to do about it. */
 @Component({
   selector: "app-pane-tag",
   standalone: true,
-  imports: [IconComponent],
+  imports: [IconComponent, TooltipDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "[class]": "tag().kind" },
   template: `
     <app-icon [name]="tag().kind === 'typing' ? 'mdiKeyboard' : 'mdiEyeOutline'"></app-icon>
-    <span class="tag-text">{{ tag().text }}</span>
+    <span class="tag-text" [appTooltip]="tag().hint">{{ tag().text }}</span>
     <button type="button" class="button" (mousedown)="$event.stopPropagation()" (click)="$event.stopPropagation(); act.emit()">
       {{ tag().kind === 'typing' ? 'Take over' : 'Stop' }}
     </button>
   `,
   styles: `
-    /* Who types and who reads along, as a machine badge that also says what
-       that machine does. It keeps its words; the title gives way. */
+    /* Who types and who reads along, as a machine badge whose icon says what
+       that machine does. It keeps its name; the title gives way. */
     :host {
       flex: 0 1 auto;
       min-width: 0;

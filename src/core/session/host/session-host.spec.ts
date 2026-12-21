@@ -2,7 +2,7 @@ import type { ConfigService } from "@cogno/core/infrastructure/config/config.ser
 import type { ShellProfile } from "@cogno/core/infrastructure/config/models/shell-config";
 import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
 import { Renderer } from "@cogno/core/terminal/renderer";
-import { HostError } from "@cogno/platform";
+import { HostError, type OtherCognoContract } from "@cogno/platform";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import { OsPlatform } from "@cogno/platform/os";
 import { BehaviorSubject, Subject } from "rxjs";
@@ -102,6 +102,8 @@ const bashProfile: ShellProfile = {
   enable_shell_integration: false,
   load_user_rc: false,
 };
+
+const laptop: OtherCognoContract = { name: "laptop", machine: "a" };
 
 describe("SessionHost", () => {
   beforeEach(() => {
@@ -588,20 +590,20 @@ describe("SessionHost lifecycle (ARCHITECTURE.md 2.3)", () => {
     host.initialize("terminal-1", bashProfile);
     host.showRunning("token");
 
-    host.startShownElsewhere("laptop");
+    host.startShownElsewhere(laptop);
     await settle();
 
-    expect(host.runtime).toEqual({ status: "takenOver", takenBy: "laptop" });
+    expect(host.runtime).toEqual({ status: "takenOver", takenBy: laptop });
     expect(ptyOf(host).spawn).not.toHaveBeenCalled();
     expect(ptyOf(host).attach).not.toHaveBeenCalled();
-    expect(ptyOf(host).watchShownElsewhere).toHaveBeenCalledWith("terminal-1", "laptop");
+    expect(ptyOf(host).watchShownElsewhere).toHaveBeenCalledWith("terminal-1", laptop);
   });
 
   it("hears that a shell shown elsewhere from its start was let go, or ended", async () => {
     const host = createHost();
     host.initialize("terminal-1", bashProfile);
     host.showRunning("token");
-    host.startShownElsewhere("laptop");
+    host.startShownElsewhere(laptop);
     const facts: string[] = [];
     host.facts$.subscribe((fact) => facts.push(fact.type));
 
@@ -647,7 +649,7 @@ describe("SessionHost read along", () => {
       enable_shell_integration: enableShellIntegration,
     });
     host.showRunning("token");
-    host.startShownElsewhere("laptop");
+    host.startShownElsewhere(laptop);
     await settle();
     const facts: string[] = [];
     host.facts$.subscribe((fact) => facts.push(fact.type));
@@ -660,18 +662,18 @@ describe("SessionHost read along", () => {
     host.initialize("terminal-1", bashProfile);
     host.start();
     await settle();
-    const takenOver = ptyOf(host).onTakenOver.mock.calls[0][0] as (by?: string) => void;
-    takenOver("laptop");
+    const takenOver = ptyOf(host).onTakenOver.mock.calls[0][0] as (by?: OtherCognoContract) => void;
+    takenOver(laptop);
     host.readAlong(document.createElement("div"));
     const states: boolean[] = [];
     host.readsAlong$.subscribe((reads) => states.push(reads));
     const stop = ptyOf(host).onReadAlongStopped.mock.calls.at(-1)?.[0] as () => void;
 
     stop();
-    takenOver("laptop");
+    takenOver(laptop);
     expect(states).toEqual([true, false]);
 
-    takenOver("tablet");
+    takenOver({ name: "laptop", machine: "b" });
     expect(states).toEqual([true, false, true]);
   });
 

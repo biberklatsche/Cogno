@@ -7,18 +7,26 @@ describe("pane tag", () => {
   });
 
   it("names who reads along, an unnamed one as another Cogno", () => {
-    expect(readingTag(["Superpower"])?.text).toBe("Superpower reads along");
-    expect(readingTag([undefined])?.text).toBe("Another Cogno reads along");
-    expect(readingTag(["Superpower", undefined])?.text).toBe(
-      "Superpower and Another Cogno read along",
-    );
-    expect(readingTag(["Superpower", "laptop", "tablet"])?.text).toBe(
-      "Superpower and 2 others read along",
-    );
+    expect(readingTag(["Superpower"])).toMatchObject({
+      text: "Superpower",
+      hint: "Superpower reads along",
+    });
+    expect(readingTag([undefined])?.hint).toBe("Another Cogno reads along");
+    expect(readingTag(["Superpower", undefined])).toMatchObject({
+      text: "Superpower +1",
+      hint: "Superpower and Another Cogno read along",
+    });
+    expect(readingTag(["Superpower", "laptop", "tablet"])).toMatchObject({
+      text: "Superpower +2",
+      hint: "Superpower, laptop and tablet read along",
+    });
   });
 
   it("names who types, an unnamed one as another Cogno", () => {
-    expect(typingTag("Superpower").text).toBe("Superpower is typing");
-    expect(typingTag(undefined).text).toBe("Another Cogno is typing");
+    expect(typingTag("Superpower")).toMatchObject({
+      text: "Superpower",
+      hint: "Superpower is typing",
+    });
+    expect(typingTag(undefined).hint).toBe("Another Cogno is typing");
   });
 });

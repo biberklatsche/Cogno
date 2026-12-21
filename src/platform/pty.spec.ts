@@ -307,7 +307,7 @@ describe("PtyTransport", () => {
       expect(event).toBe("pty-session-state:t1");
       const state = {
         version: 7,
-        shown: { kind: "other", by: "lars-laptop", owner: false },
+        shown: { kind: "other", by: { name: "lars-laptop", machine: null }, owner: false },
         readers: [],
         stopped: false,
         ended: null,

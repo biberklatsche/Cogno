@@ -853,8 +853,8 @@ mod tests {
     use super::test_support::{spawn_request, ECHOING, TWO_LINES, WAITING, WINDOW};
     use super::*;
     use crate::protocol::{
-        Attached, ExitReason, PlacedSplit, PlacedTab, PlacedWorkspace, RelayId, SessionPlacement,
-        SessionView, Shown, SplitDirection, StreamId, TerminalSize,
+        Attached, ExitReason, OtherCogno, PlacedSplit, PlacedTab, PlacedWorkspace, RelayId,
+        SessionPlacement, SessionView, Shown, SplitDirection, StreamId, TerminalSize,
     };
     use crate::sessions::test_support::client_id;
     use std::sync::Mutex;
@@ -924,7 +924,7 @@ mod tests {
             if let Shown::Other { by, .. } = &view.shown {
                 if was(&Shown::You) {
                     self.taken_over
-                        .push((terminal_id.clone(), window.clone(), by.clone()));
+                        .push((terminal_id.clone(), window.clone(), by.name.clone()));
                 }
             }
             if view.shown == (Shown::Nobody { yours: true }) && !was(&Shown::Nobody { yours: true })
@@ -937,8 +937,8 @@ mod tests {
                     .filter(|before| before.shown == Shown::You)
                     .map_or(&[][..], |before| &before.readers[..]);
                 if view.readers != readers_before {
-                    self.read_along_by
-                        .push((window.clone(), view.readers.clone()));
+                    let names = view.readers.iter().map(|reader| reader.name.clone());
+                    self.read_along_by.push((window.clone(), names.collect()));
                 }
             }
             if view.stopped && !before.as_ref().is_some_and(|before| before.stopped) {
@@ -1328,7 +1328,10 @@ mod tests {
         assert_eq!(
             seen.attached,
             Attached::OtherClient {
-                by: Some("office-pc".to_string()),
+                by: OtherCogno {
+                    name: Some("office-pc".to_string()),
+                    machine: None,
+                },
                 owner: true
             }
         );
@@ -1341,7 +1344,10 @@ mod tests {
         assert_eq!(
             listed(&office).attached,
             Attached::OtherClient {
-                by: Some("lars-laptop".to_string()),
+                by: OtherCogno {
+                    name: Some("lars-laptop".to_string()),
+                    machine: Some("machine-2".to_string()),
+                },
                 owner: false
             }
         );

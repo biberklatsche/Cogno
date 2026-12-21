@@ -19,8 +19,10 @@ import { ReadAlong } from "@cogno/core/terminal/read-along";
 import { IRenderer, Renderer } from "@cogno/core/terminal/renderer";
 import {
   isHostError,
+  isSameCogno,
   Opener,
   OsPlatform,
+  OtherCognoContract,
   PtyTransport,
   SESSION_TOKEN_VARIABLE,
   TerminalExitContract,
@@ -163,8 +165,8 @@ export type SessionRuntime = {
   readonly reason?: string;
   /** How the shell ended; only from `exited` on. */
   readonly exit?: TerminalExitContract;
-  /** What the machine is called that shows the shell; only while `takenOver`. */
-  readonly takenBy?: string;
+  /** Who shows the shell, when known; only while `takenOver`. */
+  readonly takenBy?: OtherCognoContract;
 };
 
 /** Axis B - display: whether the machine is in the DOM right now. */
@@ -716,12 +718,12 @@ export class SessionHost {
   }
 
   /**
-   * Who reads along the shell this session shows, each by what its machine
-   * is called, when it said; none while it shows nothing.
+   * Who reads along the shell this session shows; none while it shows
+   * nothing.
    */
-  get readers$(): Observable<readonly (string | undefined)[]> {
+  get readers$(): Observable<readonly OtherCognoContract[]> {
     return new Observable((subscriber) => {
-      const readers = this.pty.onReaders((names) => subscriber.next(names));
+      const readers = this.pty.onReaders((cognos) => subscriber.next(cognos));
       return () => readers.dispose();
     });
   }
@@ -954,7 +956,7 @@ export class SessionHost {
    * one - shows it: instead of `start()`, the session says so and waits.
    * Taking the shell is the user's to decide; a new session does that.
    */
-  startShownElsewhere(by: string | undefined): void {
+  startShownElsewhere(by: OtherCognoContract | undefined): void {
     const terminalId = this._terminalId;
     if (!terminalId) throw new Error("SessionHost must be initialized before start");
     if (this.runtime.status !== "allocated") return;
@@ -1280,5 +1282,5 @@ function createSessionToken(): string {
  */
 function isNewTakeover(previous: SessionRuntime, runtime: SessionRuntime): boolean {
   if (runtime.status !== "takenOver") return false;
-  return previous.status !== "takenOver" || previous.takenBy !== runtime.takenBy;
+  return previous.status !== "takenOver" || !isSameCogno(previous.takenBy, runtime.takenBy);
 }

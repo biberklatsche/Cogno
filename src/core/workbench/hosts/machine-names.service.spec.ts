@@ -1,3 +1,4 @@
+import type { OtherCognoContract } from "@cogno/platform";
 import { BehaviorSubject, Subject } from "rxjs";
 import { describe, expect, it } from "vitest";
 import { MachineNames } from "./machine-names.service";
@@ -32,13 +33,20 @@ describe("MachineNames", () => {
   it("says which machines show a tab's shells, and whether that is all of them", () => {
     const grids$ = new BehaviorSubject([]);
     const runtimes$ = new Subject<void>();
-    const runtimes: Record<string, { status: string; takenBy?: string }> = {
+    const runtimes: Record<string, { status: string; takenBy?: OtherCognoContract }> = {
       t1: { status: "running" },
       t2: { status: "running" },
     };
     const names = new MachineNames(
-      { grids$, findTerminalIdsByTabId: () => ["t1", "t2"] } as never,
-      {} as never,
+      {
+        grids$,
+        findTerminalIdsByTabId: () => ["t1", "t2"],
+        findHostByTerminalId: () => "nas",
+      } as never,
+      {
+        machines$: new BehaviorSubject([]),
+        nameOfCogno: ({ name }: OtherCognoContract, host: string) => name && `${name} at ${host}`,
+      } as never,
       {
         runtimes$,
         changes$: new Subject<void>(),
@@ -48,7 +56,7 @@ describe("MachineNames", () => {
     const said: unknown[] = [];
     names.shownElsewhereForTab$("tab-1").subscribe((shown) => said.push(shown));
     const now = (id: string, status: string, takenBy?: string) => {
-      runtimes[id] = { status, takenBy };
+      runtimes[id] = { status, takenBy: takenBy ? { name: takenBy, machine: null } : undefined };
       runtimes$.next();
     };
 
@@ -61,9 +69,9 @@ describe("MachineNames", () => {
 
     expect(said).toEqual([
       undefined,
-      { by: "office", all: false },
-      { by: "office", all: true },
-      { by: "office, another Cogno", all: true },
+      { by: "office at nas", all: false },
+      { by: "office at nas", all: true },
+      { by: "office at nas, another Cogno", all: true },
       { by: "", all: false },
       undefined,
     ]);

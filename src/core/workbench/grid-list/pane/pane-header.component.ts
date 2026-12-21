@@ -171,8 +171,10 @@ export class PaneHeaderComponent {
       switchMap((session) =>
         session
           ? combineLatest([session.runtime$, session.readsAlong$, session.readers$]).pipe(
-              map(([runtime, readsAlong, readers]) =>
-                readsAlong ? typingTag(runtime.takenBy) : readingTag(readers),
+              switchMap(([runtime, readsAlong, readers]) =>
+                this.machineNames
+                  .ofCognos$(this.terminalId(), readsAlong ? [runtime.takenBy] : readers)
+                  .pipe(map((names) => (readsAlong ? typingTag(names[0]) : readingTag(names)))),
               ),
             )
           : of(undefined),

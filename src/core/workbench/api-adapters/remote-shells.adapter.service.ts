@@ -33,9 +33,14 @@ function shownWhere(session: SeenSessionContract): RemoteShell["shown"] {
   }
 }
 
-/** A shell as a Cogno that looks at its machine shows it. */
-export function toRemoteShell(session: SeenSessionContract): RemoteShell {
+/** A shell on `host` (this machine when none is named) as a Cogno that looks at that machine shows it. */
+export function toRemoteShell(
+  session: SeenSessionContract,
+  host: string | undefined,
+  pairing: PairingService,
+): RemoteShell {
   const { placement, attached } = session;
+  const shownBy = shownByOtherCogno(attached);
   return {
     terminalId: session.terminalId,
     workspace: placement.workspace
@@ -50,7 +55,7 @@ export function toRemoteShell(session: SeenSessionContract): RemoteShell {
     directory: placement.directory ?? undefined,
     openedFrom: session.openedBy ? (session.openedBy.byYou ? "here" : "elsewhere") : undefined,
     shown: shownWhere(session),
-    shownBy: shownByOtherCogno(attached),
+    shownBy: shownBy && pairing.nameOfCogno(shownBy, host),
   };
 }
 
@@ -84,9 +89,12 @@ function inOrder(sessions: readonly SeenSessionContract[]): SeenSessionContract[
   );
 }
 
-function toHostShells(known: KnownSessions): HostShells {
+function toHostShells(known: KnownSessions, host: string, pairing: PairingService): HostShells {
   return known.status === "loaded"
-    ? { status: "loaded", shells: inOrder(known.sessions).map(toRemoteShell) }
+    ? {
+        status: "loaded",
+        shells: inOrder(known.sessions).map((session) => toRemoteShell(session, host, pairing)),
+      }
     : known;
 }
 
@@ -131,8 +139,12 @@ export class RemoteShellsAdapterService extends RemoteShellsPort {
         machines.map((machine) => toRemoteHost(machine, connections.get(machine.endpointId))),
       ),
     );
-    this.shells$ = remoteTerminals.sessions$.pipe(
-      map((hosts) => new Map([...hosts].map(([id, known]) => [id, toHostShells(known)]))),
+    // Again when a machine is renamed.
+    this.shells$ = combineLatest([remoteTerminals.sessions$, this.pairingService.machines$]).pipe(
+      map(
+        ([hosts]) =>
+          new Map([...hosts].map(([id, known]) => [id, toHostShells(known, id, pairingService)])),
+      ),
     );
   }
 

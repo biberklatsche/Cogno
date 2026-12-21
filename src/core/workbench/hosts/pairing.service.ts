@@ -5,7 +5,13 @@ import {
   PairingRequest,
   PairingState,
 } from "@cogno/core/api/pairing-port";
-import { PairedMachineContract, Pairing, PairingStateContract, toHostError } from "@cogno/platform";
+import {
+  OtherCognoContract,
+  PairedMachineContract,
+  Pairing,
+  PairingStateContract,
+  toHostError,
+} from "@cogno/platform";
 import { BehaviorSubject, combineLatest, filter, map, Observable, Subject } from "rxjs";
 
 /** What pairing said when it was asked last, or why it could not say. */
@@ -75,8 +81,21 @@ export class PairingService extends PairingPort {
 
   /** What to call the machine `id` towards the user: its name, as far as it is known. */
   labelOf(id: string): string {
-    const paired = this.machines.find((machine) => machine.endpointId === id);
-    return paired?.name ?? "the other machine";
+    return this.nameOf(id) ?? "the other machine";
+  }
+
+  /**
+   * What to call the machine of `cogno`, another one at a shell on `host`
+   * (this machine when none is named): as the user calls it, else as it calls
+   * itself, if it does.
+   */
+  nameOfCogno(cogno: OtherCognoContract, host: string | undefined): string | undefined {
+    const id = cogno.machine ?? host;
+    return (id !== undefined ? this.nameOf(id) : undefined) ?? (cogno.name || undefined);
+  }
+
+  private nameOf(id: string): string | undefined {
+    return this.machines.find((machine) => machine.endpointId === id)?.name;
   }
 
   /** Another relay: the app starts the endpoint again with it, once, however many windows ask. */
