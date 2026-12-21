@@ -70,13 +70,19 @@ tauri-plugin-autostart = "2"
 # needed to build.
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3.6", features = ["apple-native"] }
+# Answers the system when it wants to quit Cogno (system_quit/).
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSAppleEventManager"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", features = ["async-secret-service", "async-io", "crypto-rust"] }
+# Hears that the session ends (system_quit/).
+zbus = "5"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", features = ["windows-native"] }
-winapi = { version = "0.3", features = ["winuser"] }
+winapi = { version = "0.3", features = ["libloaderapi", "winuser"] }
 tauri-winrt-notification = "0.7"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
@@ -88,6 +94,10 @@ libc = "0.2"
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 iroh = { version = "1.4.1", default-features = false, features = ["tls-ring", "test-utils"] }
+
+# Plays the portal and logind without a bus (system_quit/).
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zbus = { version = "5", features = ["p2p"] }
 
 [profile.release]
 lto = true

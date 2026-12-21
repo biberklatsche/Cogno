@@ -130,14 +130,20 @@ impl QuitState {
             }
         }
 
-        let saving: Vec<_> = windows
-            .iter()
+        self.save(app).await;
+        Some(attempt)
+    }
+
+    /// Has all windows save at once and waits for them, each within its time.
+    pub async fn save(&self, app: &tauri::AppHandle) {
+        let saving: Vec<_> = app
+            .webview_windows()
+            .keys()
             .filter_map(|window| self.ask(app, window, "persist"))
             .collect();
         for asked in saving {
             asked.answer(Some(QUIT_PERSIST_TIMEOUT)).await;
         }
-        Some(attempt)
     }
 
     /// `None` when a quit already runs: its dialogs are open, a second press

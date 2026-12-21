@@ -1168,7 +1168,13 @@ Entscheidungen:
    ist der eine Weg, auf dem Cogno sich selbst beendet: die Aktion `quit`
    (`window_prepare_quit`) und der Neustart in ein Update
    (`updater_install`) gehen beide hindurch und unterscheiden sich nur im
-   Ende — Exit oder Restart. Beim Update steht er vor der Installation,
+   Ende — Exit oder Restart. „Beenden“ im Dock von macOS geht denselben Weg:
+   Cogno lehnt ab und beendet sich selbst. Endet die Sitzung des Nutzers
+   (Abmelden, Neustart, Ausschalten), wird nur gespeichert und nicht gefragt:
+   ein Nein bräche das Abmelden ab. Angekündigt wird das je System anders
+   (`system_quit/`): macOS und Windows fragen die App, unter Linux melden es
+   das Desktop-Portal und logind.
+   Beim Update steht er vor der Installation,
    weil der Installer unter Windows den Prozess selbst beendet. Nur
    ein Nein des Nutzers hält Cogno offen. Ein Fenster, das den Empfang nicht
    binnen Sekunden bestätigt, das beim Speichern über die Zeit geht, das
