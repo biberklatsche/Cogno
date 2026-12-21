@@ -16,6 +16,7 @@ import {
   getConfigService,
   getDestroyRef,
 } from "../../../__test__/test-factory";
+import type { Tab } from "./+model/tab";
 import { TabListComponent } from "./tab-list.component";
 
 TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
@@ -42,6 +43,7 @@ describe("TabListComponent", () => {
           new DragDropService(TestBed.inject(DragPreviewService), {} as never),
           TestBed.inject(BusyIndicatorService),
           { forTab$: vi.fn() } as never,
+          {} as never,
           new ElementRef(document.createElement("app-tab-list")),
           TestBed.inject(Injector),
         ),
@@ -75,6 +77,17 @@ describe("TabListComponent", () => {
 
   afterEach(() => {
     clear();
+  });
+
+  it("says a tab's directory in its tooltip, its title until that is known", () => {
+    const component = createComponent();
+    const tab: Tab = { id: "t", systemTitle: "vim", isActive: true, activeShellType: "unknown" };
+
+    expect(component.tooltipOf(tab, "/dev/api", undefined)).toBe("/dev/api");
+    expect(component.tooltipOf(tab, undefined, undefined)).toBe("vim");
+    expect(component.tooltipOf(tab, "/dev/api", { by: "office", all: true })).toBe(
+      "/dev/api - shown on office",
+    );
   });
 
   describe("colorVariable", () => {

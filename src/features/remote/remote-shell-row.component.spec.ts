@@ -27,6 +27,9 @@ class TestableRemoteShellRow extends RemoteShellRowComponent {
   override tooltip() {
     return super.tooltip();
   }
+  override takeoverHint() {
+    return super.takeoverHint();
+  }
   override detail() {
     return super.detail();
   }
@@ -95,14 +98,16 @@ describe("RemoteShellRowComponent", () => {
     showing({ terminalId: "t1", shown: "itsCogno", directory: "~/dev/api" });
     expect(component.detail()).toBe("");
     expect(component.tooltip()).toBe("~/dev/api");
+    expect(component.takeoverHint()).toBeUndefined();
 
     showing(
-      { terminalId: "t1", shown: "thisWindow" },
-      { terminalId: "t2", shown: "otherCogno", shownBy: "tablet" },
+      { terminalId: "t1", shown: "thisWindow", directory: "~/dev/api" },
+      { terminalId: "t2", shown: "otherCogno", shownBy: "tablet", directory: "~/dev/web" },
     );
     expect(component.detail()).toBe("2 shells");
     expect(component.shownWhere()).toBe("on tablet");
-    expect(component.tooltip()).toBe("A click takes it over from tablet");
+    expect(component.tooltip()).toBe("~/dev/api\n~/dev/web");
+    expect(component.takeoverHint()).toBe("A click takes it over from tablet");
   });
 
   it("shows and ends what another machine opened here, also while it is shown there", () => {

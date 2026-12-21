@@ -30,6 +30,7 @@ type RowAction = "copy" | "edit" | "delete";
       type="button"
       class="shell"
       [appTooltip]="tooltip()"
+      [appTooltipSecondary]="takeoverHint()"
       (click)="show()"
     >
       @if (indicator(); as indicator) {
@@ -195,10 +196,15 @@ export class RemoteShellRowComponent {
     return undefined;
   }
 
+  /** Where the shells are, each directory once; the name until that is known. */
   protected tooltip(): string {
+    const directories = new Set(this.shells.flatMap(({ directory }) => directory || []));
+    return [...directories].join("\n") || this.name;
+  }
+
+  protected takeoverHint(): string | undefined {
     const shownBy = this.shownBy();
-    if (shownBy) return `A click takes it over from ${shownBy}`;
-    return this.shells.length > 1 ? this.detail() : (this.shells[0].directory ?? "");
+    return shownBy && `A click takes it over from ${shownBy}`;
   }
 
   /** Whether there is something to bring here: not when this window shows all of it. */

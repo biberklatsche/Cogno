@@ -172,6 +172,7 @@ describe("TabListComponent drag interaction", () => {
           dragDrop,
           { forTab$: vi.fn() } as unknown as BusyIndicatorService,
           { forTab$: vi.fn() } as never,
+          {} as never,
           new ElementRef(document.createElement("app-tab-list")),
           TestBed.inject(Injector),
         ),
