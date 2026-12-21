@@ -187,6 +187,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@xterm/addon-image@0.9.0': f4230ed7bd373f8b50eb481e23de820138f0922f4303666f992dff794cbf6da9
+
 importers:
 
   .:
@@ -310,7 +313,7 @@ importers:
         version: 0.11.0
       '@xterm/addon-image':
         specifier: 0.9.0
-        version: 0.9.0
+        version: 0.9.0(patch_hash=f4230ed7bd373f8b50eb481e23de820138f0922f4303666f992dff794cbf6da9)
       '@xterm/addon-ligatures':
         specifier: 0.10.0
         version: 0.10.0
@@ -5553,7 +5556,7 @@ snapshots:
 
   '@xterm/addon-fit@0.11.0': {}
 
-  '@xterm/addon-image@0.9.0': {}
+  '@xterm/addon-image@0.9.0(patch_hash=f4230ed7bd373f8b50eb481e23de820138f0922f4303666f992dff794cbf6da9)': {}
 
   '@xterm/addon-ligatures@0.10.0':
     dependencies:
