@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Cogno benötigt Zugriff auf Geräte im lokalen Netzwerk, damit Terminal-Sitzungen SSH-Verbindungen öffnen und gekoppelte Rechner sich direkt finden können.</string>
+  <string>Cogno needs the local network so that your terminals can reach other machines over SSH, and so that paired machines can find each other directly.</string>
   <key>NSBonjourServices</key>
   <array>
     <string>_cogno._udp</string>
