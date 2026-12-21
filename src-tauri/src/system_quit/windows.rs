@@ -4,8 +4,8 @@
 //! on a thread of its own is asked for it: the main thread stays free for the
 //! windows that save.
 
-use std::cell::RefCell;
 use std::ptr::{null, null_mut};
+use std::sync::OnceLock;
 
 use tauri::AppHandle;
 use winapi::shared::minwindef::{LPARAM, LRESULT, TRUE, UINT, WPARAM};
@@ -16,10 +16,8 @@ use winapi::um::winuser::{
     WM_QUERYENDSESSION, WNDCLASSW, WS_POPUP,
 };
 
-thread_local! {
-    /// What the window of this thread does when it is asked.
-    static SAVE: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
-}
+/// What the window does when it is asked.
+static SAVE: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
 pub fn manage(app: &AppHandle) {
     let app = app.clone();
@@ -38,8 +36,8 @@ pub fn manage(app: &AppHandle) {
 
 /// Opens the window that is asked. It belongs to the calling thread, which
 /// has to answer its messages.
-fn open_window(save: impl Fn() + 'static) -> Option<HWND> {
-    SAVE.set(Some(Box::new(save)));
+fn open_window(save: impl Fn() + Send + Sync + 'static) -> Option<HWND> {
+    let _ = SAVE.set(Box::new(save));
     let class_name: Vec<u16> = "Cogno Session End\0".encode_utf16().collect();
     // SAFETY: the name is null-terminated and outlives both calls, and
     // `answer` lives as long as the process.
@@ -88,11 +86,9 @@ unsafe extern "system" fn answer(
     lparam: LPARAM,
 ) -> LRESULT {
     if message == WM_QUERYENDSESSION {
-        SAVE.with_borrow(|save| {
-            if let Some(save) = save {
-                save();
-            }
-        });
+        if let Some(save) = SAVE.get() {
+            save();
+        }
         // Never a no: it would call off the user's logout.
         return TRUE as LRESULT;
     }

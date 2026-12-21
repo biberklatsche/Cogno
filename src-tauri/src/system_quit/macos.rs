@@ -64,12 +64,10 @@ extern "C-unwind" fn should_terminate(
         return NSApplicationTerminateReply::TerminateNow;
     };
 
-    let session_ends = session_ends();
-    log::info!(target: "window", "quit: asked by the system, the session ends: {session_ends}");
-    if session_ends {
+    if session_ends() {
         // Saves without asking: a no would call off the user's logout.
-        tauri::async_runtime::spawn(async move {
-            app.state::<QuitState>().save(&app).await;
+        std::thread::spawn(move || {
+            super::save(&app);
             if let Err(error) = app.run_on_main_thread(terminate) {
                 log::error!(target: "window", "quit: cannot answer the system: {error}");
             }

@@ -13,19 +13,19 @@ const QUERY_END: u32 = 2;
 
 pub fn manage(app: &AppHandle) {
     let logout = app.clone();
-    std::thread::spawn(move || {
-        let watched =
-            Connection::session().and_then(|bus| save_at_logout(&bus, || super::save(&logout)));
-        if let Err(error) = watched {
-            log::warn!(target: "window", "quit: a logout goes unnoticed: {error}");
-        }
+    watch("logout", move || {
+        save_at_logout(&Connection::session()?, || super::save(&logout))
     });
     let shutdown = app.clone();
+    watch("shutdown", move || {
+        save_at_shutdown(&Connection::system()?, || super::save(&shutdown))
+    });
+}
+
+fn watch(what: &'static str, run: impl FnOnce() -> zbus::Result<()> + Send + 'static) {
     std::thread::spawn(move || {
-        let watched =
-            Connection::system().and_then(|bus| save_at_shutdown(&bus, || super::save(&shutdown)));
-        if let Err(error) = watched {
-            log::warn!(target: "window", "quit: a shutdown goes unnoticed: {error}");
+        if let Err(error) = run() {
+            log::warn!(target: "window", "quit: a {what} goes unnoticed: {error}");
         }
     });
 }
