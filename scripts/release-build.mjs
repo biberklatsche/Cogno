@@ -1551,6 +1551,10 @@ function createLatestManifest({
             artifactFileName: currentManifest.preferredDownload?.fileName,
             artifactKind: currentManifest.preferredDownload?.kind,
             downloadUrl: currentManifest.preferredDownload?.downloadUrl,
+            // Every package by its kind, for the download links of the website.
+            downloadUrls: Object.fromEntries(
+              currentManifest.artifacts.map(({ downloadUrl, kind }) => [kind, downloadUrl]),
+            ),
           },
         ]),
     ),

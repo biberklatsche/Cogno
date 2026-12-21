@@ -57,6 +57,7 @@ before joining project spaces.
 ## Community
 
 - Website: [cogno.rocks](https://cogno.rocks)
+- Download: [cogno.rocks/#download](https://cogno.rocks/#download)
 - Discord: [Join the Cogno Discord](https://discord.gg/hNk9zzzRnU)
 - Reddit: [r/cogno](https://www.reddit.com/r/cogno/)
 - YouTube: [Cogno on YouTube](https://www.youtube.com/channel/UCPzQB0-9aaBQj1glWJIG6xw)

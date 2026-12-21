@@ -9,8 +9,9 @@
  *       The updater compares the versions itself.
  *   GET /files/{key}
  *       A published release file. Only `{base}/releases/...` is public.
- *   GET /download/{platform}?channel=release
- *       Redirects to the newest download for macos, windows or linux.
+ *   GET /download/{platform}[/{kind}]?channel=release
+ *       Redirects to the newest download for macos, windows or linux: the package of
+ *       that kind (dmg, nsis, msi, appimage, deb, rpm), or the one most people want.
  *
  * The channels are `release`, the newest version for everyone, and `prerelease`,
  * the newest version there is. Both name the same release files.
@@ -118,16 +119,21 @@ async function serveFile(segments, request, env, url) {
   return new Response(object.body, { headers });
 }
 
+/** The package of that kind, or without a kind the one most people want. */
+function downloadUrlOf(newest, kind) {
+  return kind === undefined ? newest?.downloadUrl : newest?.downloadUrls?.[kind];
+}
+
 async function redirectToDownload(segments, env, url) {
-  const [platform] = segments;
+  const [platform, kind] = segments;
   const channel = url.searchParams.get("channel") ?? "release";
 
-  if (segments.length !== 1 || !CHANNELS.has(channel)) {
+  if (segments.length > 2 || !CHANNELS.has(channel)) {
     return notFound();
   }
 
   const latest = await readJson(env, `${env.BASE_PATH}/${channel}/latest.json`);
-  const downloadUrl = latest?.platforms?.[platform]?.downloadUrl;
+  const downloadUrl = downloadUrlOf(latest?.platforms?.[platform], kind);
 
   if (typeof downloadUrl !== "string") {
     return notFound();
