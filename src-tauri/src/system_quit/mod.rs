@@ -20,9 +20,10 @@ pub use macos::manage;
 #[cfg(windows)]
 pub use windows::manage;
 
-/// Has all windows save and waits for them. Not for the main thread: the
+/// Has all windows save and waits for them. The end can still be called off,
+/// so nothing is taken for ended yet. Not for the main thread: the
 /// windows need it to answer.
 fn save(app: &AppHandle) {
     log::info!(target: "window", "quit: the session ends, saving");
-    tauri::async_runtime::block_on(app.state::<QuitState>().save(app));
+    tauri::async_runtime::block_on(app.state::<QuitState>().save(app, "save"));
 }

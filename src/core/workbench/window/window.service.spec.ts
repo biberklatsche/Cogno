@@ -1,7 +1,7 @@
 import { EMPTY, Subject } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type QuitHandler = (phase: "confirm" | "persist") => Promise<boolean>;
+type QuitHandler = (phase: "confirm" | "persist" | "save") => Promise<boolean>;
 
 const { appWindowMock, quit } = vi.hoisted(() => {
   const quit: { handler?: QuitHandler } = {};
@@ -94,7 +94,7 @@ describe("WindowService", () => {
   }
 
   /** This window's answer to a quit request of the coordinator. */
-  function answerQuit(phase: "confirm" | "persist"): Promise<boolean> {
+  function answerQuit(phase: "confirm" | "persist" | "save"): Promise<boolean> {
     if (!quit.handler) throw new Error("the service answers no quit requests");
     return quit.handler(phase);
   }
@@ -313,6 +313,13 @@ describe("WindowService", () => {
       expect(answered).toBe(false);
       finish();
       await expect(answer).resolves.toBe(true);
+    });
+
+    it("saves without taking running commands for ended when the session may go on", async () => {
+      const workspaceHost = (service as any).workspaceHost;
+      await expect(answerQuit("save")).resolves.toBe(true);
+      expect(workspaceHost.persistOpenWorkspaces).toHaveBeenCalled();
+      expect(workspaceHost.recordAbortedCommands).not.toHaveBeenCalled();
     });
 
     it("lets a failed save through to the platform, which answers yes for it", async () => {

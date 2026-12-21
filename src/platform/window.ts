@@ -14,8 +14,12 @@ function currentWindow() {
 /** The label Tauri gives the window the app starts with; further windows are `win-…`. */
 const MAIN_WINDOW_LABEL = "main";
 
-/** A step of a coordinated quit: every window confirms, then every window saves. */
-export type QuitPhase = "confirm" | "persist";
+/**
+ * A step of a coordinated quit: every window confirms, then every window saves
+ * ("persist"). "save" comes alone, when the system announces the end of the
+ * session: that can still be called off.
+ */
+export type QuitPhase = "confirm" | "persist" | "save";
 
 type QuitRequest = { readonly requestId: string; readonly phase: QuitPhase };
 

@@ -40,8 +40,19 @@ fn save_at_logout(bus: &Connection, save: impl Fn()) -> zbus::Result<()> {
         "org.freedesktop.portal.Inhibit",
     )?;
     let changes = portal.receive_signal("StateChanged")?;
-    let options = HashMap::from([("session_handle_token", Value::from("cogno"))]);
-    let _: OwnedObjectPath = portal.call("CreateMonitor", &("", options))?;
+    monitor(&portal)?;
+    // A portal that starts again knows nothing of the monitor.
+    let restarted = portal.clone();
+    let owners = portal.receive_owner_changed()?;
+    std::thread::spawn(move || {
+        for owner in owners {
+            if owner.is_some() {
+                if let Err(error) = monitor(&restarted) {
+                    log::warn!(target: "window", "quit: a logout goes unnoticed: {error}");
+                }
+            }
+        }
+    });
 
     for change in changes {
         let body = change.body();
@@ -52,9 +63,19 @@ fn save_at_logout(bus: &Connection, save: impl Fn()) -> zbus::Result<()> {
             .and_then(|state| u32::try_from(state).ok());
         if session_state == Some(QUERY_END) {
             save();
-            let _: () = portal.call("QueryEndResponse", &(session,))?;
+            // Unanswered, the portal goes on by itself after a second.
+            if let Err(error) = portal.call::<_, _, ()>("QueryEndResponse", &(session,)) {
+                log::warn!(target: "window", "quit: cannot answer the portal: {error}");
+            }
         }
     }
+    Ok(())
+}
+
+/// Asks the portal to announce changes of the session.
+fn monitor(portal: &Proxy) -> zbus::Result<()> {
+    let options = HashMap::from([("session_handle_token", Value::from("cogno"))]);
+    let _: OwnedObjectPath = portal.call("CreateMonitor", &("", options))?;
     Ok(())
 }
 
@@ -170,6 +191,30 @@ mod tests {
             format!("answered {SESSION}")
         );
         assert!(seen.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
+    fn asks_a_portal_that_starts_again() {
+        let (events, seen) = channel();
+        let (bus, portal) = connect(PORTAL, Portal(events));
+        std::thread::spawn(move || save_at_logout(&bus, || ()));
+        assert_eq!(seen.recv_timeout(TIMEOUT).unwrap(), "watched");
+
+        // As the bus says it; a peer's own signals name no sender.
+        let restarted = zbus::Message::signal(
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "NameOwnerChanged",
+        )
+        .and_then(|signal| signal.sender("org.freedesktop.DBus"))
+        .and_then(|signal| signal.build(&("org.freedesktop.portal.Desktop", "", ":1.2")))
+        .unwrap();
+        // Said until it is heard: nothing tells when Cogno listens.
+        let asked_again = (0..50).any(|_| {
+            zbus::block_on(portal.inner().send(&restarted)).unwrap();
+            seen.recv_timeout(TIMEOUT / 50).is_ok()
+        });
+        assert!(asked_again);
     }
 
     const LOGIND: &str = "/org/freedesktop/login1";

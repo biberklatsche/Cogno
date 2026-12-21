@@ -1171,7 +1171,8 @@ Entscheidungen:
    Ende — Exit oder Restart. „Beenden“ im Dock von macOS geht denselben Weg:
    Cogno lehnt ab und beendet sich selbst. Endet die Sitzung des Nutzers
    (Abmelden, Neustart, Ausschalten), wird nur gespeichert und nicht gefragt:
-   ein Nein bräche das Abmelden ab. Angekündigt wird das je System anders
+   ein Nein bräche das Abmelden ab. Laufende Befehle gelten dabei nicht als
+   abgebrochen, denn das Ende kann noch ausfallen. Angekündigt wird das je System anders
    (`system_quit/`): macOS und Windows fragen die App, unter Linux melden es
    das Desktop-Portal und logind.
    Beim Update steht er vor der Installation,

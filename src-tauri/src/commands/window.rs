@@ -130,16 +130,17 @@ impl QuitState {
             }
         }
 
-        self.save(app).await;
+        self.save(app, "persist").await;
         Some(attempt)
     }
 
     /// Has all windows save at once and waits for them, each within its time.
-    pub async fn save(&self, app: &tauri::AppHandle) {
+    /// `phase` is "persist" when Cogno ends for sure, "save" when it may go on.
+    pub async fn save(&self, app: &tauri::AppHandle, phase: &'static str) {
         let saving: Vec<_> = app
             .webview_windows()
             .keys()
-            .filter_map(|window| self.ask(app, window, "persist"))
+            .filter_map(|window| self.ask(app, window, phase))
             .collect();
         for asked in saving {
             asked.answer(Some(QUIT_PERSIST_TIMEOUT)).await;

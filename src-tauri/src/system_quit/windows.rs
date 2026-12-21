@@ -12,7 +12,7 @@ use winapi::shared::minwindef::{LPARAM, LRESULT, TRUE, UINT, WPARAM};
 use winapi::shared::windef::HWND;
 use winapi::um::libloaderapi::GetModuleHandleW;
 use winapi::um::winuser::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW, MSG,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW, MSG, WM_CLOSE,
     WM_QUERYENDSESSION, WNDCLASSW, WS_POPUP,
 };
 
@@ -92,6 +92,11 @@ unsafe extern "system" fn answer(
         // Never a no: it would call off the user's logout.
         return TRUE as LRESULT;
     }
+    if message == WM_CLOSE {
+        // Sent to every window when Cogno is asked to close. This one stays:
+        // Cogno may go on.
+        return 0;
+    }
     // SAFETY: passes on what Windows gave.
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
 }
@@ -116,6 +121,7 @@ mod tests {
         // SAFETY: the window lives as long as its thread.
         unsafe {
             assert_eq!(GetAncestor(window, GA_PARENT), GetDesktopWindow());
+            SendMessageW(window, WM_CLOSE, 0, 0);
             assert_eq!(SendMessageW(window, WM_QUERYENDSESSION, 0, 0), 1);
         }
         assert!(saves.try_recv().is_ok());
