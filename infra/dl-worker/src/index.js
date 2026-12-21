@@ -15,12 +15,17 @@
  *
  * The channels are `release`, the newest version for everyone, and `prerelease`,
  * the newest version there is. Both name the same release files.
+ *
+ * A download that is no update is also told to a Telegram chat, once the secrets
+ * TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set (deploy.mjs).
  */
+
+import { tellOfDownload } from "./telegram.js";
 
 const CHANNELS = new Set(["release", "prerelease"]);
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
     }
@@ -32,7 +37,7 @@ export default {
       case "update":
         return serveUpdateFeed(segments, request, env, url);
       case "files":
-        return serveFile(segments, request, env, url);
+        return serveFile(segments, request, env, ctx, url);
       case "download":
         return redirectToDownload(segments, env, url);
       default:
@@ -78,7 +83,7 @@ async function serveUpdateFeed(segments, request, env, url) {
   return Response.json({ ...feed, platforms }, { headers: { "Cache-Control": "no-store" } });
 }
 
-async function serveFile(segments, request, env, url) {
+async function serveFile(segments, request, env, ctx, url) {
   const key = segments.map(decodeURIComponent).join("/");
   // {base}/releases/{tag}/{platform}/{file}
   const [base, area, tag, platform, fileName] = key.split("/");
@@ -105,7 +110,7 @@ async function serveFile(segments, request, env, url) {
     return new Response(null, { headers });
   }
 
-  record(env, request, {
+  const download = {
     arch: undefined,
     bundleType: bundleTypeOf(fileName),
     channel: url.searchParams.get("channel"),
@@ -114,7 +119,10 @@ async function serveFile(segments, request, env, url) {
     platform,
     version: tag.replace(/^v/u, ""),
     via: url.searchParams.get("via") ?? "direct",
-  });
+  };
+  record(env, request, download);
+  // On its own: Telegram never holds a download up.
+  ctx.waitUntil(tellOfDownload(env, download, request.cf?.country));
 
   return new Response(object.body, { headers });
 }
