@@ -4,7 +4,10 @@
  */
 export type PaneTag = {
   readonly kind: "typing" | "reading";
+  /** The machines, in short. */
   readonly text: string;
+  /** What they do, in words. */
+  readonly hint: string;
   /** The machines the text is about; the header does not name them twice. */
   readonly machines: readonly string[];
 };
@@ -14,18 +17,22 @@ const UNNAMED = "Another Cogno";
 /** Another Cogno types, and the shell is read along here. */
 export function typingTag(by: string | undefined): PaneTag {
   const name = by || UNNAMED;
-  return { kind: "typing", text: `${name} is typing`, machines: [name] };
+  return { kind: "typing", text: name, hint: `${name} is typing`, machines: [name] };
 }
 
 /** Others read along what is typed here; none when nobody does. */
 export function readingTag(readers: readonly (string | undefined)[]): PaneTag | undefined {
   const machines = [...new Set(readers.map((name) => name || UNNAMED))];
   if (machines.length === 0) return undefined;
-  return { kind: "reading", text: readersText(machines), machines };
+  const others = machines.length - 1;
+  return {
+    kind: "reading",
+    text: others > 0 ? `${machines[0]} +${others}` : machines[0],
+    hint: others > 0 ? `${listOf(machines)} read along` : `${machines[0]} reads along`,
+    machines,
+  };
 }
 
-function readersText(names: readonly string[]): string {
-  if (names.length === 1) return `${names[0]} reads along`;
-  if (names.length === 2) return `${names[0]} and ${names[1]} read along`;
-  return `${names[0]} and ${names.length - 1} others read along`;
+function listOf(names: readonly string[]): string {
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }

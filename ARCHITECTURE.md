@@ -1709,6 +1709,11 @@ Beenden von Cogno überleben, sind nicht geplant (8).
   Version. Eine neue Version ergänzt das Protokoll und wird nur genutzt, wo
   beide Seiten sie kennen; `OLDEST_PROTOCOL_VERSION` steigt nur, wenn sie
   aufgibt, was ältere brauchen.
+- **Wer an einer Shell ist** (`OtherCogno`), sagt der Host mit dem Namen, den
+  sich der Client gab, und der ID, unter der dessen Rechner gekoppelt ist;
+  ohne ID ist es der Rechner des Hosts selbst. Der Name wechselt mit dem Netz.
+  Die Oberfläche nennt den Rechner deshalb nach der ID so, wie der Nutzer ihn
+  nennt (`PairingService.nameOfCogno`).
 - **Was eine spätere Version ergänzt, kostet höchstens eine Anfrage, nie die
   Verbindung.** Anfragen, Antworten, Ereignisse und Fehlercodes sind getaggte
   Enums mit `#[serde(other)] Unknown`, ebenso `Attached` und `ExitReason`. Ein

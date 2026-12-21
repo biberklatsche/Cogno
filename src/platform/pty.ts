@@ -2,6 +2,7 @@ import { Injectable } from "@angular/core";
 import { SERIALIZE_TO_IPC_FN, transformCallback } from "@tauri-apps/api/core";
 import { invokeHost } from "./host-error";
 import {
+  OtherCognoContract,
   PtyShellProfileContract,
   SessionInfoContract,
   SessionPlacementContract,
@@ -90,10 +91,10 @@ type SessionShownContract =
   /** This window. */
   | { kind: "you" }
   /**
-   * Another Cogno, or another window: `by` is what its machine is called,
-   * when it said; `owner` whether the shell belongs to that side.
+   * Another Cogno, or another window; `owner`: whether the shell belongs to
+   * that side.
    */
-  | { kind: "other"; by: string | null; owner: boolean }
+  | { kind: "other"; by: OtherCognoContract; owner: boolean }
   /** Nobody; `yours`: it was taken from this window, which may show it again. */
   | { kind: "nobody"; yours: boolean };
 
@@ -104,8 +105,8 @@ type SessionShownContract =
 export type SessionStateContract = {
   version: number;
   shown: SessionShownContract;
-  /** Who reads along, by what their machines are called; only while shown here. */
-  readers: (string | null)[];
+  /** Who reads along; only while shown here. */
+  readers: OtherCognoContract[];
   /** Whoever shows it stopped this window from reading along. */
   stopped: boolean;
   /** Set once the shell ended. */

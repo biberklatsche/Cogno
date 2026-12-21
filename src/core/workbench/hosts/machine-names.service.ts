@@ -2,6 +2,7 @@ import { Injectable } from "@angular/core";
 import { TabId } from "@cogno/core/workbench/grid-layout";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
+import { OtherCognoContract } from "@cogno/platform";
 import { TerminalId } from "@cogno/shared/domain";
 import { combineLatest, distinctUntilChanged, map, merge, Observable } from "rxjs";
 import { PairingService } from "./pairing.service";
@@ -32,19 +33,26 @@ export class MachineNames {
 
   /** Undefined while every shell of the tab is shown here. */
   shownElsewhereForTab$(tabId: TabId): Observable<ShownElsewhere | undefined> {
-    return merge(this.gridList.grids$, this.sessions.runtimes$, this.sessions.changes$).pipe(
+    return merge(
+      this.gridList.grids$,
+      this.sessions.runtimes$,
+      this.sessions.changes$,
+      this.pairing.machines$,
+    ).pipe(
       map(() => this.shownElsewhere(this.gridList.findTerminalIdsByTabId(tabId))),
       distinctUntilChanged((a, b) => a?.by === b?.by && a?.all === b?.all),
     );
   }
 
   private shownElsewhere(terminalIds: readonly TerminalId[]): ShownElsewhere | undefined {
-    const taken = terminalIds
-      .map((terminalId) => this.sessions.get(terminalId)?.host.runtime)
-      .filter((runtime) => runtime?.status === "takenOver");
+    const taken = terminalIds.flatMap((terminalId) => {
+      const runtime = this.sessions.get(terminalId)?.host.runtime;
+      if (runtime?.status !== "takenOver") return [];
+      return [{ name: this.nameOf(runtime.takenBy, terminalId) }];
+    });
     if (taken.length === 0) return undefined;
-    const names = new Set(taken.flatMap((runtime) => runtime?.takenBy || []));
-    const unnamed = taken.some((runtime) => !runtime?.takenBy);
+    const names = new Set(taken.flatMap(({ name }) => name ?? []));
+    const unnamed = taken.some(({ name }) => name === undefined);
     const by = [...names, ...(unnamed && names.size > 0 ? ["another Cogno"] : [])].join(", ");
     return { by, all: taken.length === terminalIds.length };
   }
@@ -55,6 +63,23 @@ export class MachineNames {
 
   forTerminal$(terminalId: TerminalId): Observable<string> {
     return this.names$(() => [this.gridList.findHostByTerminalId(terminalId)]);
+  }
+
+  /** What the machines of `cognos`, other ones at the terminal's shell, are called; none where that is not known. */
+  ofCognos$(
+    terminalId: TerminalId,
+    cognos: readonly (OtherCognoContract | undefined)[],
+  ): Observable<readonly (string | undefined)[]> {
+    return this.pairing.machines$.pipe(
+      map(() => cognos.map((cogno) => this.nameOf(cogno, terminalId))),
+    );
+  }
+
+  private nameOf(
+    cogno: OtherCognoContract | undefined,
+    terminalId: TerminalId,
+  ): string | undefined {
+    return cogno && this.pairing.nameOfCogno(cogno, this.gridList.findHostByTerminalId(terminalId));
   }
 
   private names$(hosts: () => readonly (string | undefined)[]): Observable<string> {

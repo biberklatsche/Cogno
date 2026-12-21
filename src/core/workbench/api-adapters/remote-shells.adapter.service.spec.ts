@@ -2,6 +2,7 @@ import { HostShells, RemoteHost } from "@cogno/core/api/remote-shells-port";
 import { KnownSessions } from "@cogno/core/workbench/hosts/sessions-reading";
 import {
   HostError,
+  OtherCognoContract,
   PairedMachineContract,
   SeenSessionContract,
   SessionPlacementContract,
@@ -45,6 +46,7 @@ describe("RemoteShellsAdapterService", () => {
       {
         machines$,
         labelOf: (id: string) => machines$.value.find((m) => m.endpointId === id)?.name,
+        nameOfCogno: ({ name }: OtherCognoContract, host: string) => `${name} at ${host}`,
         get machines() {
           return machines$.value;
         },
@@ -158,7 +160,7 @@ describe("RemoteShellsAdapterService", () => {
         session(
           "t1",
           { workspace, tab, title: null, directory: "C:\\dev" },
-          { attached: { to: "otherClient", by: "lars-laptop", owner: false } },
+          { attached: { to: "otherClient", by: { name: "laptop", machine: null }, owner: false } },
         ),
       );
 
@@ -169,7 +171,7 @@ describe("RemoteShellsAdapterService", () => {
         title: undefined,
         directory: "C:\\dev",
         shown: "otherCogno",
-        shownBy: "lars-laptop",
+        shownBy: "laptop at office",
       });
     });
 
@@ -216,7 +218,7 @@ describe("RemoteShellsAdapterService", () => {
 
     it("tell the Cogno they belong to from yet another one", () => {
       const by = (owner: boolean) => ({
-        attached: { to: "otherClient" as const, by: "pc", owner },
+        attached: { to: "otherClient" as const, by: { name: "pc", machine: null }, owner },
       });
       const shells = shellsOf(session("t1", {}, by(true)), session("t2", {}, by(false)));
 

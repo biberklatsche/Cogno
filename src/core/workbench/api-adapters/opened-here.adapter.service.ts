@@ -40,7 +40,10 @@ export class OpenedHereAdapterService extends OpenedHerePort {
     for (const session of sessions) {
       const machine = session.openedBy?.machine;
       if (machine === undefined) continue;
-      machines.set(machine, [...(machines.get(machine) ?? []), toRemoteShell(session)]);
+      machines.set(machine, [
+        ...(machines.get(machine) ?? []),
+        toRemoteShell(session, undefined, this.pairing),
+      ]);
     }
     return [...machines].map(([machine, shells]) => ({
       machine: this.pairing.labelOf(machine),

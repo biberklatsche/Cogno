@@ -17,7 +17,7 @@ import { TerminalCommandHistoryStore } from "@cogno/core/session/model/command-h
 import { CommandRecorder } from "@cogno/core/session/recorder/command-recorder";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { RunningShell } from "@cogno/core/workbench/hosts/running-shell";
-import { Opener, OsPlatform, PtyTransport } from "@cogno/platform";
+import { Opener, OsPlatform, OtherCognoContract, PtyTransport } from "@cogno/platform";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import { TerminalId } from "@cogno/shared/domain";
 import { ContextMenuOverlayService } from "@cogno/shared/ui";
@@ -38,9 +38,13 @@ export type SessionStart =
   | { readonly kind: "showRunning"; readonly shell: RunningShell }
   /**
    * A shell that already runs, but another Cogno - or another window of this
-   * one - shows it: `by` names that Cogno's machine when it said.
+   * one - shows it: `by`, as far as it is known.
    */
-  | { readonly kind: "shownElsewhere"; readonly shell: RunningShell; readonly by?: string };
+  | {
+      readonly kind: "shownElsewhere";
+      readonly shell: RunningShell;
+      readonly by?: OtherCognoContract;
+    };
 
 /** A pane's session, with everything that lives and dies with it. */
 export type SessionEntry = {

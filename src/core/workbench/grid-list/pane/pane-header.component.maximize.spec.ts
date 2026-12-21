@@ -10,6 +10,7 @@ import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import type { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
+import type { OtherCognoContract } from "@cogno/platform";
 import { BehaviorSubject, NEVER, of } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PaneHeaderComponent } from "./pane-header.component";
@@ -21,6 +22,8 @@ function setInput<T>(input: InputSignal<T>, value: T): void {
   const node = input[SIGNAL];
   node.applyValueToInputSignal(node, value);
 }
+
+const cogno = (name: string): OtherCognoContract => ({ name, machine: null });
 
 describe("PaneHeaderComponent", () => {
   let component: PaneHeaderComponent;
@@ -35,7 +38,7 @@ describe("PaneHeaderComponent", () => {
   let bus: AppBus;
 
   /** The pane's session, shown here or read along. */
-  function register(readers: readonly (string | undefined)[], takenBy?: string) {
+  function register(readers: readonly OtherCognoContract[], takenBy?: OtherCognoContract) {
     const runtime: SessionRuntime = takenBy
       ? { status: "takenOver", takenBy }
       : { status: "running" };
@@ -65,7 +68,11 @@ describe("PaneHeaderComponent", () => {
         gridListService as unknown as GridListService,
         new DragDropService({} as DragPreviewService, {} as never),
         { forTerminal$: () => of([]) } as unknown as BusyIndicatorService,
-        { forTerminal$: () => of("office") } as never,
+        {
+          forTerminal$: () => of("office"),
+          ofCognos$: (_id: string, cognos: readonly OtherCognoContract[]) =>
+            of(cognos.map(({ name }) => name ?? undefined)),
+        } as never,
         { hasOpenPinnedPanel } as unknown as SideMenuService,
         sessions,
         bus,
@@ -80,17 +87,17 @@ describe("PaneHeaderComponent", () => {
     TestBed.tick();
     expect(component.machine()).toBe("office");
 
-    register(["office"]);
-    expect(component.tag()?.text).toBe("office reads along");
+    register([cogno("office")]);
+    expect(component.tag()?.hint).toBe("office reads along");
     expect(component.machine()).toBeUndefined();
 
-    register(["laptop"]);
+    register([cogno("laptop")]);
     expect(component.machine()).toBe("office");
   });
 
   it("ends another Cogno's reading along", () => {
     TestBed.tick();
-    const host = register(["laptop"]);
+    const host = register([cogno("laptop")]);
 
     component.actOnTag("reading");
     expect(host.stopReadAlong).toHaveBeenCalled();
@@ -98,10 +105,10 @@ describe("PaneHeaderComponent", () => {
 
   it("says who types in a shell read along here, and takes it over", () => {
     TestBed.tick();
-    register([], "laptop");
+    register([], cogno("laptop"));
     vi.spyOn(bus, "publish");
 
-    expect(component.tag()).toMatchObject({ kind: "typing", text: "laptop is typing" });
+    expect(component.tag()).toMatchObject({ kind: "typing", hint: "laptop is typing" });
     component.actOnTag("typing");
 
     expect(bus.publish).toHaveBeenCalledWith({ type: "ReattachTerminal", payload: "term-1" });

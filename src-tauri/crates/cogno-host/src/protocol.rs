@@ -226,6 +226,17 @@ pub struct SessionPlacement {
     pub directory: Option<String>,
 }
 
+/// Another Cogno at a session, as a client is told of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtherCogno {
+    /// The name it gave itself (`ClientHello::name`). It changes with the
+    /// network the machine is in: no two are told apart by it.
+    pub name: Option<String>,
+    /// The id its machine is paired under; none for the host's own machine.
+    pub machine: Option<String>,
+}
+
 /// Which client a session is attached to, as the asking client sees it. A
 /// client is a whole Cogno, all its windows: which window shows the session
 /// is the client's to know.
@@ -235,9 +246,9 @@ pub enum Attached {
     Nowhere,
     /// To the client that asks.
     ThisClient,
-    /// To another client, by the name it gave itself (`ClientHello::name`).
+    /// To another client.
     OtherClient {
-        by: Option<String>,
+        by: OtherCogno,
         /// Whether it is the one the session belongs to: its own Cogno.
         #[serde(default)]
         owner: bool,
@@ -279,9 +290,8 @@ pub struct SessionView {
     /// restarts: a window takes no view older than one it has.
     pub version: u64,
     pub shown: Shown,
-    /// Who reads along, each by what its client is called if it said: only
-    /// for the window that shows the session.
-    pub readers: Vec<Option<String>>,
+    /// Who reads along: only for the window that shows the session.
+    pub readers: Vec<OtherCogno>,
     /// Whoever shows the session stopped this window from reading along.
     pub stopped: bool,
     /// The session ended: nothing more comes about it.
@@ -294,9 +304,9 @@ pub struct SessionView {
 pub enum Shown {
     /// This window.
     You,
-    /// Another window or Cogno, by the name its client gave itself.
+    /// Another window or Cogno.
     Other {
-        by: Option<String>,
+        by: OtherCogno,
         /// Whether that is the side the session belongs to.
         owner: bool,
     },
@@ -1056,7 +1066,10 @@ mod tests {
                 window: "main".into(),
                 version: 7,
                 shown: Shown::Other {
-                    by: Some("laptop".into()),
+                    by: OtherCogno {
+                        name: Some("laptop".into()),
+                        machine: Some("laptop-id".into()),
+                    },
                     owner: false,
                 },
                 readers: vec![],
@@ -1066,7 +1079,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
-            r#"{"type":"ptySessionState","view":{"terminalId":"t1","window":"main","version":7,"shown":{"kind":"other","by":"laptop","owner":false},"readers":[],"stopped":false,"ended":{"kind":"exited","code":0}}}"#
+            r#"{"type":"ptySessionState","view":{"terminalId":"t1","window":"main","version":7,"shown":{"kind":"other","by":{"name":"laptop","machine":"laptop-id"},"owner":false},"readers":[],"stopped":false,"ended":{"kind":"exited","code":0}}}"#
         );
     }
 
@@ -1181,11 +1194,14 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&Attached::OtherClient {
-                by: Some("laptop".into()),
+                by: OtherCogno {
+                    name: Some("laptop".into()),
+                    machine: None,
+                },
                 owner: false
             })
             .unwrap(),
-            r#"{"to":"otherClient","by":"laptop","owner":false}"#
+            r#"{"to":"otherClient","by":{"name":"laptop","machine":null},"owner":false}"#
         );
     }
 }

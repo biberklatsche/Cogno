@@ -51,7 +51,7 @@ export class TauriMockFactory {
       // Nothing later than what the PTY knows: it stays as it stands.
       follow: vi.fn().mockResolvedValue({
         version: 0,
-        shown: { kind: "other", by: null, owner: true },
+        shown: { kind: "other", by: { name: null, machine: null }, owner: true },
         readers: [],
         stopped: false,
         ended: null,

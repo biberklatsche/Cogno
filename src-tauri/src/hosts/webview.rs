@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cogno_host::protocol::{
-    Event, ExitReason, SessionView, Shown, StreamId, TerminalSize, WindowLabel,
+    Event, ExitReason, OtherCogno, SessionView, Shown, StreamId, TerminalSize, WindowLabel,
 };
 use cogno_host::sync::lock;
 use cogno_host::wire::{Output, Replayed};
@@ -113,7 +113,7 @@ struct ExitPayload {
 pub struct SessionState {
     pub version: u64,
     pub shown: Shown,
-    pub readers: Vec<Option<String>>,
+    pub readers: Vec<OtherCogno>,
     pub stopped: bool,
     pub ended: Option<TerminalExit>,
 }

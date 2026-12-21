@@ -42,6 +42,23 @@ export type SessionPlacementContract = {
 };
 
 /**
+ * Another Cogno at a shell: what it calls itself, when it said, and the id
+ * its machine is paired under - none for the machine the shell runs on.
+ */
+export type OtherCognoContract = { name: string | null; machine: string | null };
+
+/** Whether both are the same Cogno, as far as they said; none is only the same as one that said nothing. */
+export function isSameCogno(
+  a: OtherCognoContract | undefined,
+  b: OtherCognoContract | undefined,
+): boolean {
+  return (
+    (a?.name ?? undefined) === (b?.name ?? undefined) &&
+    (a?.machine ?? undefined) === (b?.machine ?? undefined)
+  );
+}
+
+/**
  * Which client shows a shell, as the asking one sees it. A client is one
  * Cogno with all its windows.
  */
@@ -50,10 +67,10 @@ export type AttachedContract =
   /** The asking Cogno: one of its windows. */
   | { to: "thisClient" }
   /**
-   * `by` is what the machine of the Cogno that shows it is called, when it
-   * said; `owner` whether that is the Cogno the shell belongs to.
+   * `by` is the Cogno that shows it; `owner` whether that is the one the
+   * shell belongs to.
    */
-  | { to: "otherClient"; by: string | null; owner: boolean }
+  | { to: "otherClient"; by: OtherCognoContract; owner: boolean }
   /** What a later host says: somebody, as far as this Cogno can tell. */
   | { to: "unknown" };
 
