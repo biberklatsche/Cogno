@@ -38,10 +38,9 @@ function treeOf(...shells: RemoteShell[]): RemoteTreeNode[] {
 }
 
 describe("shellName", () => {
-  it("is the title, else the last folder, else the tab, else the id", () => {
+  it("is the title, else the directory, else the tab, else the id", () => {
     expect(shellName(shell("t1", { title: "vim", directory: "/home/lars" }))).toBe("vim");
-    expect(shellName(shell("t1", { directory: "C:\\dev\\cogno\\" }))).toBe("cogno");
-    expect(shellName(shell("t1", { directory: "/" }))).toBe("/");
+    expect(shellName(shell("t1", { directory: "C:\\dev\\cogno\\" }))).toBe("C:\\dev\\cogno\\");
     expect(shellName(shell("t1", { tab: titled("build") }))).toBe("build");
     expect(shellName(shell("t1"))).toBe("t1");
   });

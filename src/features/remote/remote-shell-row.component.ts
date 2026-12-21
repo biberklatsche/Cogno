@@ -3,6 +3,7 @@ import { RemoteShell } from "@cogno/core/api/remote-shells-port";
 import {
   CopyEditDeleteComponent,
   IconComponent,
+  StartEllipsisDirective,
   StatusIndicator,
   StatusIndicatorComponent,
   TooltipDirective,
@@ -16,7 +17,13 @@ type RowAction = "copy" | "edit" | "delete";
 @Component({
   selector: "app-remote-shell-row",
   standalone: true,
-  imports: [CopyEditDeleteComponent, IconComponent, StatusIndicatorComponent, TooltipDirective],
+  imports: [
+    CopyEditDeleteComponent,
+    IconComponent,
+    StartEllipsisDirective,
+    StatusIndicatorComponent,
+    TooltipDirective,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <button
@@ -33,7 +40,7 @@ type RowAction = "copy" | "edit" | "delete";
         [name]="shells.length > 1 ? 'mdiViewSplitVertical' : 'mdiConsole'"
       ></app-icon>
       }
-      <span class="name">{{ name }}</span>
+      <span class="name" [appStartEllipsis]="name"></span>
       <span class="detail">{{ detail() }}</span>
       @if (shownWhere(); as where) {
         <span class="shown" [class.elsewhere]="elsewhere()">{{ where }}</span>
@@ -104,11 +111,9 @@ type RowAction = "copy" | "edit" | "delete";
       text-align: left;
     }
 
+    /* Keeps its words; the name gives way. */
     .detail {
-      flex: 1 1 0;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      flex: 1 0 auto;
       white-space: nowrap;
       text-align: left;
       font-size: 0.8rem;
@@ -156,9 +161,7 @@ export class RemoteShellRowComponent {
   constructor(protected readonly panel: RemotePanelService) {}
 
   protected detail(): string {
-    return this.shells.length > 1
-      ? `${this.shells.length} shells`
-      : (this.shells[0].directory ?? "");
+    return this.shells.length > 1 ? `${this.shells.length} shells` : "";
   }
 
   /** What goes on in the shells; of several, what needs the user most. */
@@ -194,7 +197,8 @@ export class RemoteShellRowComponent {
 
   protected tooltip(): string {
     const shownBy = this.shownBy();
-    return shownBy ? `A click takes it over from ${shownBy}` : this.detail();
+    if (shownBy) return `A click takes it over from ${shownBy}`;
+    return this.shells.length > 1 ? this.detail() : (this.shells[0].directory ?? "");
   }
 
   /** Whether there is something to bring here: not when this window shows all of it. */

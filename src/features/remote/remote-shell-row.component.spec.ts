@@ -92,9 +92,9 @@ describe("RemoteShellRowComponent", () => {
   });
 
   it("says of a tab how many shells it has, and whom a click takes one from", () => {
-    showing({ terminalId: "t1", shown: "itsCogno", directory: "~/api" });
-    expect(component.detail()).toBe("~/api");
-    expect(component.tooltip()).toBe("~/api");
+    showing({ terminalId: "t1", shown: "itsCogno", directory: "~/dev/api" });
+    expect(component.detail()).toBe("");
+    expect(component.tooltip()).toBe("~/dev/api");
 
     showing(
       { terminalId: "t1", shown: "thisWindow" },

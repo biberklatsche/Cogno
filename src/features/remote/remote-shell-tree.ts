@@ -33,14 +33,9 @@ const OPENED_HEADINGS = [
   ["elsewhere", "Opened from another machine"],
 ] as const;
 
-/** What a shell is called in the tree: its title, else where it is, else its id. */
+/** What a shell is called in the tree, as its pane is: its title, else where it is; else its id. */
 export function shellName(shell: RemoteShell): string {
-  return shell.title || lastSegment(shell.directory) || shell.tab?.title || shell.terminalId;
-}
-
-function lastSegment(directory: string | undefined): string | undefined {
-  const segments = directory?.split(/[\\/]/).filter((segment) => segment !== "");
-  return segments?.at(-1) ?? directory;
+  return shell.title || shell.directory || shell.tab?.title || shell.terminalId;
 }
 
 /**
