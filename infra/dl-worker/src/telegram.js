@@ -10,12 +10,19 @@ export async function tellOfDownload(env, download, country) {
   await send(env, newsOf(download, country));
 }
 
-function newsOf({ bundleType, platform, version, via }, country) {
-  return [
+/** Marks a download that is probably no person's, with the reasons (bots.js). */
+const BOT_MARKS = { bot: "🤖 Probably a bot", maybe: "❓ Maybe a bot" };
+
+export function newsOf(
+  { bundleType, platform, version, via, bot, botReasons },
+  country,
+) {
+  const news = [
     `Cogno ${version} downloaded: ${PLATFORM_NAMES[platform] ?? platform} (${bundleType})`,
     countryName(country),
     via === "site" ? "via the website" : "via a direct link",
   ].join(", ");
+  return bot in BOT_MARKS ? `${BOT_MARKS[bot]} (${botReasons}): ${news}` : news;
 }
 
 /** Cloudflare also has codes that are no country, such as T1 for Tor. */
