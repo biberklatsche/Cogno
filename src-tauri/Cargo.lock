@@ -924,7 +924,7 @@ dependencies = [
 
 [[package]]
 name = "cogno"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -971,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "cogno-host"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",
