@@ -15,7 +15,7 @@ vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: vi.fn() }));
 vi.mock("./logger", () => ({ Logger: { warn: vi.fn() } }));
 
 /** Subscribes the answering, delivers one request and waits until it is answered. */
-async function request(handler: (phase: "confirm" | "persist") => Promise<boolean>) {
+async function request(handler: (phase: "confirm" | "persist" | "save") => Promise<boolean>) {
   let deliver!: (event: { payload: unknown }) => void;
   listenMock.mockImplementation(async (_event, listener) => {
     deliver = listener;

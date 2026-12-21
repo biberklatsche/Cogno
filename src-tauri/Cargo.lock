@@ -939,6 +939,9 @@ dependencies = [
  "log",
  "n0-future",
  "notify-rust",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "reqwest 0.12.28",
  "ring 0.16.20",
  "rusqlite",
@@ -963,6 +966,7 @@ dependencies = [
  "uuid",
  "which",
  "winapi",
+ "zbus 5.14.0",
 ]
 
 [[package]]

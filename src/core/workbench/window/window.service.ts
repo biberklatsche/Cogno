@@ -104,7 +104,11 @@ export class WindowService {
       }
       return this.terminalBusyStateService.confirmProceedIfNoBusyTerminals("quit the application");
     }
-    await this.persistSessionWithinBudget();
+    if (phase === "save") {
+      await this.withinBudget(this.workspaceHost.persistOpenWorkspaces());
+    } else {
+      await this.persistSessionWithinBudget();
+    }
     return true;
   }
 
@@ -147,18 +151,23 @@ export class WindowService {
     return this.hiding;
   }
 
+  /** Auto-save the active workspace before quitting/closing. */
+  private persistSessionWithinBudget(): Promise<void> {
+    return this.withinBudget(
+      Promise.all([
+        this.workspaceHost.persistOpenWorkspaces(),
+        // A command still running now is being killed; record it as aborted.
+        this.workspaceHost.recordAbortedCommands(),
+      ]),
+    );
+  }
+
   /**
-   * Auto-save the active workspace before quitting/closing, but never hang the
-   * exit: a time budget wins the race, so a pathologically slow serialization
-   * loses at most the scrollback rather than blocking.
+   * Never hang the exit: a time budget wins the race, so a pathologically slow
+   * serialization loses at most the scrollback rather than blocking.
    */
-  private async persistSessionWithinBudget(): Promise<void> {
+  private async withinBudget(work: Promise<unknown>): Promise<void> {
     const budget = new Promise<void>((resolve) => setTimeout(resolve, SESSION_PERSIST_BUDGET_MS));
-    const shutdownWork = Promise.all([
-      this.workspaceHost.persistOpenWorkspaces(),
-      // A command still running now is being killed; record it as aborted.
-      this.workspaceHost.recordAbortedCommands(),
-    ]);
-    await Promise.race([shutdownWork, budget]);
+    await Promise.race([work, budget]);
   }
 }

@@ -19,6 +19,7 @@ mod relayed;
 mod runnable_actions;
 mod shell_bootstrap_logs;
 pub mod sign_ins;
+mod system_quit;
 mod updater;
 mod window_asks;
 
@@ -225,6 +226,7 @@ pub fn run(cli: Cli) {
             crate::background::manage(app.handle());
             crate::updater::manage(app.handle());
             crate::sign_ins::manage(app.handle());
+            crate::system_quit::manage(app.handle());
             std::thread::spawn(crate::commands::clipboard_image::remove_leftover_paste_files);
 
             // A start at login shows no window: the window loads all the
