@@ -458,6 +458,23 @@ describe("GridListService", () => {
       );
     });
 
+    it("says where the pane is that the tab is called after, whatever its program is called", () => {
+      const said: (string | undefined)[] = [];
+      service.directoryOfTab$(tabId).subscribe((directory) => said.push(directory));
+      emitSessionFact(initialTerminalId, { type: "focusChanged", focused: true });
+      emitSessionFact(initialTerminalId, { type: "titleChanged", title: "vim" });
+      emitSessionFact(initialTerminalId, { type: "cwdReported", cwd: "/home/me/project" });
+
+      vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-2");
+      service.split(initialTerminalId, "vertical", "r");
+      emitSessionFact("term-2", { type: "cwdReported", cwd: "/tmp" });
+      emitSessionFact(initialTerminalId, { type: "focusChanged", focused: true });
+      expect(said.at(-1)).toBe("/home/me/project");
+
+      emitSessionFact("term-2", { type: "focusChanged", focused: true });
+      expect(said.at(-1)).toBe("/tmp");
+    });
+
     it("leaves the tab title when a pane it does not show is retitled", () => {
       vi.spyOn(IdCreator, "newTerminalId").mockReturnValue("term-2");
       service.split(initialTerminalId, "vertical", "r");

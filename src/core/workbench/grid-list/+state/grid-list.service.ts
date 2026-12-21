@@ -161,6 +161,18 @@ export class GridListService implements PaneLayoutLookup {
     return grid ? grid.tree.find((node) => node.isLeaf).map((node) => node.data?.host) : [];
   }
 
+  /** Where the pane is that the tab is called after, in the shown workspace. */
+  directoryOfTab$(tabId: TabId): Observable<string | undefined> {
+    return this.grids$.pipe(
+      map(() => {
+        const tree = this.activeState()?.grids[tabId]?.tree;
+        const shown = tree?.first((node) => node.isLeaf && !!node.data?.isFocused);
+        return (shown ?? tree?.first((node) => node.isLeaf))?.data?.workingDir;
+      }),
+      distinctUntilChanged(),
+    );
+  }
+
   /** The machine the terminal's shell runs on; none for this one. */
   findHostByTerminalId(terminalId: TerminalId): string | undefined {
     return this.locate(terminalId)?.node.data?.host;

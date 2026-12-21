@@ -8,7 +8,12 @@ import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.servi
 import { MachineNames } from "@cogno/core/workbench/hosts/machine-names.service";
 import { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
-import { IconComponent, MachineBadgeComponent, TooltipDirective } from "@cogno/shared/ui";
+import {
+  IconComponent,
+  MachineBadgeComponent,
+  StartEllipsisDirective,
+  TooltipDirective,
+} from "@cogno/shared/ui";
 import { combineLatest, distinctUntilChanged, map, of, startWith, switchMap } from "rxjs";
 import { GridListService } from "../+state/grid-list.service";
 import { startPaneDrag } from "./pane-drag";
@@ -27,6 +32,7 @@ import { PaneTagComponent } from "./pane-tag.component";
     MachineBadgeComponent,
     PaneTagComponent,
     BusyIndicatorComponent,
+    StartEllipsisDirective,
     TooltipDirective,
     ActionKeybindingPipe,
   ],
@@ -37,7 +43,7 @@ import { PaneTagComponent } from "./pane-tag.component";
           <app-busy-indicator targetKind="terminal" [targetId]="terminalId()"></app-busy-indicator>
         </span>
       }
-      <span class="title">{{ title() }}</span>
+      <span class="title" [appStartEllipsis]="title()"></span>
       @if (machine(); as machine) {
         <app-machine-badge [name]="machine"></app-machine-badge>
       }

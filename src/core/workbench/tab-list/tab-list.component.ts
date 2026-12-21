@@ -22,6 +22,7 @@ import { ColorSelectComponent } from "@cogno/core/workbench/color/color-select.c
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
 import { DropTarget, TabBarItem, TabBarPlace } from "@cogno/core/workbench/drag-drop/drop-target";
 import { StackId, TabId } from "@cogno/core/workbench/grid-layout";
+import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { MachineNames, ShownElsewhere } from "@cogno/core/workbench/hosts/machine-names.service";
 import { IdCreator } from "@cogno/core/workbench/id-creator";
 import {
@@ -77,6 +78,7 @@ export class TabListComponent implements OnDestroy {
   private readonly animationCountCache = new Map<string, Observable<number>>();
   private readonly stackBusyCache = new Map<string, Observable<TabId | undefined>>();
   private readonly machinesCache = new Map<TabId, Observable<string>>();
+  private readonly directoryCache = new Map<TabId, Observable<string | undefined>>();
   private readonly shownElsewhereCache = new Map<TabId, Observable<ShownElsewhere | undefined>>();
 
   readonly slots: Signal<TabList>;
@@ -116,6 +118,7 @@ export class TabListComponent implements OnDestroy {
     private readonly dragDrop: DragDropService,
     readonly busyIndicatorService: BusyIndicatorService,
     private readonly machineNames: MachineNames,
+    private readonly gridList: GridListService,
     private readonly host: ElementRef<HTMLElement>,
     private readonly injector: Injector,
   ) {
@@ -172,6 +175,7 @@ export class TabListComponent implements OnDestroy {
       for (const cache of [
         this.animationCountCache,
         this.machinesCache,
+        this.directoryCache,
         this.shownElsewhereCache,
         this.stackBusyCache,
       ]) {
@@ -284,11 +288,21 @@ export class TabListComponent implements OnDestroy {
     );
   }
 
-  /** The tab's title, and where its shells are shown when not all here. */
-  tooltipOf(tab: Tab, shown: ShownElsewhere | null | undefined): string {
-    if (!shown) return this.displayTitle(tab);
+  /** Where the pane is that the tab is called after. */
+  getTabDirectory$(tabId: TabId): Observable<string | undefined> {
+    return cached(this.directoryCache, tabId, () => this.gridList.directoryOfTab$(tabId));
+  }
+
+  /** The tab's directory - its title until that is known - and where its shells are shown when not all here. */
+  tooltipOf(
+    tab: Tab,
+    directory: string | null | undefined,
+    shown: ShownElsewhere | null | undefined,
+  ): string {
+    const what = directory || this.displayTitle(tab);
+    if (!shown) return what;
     const where = shown.by ? `on ${shown.by}` : "in another Cogno";
-    return `${this.displayTitle(tab)} - ${shown.all ? "shown" : "partly shown"} ${where}`;
+    return `${what} - ${shown.all ? "shown" : "partly shown"} ${where}`;
   }
 
   /**

@@ -102,7 +102,7 @@
             [style.order]="order"
             [class.has-color]="!!tab.color"
             [style.--tab-color]="colorVariable(tab.color)"
-            [appTooltip]="tooltipOf(tab, shownElsewhere)"
+            [appTooltip]="tooltipOf(tab, getTabDirectory$(tab.id) | async, shownElsewhere)"
             [appTooltipSecondary]="stackId ? undefined : (getTabShortcutActionName(slotIndex) | actionkeybinding)"
             [animate.enter]="'animate-tab-enter'"
             (animate.leave)="animateTabLeave($event)"
