@@ -119,17 +119,21 @@ async function serveFile(segments, request, env, url) {
   return new Response(object.body, { headers });
 }
 
+/** The package of that kind, or without a kind the one most people want. */
+function downloadUrlOf(newest, kind) {
+  return kind === undefined ? newest?.downloadUrl : newest?.downloadUrls?.[kind];
+}
+
 async function redirectToDownload(segments, env, url) {
   const [platform, kind] = segments;
   const channel = url.searchParams.get("channel") ?? "release";
 
-  if (segments.length < 1 || segments.length > 2 || !CHANNELS.has(channel)) {
+  if (segments.length > 2 || !CHANNELS.has(channel)) {
     return notFound();
   }
 
   const latest = await readJson(env, `${env.BASE_PATH}/${channel}/latest.json`);
-  const newest = latest?.platforms?.[platform];
-  const downloadUrl = kind === undefined ? newest?.downloadUrl : newest?.downloadUrls?.[kind];
+  const downloadUrl = downloadUrlOf(latest?.platforms?.[platform], kind);
 
   if (typeof downloadUrl !== "string") {
     return notFound();
