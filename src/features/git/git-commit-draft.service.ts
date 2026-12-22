@@ -109,12 +109,18 @@ export class GitCommitDraft {
   }
 
   /**
-   * A commit, amend or stash in the repository `key` took `message`: the form
+   * A commit or amend in the repository `key` took `message`: the form
    * goes on with what was set aside for it, else empty. It stays when it is
    * another repository's by now, or holds something else.
    */
   used(key: string | null, message: GitMessage): void {
     if (key === this.draftOf && this.holds(message)) this.showSetAside();
+  }
+
+  /** A stash took the summary of `message` as its name: a description is stored nowhere and stays. */
+  usedAsStashName(key: string | null, message: GitMessage): void {
+    if (!message.description.trim()) this.used(key, message);
+    else if (key === this.draftOf && this.holds(message)) this.summary.set("");
   }
 
   private clear(): void {

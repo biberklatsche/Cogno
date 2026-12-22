@@ -66,6 +66,17 @@ describe("GitCommitDraft", () => {
     expect(draft.summary()).toBe("For the other");
   });
 
+  it.each([
+    ["notes", "notes"],
+    ["", ""],
+  ])("keeps the description %o when a stash took the summary", (description, left) => {
+    type("Half done", description);
+
+    draft.usedAsStashName("/repo", draft.message());
+
+    expect([draft.summary(), draft.description()]).toEqual(["", left]);
+  });
+
   it("names the stash after the summary", () => {
     type(" Half done ", "notes");
 

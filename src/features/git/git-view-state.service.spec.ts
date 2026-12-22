@@ -2,6 +2,7 @@ import { provideZonelessChangeDetection, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { GitCommitDraft } from "./git-commit-draft.service";
 import type { GitRepositoryService } from "./git-repository.service";
 import { GitViewState } from "./git-view-state.service";
 
@@ -11,23 +12,22 @@ describe("GitViewState", () => {
   let changeCount: ReturnType<typeof signal<number>>;
   let head: ReturnType<typeof signal<{ sha: string | null; branch: string | null }>>;
   const key = signal("/repo");
-  const operation = signal<string | null>(null);
-  const commits = signal([
-    { sha: "abc123", parents: ["def456"] },
-    { sha: "def456", parents: [] },
-  ]);
+  const amending = signal(false);
+  const commits = signal([{ sha: "abc123" }, { sha: "def456" }]);
   let view: GitViewState;
 
   const create = () =>
     TestBed.runInInjectionContext(
       () =>
-        new GitViewState({
-          changeCount,
-          head,
-          commits,
-          key,
-          operation,
-        } as unknown as GitRepositoryService),
+        new GitViewState(
+          {
+            changeCount,
+            head,
+            commits,
+            key,
+          } as unknown as GitRepositoryService,
+          { amending } as unknown as GitCommitDraft,
+        ),
     );
 
   /** What a restart finds in storage: the last arrangement, written once the effect ran. */
@@ -56,8 +56,6 @@ describe("GitViewState", () => {
     expect(view.selection()).toEqual({ kind: "commit", sha: "abc123" });
   });
 
-  const edit = { key: "/repo", sha: "abc123", summary: "Better", description: "" };
-
   it("closes the list of branches with another layout or repository", () => {
     view.branchesOpen.set(true);
     view.setLayout("narrow");
@@ -69,80 +67,22 @@ describe("GitViewState", () => {
     key.set("/repo");
   });
 
-  it("keeps the edited message of HEAD while changes put their row in its place", () => {
-    changeCount.set(0);
-    view.rewording.set(edit);
-
-    changeCount.set(1);
-    expect(view.back()).toBe(false);
-    changeCount.set(0);
-    expect(view.rewording()).toEqual(edit);
-    expect(view.back()).toBe(true);
-    expect(view.rewording()).toBeNull();
-  });
-
-  it("shows an edited message only in the repository it is edited in", () => {
-    view.select({ kind: "commit", sha: "abc123" });
-    view.rewording.set(edit);
-    expect(view.openRewording()).toEqual(edit);
-
-    key.set("/worktree");
-    expect(view.openRewording()).toBeNull();
-    key.set("/repo");
-    expect(view.openRewording()).toEqual(edit);
-  });
-
-  it("closes the branches, then the edited message, one Escape each", () => {
-    view.select({ kind: "commit", sha: "abc123" });
-    view.rewording.set(edit);
+  it("closes the list of branches with Escape", () => {
     view.branchesOpen.set(true);
 
     expect(view.back()).toBe(true);
-    expect([view.branchesOpen(), view.rewording()]).toEqual([false, edit]);
-    expect(view.back()).toBe(true);
-    expect(view.rewording()).toBeNull();
+    expect(view.branchesOpen()).toBe(false);
     expect(view.back()).toBe(false);
   });
 
-  it("keeps a typed message while something else is selected, an untouched one not", () => {
-    view.startRewording({ ...edit, summary: "As it was" });
-    view.rewording.set(edit);
-    view.select({ kind: "commit", sha: "abc123" });
-    expect(view.openRewording()).toEqual(edit);
-    view.select({ kind: "commit", sha: "def456" });
-    expect(view.openRewording()).toBeNull();
-    view.select({ kind: "commit", sha: "abc123" });
-    expect(view.openRewording()).toEqual(edit);
-
-    view.startRewording({ ...edit });
-    view.select({ kind: "commit", sha: "def456" });
-    expect(view.rewording()).toBeNull();
-  });
-
-  it("stays with the commit whose message is edited when changes appear", () => {
+  it("shows the changes while the last commit is amended, also with none", () => {
     changeCount.set(0);
+    amending.set(true);
+    expect(view.wipVisible()).toBe(true);
+    expect(view.selection()).toEqual({ kind: "wip" });
+
+    amending.set(false);
     expect(view.selection()).toEqual({ kind: "commit", sha: "abc123" });
-    view.startRewording(edit);
-
-    changeCount.set(1);
-    expect(view.openRewording()).toEqual(edit);
-  });
-
-  it("leaves an edited message alone while its form cannot show", () => {
-    view.startRewording(edit);
-    operation.set("rebase");
-    expect(view.back()).toBe(false);
-
-    operation.set(null);
-    expect(view.openRewording()).toEqual(edit);
-  });
-
-  it("does not close the form while git writes the message", () => {
-    view.startRewording(edit);
-    view.updatingMessage.set(true);
-
-    expect(view.back()).toBe(true);
-    expect(view.openRewording()).toEqual(edit);
   });
 
   it("keeps to the changes when compact, also with nothing to commit", () => {

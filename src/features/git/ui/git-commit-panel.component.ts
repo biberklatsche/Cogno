@@ -10,6 +10,7 @@ import {
 import { ClipboardAccess } from "@cogno/platform";
 import { IconComponent, TooltipDirective } from "@cogno/shared/ui";
 import { GitAvatarService } from "../git-avatar.service";
+import { GitCommitDraft } from "../git-commit-draft.service";
 import { GitContextMenus } from "../git-context-menus.service";
 import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
@@ -42,8 +43,8 @@ import { PacedLoad } from "./paced-load";
           <app-icon [name]="view.fileListMode() === 'tree' ? 'mdiFormatListBulleted' : 'mdiFileTree'"></app-icon>
         </button>
       </header>
-      <app-git-commit-message [sha]="commit.sha" [message]="commit.message"
-                              [isStash]="stashRef() !== null"></app-git-commit-message>
+      <app-git-commit-message [message]="commit.message" [canAmend]="canAmend()"
+                              (amend)="actions.amendLastCommit()"></app-git-commit-message>
       <div class="meta">
         @if (avatars.url(commit.email); as avatar) {
           <img class="avatar" [src]="avatar" alt="" [appTooltip]="commit.email"
@@ -144,6 +145,13 @@ export class GitCommitPanelComponent {
   readonly detail = signal<GitCommitDetail | null>(null);
   readonly loading = signal(false);
 
+  /** Only the last commit can be amended. */
+  readonly canAmend = computed(
+    () =>
+      this.stashRef() === null &&
+      this.sha() === this.repository.head().sha &&
+      this.draft.canAmend(),
+  );
   readonly summary = computed(() => {
     const { files = [], filesError } = this.detail() ?? {};
     if (filesError) return filesError;
@@ -166,6 +174,7 @@ export class GitCommitPanelComponent {
     readonly actions: GitUiActions,
     readonly menus: GitContextMenus,
     readonly view: GitViewState,
+    private readonly draft: GitCommitDraft,
     readonly clipboard: ClipboardAccess,
   ) {
     effect((onCleanup) => {

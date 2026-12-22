@@ -1,6 +1,5 @@
 import { Injectable, Signal, signal } from "@angular/core";
 import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
-import { GitCommitRewriter } from "./git-commit-rewriter";
 import { GitProcessPromptService } from "./git-process-prompt.service";
 import { GitRemoteAccessService } from "./git-remote-access.service";
 import { GitPlace, GitRepositoryService } from "./git-repository.service";
@@ -70,12 +69,9 @@ export class GitOperationsService {
  */
 export class GitOperations {
   readonly place: GitPlace;
-  /** Gives commits another message. */
-  readonly rewriter: GitCommitRewriter;
 
   constructor(private readonly runner: GitRunner) {
     this.place = runner.place;
-    this.rewriter = new GitCommitRewriter(runner);
   }
 
   /** Whether the panel still shows the repository these operations are for. */
@@ -229,10 +225,22 @@ export class GitOperations {
    * Only while that is still `head`, the commit the message was written for.
    */
   async amend(head: string, summary: string, description: string): Promise<GitOperationOutcome> {
-    const failed = "Amend failed";
-    if (!(await this.runner.isCheckedOut(head, this.place.head.branch, failed))) return "failed";
+    const { branch } = this.place.head;
+    const now = await this.place.run(
+      ["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"],
+      LOCAL_TIMEOUT_MS,
+    );
+    const ref = branch === null ? "HEAD" : `refs/heads/${branch}`;
+    if (!now || answerOf(now) !== `${head}\n${ref}`) {
+      const reason = "Another commit or branch is checked out by now.";
+      this.runner.toast("Amend failed", reason, "error");
+      await this.runner.refresh();
+      return "failed";
+    }
     const message = joinCommitMessage(summary, description);
-    return this.runner.git(["commit", "--amend", "-m", message], failed, { success: "Amended" });
+    return this.runner.git(["commit", "--amend", "-m", message], "Amend failed", {
+      success: "Amended",
+    });
   }
 
   /** Put a file back the way it is in `ref`, in the working tree and the index. */

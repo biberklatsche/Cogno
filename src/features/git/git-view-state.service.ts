@@ -1,11 +1,11 @@
 import { computed, effect, Injectable, linkedSignal, signal } from "@angular/core";
+import { GitCommitDraft } from "./git-commit-draft.service";
 import { GitDiffSource } from "./git-diff.service";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitRowMarks } from "./git-row-marks";
 import { GitHostId } from "./hosts/git-hosts";
 import { nextStop } from "./model/git-list-walk";
 import { GitPullMode } from "./model/git-model";
-import { isInHistory } from "./model/git-reword";
 
 /** What the detail panel on the right shows. */
 type GitSelection =
@@ -24,14 +24,6 @@ export type GitFileListMode = "path" | "tree";
 export type GitLayout = "full" | "narrow" | "compact";
 /** The side panels of the git view the user can resize. */
 export type GitSidePanel = "refs" | "detail" | "repositories";
-/** The message a commit is being given, as typed so far. */
-type GitRewording = {
-  /** The repository it is edited in (its `key`): a worktree beside it may have the commit too. */
-  readonly key: string | null;
-  readonly sha: string;
-  readonly summary: string;
-  readonly description: string;
-};
 /** Which list a working-tree file is in. */
 export type GitWipFileGroup = "unstaged" | "staged" | "conflicted";
 /** The collapsible sections of the refs panel. */
@@ -69,11 +61,14 @@ export class GitViewState {
   readonly compact = computed(() => this.layoutSignal() === "compact");
   /**
    * The "Work in progress" row is only shown while there is something to
-   * commit, as in GitKraken. An empty repository keeps it: there is no commit
-   * to show instead.
+   * commit, as in GitKraken: changes, or the last commit being amended. An
+   * empty repository keeps it: there is no commit to show instead.
    */
   readonly wipVisible = computed(
-    () => this.repository.changeCount() > 0 || this.repository.head().sha === null,
+    () =>
+      this.repository.changeCount() > 0 ||
+      this.draft.amending() ||
+      this.repository.head().sha === null,
   );
   /**
    * What the person selected, as they did. Changes when they select and never
@@ -134,26 +129,6 @@ export class GitViewState {
   /** The commit a new branch is being named at, inline in its graph row. */
   readonly newBranchAt = signal<string | null>(null);
   /**
-   * The commit message being edited. As the commit draft, it outlives its form:
-   * selecting something else and coming back keeps what was typed.
-   */
-  readonly rewording = signal<GitRewording | null>(null);
-  /** The edit as it was opened, to tell whether anything was typed. */
-  private untouchedRewording: GitRewording | null = null;
-  /** Git is writing the edited message; nothing closes its form meanwhile. */
-  readonly updatingMessage = signal(false);
-  /** The edited message while its form shows; else it waits unseen. */
-  readonly openRewording = computed(() => {
-    const edit = this.rewording();
-    const selection = this.selection();
-    const isShown =
-      edit?.key === this.repository.key() &&
-      selection.kind === "commit" &&
-      selection.sha === edit.sha &&
-      this.canReword(edit.sha);
-    return isShown ? edit : null;
-  });
-  /**
    * The compact panel's list of branches to switch to is open. Another layout
    * or another repository closes it.
    */
@@ -169,7 +144,10 @@ export class GitViewState {
   readonly localMarks = new GitRowMarks();
   readonly remoteMarks = new GitRowMarks();
 
-  constructor(private readonly repository: GitRepositoryService) {
+  constructor(
+    private readonly repository: GitRepositoryService,
+    private readonly draft: GitCommitDraft,
+  ) {
     // Every change to the arrangement is written to storage; save() reads exactly what it stores.
     effect(() => this.save());
   }
@@ -196,22 +174,8 @@ export class GitViewState {
 
   select(selection: GitSelection): void {
     this.chosen.set(selection);
-    if (this.rewording() === this.untouchedRewording) this.rewording.set(null);
     this.diff.set(null);
     this.reveal.set(null);
-  }
-
-  /** The message of a commit that HEAD builds on can change, while git is not stopped in an operation. */
-  canReword(sha: string): boolean {
-    const { commits, head, operation } = this.repository;
-    return operation() === null && isInHistory(commits(), head().sha, sha);
-  }
-
-  /** Edit a commit's message; the commit stays selected, also when changes to commit appear. */
-  startRewording(edit: GitRewording): void {
-    this.chosen.set({ kind: "commit", sha: edit.sha });
-    this.untouchedRewording = edit;
-    this.rewording.set(edit);
   }
 
   /**
@@ -245,15 +209,12 @@ export class GitViewState {
 
   /**
    * Escape: undo one thing, the nearest first - the open list of branches, the
-   * commit message being edited, the branch name being typed,
-   * the filter, the marked branches, an open diff as in GitKraken. False when
+   * branch name being typed, the filter, the marked branches, an open diff as in GitKraken. False when
    * nothing was left, so the panel itself goes.
    */
   back(): boolean {
     if (this.branchesOpen()) this.branchesOpen.set(false);
-    else if (this.openRewording()) {
-      if (!this.updatingMessage()) this.rewording.set(null);
-    } else if (this.newBranchAt()) this.newBranchAt.set(null);
+    else if (this.newBranchAt()) this.newBranchAt.set(null);
     else if (this.refsFilter()) this.refsFilter.set("");
     else if (this.hasMarks()) this.clearMarks();
     else if (this.diff()) this.closeDiff();

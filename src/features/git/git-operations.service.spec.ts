@@ -30,7 +30,6 @@ describe("GitOperationsService", () => {
   /** The local branches and the one checked out. */
   let localBranches: Array<Pick<GitBranch, "name" | "upstream" | "ahead" | "behind">>;
   let headBranch: string | null;
-  let headSha: string | null;
   /** The other machine the session runs on, as the person calls it. */
   let machine: string | null;
 
@@ -60,7 +59,6 @@ describe("GitOperationsService", () => {
     stages = new Map();
     localBranches = [{ name: "main", upstream: "origin/main", ahead: 0, behind: 0 }];
     headBranch = "dev";
-    headSha = null;
     const repository = {
       refresh,
       key: () => shownKey,
@@ -73,7 +71,7 @@ describe("GitOperationsService", () => {
           return { branches: localBranches, remoteBranches: [], tags: [] };
         },
         get head() {
-          return { branch: headBranch, sha: headSha };
+          return { branch: headBranch, sha: null };
         },
       }),
       currentSession: () => ({
@@ -125,148 +123,22 @@ describe("GitOperationsService", () => {
   });
 
   it("amends the last commit with the new message", async () => {
-    headSha = "a1";
     answer = ran("a1\nrefs/heads/dev\n");
     await service.amend("a1", "Fix bug", "");
 
     expect(argsOfLastRun()).toEqual(["commit", "--amend", "-m", "Fix bug"]);
   });
 
-  it("amends no other commit than the one the message was written for", async () => {
-    answer = ran("b2\nrefs/heads/dev\n");
-
-    expect(await service.amend("a1", "Fix bug", "")).toBe("failed");
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(dispatch).toHaveBeenCalledTimes(1);
-  });
-
-  it("rewords the last commit without what is staged", async () => {
-    const heads = ["a1\nrefs/heads/dev", "new1"];
-    run.mockImplementation((args: string[]) =>
-      Promise.resolve(ran(args[0] === "rev-parse" ? `${heads.shift()}\n` : "")),
-    );
-    const rewrite = { kind: "amend", head: "a1", branch: "dev" } as never;
-
-    expect(await service.rewriter.reword(rewrite, "Better ", "")).toBe("new1");
-    expect(run.mock.calls[1]?.[0]).toEqual([
-      "commit",
-      "--amend",
-      "--only",
-      "--allow-empty",
-      "-m",
-      "Better",
-    ]);
-  });
-
   it.each([
     ["a commit made since", "b2\nrefs/heads/dev\n"],
     ["another branch on the same commit", "a1\nrefs/heads/main\n"],
     ["the commit without its branch", "a1\nHEAD\n"],
-  ])("leaves %s alone", async (_, checkedOut) => {
+  ])("does not amend %s", async (_, checkedOut) => {
     answer = ran(checkedOut);
 
-    for (const kind of ["amend", "rewrite"]) {
-      const rewrite = { kind, head: "a1", branch: "dev", commits: [] } as never;
-      expect(await service.rewriter.reword(rewrite, "Better", "")).toBeNull();
-    }
-    expect(run.mock.calls.map(([args]) => args[0])).toEqual(["rev-parse", "rev-parse"]);
-    expect(dispatch).toHaveBeenCalledTimes(2);
-  });
-
-  it("rewords nothing in a shallow clone that lacks the commit before", async () => {
-    headSha = "b2";
-    const raw = (parent: string) => `tree 7\nparent ${parent}\nauthor A\ncommitter A\n\nm\n`;
-    const answers: Record<string, string> = {
-      "rev-list": "b2\n",
-      "cat-file commit": raw("a1"),
-      "cat-file --batch": ["a1", "b2"]
-        .map((sha, index) => {
-          const text = raw(["00", "a1"][index] as string);
-          return `${sha} commit ${text.length}\n${text}\n`;
-        })
-        .join(""),
-      "rev-list --no-walk=unsorted": "a1\nb2\n",
-    };
-    run.mockImplementation((args: string[]) =>
-      Promise.resolve(ran(answers[args.slice(0, 2).join(" ")] ?? answers[args[0] ?? ""] ?? "")),
-    );
-
-    for (const sha of ["a1", "b2"]) expect(await service.rewriter.read(sha)).toBeNull();
-    expect(dispatch.mock.lastCall?.[0].body).toContain("shallow clone");
-    answers["rev-list --no-walk=unsorted"] = "a1 00\nb2 a1\n";
-    expect(await service.rewriter.read("a1")).toMatchObject({ kind: "rewrite", branch: "dev" });
-    expect(await service.rewriter.read("b2")).toMatchObject({ kind: "amend", branch: "dev" });
-  });
-
-  it("says that the last commit loses its signature, unless git signs again", async () => {
-    headSha = "a1";
-    let signing = "";
-    const raw = "tree 7\nauthor A\ncommitter A\ngpgsig x\n\nm\n";
-    run.mockImplementation((args: string[]) =>
-      Promise.resolve(ran(args[0] === "cat-file" ? raw : args[0] === "config" ? signing : "")),
-    );
-
-    expect(await service.rewriter.read("a1")).toMatchObject({ losesExtras: true, pushed: false });
-    signing = "true\n";
-    expect(await service.rewriter.read("a1")).toMatchObject({ losesExtras: false });
-  });
-
-  it("says once that a commit cannot be read, however many questions fail", async () => {
-    headSha = "a1";
-    run.mockResolvedValue(null);
-
-    expect(await service.rewriter.read("a1")).toBeNull();
+    expect(await service.amend("a1", "Fix bug", "")).toBe("failed");
+    expect(run).toHaveBeenCalledTimes(1);
     expect(dispatch).toHaveBeenCalledTimes(1);
-  });
-
-  it("knows whether another branch or a tag has the commit, besides the checked-out one", async () => {
-    headSha = "a1";
-    let locals = "*refs/heads/dev\n";
-    run.mockImplementation((args: string[]) =>
-      Promise.resolve(ran(args.includes("refs/heads") ? locals : "")),
-    );
-
-    expect(await service.rewriter.read("a1")).toMatchObject({ keptElsewhere: false });
-    locals = "*refs/heads/dev\n refs/tags/v1\n";
-    expect(await service.rewriter.read("a1")).toMatchObject({ keptElsewhere: true, pushed: false });
-  });
-
-  it("moves the branch to the commits written anew only from where it was read", async () => {
-    const commit = (sha: string, parents: string[]) => ({
-      sha,
-      parents,
-      tree: "7",
-      message: "m\n",
-      author: "A <a@b> 1 +0100",
-      committer: "A <a@b> 1 +0100",
-    });
-    const checkedOut = "b2\nrefs/heads/dev\n";
-    const rewrite = {
-      kind: "rewrite",
-      head: "b2",
-      branch: "dev",
-      commits: [commit("a1", []), commit("b2", ["a1"])],
-      pushed: false,
-    } as never;
-    run.mockImplementation((args: string[]) =>
-      Promise.resolve(ran(args[0] === "fast-import" ? "new1\nnew2\n" : checkedOut)),
-    );
-
-    expect(await service.rewriter.reword(rewrite, "Better", "")).toBe("new1");
-    expect(run.mock.lastCall?.[0]).toEqual(["update-ref", "-m", "reword", "--stdin"]);
-    expect(run.mock.lastCall?.[2]).toMatchObject({
-      stdin: "update refs/heads/dev new2 b2\ndelete refs/cogno/reword\n",
-    });
-
-    run.mockImplementation((args: string[]) =>
-      Promise.resolve(
-        args.includes("--stdin")
-          ? ran("", 128, "is at c3")
-          : ran(args[0] === "rev-parse" ? checkedOut : "new1\nnew2\n"),
-      ),
-    );
-    expect(await service.rewriter.reword(rewrite, "Better", "")).toBeNull();
-    expect(argsOfLastRun()).toEqual(["update-ref", "-d", "refs/cogno/reword"]);
   });
 
   it("stashes with a name, and without one under git's own", async () => {

@@ -149,24 +149,6 @@ export const GIT_SHARED_STYLES = `
     padding: 0.3rem 0.5rem;
     font: inherit;
   }
-  /* Summary and description of a message as one field, as in GitKraken: one frame around both. */
-  .message-fields {
-    display: flex;
-    flex-direction: column;
-    background: var(--background-color);
-    border: 1px solid var(--git-border);
-    border-radius: var(--button-border-radius);
-  }
-  .message-fields:focus-within { border-color: var(--highlight-color); }
-  .message-fields > * {
-    padding: 0;
-    border: none;
-    outline: none;
-    background: none;
-    color: var(--foreground-color);
-    font: inherit;
-  }
-
   .text-input:focus { outline: none; border-color: var(--highlight-color); }
 
   .empty {

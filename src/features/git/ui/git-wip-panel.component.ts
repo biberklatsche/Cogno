@@ -147,7 +147,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
     </div>
 
     <form class="commit" (submit)="$event.preventDefault(); commit()">
-      <div class="message-fields">
+      <div class="message">
         <input class="summary" type="text" placeholder="Commit summary" spellcheck="false"
                [value]="draft.summary()" (input)="draft.summary.set(value($event))" />
         <textarea class="description" placeholder="Description"
@@ -202,10 +202,28 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         padding: var(--git-gutter);
         border-top: 1px solid var(--git-border);
       }
-      .message-fields { gap: 0.3rem; padding: 0.4rem 0.5rem; }
-      /* The summary is larger than the description. */
-      .message-fields .summary { font-size: 1.1em; }
-      .message-fields .description {
+      /* Summary and description as one field, as in GitKraken: one frame around both, the
+         summary larger than the description. */
+      .message {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        padding: 0.4rem 0.5rem;
+        background: var(--background-color);
+        border: 1px solid var(--git-border);
+        border-radius: var(--button-border-radius);
+      }
+      .message:focus-within { border-color: var(--highlight-color); }
+      .summary, .description {
+        padding: 0;
+        border: none;
+        outline: none;
+        background: none;
+        color: var(--foreground-color);
+        font: inherit;
+      }
+      .summary { font-size: 1.1em; }
+      .description {
         height: 64px;
         font-size: var(--git-font-small);
         resize: none;

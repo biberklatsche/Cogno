@@ -2,7 +2,6 @@ import { Injectable } from "@angular/core";
 import { FolderPicker, Opener } from "@cogno/platform";
 import { isWslShellContext } from "@cogno/shared/domain";
 import { GitCommitDraft } from "./git-commit-draft.service";
-import { GitRewrite } from "./git-commit-rewriter";
 import { GitDialogs } from "./git-dialogs.service";
 import { GitDiffService, GitDiffSource } from "./git-diff.service";
 import {
@@ -42,13 +41,13 @@ export class GitUiActions {
     void this.operations.here().pull(this.view.pullMode());
   }
 
-  /** Stash all changes, named after the commit summary as in GitKraken; a used name leaves the form. */
+  /** Stash all changes, named after the commit summary as in GitKraken; a used name leaves the form, the description stays. */
   async stash(): Promise<void> {
     const git = this.operations.here();
     const name = this.draft.stashName();
     const message = this.draft.message();
     const outcome = await git.stash(name);
-    if (outcome === "ok" && name) this.draft.used(git.place.key, message);
+    if (outcome === "ok" && name) this.draft.usedAsStashName(git.place.key, message);
   }
 
   popLatestStash(): void {
@@ -108,24 +107,10 @@ export class GitUiActions {
     void this.overview.refresh();
   }
 
-  /**
-   * Give a commit of the checked-out history another message, and select it
-   * under its new sha. Asks first where that costs something. False when the
-   * message is as it was.
-   */
-  async reword(sha: string, summary: string, description: string): Promise<boolean> {
-    const git = this.operations.here();
-    const rewrite = await git.rewriter.read(sha);
-    if (!rewrite) return false;
-    const costs = rewordCosts(rewrite);
-    if (costs && !(await this.dialogs.confirm(costs, "Update message"))) return false;
-    const reworded = await git.rewriter.reword(rewrite, summary, description);
-    if (!reworded) return false;
-    const selection = this.view.selection();
-    if (git.isShown() && selection.kind === "commit" && selection.sha === sha) {
-      this.view.revealCommit(reworded);
-    }
-    return true;
+  /** Open the last commit in the commit form, with its message to change. */
+  async amendLastCommit(): Promise<void> {
+    await this.draft.setAmending(true);
+    if (this.draft.amending()) this.view.select({ kind: "wip" });
   }
 
   showDiff(source: GitDiffSource): void {
@@ -252,21 +237,4 @@ export class GitUiActions {
       () => git.reset(sha, mode),
     );
   }
-}
-
-/** What the person should know before a commit is reworded; empty when it costs nothing. */
-function rewordCosts({ kind, losesExtras, pushed, keptElsewhere }: GitRewrite): string {
-  const costs: string[] = [];
-  if (pushed) costs.push("This commit is already pushed. The branch then needs a force push.");
-  if (keptElsewhere) {
-    costs.push("Other branches or tags have this commit too. They keep it with the old message.");
-  }
-  if (losesExtras) {
-    costs.push(
-      kind === "amend"
-        ? "This commit loses its signature."
-        : "Signatures and other extra data of this commit and those after it are lost.",
-    );
-  }
-  return costs.join(" ");
 }
