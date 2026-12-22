@@ -13,7 +13,8 @@ import { IconComponent, TooltipDirective } from "@cogno/shared/ui";
 import { GitFileListMode } from "../git-view-state.service";
 import { buildFileTree, GitFileTreeRow } from "../model/git-file-tree";
 import { GitFile } from "../model/git-model";
-import { fileDir, fileName, fileStatusClass, fileStatusIcon, toggled } from "./git-format";
+import { toggled } from "../model/toggled";
+import { fileDir, fileName, fileStatusClass, fileStatusIcon } from "./git-format";
 import { GIT_SHARED_STYLES } from "./git-styles";
 
 /** Which actions a list offers on its rows. */

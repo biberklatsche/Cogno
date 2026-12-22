@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed } from "@angular/core";
 import { IconComponent, SpinnerComponent, TooltipDirective } from "@cogno/shared/ui";
 import { GitCommitDraft } from "../git-commit-draft.service";
+import { GitContextMenus } from "../git-context-menus.service";
 import { GitOperationsService } from "../git-operations.service";
+import { GitRefActions } from "../git-ref-actions.service";
 import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
 import { GitViewState } from "../git-view-state.service";
@@ -42,12 +44,12 @@ import { GIT_SHARED_STYLES } from "./git-styles";
           }
         </button>
         <button type="button" class="tool caret" appTooltip="Pull options" [disabled]="!!operations.busy()"
-                (click)="actions.openPullMenu($event)">
+                (click)="menus.openPullMenu($event)">
           <app-icon name="mdiChevronDown"></app-icon>
         </button>
       </div>
       <button type="button" class="tool" [disabled]="!onBranch() || !!operations.busy()"
-              [appTooltip]="pushTooltip()" (click)="actions.pushCurrentBranch()">
+              [appTooltip]="pushTooltip()" (click)="refs.pushCurrentBranch()">
         <span class="label">Push</span>
         @if (pushing()) {
           <app-spinner class="tool-icon"></app-spinner>
@@ -56,7 +58,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
         }
       </button>
       <button type="button" class="tool wide-only" appTooltip="Create a branch at HEAD" [disabled]="!repository.head().sha"
-              (click)="actions.beginBranch(repository.head().sha)">
+              (click)="refs.beginBranch(repository.head().sha)">
         <span class="label">Branch</span>
         <app-icon class="tool-icon" name="mdiSourceBranch"></app-icon>
       </button>
@@ -200,6 +202,8 @@ export class GitToolbarComponent {
     readonly repository: GitRepositoryService,
     readonly operations: GitOperationsService,
     readonly actions: GitUiActions,
+    readonly refs: GitRefActions,
+    readonly menus: GitContextMenus,
     readonly view: GitViewState,
     private readonly draft: GitCommitDraft,
   ) {}

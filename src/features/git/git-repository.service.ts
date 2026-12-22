@@ -4,7 +4,7 @@ import { CommandRunnerResultContract } from "@cogno/core/api/command-runner-port
 import { BoundSessionHandle, SessionApi, SessionHandle } from "@cogno/core/api/session-api";
 import { TerminalMonitorPort } from "@cogno/core/api/terminal-monitor-port";
 import { AppWindow } from "@cogno/platform";
-import { ShellContextContract } from "@cogno/shared/domain";
+import { isRemoteShellContext, ShellContextContract } from "@cogno/shared/domain";
 import { catchError, EMPTY, filter, merge, Observable, Subject, Subscription } from "rxjs";
 import { GitAvailability } from "./git-availability";
 import {
@@ -79,7 +79,7 @@ const OPERATION_MARKERS: ReadonlyArray<readonly [string, GitOperation]> = [
  */
 const LIST_OUTPUT_BYTES = 2 * 1024 * 1024;
 
-type GitRunner = (
+type RunGit = (
   args: ReadonlyArray<string>,
   timeoutMs?: number,
   options?: GitRunOptions,
@@ -101,9 +101,9 @@ export interface GitPlace {
   readonly head: GitHead;
   readonly remotes: ReadonlyArray<GitRemote>;
   /** Git in the repository root; null when there is none or its terminal is gone. */
-  readonly run: GitRunner;
+  readonly run: RunGit;
   /** Git in the terminal's cwd, without a repository (clone, init). */
-  readonly runInCwd: GitRunner;
+  readonly runInCwd: RunGit;
   loadConflictStages(path: string): Promise<GitConflictStages>;
 }
 
@@ -289,9 +289,9 @@ export class GitRepositoryService {
     const terminalId = this.boundSession?.identity.terminalId;
     // From the directory: the bound handle refuses once the focus moved on.
     const session = this.sessions.find((each) => each.terminalId === terminalId);
-    const runInCwd: GitRunner = async (args, timeoutMs = READ_TIMEOUT_MS, options) =>
+    const runInCwd: RunGit = async (args, timeoutMs = READ_TIMEOUT_MS, options) =>
       session ? runGit(session, args, timeoutMs, options) : null;
-    const run: GitRunner = async (args, timeoutMs, options) => {
+    const run: RunGit = async (args, timeoutMs, options) => {
       // The terminal may have gone to another machine meanwhile (`ssh`, WSL).
       if (!shown || !session || machineKey(session.shellContext) !== shown.machine) return null;
       return runInCwd(["-C", shown.root, ...args], timeoutMs, options);
@@ -312,6 +312,15 @@ export class GitRepositoryService {
   /** The session git runs in right now; null without a bound session. */
   currentSession(): BoundSessionHandle | null {
     return this.boundSession;
+  }
+
+  /**
+   * Whether the bound session runs on this machine. Only then does a path of
+   * its repository name a file or a folder here, to open or to pick.
+   */
+  get onThisMachine(): boolean {
+    const session = this.boundSession;
+    return !session || !isRemoteShellContext(session.shellContext);
   }
 
   /**
@@ -743,7 +752,7 @@ function withFiles(
   return { ...detail, filesError: listed?.stderr.trim() || "The files could not be read" };
 }
 
-async function conflictStagesOf(run: GitRunner, path: string): Promise<GitConflictStages> {
+async function conflictStagesOf(run: RunGit, path: string): Promise<GitConflictStages> {
   const result = await run(["ls-files", "-u", "-z", "--", path]);
   return parseUnmergedStages(result?.exitCode === 0 ? result.stdout : "");
 }

@@ -16,9 +16,11 @@ import {
 } from "@angular/core";
 import { Icon, IconComponent, SpinnerComponent, TooltipDirective } from "@cogno/shared/ui";
 import { GitAvatarService } from "../git-avatar.service";
+import { GitContextMenus } from "../git-context-menus.service";
+import { GitRefActions } from "../git-ref-actions.service";
 import { GitRepositoryService } from "../git-repository.service";
-import { GitUiActions } from "../git-ui-actions.service";
 import { GitGraphColumn, GitViewState } from "../git-view-state.service";
+import { GitWorktreeActions } from "../git-worktree-actions.service";
 import {
   GraphRow,
   GraphSegment,
@@ -104,7 +106,7 @@ type TreeRow =
     @if (repository.logError(); as error) {
       <div class="log-error" [title]="error">Commit graph could not be read: {{ error }}</div>
     }
-    <div class="header section-header" (contextmenu)="actions.openColumnMenu($event)">
+    <div class="header section-header" (contextmenu)="menus.openColumnMenu($event)">
       <div class="columns header-cells">
       @if (visible("refs")) {
         <span class="col-refs"><span class="title">Branch / Tag</span><ng-container *ngTemplateOutlet="resizer; context: { $implicit: 'refs' }"></ng-container></span>
@@ -124,7 +126,7 @@ type TreeRow =
       }
       </div>
       <button type="button" class="button icon-button column-settings" appTooltip="Column settings"
-              (click)="actions.openColumnMenu($event)">
+              (click)="menus.openColumnMenu($event)">
         <app-icon name="mdiCog"></app-icon>
       </button>
     </div>
@@ -195,8 +197,8 @@ type TreeRow =
       } @else if (item.kind === "worktree-wip") {
       <!-- Another worktree's changes can only be worked on there: a double click goes to it, to its tab or a new one. -->
       <div class="columns row wip" [appTooltip]="item.worktree.path"
-           (dblclick)="actions.goToWorktree(item.worktree.path)"
-           (contextmenu)="actions.openWorktreeMenu($event, item.worktree)">
+           (dblclick)="worktrees.goToWorktree(item.worktree.path)"
+           (contextmenu)="menus.openWorktreeMenu($event, item.worktree)">
         @if (visible("refs")) {
           <span class="col-refs"></span>
         }
@@ -215,7 +217,7 @@ type TreeRow =
       <div class="columns row" [class.selected]="isSelected(item.commit.sha)"
            [style.--lane-color]="color(item.row.color)"
            (click)="view.select({ kind: 'commit', sha: item.commit.sha })"
-           (contextmenu)="actions.openCommitMenu($event, item.commit)">
+           (contextmenu)="menus.openCommitMenu($event, item.commit)">
         @if (visible("refs")) {
         <span class="col-refs"
               (mouseenter)="showRefs(item, $event)" (mouseleave)="scheduleHideRefs()">
@@ -223,12 +225,12 @@ type TreeRow =
             <input class="text-input branch-input" type="text" placeholder="enter branch name"
                    spellcheck="false" autocomplete="off"
                    (click)="$event.stopPropagation()"
-                   (keydown.enter)="$event.preventDefault(); actions.finishBranch(branchName.value)"
-                   (keydown.escape)="$event.stopPropagation(); actions.cancelBranch()"
-                   (blur)="actions.cancelBranch()" #branchName />
+                   (keydown.enter)="$event.preventDefault(); refs.finishBranch(branchName.value)"
+                   (keydown.escape)="$event.stopPropagation(); refs.cancelBranch()"
+                   (blur)="refs.cancelBranch()" #branchName />
           } @else if (item.labels.length > 0) {
             <span class="label small" [class.head-label]="item.labels[0].isHead"
-                  (dblclick)="$event.stopPropagation(); actions.goToLabel(item.labels[0])"
+                  (dblclick)="$event.stopPropagation(); refs.goToLabel(item.labels[0])"
                   (contextmenu)="openLabelMenu($event, item.labels[0])">
               <app-icon class="label-icon" [name]="labelIcon(item.labels[0])"></app-icon>
               @if (item.labels[0].remotes.length > 0) {
@@ -302,7 +304,7 @@ type TreeRow =
            (mouseenter)="keepRefs()" (mouseleave)="scheduleHideRefs()">
         @for (label of popover.labels; track label.kind + label.name) {
           <span class="label small stacked" [class.head-label]="label.isHead"
-                (dblclick)="actions.goToLabel(label)" (contextmenu)="openLabelMenu($event, label)">
+                (dblclick)="refs.goToLabel(label)" (contextmenu)="openLabelMenu($event, label)">
             <app-icon class="label-icon" [name]="labelIcon(label)"></app-icon>
             @if (label.remotes.length > 0) {
               <app-icon class="label-icon" name="mdiCloudOutline" [appTooltip]="label.remotes.join(', ')"></app-icon>
@@ -596,7 +598,9 @@ export class GitGraphComponent {
   constructor(
     readonly repository: GitRepositoryService,
     readonly avatars: GitAvatarService,
-    readonly actions: GitUiActions,
+    readonly refs: GitRefActions,
+    readonly menus: GitContextMenus,
+    readonly worktrees: GitWorktreeActions,
     readonly view: GitViewState,
     private readonly host: ElementRef<HTMLElement>,
   ) {
@@ -802,13 +806,13 @@ export class GitGraphComponent {
     const refs = this.repository.refs();
     if (label.kind === "branch") {
       const branch = refs.branches.find((b) => b.name === label.name);
-      if (branch) this.actions.openBranchMenu(event, branch);
+      if (branch) this.menus.openBranchMenu(event, branch);
     } else if (label.kind === "remote") {
       const remoteBranch = refs.remoteBranches.find((b) => b.name === label.name);
-      if (remoteBranch) this.actions.openRemoteBranchMenu(event, remoteBranch);
+      if (remoteBranch) this.menus.openRemoteBranchMenu(event, remoteBranch);
     } else {
       const tag = refs.tags.find((t) => t.name === label.name);
-      if (tag) this.actions.openTagMenu(event, tag);
+      if (tag) this.menus.openTagMenu(event, tag);
     }
   }
 }

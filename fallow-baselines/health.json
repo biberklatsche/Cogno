@@ -407,7 +407,7 @@
         "count": 1
       }
     },
-    "src/features/git/git-operations.service.ts": {
+    "src/features/git/git-ref-actions.service.ts": {
       "crap_moderate": {
         "count": 1
       }
@@ -430,14 +430,19 @@
         "count": 2
       }
     },
+    "src/features/git/git-runner.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
     "src/features/git/git-side.component.ts": {
       "complexity_high": {
         "count": 1
       }
     },
-    "src/features/git/git-ui-actions.service.ts": {
+    "src/features/git/git-worktree-actions.service.ts": {
       "crap_moderate": {
-        "count": 2
+        "count": 1
       }
     },
     "src/features/git/model/git-conflict.ts": {

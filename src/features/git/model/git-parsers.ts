@@ -412,3 +412,8 @@ export function splitCommitMessage(message: string): {
   const [summary = "", ...rest] = message.trimEnd().split("\n");
   return { summary, description: rest.join("\n").trim() };
 }
+
+/** The message git gets for a summary and a description, the counterpart of `splitCommitMessage`. */
+export function joinCommitMessage(summary: string, description: string): string {
+  return description.trim() ? `${summary.trim()}\n\n${description.trim()}` : summary.trim();
+}

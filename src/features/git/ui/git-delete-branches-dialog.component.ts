@@ -7,7 +7,7 @@ import {
   WritableSignal,
 } from "@angular/core";
 import { DIALOG_DATA, DialogRef, ToggleSwitchComponent } from "@cogno/shared/ui";
-import { toggled } from "./git-format";
+import { toggled } from "../model/toggled";
 
 type GitDeleteBranchesItem = {
   readonly name: string;

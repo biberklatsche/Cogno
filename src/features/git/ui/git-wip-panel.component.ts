@@ -6,15 +6,16 @@ import {
   TooltipDirective,
 } from "@cogno/shared/ui";
 import { GitCommitDraft } from "../git-commit-draft.service";
+import { GitContextMenus } from "../git-context-menus.service";
 import { GitOperationsService } from "../git-operations.service";
 import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
 import { GitViewState, GitWipFileGroup } from "../git-view-state.service";
 import { nextStop } from "../model/git-list-walk";
 import { GitFile, GitOperation } from "../model/git-model";
+import { toggled } from "../model/toggled";
 import { GitBranchPickerComponent } from "./git-branch-picker.component";
 import { GitFileListComponent } from "./git-file-list.component";
-import { toggled } from "./git-format";
 import { GIT_SHARED_STYLES } from "./git-styles";
 
 const OPERATION_NAMES: Record<GitOperation, string> = {
@@ -94,7 +95,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
                              [selectedPath]="selectedPath('conflicted')"
                              (open)="openDiff($event, 'conflicted')"
                              (primary)="actions.markResolved($event)"
-                             (menu)="actions.openWipFileMenu($event.event, $event.file, 'conflicted')"></app-git-file-list>
+                             (menu)="menus.openWipFileMenu($event.event, $event.file, 'conflicted')"></app-git-file-list>
         }
         </section>
       }
@@ -120,7 +121,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
                            (open)="openDiff($event, 'unstaged')"
                            (primary)="operations.here().stage($event)"
                            (discard)="actions.discardFile($event)"
-                           (menu)="actions.openWipFileMenu($event.event, $event.file, 'unstaged')"></app-git-file-list>
+                           (menu)="menus.openWipFileMenu($event.event, $event.file, 'unstaged')"></app-git-file-list>
       }
       </section>
 
@@ -140,7 +141,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
                            [selectedPath]="selectedPath('staged')"
                            (open)="openDiff($event, 'staged')"
                            (primary)="operations.here().unstage($event)"
-                           (menu)="actions.openWipFileMenu($event.event, $event.file, 'staged')"></app-git-file-list>
+                           (menu)="menus.openWipFileMenu($event.event, $event.file, 'staged')"></app-git-file-list>
       }
       </section>
     </div>
@@ -288,6 +289,7 @@ export class GitWipPanelComponent {
     readonly repository: GitRepositoryService,
     readonly operations: GitOperationsService,
     readonly actions: GitUiActions,
+    readonly menus: GitContextMenus,
     readonly view: GitViewState,
     readonly draft: GitCommitDraft,
   ) {}

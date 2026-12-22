@@ -10,6 +10,7 @@ import {
 import { ClipboardAccess } from "@cogno/platform";
 import { IconComponent, TooltipDirective } from "@cogno/shared/ui";
 import { GitAvatarService } from "../git-avatar.service";
+import { GitContextMenus } from "../git-context-menus.service";
 import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
 import { GitViewState } from "../git-view-state.service";
@@ -75,7 +76,7 @@ import { PacedLoad } from "./paced-load";
         <app-git-file-list kind="commit" [files]="commit.files" [mode]="view.fileListMode()"
                            [selectedPath]="selectedPath()"
                            (open)="openDiff($event, commit)"
-                           (menu)="actions.openCommitFileMenu($event.event, $event.file, commit.sha)"></app-git-file-list>
+                           (menu)="menus.openCommitFileMenu($event.event, $event.file, commit.sha)"></app-git-file-list>
       </div>
     } @else if (loading()) {
       <div class="empty">Loading commit…</div>
@@ -163,6 +164,7 @@ export class GitCommitPanelComponent {
     readonly repository: GitRepositoryService,
     readonly avatars: GitAvatarService,
     readonly actions: GitUiActions,
+    readonly menus: GitContextMenus,
     readonly view: GitViewState,
     readonly clipboard: ClipboardAccess,
   ) {

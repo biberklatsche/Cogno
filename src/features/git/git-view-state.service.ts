@@ -1,10 +1,10 @@
 import { computed, effect, Injectable, linkedSignal, signal } from "@angular/core";
 import { GitDiffSource } from "./git-diff.service";
 import { GitRepositoryService } from "./git-repository.service";
+import { GitRowMarks } from "./git-row-marks";
 import { GitHostId } from "./hosts/git-hosts";
 import { nextStop } from "./model/git-list-walk";
 import { GitPullMode } from "./model/git-model";
-import { GitRowMarks } from "./ui/git-row-marks";
 
 /** What the detail panel on the right shows. */
 type GitSelection =

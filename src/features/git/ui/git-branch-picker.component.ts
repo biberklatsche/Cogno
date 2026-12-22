@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, ElementRef, signal } from "@angular/core";
 import { IconComponent, SpinnerComponent, TooltipDirective } from "@cogno/shared/ui";
 import { GitOperationsService } from "../git-operations.service";
+import { GitRefActions } from "../git-ref-actions.service";
 import { GitRepositoryService } from "../git-repository.service";
-import { GitUiActions } from "../git-ui-actions.service";
 import { GitViewState } from "../git-view-state.service";
 import { GitBranchChosen, GitBranchListComponent } from "./git-branch-list.component";
 import { GIT_SHARED_STYLES } from "./git-styles";
@@ -69,7 +69,7 @@ export class GitBranchPickerComponent {
   constructor(
     readonly repository: GitRepositoryService,
     private readonly operations: GitOperationsService,
-    private readonly actions: GitUiActions,
+    private readonly refs: GitRefActions,
     readonly view: GitViewState,
     private readonly host: ElementRef<HTMLElement>,
   ) {}
@@ -82,11 +82,11 @@ export class GitBranchPickerComponent {
     if (!this.canSwitch()) return;
     this.view.branchesOpen.set(false);
     // Waits for the person first, in a dialog; at HEAD there is nothing to switch.
-    if (chosen.kind === "new") return this.actions.newBranch(chosen.name);
+    if (chosen.kind === "new") return this.refs.newBranch(chosen.name);
     this.switching.set(true);
     try {
-      if (chosen.kind === "local") await this.actions.goToBranch(chosen.branch);
-      else await this.actions.goToRemoteBranch(chosen.branch);
+      if (chosen.kind === "local") await this.refs.goToBranch(chosen.branch);
+      else await this.refs.goToRemoteBranch(chosen.branch);
     } finally {
       this.switching.set(false);
     }
