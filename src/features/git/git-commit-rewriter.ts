@@ -6,6 +6,7 @@ import {
   buildRewordImport,
   GitRawCommit,
   isSigned,
+  parentsOf,
   parseRawCommits,
   REWORD_REF,
 } from "./model/git-reword";
@@ -22,8 +23,9 @@ type GitRewritten = { readonly losesExtras: boolean } & (
 
 /** What `reword` writes anew, read before it so the person can be asked. */
 export type GitRewrite = GitRewritten & {
-  /** The HEAD it was read for. */
+  /** The HEAD it was read for, and the branch checked out then; null when detached. */
   readonly head: string;
+  readonly branch: string | null;
   /** A remote has the commit already. */
   readonly pushed: boolean;
   /** Another local branch or a tag has the commit too, and keeps it as it was. */
@@ -41,7 +43,7 @@ export class GitCommitRewriter {
    * after it up to HEAD are written anew. Null, and said, when git cannot.
    */
   async read(sha: string): Promise<GitRewrite | null> {
-    const head = this.runner.place.head.sha;
+    const { sha: head, branch } = this.runner.place.head;
     if (!head) return null;
     const [rewritten, onRemotes, onLocals] = await Promise.all([
       sha === head ? this.readAmended(head) : this.readCommitsFrom(sha, head),
@@ -70,6 +72,7 @@ export class GitCommitRewriter {
     if (locals === null) return null;
     return {
       head,
+      branch,
       ...rewritten,
       pushed: remotes.trim() !== "",
       keptElsewhere: locals.split("\n").some((ref) => ref.trim() && !ref.startsWith("*")),
@@ -82,7 +85,7 @@ export class GitCommitRewriter {
       this.run(["cat-file", "commit", head]),
       this.runner.place.run(["config", "--type=bool", "--get", "commit.gpgsign"], LOCAL_TIMEOUT_MS),
     ]);
-    if (raw === null) return null;
+    if (raw === null || !(await this.hasCommits(parentsOf(raw)))) return null;
     return {
       kind: "amend",
       losesExtras: isSigned(raw) && signing?.stdout.trim() !== "true",
@@ -110,7 +113,27 @@ export class GitCommitRewriter {
       );
       return null;
     }
+    const written = new Set(commits.map((commit) => commit.sha));
+    const kept = commits.flatMap((commit) => commit.parents).filter((sha) => !written.has(sha));
+    if (!(await this.hasCommits(kept))) return null;
     return { kind: "rewrite", commits, losesExtras: commits.some((commit) => commit.hasExtras) };
+  }
+
+  /**
+   * Whether the parents the new commits keep are here. A shallow clone lacks
+   * some: git would refuse to import, and amend by leaving the parent out.
+   */
+  private async hasCommits(shas: ReadonlyArray<string>): Promise<boolean> {
+    if (shas.length === 0) return true;
+    const found = await this.run(["cat-file", "--batch-check"], `${shas.join("\n")}\n`);
+    if (found === null) return false;
+    if (!/ missing$/m.test(found)) return true;
+    this.runner.toast(
+      REWORD_FAILED,
+      "This is a shallow clone without the commit before it. Fetch the full history first (git fetch --unshallow).",
+      "error",
+    );
+    return false;
   }
 
   /**
@@ -119,17 +142,20 @@ export class GitCommitRewriter {
    */
   async reword(rewrite: GitRewrite, summary: string, description: string): Promise<string | null> {
     const message = joinCommitMessage(summary, description);
-    if (rewrite.kind === "amend") return this.amendMessage(rewrite.head, message);
+    const ref = rewrite.branch === null ? "HEAD" : `refs/heads/${rewrite.branch}`;
+    if (!(await this.isCheckedOut(rewrite.head, ref))) return null;
+    if (rewrite.kind === "amend") return this.amendMessage(message);
     const imported = await this.run(
       ["fast-import", "--quiet", "--force"],
       buildRewordImport(rewrite.commits, message),
     );
     if (imported === null) return null;
     const [reworded = "", head = ""] = imported.trim().split("\n");
-    // Only from the HEAD that was read: a commit made meanwhile stays. The
-    // helper ref goes with it, or by itself when HEAD could not move.
+    // The branch by its name, and only from the commit that was read: another
+    // one checked out or a commit made meanwhile stays. The helper ref goes
+    // with it, or by itself when the branch could not move.
     const moved = await this.runner.git(["update-ref", "-m", "reword", "--stdin"], REWORD_FAILED, {
-      stdin: `update HEAD ${head} ${rewrite.head}\ndelete ${REWORD_REF}\n`,
+      stdin: `update ${ref} ${head} ${rewrite.head}\ndelete ${REWORD_REF}\n`,
     });
     if (moved === "ok") return reworded;
     await this.runner.place.run(["update-ref", "-d", REWORD_REF], LOCAL_TIMEOUT_MS);
@@ -140,17 +166,24 @@ export class GitCommitRewriter {
    * The last commit is git's own to amend, with its hooks and signing. `--only`
    * without paths leaves out what is staged; a commit may have no files.
    */
-  private async amendMessage(head: string, message: string): Promise<string | null> {
-    if ((await this.readHead()) !== head) {
-      this.runner.toast(REWORD_FAILED, "Another commit is checked out by now.", "error");
-      await this.runner.refresh();
-      return null;
-    }
+  private async amendMessage(message: string): Promise<string | null> {
     const amended = await this.runner.git(
       ["commit", "--amend", "--only", "--allow-empty", "-m", message],
       REWORD_FAILED,
     );
     return amended === "ok" ? this.readHead() : null;
+  }
+
+  /** Whether `head` is still checked out, on the branch `ref`; false, and said, when not. */
+  private async isCheckedOut(head: string, ref: string): Promise<boolean> {
+    const now = await this.runner.place.run(
+      ["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"],
+      LOCAL_TIMEOUT_MS,
+    );
+    if (now && answerOf(now) === `${head}\n${ref}`) return true;
+    this.runner.toast(REWORD_FAILED, "Another commit or branch is checked out by now.", "error");
+    await this.runner.refresh();
+    return false;
   }
 
   private async readHead(): Promise<string | null> {

@@ -46,7 +46,7 @@ describe("GitViewState", () => {
     expect(view.selection()).toEqual({ kind: "commit", sha: "abc123" });
   });
 
-  const edit = { sha: "abc123", summary: "Better", description: "" };
+  const edit = { key: "/repo", sha: "abc123", summary: "Better", description: "" };
 
   it("closes the list of branches with another layout or repository", () => {
     view.branchesOpen.set(true);
@@ -56,6 +56,7 @@ describe("GitViewState", () => {
     view.branchesOpen.set(true);
     key.set("/other");
     expect(view.branchesOpen()).toBe(false);
+    key.set("/repo");
   });
 
   it("keeps the edited message of HEAD while changes put their row in its place", () => {
@@ -68,6 +69,17 @@ describe("GitViewState", () => {
     expect(view.rewording()).toEqual(edit);
     expect(view.back()).toBe(true);
     expect(view.rewording()).toBeNull();
+  });
+
+  it("shows an edited message only in the repository it is edited in", () => {
+    view.select({ kind: "commit", sha: "abc123" });
+    view.rewording.set(edit);
+    expect(view.openRewording()).toEqual(edit);
+
+    key.set("/worktree");
+    expect(view.openRewording()).toBeNull();
+    key.set("/repo");
+    expect(view.openRewording()).toEqual(edit);
   });
 
   it("closes the branches, then the edited message, one Escape each", () => {

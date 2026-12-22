@@ -1,4 +1,4 @@
-import { provideZonelessChangeDetection } from "@angular/core";
+import { provideZonelessChangeDetection, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,14 +17,16 @@ describe("GitBranchListComponent", () => {
     tags: [],
     defaultBranches: [],
   } as unknown as GitRefs;
+  const shown = signal(refs);
   const chosen = vi.fn();
   let list: GitBranchListComponent;
 
   beforeEach(() => {
     chosen.mockClear();
+    shown.set(refs);
     TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
     list = TestBed.runInInjectionContext(
-      () => new GitBranchListComponent({ refs: () => refs } as never),
+      () => new GitBranchListComponent({ refs: shown } as never),
     );
     list.chosen.subscribe(chosen);
   });
@@ -38,6 +40,28 @@ describe("GitBranchListComponent", () => {
     press("Enter");
 
     expect(chosenName()).toBe("fix");
+  });
+
+  it("keeps to the branch chosen when a refresh puts the branches in another order", () => {
+    press("ArrowDown");
+    expect(list.active()).toBe(1);
+
+    const [main, fix] = refs.branches;
+    const newest = { ...main, name: "new", lastCommitAt: 9 };
+    shown.set({ ...refs, branches: [newest, main, fix] } as GitRefs);
+    expect(list.active()).toBe(2);
+    press("Enter");
+
+    expect(chosenName()).toBe("fix");
+  });
+
+  it("starts at the first branch once the branches are there", () => {
+    shown.set({ ...refs, branches: [], remoteBranches: [] });
+    expect(list.active()).toBe(0);
+    shown.set(refs);
+    press("Enter");
+
+    expect(chosenName()).toBe("main");
   });
 
   it("starts at the first match again after typing, a remote one included", () => {

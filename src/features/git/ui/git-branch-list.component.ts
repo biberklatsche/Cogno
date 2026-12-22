@@ -4,6 +4,7 @@ import {
   computed,
   ElementRef,
   effect,
+  linkedSignal,
   output,
   signal,
   viewChild,
@@ -17,6 +18,13 @@ import { GitTrackComponent } from "./git-track.component";
 
 /** A branch to switch to, or a new one to create, named as typed so far. */
 export type GitBranchChosen = GitBranchChoice | { readonly kind: "new"; readonly name: string };
+
+/** Stands for the row that creates a branch; no branch has an empty name. */
+const NEW_BRANCH = "";
+
+function keyOf({ kind, branch }: GitBranchChoice): string {
+  return `${kind} ${branch.name}`;
+}
 
 /**
  * The branches to switch to: a filter, the branches, and a new branch at the
@@ -37,7 +45,7 @@ export type GitBranchChosen = GitBranchChoice | { readonly kind: "new"; readonly
       <div class="cut-note">Too many branches and tags to show them all</div>
     }
     <div #list class="choices">
-      @for (choice of choices(); track choice.kind + choice.branch.name; let index = $index) {
+      @for (choice of choices(); track keyOf(choice); let index = $index) {
         <div class="row choice" [class.active]="index === active()" (click)="chosen.emit(choice)">
           <app-icon class="small-icon subtle"
                     [name]="choice.kind === 'local' ? 'mdiSourceBranch' : 'mdiCloudOutline'"></app-icon>
@@ -87,6 +95,7 @@ export type GitBranchChosen = GitBranchChoice | { readonly kind: "new"; readonly
 export class GitBranchListComponent {
   readonly chosen = output<GitBranchChosen>();
 
+  protected readonly keyOf = keyOf;
   private readonly field = viewChild<ElementRef<HTMLInputElement>>("field");
   private readonly list = viewChild<ElementRef<HTMLElement>>("list");
   readonly filter = signal("");
@@ -96,8 +105,23 @@ export class GitBranchListComponent {
     const { name } = this.newBranch();
     return name ? `New branch "${name}"…` : "New branch…";
   });
-  /** The row Enter chooses; the one after the branches is the new branch. */
-  readonly active = signal(0);
+  /**
+   * What Enter chooses, by name: a refresh may put the branches in another
+   * order. The first one when it is gone, or when there were none before.
+   */
+  private readonly activeKey = linkedSignal<GitBranchChoice[], string>({
+    source: this.choices,
+    computation: (choices, previous) => {
+      const keys = [...choices.map(keyOf), NEW_BRANCH];
+      const isKept = !!previous?.source.length && keys.includes(previous.value);
+      return isKept ? previous.value : (keys[0] ?? NEW_BRANCH);
+    },
+  });
+  /** Its row; the one after the branches is the new branch. */
+  readonly active = computed(() => {
+    const index = this.choices().findIndex((choice) => keyOf(choice) === this.activeKey());
+    return index === -1 ? this.choices().length : index;
+  });
 
   constructor(readonly repository: GitRepositoryService) {
     effect(() => this.field()?.nativeElement.focus());
@@ -105,7 +129,7 @@ export class GitBranchListComponent {
 
   setFilter(text: string): void {
     this.filter.set(text);
-    this.active.set(0);
+    this.activate(0);
   }
 
   press(event: KeyboardEvent): void {
@@ -116,9 +140,14 @@ export class GitBranchListComponent {
     event.preventDefault();
   }
 
+  private activate(row: number): void {
+    const choice = this.choices()[row];
+    this.activeKey.set(choice ? keyOf(choice) : NEW_BRANCH);
+  }
+
   private step(by: 1 | -1): void {
     const last = this.choices().length;
-    this.active.update((active) => Math.min(last, Math.max(0, active + by)));
+    this.activate(Math.min(last, Math.max(0, this.active() + by)));
     scrollSelectedListItemIntoView(this.list()?.nativeElement, this.active());
   }
 }

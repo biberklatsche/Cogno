@@ -117,6 +117,17 @@ describe("GitCommitDraft", () => {
     expect(draft.summary()).toBe("Typed");
   });
 
+  it("keeps a changed message when amending ends by itself", async () => {
+    await draft.setAmending(true);
+    type("Reworded", "at length");
+
+    head.set({ sha: "def456", branch: "main" });
+    TestBed.tick();
+
+    expect(draft.amending()).toBe(false);
+    expect([draft.summary(), draft.description()]).toEqual(["Reworded", "at length"]);
+  });
+
   it("empties the form after a commit", async () => {
     await draft.setAmending(true);
 

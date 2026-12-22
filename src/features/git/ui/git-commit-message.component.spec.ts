@@ -14,7 +14,12 @@ function setInput<T>(input: InputSignal<T>, value: T): void {
 }
 
 describe("GitCommitMessageComponent", () => {
-  const rewording = signal<{ sha: string; summary: string; description: string } | null>(null);
+  const rewording = signal<{
+    key: string;
+    sha: string;
+    summary: string;
+    description: string;
+  } | null>(null);
   const reword = vi.fn(() => Promise.resolve(true));
   let component: GitCommitMessageComponent;
 
@@ -26,12 +31,13 @@ describe("GitCommitMessageComponent", () => {
       () =>
         new GitCommitMessageComponent(
           {
+            key: () => "/repo",
             operation: () => null,
             head: () => ({ sha: "a1" }),
             commits: () => [{ sha: "a1", parents: [] }],
           } as never,
           { reword } as never,
-          { rewording } as never,
+          { rewording, openRewording: rewording } as never,
         ),
     );
     setInput(component.sha, "a1");
@@ -54,6 +60,26 @@ describe("GitCommitMessageComponent", () => {
 
     expect(reword).not.toHaveBeenCalled();
     expect(rewording()).toBeNull();
+  });
+
+  it("takes the keyboard when it is opened, not when it comes back by itself", () => {
+    const focus = vi.fn();
+    const field = signal<unknown>(undefined);
+    TestBed.runInInjectionContext(() => {
+      Object.assign(component, { summaryField: field });
+    });
+    const appear = () => {
+      field.set({ nativeElement: { focus } });
+      TestBed.tick();
+      field.set(undefined);
+      TestBed.tick();
+    };
+
+    component.editMessage();
+    appear();
+    expect(focus).toHaveBeenCalledTimes(1);
+    appear();
+    expect(focus).toHaveBeenCalledTimes(1);
   });
 
   it("is not submitted by the Enter that opened it, still held", () => {

@@ -25,6 +25,8 @@ export type GitLayout = "full" | "narrow" | "compact";
 export type GitSidePanel = "refs" | "detail" | "repositories";
 /** The message a commit is being given, as typed so far. */
 type GitRewording = {
+  /** The repository it is edited in (its `key`): a worktree beside it may have the commit too. */
+  readonly key: string | null;
   readonly sha: string;
   readonly summary: string;
   readonly description: string;
@@ -130,8 +132,18 @@ export class GitViewState {
   readonly hosts = signal<Readonly<Record<string, GitHostId>>>(this.stored.hosts ?? {});
   /** The commit a new branch is being named at, inline in its graph row. */
   readonly newBranchAt = signal<string | null>(null);
-  /** The commit message being edited in the commit panel, until something else is selected. */
+  /** The commit message being edited, until something else is selected; shown as `openRewording`. */
   readonly rewording = signal<GitRewording | null>(null);
+  /** The edited message while its commit is selected in its repository; else it waits unseen. */
+  readonly openRewording = computed(() => {
+    const edit = this.rewording();
+    const selection = this.selection();
+    const isShown =
+      edit?.key === this.repository.key() &&
+      selection.kind === "commit" &&
+      selection.sha === edit?.sha;
+    return isShown ? edit : null;
+  });
   /**
    * The compact panel's list of branches to switch to is open. Another layout
    * or another repository closes it.
@@ -217,19 +229,13 @@ export class GitViewState {
    */
   back(): boolean {
     if (this.branchesOpen()) this.branchesOpen.set(false);
-    else if (this.rewordingShown()) this.rewording.set(null);
+    else if (this.openRewording()) this.rewording.set(null);
     else if (this.newBranchAt()) this.newBranchAt.set(null);
     else if (this.refsFilter()) this.refsFilter.set("");
     else if (this.hasMarks()) this.clearMarks();
     else if (this.diff()) this.closeDiff();
     else return false;
     return true;
-  }
-
-  /** The edited message waits unseen while its commit is not the selected one. */
-  private rewordingShown(): boolean {
-    const selection = this.selection();
-    return selection.kind === "commit" && selection.sha === this.rewording()?.sha;
   }
 
   private hasMarks(): boolean {

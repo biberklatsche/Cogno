@@ -39,6 +39,17 @@ export function isSigned(raw: string): boolean {
   return headersOf(raw).some((line) => line.startsWith("gpgsig"));
 }
 
+/** The parents of the commit in `raw`, also those a shallow clone does not have. */
+export function parentsOf(raw: string): string[] {
+  return valuesOf(headersOf(raw), "parent");
+}
+
+function valuesOf(headers: ReadonlyArray<string>, name: string): string[] {
+  return headers
+    .filter((line) => line.startsWith(`${name} `))
+    .map((line) => line.slice(name.length + 1));
+}
+
 /** The header lines of a commit; one that starts with a space continues the one before. */
 function headersOf(raw: string): string[] {
   const end = raw.indexOf("\n\n");
@@ -81,18 +92,14 @@ export function parseRawCommits(output: string): GitRawCommit[] | null {
 function parseRawCommit(sha: string, text: string): GitRawCommit | null {
   const split = text.indexOf("\n\n");
   const headers = headersOf(text);
-  const valuesOf = (name: string) =>
-    headers
-      .filter((line) => line.startsWith(`${name} `))
-      .map((line) => line.slice(name.length + 1));
-  const [tree] = valuesOf("tree");
-  const [author] = valuesOf("author");
-  const [committer] = valuesOf("committer");
-  if (!tree || !author || !committer || valuesOf("encoding").length > 0) return null;
+  const [tree] = valuesOf(headers, "tree");
+  const [author] = valuesOf(headers, "author");
+  const [committer] = valuesOf(headers, "committer");
+  if (!tree || !author || !committer || valuesOf(headers, "encoding").length > 0) return null;
   return {
     sha,
     tree,
-    parents: valuesOf("parent"),
+    parents: valuesOf(headers, "parent"),
     author,
     committer,
     message: split === -1 ? "" : text.slice(split + 2),

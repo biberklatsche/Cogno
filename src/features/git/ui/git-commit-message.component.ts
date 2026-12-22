@@ -24,14 +24,14 @@ import { GIT_SHARED_STYLES } from "./git-styles";
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (rewording(); as edit) {
-      <form (submit)="$event.preventDefault(); updateMessage()" (keydown)="ignoreHeldEnter($event)">
+      <form (submit)="$event.preventDefault(); updateMessage()">
         <div class="message-fields">
           <input #summaryField type="text" placeholder="Commit summary" spellcheck="false"
-                 [disabled]="updating()" [value]="edit.summary"
-                 (input)="view.rewording.set({ sha: edit.sha, description: edit.description, summary: summaryField.value })" />
+                 [disabled]="updating()" [value]="edit.summary" (keydown)="ignoreHeldEnter($event)"
+                 (input)="view.rewording.set({ key: edit.key, sha: edit.sha, description: edit.description, summary: summaryField.value })" />
           <textarea #descriptionField class="description" placeholder="Description" rows="6"
                     [disabled]="updating()" [value]="edit.description"
-                    (input)="view.rewording.set({ sha: edit.sha, summary: edit.summary, description: descriptionField.value })"></textarea>
+                    (input)="view.rewording.set({ key: edit.key, sha: edit.sha, summary: edit.summary, description: descriptionField.value })"></textarea>
         </div>
         <div class="reword-actions">
           <button type="submit" class="button commit" [disabled]="!edit.summary.trim() || updating()">
@@ -95,6 +95,8 @@ export class GitCommitMessageComponent {
   readonly subject = computed(() => this.parts().summary);
   readonly body = computed(() => this.parts().description);
   private readonly summaryField = viewChild<ElementRef<HTMLInputElement>>("summaryField");
+  /** The form was opened here and takes the keyboard; one that comes back by itself does not. */
+  private takesFocus = false;
   /** Git is writing the new message. */
   readonly updating = signal(false);
   /** The message of a commit that HEAD builds on can change, while git is not stopped in an operation. */
@@ -105,7 +107,7 @@ export class GitCommitMessageComponent {
       isInHistory(this.repository.commits(), this.repository.head().sha, this.sha()),
   );
   readonly rewording = computed(() => {
-    const edit = this.view.rewording();
+    const edit = this.view.openRewording();
     return this.canReword() && edit?.sha === this.sha() ? edit : null;
   });
 
@@ -114,7 +116,12 @@ export class GitCommitMessageComponent {
     private readonly actions: GitUiActions,
     readonly view: GitViewState,
   ) {
-    effect(() => this.summaryField()?.nativeElement.focus());
+    effect(() => {
+      const field = this.summaryField();
+      if (!field || !this.takesFocus) return;
+      this.takesFocus = false;
+      field.nativeElement.focus();
+    });
   }
 
   /** A click edits the message, unless it ended a selection of its text. */
@@ -124,7 +131,9 @@ export class GitCommitMessageComponent {
 
   editMessage(): void {
     if (!this.canReword()) return;
+    this.takesFocus = true;
     this.view.rewording.set({
+      key: this.repository.key(),
       sha: this.sha(),
       summary: this.subject(),
       description: this.body(),
@@ -146,7 +155,7 @@ export class GitCommitMessageComponent {
     this.updating.set(true);
     try {
       const done = await this.actions.reword(edit.sha, edit.summary, edit.description);
-      if (done && this.view.rewording()?.sha === edit.sha) this.view.rewording.set(null);
+      if (done && this.view.rewording() === edit) this.view.rewording.set(null);
     } finally {
       this.updating.set(false);
     }

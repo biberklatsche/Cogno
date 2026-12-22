@@ -21,6 +21,8 @@ export class GitCommitDraft {
 
   /** The commit being amended: HEAD when amending was switched on. */
   private amended: string | null = null;
+  /** The message of that commit, as put in the form. */
+  private amendedMessage: GitMessage = EMPTY;
   /** What was typed before amending, put back when amending is switched off. */
   private beforeAmend: GitMessage = EMPTY;
   /** The message git prepared, as last put in the form. */
@@ -53,7 +55,7 @@ export class GitCommitDraft {
     effect(() => {
       const head = this.repository.head().sha;
       untracked(() => {
-        if (head !== this.amended) this.stopAmend();
+        if (head !== this.amended) this.endAmend();
       });
     });
     // An operation that starts (a merge that stopped) or a repository without
@@ -65,7 +67,7 @@ export class GitCommitDraft {
       const canAmend = this.canAmend();
       const message = this.preparedMessage();
       untracked(() => {
-        if (!canAmend) this.stopAmend();
+        if (!canAmend) this.endAmend();
         this.syncPreparedMessage(message);
       });
     });
@@ -86,7 +88,8 @@ export class GitCommitDraft {
     this.amended = head;
     this.beforeAmend = { summary: this.summary(), description: this.description() };
     this.amending.set(true);
-    this.show(splitCommitMessage(message));
+    this.amendedMessage = splitCommitMessage(message);
+    this.show(this.amendedMessage);
   }
 
   /**
@@ -108,6 +111,12 @@ export class GitCommitDraft {
     this.show(this.beforeAmend);
   }
 
+  /** Amending is over without the person asking for it: a message they changed stays in the form. */
+  private endAmend(): void {
+    if (this.holds(this.amendedMessage)) this.stopAmend();
+    else this.amending.set(false);
+  }
+
   /** Puts git's prepared message in the form, or takes it out; what the person typed stays. */
   private syncPreparedMessage(message: string | null): void {
     if (this.amending() || !this.formIsPrepared()) return;
@@ -118,10 +127,11 @@ export class GitCommitDraft {
 
   /** The form is empty or still holds the prepared message unchanged. */
   private formIsPrepared(): boolean {
-    const summary = this.summary();
-    const description = this.description();
-    if (!summary && !description) return true;
-    return this.prepared?.summary === summary && this.prepared.description === description;
+    return this.holds(EMPTY) || (this.prepared !== null && this.holds(this.prepared));
+  }
+
+  private holds(message: GitMessage): boolean {
+    return this.summary() === message.summary && this.description() === message.description;
   }
 
   private show(message: GitMessage): void {
