@@ -19,6 +19,8 @@ export class GitCommitDraft {
   /** The form amends the last commit instead of making a new one. */
   readonly amending = signal(false);
 
+  /** The commit being amended: HEAD when amending was switched on. */
+  private amended: string | null = null;
   /** What was typed before amending, put back when amending is switched off. */
   private beforeAmend: GitMessage = EMPTY;
   /** The message git prepared, as last put in the form. */
@@ -46,6 +48,14 @@ export class GitCommitDraft {
         this.draftOf = key;
       });
     });
+    // Another commit checked out ends amending: the form would put this
+    // commit's message on that one.
+    effect(() => {
+      const head = this.repository.head().sha;
+      untracked(() => {
+        if (head !== this.amended) this.stopAmend();
+      });
+    });
     // An operation that starts (a merge that stopped) or a repository without
     // commits ends amending. A merge, cherry pick or revert that stopped has
     // its message ready; the form shows it, as `git commit` in a terminal
@@ -69,8 +79,11 @@ export class GitCommitDraft {
     }
     if (this.amending() || !this.canAmend()) return;
     const key = this.repository.key();
+    const head = this.repository.head().sha;
     const message = await this.repository.loadCommitMessage("HEAD");
     if (message === null || key !== this.repository.key() || !this.canAmend()) return;
+    if (head !== this.repository.head().sha) return;
+    this.amended = head;
     this.beforeAmend = { summary: this.summary(), description: this.description() };
     this.amending.set(true);
     this.show(splitCommitMessage(message));

@@ -1,4 +1,3 @@
-import { NgTemplateOutlet } from "@angular/common";
 import { ChangeDetectionStrategy, Component, computed, signal, viewChildren } from "@angular/core";
 import {
   IconComponent,
@@ -13,6 +12,7 @@ import { GitUiActions } from "../git-ui-actions.service";
 import { GitViewState, GitWipFileGroup } from "../git-view-state.service";
 import { nextStop } from "../model/git-list-walk";
 import { GitFile, GitOperation } from "../model/git-model";
+import { GitBranchPickerComponent } from "./git-branch-picker.component";
 import { GitFileListComponent } from "./git-file-list.component";
 import { toggled } from "./git-format";
 import { GIT_SHARED_STYLES } from "./git-styles";
@@ -29,22 +29,15 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
   selector: "app-git-wip-panel",
   standalone: true,
   imports: [
-    NgTemplateOutlet,
     IconComponent,
     SpinnerComponent,
     ToggleSwitchComponent,
     TooltipDirective,
+    GitBranchPickerComponent,
     GitFileListComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ng-template #head>
-      <span class="head grow">
-        <app-icon class="small-icon subtle" name="mdiSourceBranch"></app-icon>
-        <strong class="ellipsis" [appTooltip]="repository.headName()">{{ repository.headName() }}</strong>
-      </span>
-    </ng-template>
-
     <header class="panel-header" [class.stopped]="operation()">
       @if (operation(); as operation) {
         <span class="merge-title grow">
@@ -62,12 +55,12 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
               into <span class="ref">{{ repository.head().branch ?? "detached HEAD" }}</span>
             </span>
           } @else if (view.compact()) {
-            <ng-container *ngTemplateOutlet="head"></ng-container>
+            <app-git-branch-picker></app-git-branch-picker>
           }
         </span>
       } @else if (view.compact()) {
         <!-- The toolbar has no room for the branch then, and a long name needs most of this row. -->
-        <ng-container *ngTemplateOutlet="head"></ng-container>
+        <app-git-branch-picker></app-git-branch-picker>
         <span class="small subtle">{{ repository.changeCount() }} {{ repository.changeCount() === 1 ? "change" : "changes" }}</span>
       } @else {
         <span class="ellipsis grow">
@@ -153,7 +146,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
     </div>
 
     <form class="commit" (submit)="$event.preventDefault(); commit()">
-      <div class="message">
+      <div class="message-fields">
         <input class="summary" type="text" placeholder="Commit summary" spellcheck="false"
                [value]="draft.summary()" (input)="draft.summary.set(value($event))" />
         <textarea class="description" placeholder="Description"
@@ -208,28 +201,10 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         padding: var(--git-gutter);
         border-top: 1px solid var(--git-border);
       }
-      /* Summary and description as one field, as in GitKraken: one frame around both, the
-         summary larger than the description. */
-      .message {
-        display: flex;
-        flex-direction: column;
-        gap: 0.3rem;
-        padding: 0.4rem 0.5rem;
-        background: var(--background-color);
-        border: 1px solid var(--git-border);
-        border-radius: var(--button-border-radius);
-      }
-      .message:focus-within { border-color: var(--highlight-color); }
-      .summary, .description {
-        padding: 0;
-        border: none;
-        outline: none;
-        background: none;
-        color: var(--foreground-color);
-        font: inherit;
-      }
-      .summary { font-size: 1.1em; }
-      .description {
+      .message-fields { gap: 0.3rem; padding: 0.4rem 0.5rem; }
+      /* The summary is larger than the description. */
+      .message-fields .summary { font-size: 1.1em; }
+      .message-fields .description {
         height: 64px;
         font-size: var(--git-font-small);
         resize: none;
@@ -248,8 +223,9 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
       }
       .amend:hover:not(:disabled) { color: var(--foreground-color); }
       .commit-actions .button { flex: 1 1 0; }
+      /* What the list of branches opens below. */
+      .panel-header { position: relative; }
       .panel-header.stopped { padding-top: 0.3rem; padding-bottom: 0.3rem; }
-      .head { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
       .merge-title { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
       .merge-state { display: inline-flex; align-items: center; gap: 0.3rem; }
       .merge-sides { font-size: var(--git-font-small); }

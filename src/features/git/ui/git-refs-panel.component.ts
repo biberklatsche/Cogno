@@ -18,6 +18,7 @@ import { GitBranch, GitRemoteBranch, GitWorktree } from "../model/git-model";
 import { folderName } from "../model/git-parsers";
 import { toggled } from "./git-format";
 import { GIT_SHARED_STYLES } from "./git-styles";
+import { GitTrackComponent } from "./git-track.component";
 
 const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }>> = {
   "date-desc": { icon: "mdiSortClockDescendingOutline", label: "Newest commit first" },
@@ -38,7 +39,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
 @Component({
   selector: "app-git-refs-panel",
   standalone: true,
-  imports: [IconComponent, TooltipDirective],
+  imports: [IconComponent, TooltipDirective, GitTrackComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="filter">
@@ -81,14 +82,9 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
                         [appTooltip]="'Checked out in worktree ' + branch.worktree"></app-icon>
             }
             @if (branch.upstreamGone) {
-              <span class="subtle track" appTooltip="The upstream branch was deleted">gone</span>
+              <span class="small subtle" appTooltip="The upstream branch was deleted">gone</span>
             }
-            @if (branch.behind > 0) {
-              <span class="track" [appTooltip]="branch.behind + ' behind'">{{ branch.behind }}<app-icon class="track-icon" name="mdiArrowDown"></app-icon></span>
-            }
-            @if (branch.ahead > 0) {
-              <span class="track" [appTooltip]="branch.ahead + ' ahead'">{{ branch.ahead }}<app-icon class="track-icon" name="mdiArrowUp"></app-icon></span>
-            }
+            <app-git-track [branch]="branch"></app-git-track>
           </div>
         }
         </div>
@@ -163,12 +159,12 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
             }
             <app-icon class="small-icon subtle" name="mdiFolderOutline"></app-icon>
             <span class="ellipsis grow" [appTooltip]="worktree.path">{{ folder(worktree.path) }}</span>
-            <span class="subtle track ellipsis worktree-ref">{{ worktree.branch ?? (worktree.head?.slice(0, 7) ?? "") }}</span>
+            <span class="small subtle ellipsis worktree-ref">{{ worktree.branch ?? (worktree.head?.slice(0, 7) ?? "") }}</span>
             @if (worktree.locked) {
               <app-icon class="small-icon subtle" name="mdiLock" appTooltip="Locked"></app-icon>
             }
             @if (worktree.prunable) {
-              <span class="subtle track" appTooltip="Its folder is gone">gone</span>
+              <span class="small subtle" appTooltip="Its folder is gone">gone</span>
             }
           </div>
         }
@@ -269,13 +265,6 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
       .row.nested { padding-left: 2.5rem; }
       /* The checked-out mark sits in the indent, in front of the branch icon. */
       .head-icon { position: absolute; left: 0.4rem; color: var(--color-green); }
-      .track {
-        display: inline-flex;
-        align-items: center;
-        font-size: var(--git-font-small);
-        color: var(--git-subtle);
-      }
-      .track-icon { width: 11px; height: 11px; }
       .worktree-ref { max-width: 45%; }
     `,
   ],

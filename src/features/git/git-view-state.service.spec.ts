@@ -10,12 +10,14 @@ TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 describe("GitViewState", () => {
   let changeCount: ReturnType<typeof signal<number>>;
   let head: ReturnType<typeof signal<{ sha: string | null; branch: string | null }>>;
+  const key = signal("/repo");
   const commits = signal([{ sha: "abc123" }, { sha: "def456" }]);
   let view: GitViewState;
 
   const create = () =>
     TestBed.runInInjectionContext(
-      () => new GitViewState({ changeCount, head, commits } as unknown as GitRepositoryService),
+      () =>
+        new GitViewState({ changeCount, head, commits, key } as unknown as GitRepositoryService),
     );
 
   /** What a restart finds in storage: the last arrangement, written once the effect ran. */
@@ -42,6 +44,49 @@ describe("GitViewState", () => {
 
     expect(view.wipVisible()).toBe(false);
     expect(view.selection()).toEqual({ kind: "commit", sha: "abc123" });
+  });
+
+  const edit = { sha: "abc123", summary: "Better", description: "" };
+
+  it("closes the list of branches with another layout or repository", () => {
+    view.branchesOpen.set(true);
+    view.setLayout("narrow");
+    expect(view.branchesOpen()).toBe(false);
+
+    view.branchesOpen.set(true);
+    key.set("/other");
+    expect(view.branchesOpen()).toBe(false);
+  });
+
+  it("keeps the edited message of HEAD while changes put their row in its place", () => {
+    changeCount.set(0);
+    view.rewording.set(edit);
+
+    changeCount.set(1);
+    expect(view.back()).toBe(false);
+    changeCount.set(0);
+    expect(view.rewording()).toEqual(edit);
+    expect(view.back()).toBe(true);
+    expect(view.rewording()).toBeNull();
+  });
+
+  it("closes the branches, then the edited message, one Escape each", () => {
+    view.select({ kind: "commit", sha: "abc123" });
+    view.rewording.set(edit);
+    view.branchesOpen.set(true);
+
+    expect(view.back()).toBe(true);
+    expect([view.branchesOpen(), view.rewording()]).toEqual([false, edit]);
+    expect(view.back()).toBe(true);
+    expect(view.rewording()).toBeNull();
+    expect(view.back()).toBe(false);
+  });
+
+  it("ends editing a message when something else is selected", () => {
+    view.rewording.set(edit);
+    view.select({ kind: "commit", sha: "def456" });
+
+    expect(view.rewording()).toBeNull();
   });
 
   it("keeps to the changes when compact, also with nothing to commit", () => {

@@ -60,12 +60,12 @@ import { GIT_SHARED_STYLES } from "./git-styles";
         <span class="label">Branch</span>
         <app-icon class="tool-icon" name="mdiSourceBranch"></app-icon>
       </button>
-      <button type="button" class="tool wide-only" [appTooltip]="stashTooltip()" [disabled]="repository.changeCount() === 0"
+      <button type="button" class="tool" [appTooltip]="stashTooltip()" [disabled]="repository.changeCount() === 0"
               (click)="actions.stash()">
         <span class="label">Stash</span>
         <app-icon class="tool-icon" name="mdiArchiveArrowDownOutline"></app-icon>
       </button>
-      <button type="button" class="tool wide-only" appTooltip="Pop Stash" [disabled]="repository.stashes().length === 0"
+      <button type="button" class="tool" appTooltip="Pop Stash" [disabled]="repository.stashes().length === 0"
               (click)="actions.popLatestStash()">
         <span class="label">Pop</span>
         <app-icon class="tool-icon" name="mdiArchiveArrowUpOutline"></app-icon>

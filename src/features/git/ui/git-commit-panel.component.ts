@@ -15,7 +15,7 @@ import { GitUiActions } from "../git-ui-actions.service";
 import { GitViewState } from "../git-view-state.service";
 import { nextStop } from "../model/git-list-walk";
 import { GitCommitDetail, GitFile } from "../model/git-model";
-import { splitCommitMessage } from "../model/git-parsers";
+import { GitCommitMessageComponent } from "./git-commit-message.component";
 import { GitFileListComponent } from "./git-file-list.component";
 import { authorInitials, formatCommitTime } from "./git-format";
 import { GIT_SHARED_STYLES } from "./git-styles";
@@ -25,7 +25,7 @@ import { PacedLoad } from "./paced-load";
 @Component({
   selector: "app-git-commit-panel",
   standalone: true,
-  imports: [IconComponent, TooltipDirective, GitFileListComponent],
+  imports: [IconComponent, TooltipDirective, GitCommitMessageComponent, GitFileListComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (detail(); as commit) {
@@ -41,12 +41,8 @@ import { PacedLoad } from "./paced-load";
           <app-icon [name]="view.fileListMode() === 'tree' ? 'mdiFormatListBulleted' : 'mdiFileTree'"></app-icon>
         </button>
       </header>
-      <div class="message">
-        <div class="subject">{{ subject() }}</div>
-        @if (body()) {
-          <pre class="body">{{ body() }}</pre>
-        }
-      </div>
+      <app-git-commit-message [sha]="commit.sha" [message]="commit.message"
+                              [isStash]="stashRef() !== null"></app-git-commit-message>
       <div class="meta">
         @if (avatars.url(commit.email); as avatar) {
           <img class="avatar" [src]="avatar" alt="" [appTooltip]="commit.email"
@@ -91,19 +87,8 @@ import { PacedLoad } from "./paced-load";
     GIT_SHARED_STYLES,
     `
       :host { display: flex; flex-direction: column; min-height: 0; height: 100%; }
-      /* Three parts, each its own block: the message as a boxed text that
-         scrolls after a few lines, the author line, and the files taking the rest. */
-      .message {
-        flex: 0 0 auto;
-        max-height: calc(6 * 1.5em + 2 * var(--git-gutter));
-        overflow: auto;
-        margin: var(--git-gutter);
-        padding: var(--git-gutter);
-        line-height: 1.5;
-        background: var(--git-hover);
-        border: 1px solid var(--git-border);
-        border-radius: var(--button-border-radius);
-      }
+      /* Three parts, each its own block: the message, the author line, and the
+         files taking the rest. */
       /* Avatar on the left, name and parents beside it, as GitKraken lays it out. */
       .meta {
         flex: 0 0 auto;
@@ -135,14 +120,6 @@ import { PacedLoad } from "./paced-load";
         border-bottom: 1px solid var(--git-border);
       }
       .files { flex: 1 1 auto; min-height: 0; overflow: auto; }
-      .subject { white-space: pre-wrap; word-break: break-word; }
-      .body {
-        margin: 0.5rem 0 0;
-        white-space: pre-wrap;
-        word-break: break-word;
-        font: inherit;
-        color: var(--git-subtle);
-      }
       .parents { display: flex; gap: 0.4rem; align-items: center; }
       .link {
         background: none;
@@ -166,9 +143,6 @@ export class GitCommitPanelComponent {
   readonly detail = signal<GitCommitDetail | null>(null);
   readonly loading = signal(false);
 
-  private readonly message = computed(() => splitCommitMessage(this.detail()?.message ?? ""));
-  readonly subject = computed(() => this.message().summary);
-  readonly body = computed(() => this.message().description);
   readonly summary = computed(() => {
     const { files = [], filesError } = this.detail() ?? {};
     if (filesError) return filesError;

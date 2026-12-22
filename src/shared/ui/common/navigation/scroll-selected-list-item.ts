@@ -1,5 +1,5 @@
 export function scrollSelectedListItemIntoView(
-  listElement: HTMLUListElement | undefined | null,
+  listElement: HTMLElement | undefined | null,
   selectedIndex: number,
 ): void {
   if (!listElement || selectedIndex < 0) {

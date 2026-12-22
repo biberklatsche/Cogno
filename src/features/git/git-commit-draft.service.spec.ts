@@ -104,6 +104,19 @@ describe("GitCommitDraft", () => {
     expect(draft.summary()).toBe("Typed");
   });
 
+  it("stops amending when another commit is checked out", async () => {
+    type("Typed");
+    await draft.setAmending(true);
+    TestBed.tick();
+    expect(draft.amending()).toBe(true);
+
+    head.set({ sha: "def456", branch: "other" });
+    TestBed.tick();
+
+    expect(draft.amending()).toBe(false);
+    expect(draft.summary()).toBe("Typed");
+  });
+
   it("empties the form after a commit", async () => {
     await draft.setAmending(true);
 

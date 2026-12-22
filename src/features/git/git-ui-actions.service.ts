@@ -18,6 +18,7 @@ import {
   GitOperations,
   GitOperationsService,
   GitResetMode,
+  GitRewrite,
 } from "./git-operations.service";
 import { GitRemoteAccessService } from "./git-remote-access.service";
 import { GitRepositoriesOverviewService } from "./git-repositories-overview.service";
@@ -162,6 +163,18 @@ export class GitUiActions {
     void this.operations.here().createBranch(name.trim(), sha);
   }
 
+  /** Create and check out a branch at HEAD, its name asked for in a dialog; `name` is the suggestion. */
+  async newBranch(name: string): Promise<void> {
+    const git = this.operations.here();
+    const { sha } = git.place.head;
+    if (!sha) return;
+    const result = await this.prompt("Create branch", {
+      fields: [{ key: "name", label: "Branch name", value: name, required: true }],
+      confirmLabel: "Create branch",
+    });
+    if (result) await git.createBranch(result.values["name"]?.trim() ?? "", sha);
+  }
+
   cancelBranch(): void {
     this.view.newBranchAt.set(null);
   }
@@ -260,10 +273,10 @@ export class GitUiActions {
    */
   goToLabel(label: GitRefLabel): void {
     if (label.kind === "branch") {
-      this.goToBranch(label);
+      void this.goToBranch(label);
     } else if (label.kind === "remote") {
       const remoteBranch = this.repository.refs().remoteBranches.find((b) => b.name === label.name);
-      if (remoteBranch) this.goToRemoteBranch(remoteBranch);
+      if (remoteBranch) void this.goToRemoteBranch(remoteBranch);
     }
   }
 
@@ -272,17 +285,39 @@ export class GitUiActions {
    * worktree only - go to the worktree that has it checked out. The
    * branch checked out here is left alone.
    */
-  goToBranch(branch: { readonly name: string; readonly worktree?: string }): void {
+  async goToBranch(branch: { readonly name: string; readonly worktree?: string }): Promise<void> {
     if (branch.name === this.repository.head().branch) return;
     if (branch.worktree) this.goToWorktree(branch.worktree);
-    else void this.operations.here().checkoutBranch(branch.name);
+    else await this.operations.here().checkoutBranch(branch.name);
   }
 
   /** Go to a remote branch through the local one tracking it. */
-  goToRemoteBranch(remoteBranch: GitRemoteBranch): void {
+  async goToRemoteBranch(remoteBranch: GitRemoteBranch): Promise<void> {
     const worktree = this.worktreeOfLocal(remoteBranch);
     if (worktree) this.goToWorktree(worktree);
-    else void this.operations.here().checkoutRemoteBranch(remoteBranch);
+    else await this.operations.here().checkoutRemoteBranch(remoteBranch);
+  }
+
+  // Commit messages
+
+  /**
+   * Give a commit of the checked-out history another message, and select it
+   * under its new sha. Asks first where that costs something. False when the
+   * message is as it was.
+   */
+  async reword(sha: string, summary: string, description: string): Promise<boolean> {
+    const git = this.operations.here();
+    const rewrite = await git.readRewrite(sha);
+    if (!rewrite) return false;
+    const costs = rewordCosts(rewrite);
+    if (costs && !(await this.confirm(costs, "Update message"))) return false;
+    const reworded = await git.reword(rewrite, summary, description);
+    if (!reworded) return false;
+    const selection = this.view.selection();
+    if (git.isShown() && selection.kind === "commit" && selection.sha === sha) {
+      this.view.revealCommit(reworded);
+    }
+    return true;
   }
 
   // Context menus
@@ -1021,6 +1056,17 @@ export class GitUiActions {
     });
     return ref.result;
   }
+}
+
+/** What the person should know before a commit is reworded; empty when it costs nothing. */
+function rewordCosts({ commits, pushed }: GitRewrite): string {
+  const costs: string[] = [];
+  if (pushed) costs.push("This commit is already pushed. The branch then needs a force push.");
+  // HEAD is not among them: git signs it again itself.
+  if (commits.some((commit) => commit.signed)) {
+    costs.push("This commit and those after it lose their signatures.");
+  }
+  return costs.join(" ");
 }
 
 function item(label: string, action: () => unknown, disabled = false): ContextMenuItem {

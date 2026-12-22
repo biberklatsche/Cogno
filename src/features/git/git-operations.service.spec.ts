@@ -128,6 +128,45 @@ describe("GitOperationsService", () => {
     expect(argsOfLastRun()).toEqual(["commit", "--amend", "-m", "Fix bug"]);
   });
 
+  it("rewords the last commit without what is staged", async () => {
+    run.mockImplementation((args: string[]) =>
+      Promise.resolve(ran(args[0] === "rev-parse" ? "new1\n" : "")),
+    );
+    const rewrite = { head: "a1", commits: [], pushed: false } as never;
+
+    expect(await service.reword(rewrite, "Better ", "")).toBe("new1");
+    expect(run.mock.calls[0]?.[0]).toEqual(["commit", "--amend", "--only", "-m", "Better"]);
+  });
+
+  it("moves HEAD to the commits written anew only from where it was read", async () => {
+    const commit = (sha: string, parents: string[]) => ({
+      sha,
+      parents,
+      tree: "7",
+      message: "m\n",
+    });
+    const rewrite = {
+      head: "b2",
+      commits: [commit("a1", []), commit("b2", ["a1"])],
+      pushed: false,
+    } as never;
+    run.mockImplementation((args: string[]) =>
+      Promise.resolve(ran(args[0] === "fast-import" ? "new1\nnew2\n" : "")),
+    );
+
+    expect(await service.reword(rewrite, "Better", "")).toBe("new1");
+    expect(run.mock.lastCall?.[0]).toEqual(["update-ref", "-m", "reword", "--stdin"]);
+    expect(run.mock.lastCall?.[2]).toMatchObject({
+      stdin: "update HEAD new2 b2\ndelete refs/cogno/reword\n",
+    });
+
+    run.mockImplementation((args: string[]) =>
+      Promise.resolve(ran("new1\nnew2\n", args.includes("--stdin") ? 128 : 0, "is at c3")),
+    );
+    expect(await service.reword(rewrite, "Better", "")).toBeNull();
+    expect(argsOfLastRun()).toEqual(["update-ref", "-d", "refs/cogno/reword"]);
+  });
+
   it("stashes with a name, and without one under git's own", async () => {
     await service.stash(" Half done ");
     expect(argsOfLastRun()).toEqual(["stash", "push", "--include-untracked", "-m", "Half done"]);

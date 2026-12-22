@@ -18,7 +18,12 @@ describe("GitSideMenuLifecycle", () => {
       showBeside: vi.fn(),
     } as unknown as SideMenuFeatureHandleContract;
     let left = steps;
-    const view = { back: vi.fn(() => left-- > 0), compact: () => compact, closeDiff: vi.fn() };
+    const view = {
+      back: vi.fn(() => left-- > 0),
+      compact: () => compact,
+      closeDiff: vi.fn(),
+      branchesOpen: { set: vi.fn() },
+    };
     const host = new GitPanelHost();
     const lifecycle = new GitSideMenuLifecycle(
       {} as GitRepositoryService,
@@ -54,6 +59,7 @@ describe("GitSideMenuLifecycle", () => {
     const narrow = setUp(0);
     narrow.lifecycle.onBlur?.();
     expect(narrow.view.closeDiff).toHaveBeenCalled();
+    expect(narrow.view.branchesOpen.set).toHaveBeenCalledWith(false);
 
     const full = setUp(0, false);
     full.lifecycle.onBlur?.();

@@ -44,8 +44,9 @@ export class GitSideMenuLifecycle {
           (event) => this.arrowKeys.takes(event),
         );
       },
-      // The diff beside the compact panel goes with the keyboard.
+      // The diff beside the compact panel goes with the keyboard, as does the list of branches.
       onBlur: () => {
+        this.view.branchesOpen.set(false);
         if (this.view.compact()) this.view.closeDiff();
       },
     };

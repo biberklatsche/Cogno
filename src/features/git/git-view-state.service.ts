@@ -1,4 +1,4 @@
-import { computed, effect, Injectable, signal } from "@angular/core";
+import { computed, effect, Injectable, linkedSignal, signal } from "@angular/core";
 import { GitDiffSource } from "./git-diff.service";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitHostId } from "./hosts/git-hosts";
@@ -23,6 +23,12 @@ export type GitFileListMode = "path" | "tree";
 export type GitLayout = "full" | "narrow" | "compact";
 /** The side panels of the git view the user can resize. */
 export type GitSidePanel = "refs" | "detail" | "repositories";
+/** The message a commit is being given, as typed so far. */
+type GitRewording = {
+  readonly sha: string;
+  readonly summary: string;
+  readonly description: string;
+};
 /** Which list a working-tree file is in. */
 export type GitWipFileGroup = "unstaged" | "staged" | "conflicted";
 /** The collapsible sections of the refs panel. */
@@ -124,6 +130,16 @@ export class GitViewState {
   readonly hosts = signal<Readonly<Record<string, GitHostId>>>(this.stored.hosts ?? {});
   /** The commit a new branch is being named at, inline in its graph row. */
   readonly newBranchAt = signal<string | null>(null);
+  /** The commit message being edited in the commit panel, until something else is selected. */
+  readonly rewording = signal<GitRewording | null>(null);
+  /**
+   * The compact panel's list of branches to switch to is open. Another layout
+   * or another repository closes it.
+   */
+  readonly branchesOpen = linkedSignal({
+    source: () => `${this.layout()} ${this.repository.key()}`,
+    computation: () => false,
+  });
   /** What the refs panel's filter field holds; Escape clears it before anything else closes. */
   readonly refsFilter = signal("");
   /** A commit the graph should scroll to; cleared by the graph once it did. */
@@ -159,6 +175,7 @@ export class GitViewState {
 
   select(selection: GitSelection): void {
     this.chosen.set(selection);
+    this.rewording.set(null);
     this.diff.set(null);
     this.reveal.set(null);
   }
@@ -193,17 +210,26 @@ export class GitViewState {
   }
 
   /**
-   * Escape: undo one thing, the nearest first - the branch name being typed,
+   * Escape: undo one thing, the nearest first - the open list of branches, the
+   * commit message being edited, the branch name being typed,
    * the filter, the marked branches, an open diff as in GitKraken. False when
    * nothing was left, so the panel itself goes.
    */
   back(): boolean {
-    if (this.newBranchAt()) this.newBranchAt.set(null);
+    if (this.branchesOpen()) this.branchesOpen.set(false);
+    else if (this.rewordingShown()) this.rewording.set(null);
+    else if (this.newBranchAt()) this.newBranchAt.set(null);
     else if (this.refsFilter()) this.refsFilter.set("");
     else if (this.hasMarks()) this.clearMarks();
     else if (this.diff()) this.closeDiff();
     else return false;
     return true;
+  }
+
+  /** The edited message waits unseen while its commit is not the selected one. */
+  private rewordingShown(): boolean {
+    const selection = this.selection();
+    return selection.kind === "commit" && selection.sha === this.rewording()?.sha;
   }
 
   private hasMarks(): boolean {
