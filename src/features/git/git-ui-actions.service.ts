@@ -166,13 +166,12 @@ export class GitUiActions {
   /** Create and check out a branch at HEAD, its name asked for in a dialog; `name` is the suggestion. */
   async newBranch(name: string): Promise<void> {
     const git = this.operations.here();
-    const { sha } = git.place.head;
-    if (!sha) return;
     const result = await this.prompt("Create branch", {
       fields: [{ key: "name", label: "Branch name", value: name, required: true }],
       confirmLabel: "Create branch",
     });
-    if (result) await git.createBranch(result.values["name"]?.trim() ?? "", sha);
+    // HEAD as it is now: it may have moved while the dialog was open.
+    if (result) await git.createBranch(result.values["name"]?.trim() ?? "", "HEAD");
   }
 
   cancelBranch(): void {
@@ -1059,12 +1058,15 @@ export class GitUiActions {
 }
 
 /** What the person should know before a commit is reworded; empty when it costs nothing. */
-function rewordCosts({ commits, pushed }: GitRewrite): string {
+function rewordCosts({ commits, losesExtras, pushed }: GitRewrite): string {
   const costs: string[] = [];
   if (pushed) costs.push("This commit is already pushed. The branch then needs a force push.");
-  // HEAD is not among them: git signs it again itself.
-  if (commits.some((commit) => commit.signed)) {
-    costs.push("This commit and those after it lose their signatures.");
+  if (losesExtras) {
+    costs.push(
+      commits.length === 0
+        ? "This commit loses its signature."
+        : "Signatures and other extra data of this commit and those after it are lost.",
+    );
   }
   return costs.join(" ");
 }

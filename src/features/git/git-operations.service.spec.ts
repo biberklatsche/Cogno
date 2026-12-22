@@ -30,6 +30,7 @@ describe("GitOperationsService", () => {
   /** The local branches and the one checked out. */
   let localBranches: Array<Pick<GitBranch, "name" | "upstream" | "ahead" | "behind">>;
   let headBranch: string | null;
+  let headSha: string | null;
   /** The other machine the session runs on, as the person calls it. */
   let machine: string | null;
 
@@ -59,6 +60,7 @@ describe("GitOperationsService", () => {
     stages = new Map();
     localBranches = [{ name: "main", upstream: "origin/main", ahead: 0, behind: 0 }];
     headBranch = "dev";
+    headSha = null;
     const repository = {
       refresh,
       key: () => shownKey,
@@ -71,7 +73,7 @@ describe("GitOperationsService", () => {
           return { branches: localBranches, remoteBranches: [], tags: [] };
         },
         get head() {
-          return { branch: headBranch };
+          return { branch: headBranch, sha: headSha };
         },
       }),
       currentSession: () => ({
@@ -129,13 +131,43 @@ describe("GitOperationsService", () => {
   });
 
   it("rewords the last commit without what is staged", async () => {
+    const heads = ["a1", "new1"];
     run.mockImplementation((args: string[]) =>
-      Promise.resolve(ran(args[0] === "rev-parse" ? "new1\n" : "")),
+      Promise.resolve(ran(args[0] === "rev-parse" ? `${heads.shift()}\n` : "")),
     );
     const rewrite = { head: "a1", commits: [], pushed: false } as never;
 
     expect(await service.reword(rewrite, "Better ", "")).toBe("new1");
-    expect(run.mock.calls[0]?.[0]).toEqual(["commit", "--amend", "--only", "-m", "Better"]);
+    expect(run.mock.calls[1]?.[0]).toEqual([
+      "commit",
+      "--amend",
+      "--only",
+      "--allow-empty",
+      "-m",
+      "Better",
+    ]);
+  });
+
+  it("leaves a commit made since alone", async () => {
+    answer = ran("b2\n");
+    const rewrite = { head: "a1", commits: [], pushed: true } as never;
+
+    expect(await service.reword(rewrite, "Better", "")).toBeNull();
+    expect(run.mock.calls.map(([args]) => args[0])).toEqual(["rev-parse"]);
+    expect(dispatch).toHaveBeenCalled();
+  });
+
+  it("says that the last commit loses its signature, unless git signs again", async () => {
+    headSha = "a1";
+    let signing = "";
+    const raw = "tree 7\nauthor A\ncommitter A\ngpgsig x\n\nm\n";
+    run.mockImplementation((args: string[]) =>
+      Promise.resolve(ran(args[0] === "cat-file" ? raw : args[0] === "config" ? signing : "")),
+    );
+
+    expect(await service.readRewrite("a1")).toMatchObject({ losesExtras: true, pushed: false });
+    signing = "true\n";
+    expect(await service.readRewrite("a1")).toMatchObject({ losesExtras: false });
   });
 
   it("moves HEAD to the commits written anew only from where it was read", async () => {

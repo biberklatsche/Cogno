@@ -24,7 +24,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (rewording(); as edit) {
-      <form (submit)="$event.preventDefault(); updateMessage()">
+      <form (submit)="$event.preventDefault(); updateMessage()" (keydown)="ignoreHeldEnter($event)">
         <div class="message-fields">
           <input #summaryField type="text" placeholder="Commit summary" spellcheck="false"
                  [disabled]="updating()" [value]="edit.summary"
@@ -43,7 +43,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
     } @else {
       <div class="message" [class.editable]="canReword()" [attr.tabindex]="canReword() ? 0 : null"
            [appTooltip]="canReword() ? 'Click to edit the message' : ''"
-           (click)="clickMessage()" (keydown.enter)="editMessage()">
+           (click)="clickMessage()" (keydown.enter)="$event.preventDefault(); editMessage()">
         <div class="subject">{{ subject() }}</div>
         @if (body()) {
           <pre class="body">{{ body() }}</pre>
@@ -131,9 +131,18 @@ export class GitCommitMessageComponent {
     });
   }
 
+  /** The Enter that opened the form, still held, does not submit it. */
+  ignoreHeldEnter(event: KeyboardEvent): void {
+    if (event.key === "Enter" && event.repeat) event.preventDefault();
+  }
+
   async updateMessage(): Promise<void> {
     const edit = this.rewording();
     if (!edit?.summary.trim() || this.updating()) return;
+    if (edit.summary === this.subject() && edit.description === this.body()) {
+      this.view.rewording.set(null);
+      return;
+    }
     this.updating.set(true);
     try {
       const done = await this.actions.reword(edit.sha, edit.summary, edit.description);

@@ -9,8 +9,8 @@ export type GitRawCommit = {
   readonly author: string;
   readonly committer: string;
   readonly message: string;
-  /** Written anew, it loses its signature. */
-  readonly signed: boolean;
+  /** It has more than the above, lost when it is written anew: a signature, or that of a merged tag. */
+  readonly hasExtras: boolean;
 };
 
 /** Where the commits written anew are kept until HEAD moves to them. */
@@ -32,11 +32,26 @@ export function isInHistory(
   return reached.has(sha);
 }
 
+const REWRITTEN_HEADERS = /^(tree|parent|author|committer) /;
+
+/** Whether the commit in `raw`, as `git cat-file commit` prints it, is signed. */
+export function isSigned(raw: string): boolean {
+  return headersOf(raw).some((line) => line.startsWith("gpgsig"));
+}
+
+/** The header lines of a commit; one that starts with a space continues the one before. */
+function headersOf(raw: string): string[] {
+  const end = raw.indexOf("\n\n");
+  return (end === -1 ? raw : raw.slice(0, end)).split("\n");
+}
+
 /**
  * The commits in the output of `git cat-file --batch`. Null when one of them
  * would not come out the same again: its text is not UTF-8.
  */
 export function parseRawCommits(output: string): GitRawCommit[] | null {
+  // What could not be decoded, even where it happens to be as long as before.
+  if (output.includes("\uFFFD")) return null;
   // Git counts in bytes. Text that was not UTF-8 has other lengths by now, so
   // the next header is not where it should be.
   const bytes = new TextEncoder().encode(output);
@@ -65,7 +80,7 @@ export function parseRawCommits(output: string): GitRawCommit[] | null {
 
 function parseRawCommit(sha: string, text: string): GitRawCommit | null {
   const split = text.indexOf("\n\n");
-  const headers = (split === -1 ? text : text.slice(0, split)).split("\n");
+  const headers = headersOf(text);
   const valuesOf = (name: string) =>
     headers
       .filter((line) => line.startsWith(`${name} `))
@@ -81,7 +96,7 @@ function parseRawCommit(sha: string, text: string): GitRawCommit | null {
     author,
     committer,
     message: split === -1 ? "" : text.slice(split + 2),
-    signed: headers.some((line) => line.startsWith("gpgsig")),
+    hasExtras: headers.some((line) => !line.startsWith(" ") && !REWRITTEN_HEADERS.test(line)),
   };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRewordImport, isInHistory, parseRawCommits } from "./git-reword";
+import { buildRewordImport, isInHistory, isSigned, parseRawCommits } from "./git-reword";
 
 const entry = (sha: string, text: string) =>
   `${sha} commit ${new TextEncoder().encode(text).length}\n${text}\n`;
@@ -39,7 +39,7 @@ describe("parseRawCommits", () => {
     const commits = parseRawCommits(output);
 
     expect(
-      commits?.map(({ sha, parents, message, signed }) => [sha, parents, message, signed]),
+      commits?.map(({ sha, parents, message, hasExtras }) => [sha, parents, message, hasExtras]),
     ).toEqual([
       ["a1", [], "Größe\n\nbödy\n", false],
       ["b2", ["a1", "c3"], "Merge\n", true],
@@ -50,8 +50,19 @@ describe("parseRawCommits", () => {
   it("refuses text that was not UTF-8", () => {
     // One byte git counted, read as the three of the replacement character.
     expect(parseRawCommits(`a1 commit 60\n${commitText([], "Gr\uFFFDe\n")}\n`)).toBeNull();
+    // A character cut short, by chance as long in bytes as the replacement character.
+    expect(parseRawCommits(entry("a1", commitText([], "Gr\uFFFDe\n")))).toBeNull();
     expect(parseRawCommits(entry("a1", commitText([], "x\n", "encoding ISO-8859-1\n")))).toBeNull();
   });
+});
+
+it("tells what a commit loses: the signature of a merged tag too, its own only when signed", () => {
+  const merge = commitText(["a1", "c3"], "Merge\n", "mergetag object c3\n type commit\n");
+
+  expect(parseRawCommits(entry("b2", merge))?.[0]?.hasExtras).toBe(true);
+  expect(isSigned(merge)).toBe(false);
+  expect(isSigned(commitText([], "x\n", "gpgsig -----BEGIN\n more\n"))).toBe(true);
+  expect(isSigned(commitText([], "x\n\ngpgsig in the text\n"))).toBe(false);
 });
 
 describe("buildRewordImport", () => {

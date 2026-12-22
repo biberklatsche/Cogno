@@ -9,7 +9,13 @@ import { localBranchOf } from "./model/git-branch-sort";
 import { GitConflictSide } from "./model/git-conflict";
 import { GitBranch, GitOperation, GitPullMode, GitRemoteBranch } from "./model/git-model";
 import { GitConflictStages, isPushRejected } from "./model/git-parsers";
-import { buildRewordImport, GitRawCommit, parseRawCommits, REWORD_REF } from "./model/git-reword";
+import {
+  buildRewordImport,
+  GitRawCommit,
+  isSigned,
+  parseRawCommits,
+  REWORD_REF,
+} from "./model/git-reword";
 
 export type GitResetMode = "soft" | "mixed" | "hard";
 
@@ -84,6 +90,8 @@ export type GitRewrite = {
   readonly head: string;
   /** The commit to reword and those after it, parents first; none when it is HEAD, which git amends. */
   readonly commits: ReadonlyArray<GitRawCommit>;
+  /** Signatures, or other data git keeps with a commit, are lost. */
+  readonly losesExtras: boolean;
   /** A remote has the commit already. */
   readonly pushed: boolean;
 };
@@ -299,19 +307,37 @@ export class GitOperations {
   async readRewrite(sha: string): Promise<GitRewrite | null> {
     const head = this.place.head.sha;
     if (!head) return null;
-    const [commits, remotes] = await Promise.all([
-      sha === head ? [] : this.readCommitsFrom(sha, head),
+    const [rewritten, remotes] = await Promise.all([
+      sha === head ? this.readAmended(head) : this.readCommitsFrom(sha, head),
       this.place.run(
         ["for-each-ref", "--count=1", `--contains=${sha}`, "--format=%(refname)", "refs/remotes"],
         LOCAL_TIMEOUT_MS,
       ),
     ]);
-    if (!commits || !this.report(remotes, REWORD_FAILED)) return null;
-    return { head, commits, pushed: remotes?.stdout.trim() !== "" };
+    if (!rewritten || !this.report(remotes, REWORD_FAILED)) return null;
+    return { head, ...rewritten, pushed: remotes?.stdout.trim() !== "" };
+  }
+
+  /** What amending `head` loses: its signature, unless git is set up to sign it again. */
+  private async readAmended(
+    head: string,
+  ): Promise<Pick<GitRewrite, "commits" | "losesExtras"> | null> {
+    const [raw, signing] = await Promise.all([
+      this.place.run(["cat-file", "commit", head], LOCAL_TIMEOUT_MS),
+      this.place.run(["config", "--type=bool", "--get", "commit.gpgsign"], LOCAL_TIMEOUT_MS),
+    ]);
+    if (!this.report(raw, REWORD_FAILED) || !raw) return null;
+    return {
+      commits: [],
+      losesExtras: isSigned(raw.stdout) && signing?.stdout.trim() !== "true",
+    };
   }
 
   /** The commit `sha` and those after it up to `head`, parents first. Null, and said, when git cannot. */
-  private async readCommitsFrom(sha: string, head: string): Promise<GitRawCommit[] | null> {
+  private async readCommitsFrom(
+    sha: string,
+    head: string,
+  ): Promise<Pick<GitRewrite, "commits" | "losesExtras"> | null> {
     const after = await this.place.run(
       ["rev-list", "--ancestry-path", "--topo-order", "--reverse", `${sha}..${head}`],
       LOCAL_TIMEOUT_MS,
@@ -324,8 +350,9 @@ export class GitOperations {
     const commits = parseRawCommits(raw.stdout);
     if (!commits) {
       this.toast(REWORD_FAILED, "A commit that would be written anew is not UTF-8 text.", "error");
+      return null;
     }
-    return commits;
+    return { commits, losesExtras: commits.some((commit) => commit.hasExtras) };
   }
 
   /**
@@ -334,14 +361,7 @@ export class GitOperations {
    */
   async reword(rewrite: GitRewrite, summary: string, description: string): Promise<string | null> {
     const message = commitMessage(summary, description);
-    if (rewrite.commits.length === 0) {
-      // The last commit is git's own to amend: with its hooks and a new
-      // signature. `--only` without paths leaves out what is staged.
-      const amended = await this.git(["commit", "--amend", "--only", "-m", message], REWORD_FAILED);
-      const head =
-        amended === "ok" ? await this.place.run(["rev-parse", "HEAD"], LOCAL_TIMEOUT_MS) : null;
-      return head && answerOf(head);
-    }
+    if (rewrite.commits.length === 0) return this.amendMessage(rewrite.head, message);
     const imported = await this.place.run(["fast-import", "--quiet", "--force"], LOCAL_TIMEOUT_MS, {
       stdin: buildRewordImport(rewrite.commits, message),
     });
@@ -355,6 +375,28 @@ export class GitOperations {
     if (moved === "ok") return reworded;
     await this.place.run(["update-ref", "-d", REWORD_REF], LOCAL_TIMEOUT_MS);
     return null;
+  }
+
+  /**
+   * The last commit is git's own to amend, with its hooks and signing. `--only`
+   * without paths leaves out what is staged; a commit may have no files.
+   */
+  private async amendMessage(head: string, message: string): Promise<string | null> {
+    if ((await this.readHead()) !== head) {
+      this.toast(REWORD_FAILED, "Another commit is checked out by now.", "error");
+      await this.refresh();
+      return null;
+    }
+    const amended = await this.git(
+      ["commit", "--amend", "--only", "--allow-empty", "-m", message],
+      REWORD_FAILED,
+    );
+    return amended === "ok" ? this.readHead() : null;
+  }
+
+  private async readHead(): Promise<string | null> {
+    const head = await this.place.run(["rev-parse", "HEAD"], LOCAL_TIMEOUT_MS);
+    return head && answerOf(head);
   }
 
   /** Put a file back the way it is in `ref`, in the working tree and the index. */
