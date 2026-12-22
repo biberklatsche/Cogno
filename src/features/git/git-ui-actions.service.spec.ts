@@ -10,6 +10,12 @@ describe("GitUiActions", () => {
   const openMenu = vi.fn();
   const dispatch = vi.fn();
   const navigator = { showTerminal: vi.fn(), openTabAt: vi.fn() };
+  const git = { readRewrite: vi.fn(), reword: vi.fn(), createBranch: vi.fn(), isShown: () => true };
+  const view = { selection: vi.fn(), revealCommit: vi.fn() };
+  const openDialog = vi.fn();
+  /** What the person answers the next dialog; undefined when they dismiss it. */
+  const answer = (result: unknown) =>
+    openDialog.mockReturnValue({ result: Promise.resolve(result) });
   let actions: GitUiActions;
 
   beforeEach(() => {
@@ -26,9 +32,9 @@ describe("GitUiActions", () => {
     const unused = {} as never;
     actions = new GitUiActions(
       repository as never,
-      { here: () => ({}) } as never,
-      unused,
-      unused,
+      { here: () => git } as never,
+      view as never,
+      { open: openDialog } as never,
       { openAtPoint: openMenu } as never,
       unused,
       unused,
@@ -70,5 +76,67 @@ describe("GitUiActions", () => {
       ),
     );
     expect(navigator.openTabAt).toHaveBeenCalledTimes(1);
+  });
+
+  describe("reword", () => {
+    const free = {
+      head: "a1",
+      commits: [],
+      losesExtras: false,
+      pushed: false,
+      keptElsewhere: false,
+    };
+
+    beforeEach(() => {
+      git.reword.mockResolvedValue("new1");
+      view.selection.mockReturnValue({ kind: "commit", sha: "a1" });
+    });
+
+    it("does not ask when it costs nothing, and selects the commit under its new sha", async () => {
+      git.readRewrite.mockResolvedValue(free);
+
+      expect(await actions.reword("a1", "Better", "Why")).toBe(true);
+      expect(openDialog).not.toHaveBeenCalled();
+      expect(git.reword).toHaveBeenCalledWith(free, "Better", "Why");
+      expect(view.revealCommit).toHaveBeenCalledWith("new1");
+    });
+
+    it.each([
+      [{ pushed: true }, "force push"],
+      [{ keptElsewhere: true }, "Other branches or tags"],
+      [{ losesExtras: true }, "loses its signature"],
+    ])("asks first with %o, and writes nothing unless confirmed", async (cost, said) => {
+      git.readRewrite.mockResolvedValue({ ...free, ...cost });
+
+      for (const refusal of [false, undefined]) {
+        answer(refusal);
+        expect(await actions.reword("a1", "Better", "")).toBe(false);
+      }
+      expect(openDialog.mock.lastCall?.[1].data.message).toContain(said);
+      expect(git.reword).not.toHaveBeenCalled();
+
+      answer(true);
+      expect(await actions.reword("a1", "Better", "")).toBe(true);
+      expect(git.reword).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the selection alone when another commit is selected by then", async () => {
+      git.readRewrite.mockResolvedValue(free);
+      view.selection.mockReturnValue({ kind: "commit", sha: "b2" });
+
+      expect(await actions.reword("a1", "Better", "")).toBe(true);
+      expect(view.revealCommit).not.toHaveBeenCalled();
+    });
+  });
+
+  it("creates the branch named in the dialog at HEAD, and none when it is dismissed", async () => {
+    answer(undefined);
+    await actions.newBranch("fix");
+    expect(openDialog.mock.lastCall?.[1].data.fields[0].value).toBe("fix");
+    expect(git.createBranch).not.toHaveBeenCalled();
+
+    answer({ values: { name: " fix-2 " } });
+    await actions.newBranch("fix");
+    expect(git.createBranch).toHaveBeenCalledWith("fix-2", "HEAD");
   });
 });

@@ -94,6 +94,8 @@ export type GitRewrite = {
   readonly losesExtras: boolean;
   /** A remote has the commit already. */
   readonly pushed: boolean;
+  /** Another local branch or a tag has the commit too, and keeps it as it was. */
+  readonly keptElsewhere: boolean;
 };
 
 const REWORD_FAILED = "Update message failed";
@@ -307,15 +309,32 @@ export class GitOperations {
   async readRewrite(sha: string): Promise<GitRewrite | null> {
     const head = this.place.head.sha;
     if (!head) return null;
-    const [rewritten, remotes] = await Promise.all([
+    const [rewritten, remotes, locals] = await Promise.all([
       sha === head ? this.readAmended(head) : this.readCommitsFrom(sha, head),
       this.place.run(
         ["for-each-ref", "--count=1", `--contains=${sha}`, "--format=%(refname)", "refs/remotes"],
         LOCAL_TIMEOUT_MS,
       ),
+      // The checked-out branch, marked with a star, moves along.
+      this.place.run(
+        [
+          "for-each-ref",
+          `--contains=${sha}`,
+          "--format=%(HEAD)%(refname)",
+          "refs/heads",
+          "refs/tags",
+        ],
+        LOCAL_TIMEOUT_MS,
+      ),
     ]);
     if (!rewritten || !this.report(remotes, REWORD_FAILED)) return null;
-    return { head, ...rewritten, pushed: remotes?.stdout.trim() !== "" };
+    if (!this.report(locals, REWORD_FAILED) || !locals) return null;
+    return {
+      head,
+      ...rewritten,
+      pushed: remotes?.stdout.trim() !== "",
+      keptElsewhere: locals.stdout.split("\n").some((ref) => ref.trim() && !ref.startsWith("*")),
+    };
   }
 
   /** What amending `head` loses: its signature, unless git is set up to sign it again. */

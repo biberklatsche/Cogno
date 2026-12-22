@@ -170,6 +170,18 @@ describe("GitOperationsService", () => {
     expect(await service.readRewrite("a1")).toMatchObject({ losesExtras: false });
   });
 
+  it("knows whether another branch or a tag has the commit, besides the checked-out one", async () => {
+    headSha = "a1";
+    let locals = "*refs/heads/dev\n";
+    run.mockImplementation((args: string[]) =>
+      Promise.resolve(ran(args.includes("refs/heads") ? locals : "")),
+    );
+
+    expect(await service.readRewrite("a1")).toMatchObject({ keptElsewhere: false });
+    locals = "*refs/heads/dev\n refs/tags/v1\n";
+    expect(await service.readRewrite("a1")).toMatchObject({ keptElsewhere: true, pushed: false });
+  });
+
   it("moves HEAD to the commits written anew only from where it was read", async () => {
     const commit = (sha: string, parents: string[]) => ({
       sha,

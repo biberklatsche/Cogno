@@ -1058,9 +1058,12 @@ export class GitUiActions {
 }
 
 /** What the person should know before a commit is reworded; empty when it costs nothing. */
-function rewordCosts({ commits, losesExtras, pushed }: GitRewrite): string {
+function rewordCosts({ commits, losesExtras, pushed, keptElsewhere }: GitRewrite): string {
   const costs: string[] = [];
   if (pushed) costs.push("This commit is already pushed. The branch then needs a force push.");
+  if (keptElsewhere) {
+    costs.push("Other branches or tags have this commit too. They keep it with the old message.");
+  }
   if (losesExtras) {
     costs.push(
       commits.length === 0
