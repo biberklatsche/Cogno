@@ -37,7 +37,12 @@ describe("GitCommitMessageComponent", () => {
             commits: () => [{ sha: "a1", parents: [] }],
           } as never,
           { reword } as never,
-          { rewording, openRewording: rewording } as never,
+          {
+            rewording,
+            openRewording: rewording,
+            startRewording: rewording.set,
+            updatingMessage: signal(false),
+          } as never,
         ),
     );
     setInput(component.sha, "a1");

@@ -132,8 +132,15 @@ export class GitViewState {
   readonly hosts = signal<Readonly<Record<string, GitHostId>>>(this.stored.hosts ?? {});
   /** The commit a new branch is being named at, inline in its graph row. */
   readonly newBranchAt = signal<string | null>(null);
-  /** The commit message being edited, until something else is selected; shown as `openRewording`. */
+  /**
+   * The commit message being edited. As the commit draft, it outlives its form:
+   * selecting something else and coming back keeps what was typed.
+   */
   readonly rewording = signal<GitRewording | null>(null);
+  /** The edit as it was opened, to tell whether anything was typed. */
+  private untouchedRewording: GitRewording | null = null;
+  /** Git is writing the edited message; nothing closes its form meanwhile. */
+  readonly updatingMessage = signal(false);
   /** The edited message while its commit is selected in its repository; else it waits unseen. */
   readonly openRewording = computed(() => {
     const edit = this.rewording();
@@ -187,9 +194,16 @@ export class GitViewState {
 
   select(selection: GitSelection): void {
     this.chosen.set(selection);
-    this.rewording.set(null);
+    if (this.rewording() === this.untouchedRewording) this.rewording.set(null);
     this.diff.set(null);
     this.reveal.set(null);
+  }
+
+  /** Edit a commit's message; the commit stays selected, also when changes to commit appear. */
+  startRewording(edit: GitRewording): void {
+    this.chosen.set({ kind: "commit", sha: edit.sha });
+    this.untouchedRewording = edit;
+    this.rewording.set(edit);
   }
 
   /**
@@ -229,8 +243,9 @@ export class GitViewState {
    */
   back(): boolean {
     if (this.branchesOpen()) this.branchesOpen.set(false);
-    else if (this.openRewording()) this.rewording.set(null);
-    else if (this.newBranchAt()) this.newBranchAt.set(null);
+    else if (this.openRewording()) {
+      if (!this.updatingMessage()) this.rewording.set(null);
+    } else if (this.newBranchAt()) this.newBranchAt.set(null);
     else if (this.refsFilter()) this.refsFilter.set("");
     else if (this.hasMarks()) this.clearMarks();
     else if (this.diff()) this.closeDiff();

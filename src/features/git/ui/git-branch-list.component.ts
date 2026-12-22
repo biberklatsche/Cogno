@@ -133,8 +133,10 @@ export class GitBranchListComponent {
   }
 
   press(event: KeyboardEvent): void {
-    if (event.key === "Enter") this.chosen.emit(this.choices()[this.active()] ?? this.newBranch());
-    else if (event.key === "ArrowDown") this.step(1);
+    if (event.key === "Enter") {
+      // Still held from opening the list, it chooses nothing.
+      if (!event.repeat) this.chosen.emit(this.choices()[this.active()] ?? this.newBranch());
+    } else if (event.key === "ArrowDown") this.step(1);
     else if (event.key === "ArrowUp") this.step(-1);
     else return;
     event.preventDefault();

@@ -14,6 +14,7 @@ describe("GitCommitDraft", () => {
   let operation: ReturnType<typeof signal<GitOperation | null>>;
   let incoming: ReturnType<typeof signal<GitIncoming | null>>;
   let loadCommitMessage: ReturnType<typeof vi.fn>;
+  let reading: ReturnType<typeof signal<boolean>>;
   let draft: GitCommitDraft;
 
   beforeEach(() => {
@@ -22,6 +23,7 @@ describe("GitCommitDraft", () => {
     head = signal({ sha: "abc123", branch: "main" });
     operation = signal(null);
     incoming = signal(null);
+    reading = signal(false);
     loadCommitMessage = vi.fn(() => Promise.resolve("Last commit\n\nIts details"));
     draft = TestBed.runInInjectionContext(
       () =>
@@ -30,6 +32,7 @@ describe("GitCommitDraft", () => {
           head,
           operation,
           incoming,
+          reading,
           loadCommitMessage,
         } as unknown as GitRepositoryService),
     );
@@ -126,6 +129,26 @@ describe("GitCommitDraft", () => {
 
     expect(draft.amending()).toBe(false);
     expect([draft.summary(), draft.description()]).toEqual(["Reworded", "at length"]);
+  });
+
+  it("goes on amending after a look at a terminal without a repository", async () => {
+    type("Typed");
+    await draft.setAmending(true);
+    type("Reworded");
+
+    root.set(null);
+    head.set({ sha: null, branch: null });
+    TestBed.tick();
+    reading.set(true);
+    root.set("/repo");
+    TestBed.tick();
+    head.set({ sha: "abc123", branch: "main" });
+    reading.set(false);
+    TestBed.tick();
+
+    expect([draft.amending(), draft.summary()]).toEqual([true, "Reworded"]);
+    await draft.setAmending(false);
+    expect(draft.summary()).toBe("Typed");
   });
 
   it("empties the form after a commit", async () => {

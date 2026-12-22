@@ -64,6 +64,12 @@ describe("GitBranchListComponent", () => {
     expect(chosenName()).toBe("main");
   });
 
+  it("chooses nothing with the Enter that opened it, still held", () => {
+    list.press(new KeyboardEvent("keydown", { key: "Enter", repeat: true }));
+
+    expect(chosen).not.toHaveBeenCalled();
+  });
+
   it("starts at the first match again after typing, a remote one included", () => {
     press("ArrowDown");
     list.setFilter("oth");

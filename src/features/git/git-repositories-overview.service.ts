@@ -10,7 +10,7 @@ import { GitAvailability } from "./git-availability";
 import { GitRepositoryService } from "./git-repository.service";
 import { answerOf, classifyRootFailure, READ_TIMEOUT_MS, runGit } from "./git-run";
 import { countChanges, GitChangeCounts } from "./model/git-change-counts";
-import { parseGitStatus, samePath } from "./model/git-parsers";
+import { branchOf, parseGitStatus, samePath } from "./model/git-parsers";
 import { machineKey } from "./model/machine-key";
 
 /** One open terminal that stands in a repository. */
@@ -240,7 +240,7 @@ export class GitRepositoriesOverviewService {
     const git = (args: ReadonlyArray<string>) =>
       runGit(session, ["-C", root, ...args], READ_TIMEOUT_MS);
     const [branch, sha, status] = await Promise.all([
-      git(["symbolic-ref", "-q", "--short", "HEAD"]),
+      git(["symbolic-ref", "-q", "HEAD"]),
       git(["rev-parse", "-q", "--verify", "HEAD"]),
       git(["status", "--porcelain=v1", "-z", "--untracked-files=normal"]),
     ]);
@@ -255,7 +255,7 @@ export class GitRepositoriesOverviewService {
         terminalId,
         machine,
         root,
-        branch: answerOf(branch),
+        branch: branchOf(answerOf(branch)),
         sha: answerOf(sha),
         counts: countChanges(parseGitStatus(status.stdout)),
         placement: this.placement.getPlacement(terminalId),

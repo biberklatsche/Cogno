@@ -5,7 +5,6 @@ import {
   ElementRef,
   effect,
   input,
-  signal,
   viewChild,
 } from "@angular/core";
 import { TooltipDirective } from "@cogno/shared/ui";
@@ -27,17 +26,17 @@ import { GIT_SHARED_STYLES } from "./git-styles";
       <form (submit)="$event.preventDefault(); updateMessage()">
         <div class="message-fields">
           <input #summaryField type="text" placeholder="Commit summary" spellcheck="false"
-                 [disabled]="updating()" [value]="edit.summary" (keydown)="ignoreHeldEnter($event)"
+                 [disabled]="view.updatingMessage()" [value]="edit.summary" (keydown)="ignoreHeldEnter($event)"
                  (input)="view.rewording.set({ key: edit.key, sha: edit.sha, description: edit.description, summary: summaryField.value })" />
           <textarea #descriptionField class="description" placeholder="Description" rows="6"
-                    [disabled]="updating()" [value]="edit.description"
+                    [disabled]="view.updatingMessage()" [value]="edit.description"
                     (input)="view.rewording.set({ key: edit.key, sha: edit.sha, summary: edit.summary, description: descriptionField.value })"></textarea>
         </div>
         <div class="reword-actions">
-          <button type="submit" class="button commit" [disabled]="!edit.summary.trim() || updating()">
-            {{ updating() ? "Updating…" : "Update Message" }}
+          <button type="submit" class="button commit" [disabled]="!edit.summary.trim() || view.updatingMessage()">
+            {{ view.updatingMessage() ? "Updating…" : "Update Message" }}
           </button>
-          <button type="button" class="button" [disabled]="updating()" (click)="view.rewording.set(null)">Cancel</button>
+          <button type="button" class="button" [disabled]="view.updatingMessage()" (click)="view.rewording.set(null)">Cancel</button>
         </div>
       </form>
     } @else {
@@ -97,8 +96,6 @@ export class GitCommitMessageComponent {
   private readonly summaryField = viewChild<ElementRef<HTMLInputElement>>("summaryField");
   /** The form was opened here and takes the keyboard; one that comes back by itself does not. */
   private takesFocus = false;
-  /** Git is writing the new message. */
-  readonly updating = signal(false);
   /** The message of a commit that HEAD builds on can change, while git is not stopped in an operation. */
   readonly canReword = computed(
     () =>
@@ -132,7 +129,7 @@ export class GitCommitMessageComponent {
   editMessage(): void {
     if (!this.canReword()) return;
     this.takesFocus = true;
-    this.view.rewording.set({
+    this.view.startRewording({
       key: this.repository.key(),
       sha: this.sha(),
       summary: this.subject(),
@@ -147,17 +144,17 @@ export class GitCommitMessageComponent {
 
   async updateMessage(): Promise<void> {
     const edit = this.rewording();
-    if (!edit?.summary.trim() || this.updating()) return;
+    if (!edit?.summary.trim() || this.view.updatingMessage()) return;
     if (edit.summary === this.subject() && edit.description === this.body()) {
       this.view.rewording.set(null);
       return;
     }
-    this.updating.set(true);
+    this.view.updatingMessage.set(true);
     try {
       const done = await this.actions.reword(edit.sha, edit.summary, edit.description);
       if (done && this.view.rewording() === edit) this.view.rewording.set(null);
     } finally {
-      this.updating.set(false);
+      this.view.updatingMessage.set(false);
     }
   }
 }

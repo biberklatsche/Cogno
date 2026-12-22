@@ -59,7 +59,7 @@ function repo(root: string, overrides: Record<string, SessionRunResult> = {}): R
     }
     if (args[0] === "status") return Promise.resolve(ran(z("M  a.ts")));
     if (command === "rev-parse -q") return Promise.resolve(ran("c1\n"));
-    if (args[0] === "symbolic-ref") return Promise.resolve(ran("main\n"));
+    if (args[0] === "symbolic-ref") return Promise.resolve(ran("refs/heads/main\n"));
     if (args[0] === "for-each-ref") {
       return Promise.resolve(
         ran(

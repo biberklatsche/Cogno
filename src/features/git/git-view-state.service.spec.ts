@@ -94,11 +94,36 @@ describe("GitViewState", () => {
     expect(view.back()).toBe(false);
   });
 
-  it("ends editing a message when something else is selected", () => {
+  it("keeps a typed message while something else is selected, an untouched one not", () => {
+    view.startRewording({ ...edit, summary: "As it was" });
     view.rewording.set(edit);
+    view.select({ kind: "commit", sha: "abc123" });
+    expect(view.openRewording()).toEqual(edit);
     view.select({ kind: "commit", sha: "def456" });
+    expect(view.openRewording()).toBeNull();
+    view.select({ kind: "commit", sha: "abc123" });
+    expect(view.openRewording()).toEqual(edit);
 
+    view.startRewording({ ...edit });
+    view.select({ kind: "commit", sha: "def456" });
     expect(view.rewording()).toBeNull();
+  });
+
+  it("stays with the commit whose message is edited when changes appear", () => {
+    changeCount.set(0);
+    expect(view.selection()).toEqual({ kind: "commit", sha: "abc123" });
+    view.startRewording(edit);
+
+    changeCount.set(1);
+    expect(view.openRewording()).toEqual(edit);
+  });
+
+  it("does not close the form while git writes the message", () => {
+    view.startRewording(edit);
+    view.updatingMessage.set(true);
+
+    expect(view.back()).toBe(true);
+    expect(view.openRewording()).toEqual(edit);
   });
 
   it("keeps to the changes when compact, also with nothing to commit", () => {

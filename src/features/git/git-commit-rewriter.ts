@@ -145,8 +145,9 @@ export class GitCommitRewriter {
     const ref = rewrite.branch === null ? "HEAD" : `refs/heads/${rewrite.branch}`;
     if (!(await this.isCheckedOut(rewrite.head, ref))) return null;
     if (rewrite.kind === "amend") return this.amendMessage(message);
+    // Times go through as they are: git has commits with time zones it would not import.
     const imported = await this.run(
-      ["fast-import", "--quiet", "--force"],
+      ["fast-import", "--quiet", "--force", "--date-format=raw-permissive"],
       buildRewordImport(rewrite.commits, message),
     );
     if (imported === null) return null;

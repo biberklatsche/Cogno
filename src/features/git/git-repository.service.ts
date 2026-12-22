@@ -30,6 +30,7 @@ import {
   GitWorktree,
 } from "./model/git-model";
 import {
+  branchOf,
   branchOfRef,
   buildRefLabels,
   COMMIT_DETAIL_FORMAT,
@@ -490,7 +491,7 @@ export class GitRepositoryService {
         maxOutputBytes: LIST_OUTPUT_BYTES,
       }),
       git(["rev-parse", "-q", "--verify", "HEAD"]),
-      git(["symbolic-ref", "-q", "--short", "HEAD"]),
+      git(["symbolic-ref", "-q", "HEAD"]),
       git(["for-each-ref", `--format=${REF_FORMAT}`, "refs/heads", "refs/remotes", "refs/tags"], {
         maxOutputBytes: LIST_OUTPUT_BYTES,
       }),
@@ -508,7 +509,7 @@ export class GitRepositoryService {
       return;
     }
 
-    const head: GitHead = { sha: answerOf(sha), branch: answerOf(branch) };
+    const head: GitHead = { sha: answerOf(sha), branch: branchOf(answerOf(branch)) };
     const worktrees = listed ?? [];
     const parsedRefs =
       refs.exitCode === 0

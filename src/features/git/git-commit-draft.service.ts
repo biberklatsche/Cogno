@@ -38,6 +38,11 @@ export class GitCommitDraft {
     () => this.repository.head().sha !== null && this.repository.operation() === null,
   );
 
+  /** What the repository says is there; not beside one, or while it is read for the first time. */
+  private readonly isRead = computed(
+    () => this.repository.key() !== null && !this.repository.reading(),
+  );
+
   /** The name Stash gives the stash; empty for git's own. Not the message being amended. */
   readonly stashName = computed(() => (this.amending() ? "" : this.summary().trim()));
 
@@ -53,6 +58,7 @@ export class GitCommitDraft {
     // Another commit checked out ends amending: the form would put this
     // commit's message on that one.
     effect(() => {
+      if (!this.isRead()) return;
       const head = this.repository.head().sha;
       untracked(() => {
         if (head !== this.amended) this.endAmend();
@@ -64,10 +70,10 @@ export class GitCommitDraft {
     // would - again for each stop (the next commit of a cherry pick), and gone
     // once the operation ends.
     effect(() => {
-      const canAmend = this.canAmend();
+      const isOver = this.isRead() && !this.canAmend();
       const message = this.preparedMessage();
       untracked(() => {
-        if (!canAmend) this.endAmend();
+        if (isOver) this.endAmend();
         this.syncPreparedMessage(message);
       });
     });
