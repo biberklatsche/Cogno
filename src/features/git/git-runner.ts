@@ -4,7 +4,7 @@ import { NotificationCenterPort } from "@cogno/core/api/notification-center-port
 import { GitProcessPromptService, GitRunPrompts } from "./git-process-prompt.service";
 import { GitRemoteAccessService } from "./git-remote-access.service";
 import { GitPlace, GitRepositoryService } from "./git-repository.service";
-import { TIMEOUT_EXIT_CODE } from "./git-run";
+import { answerOf, TIMEOUT_EXIT_CODE } from "./git-run";
 
 /**
  * What an operation ended in. `rejected` is a refusal the user may override by
@@ -167,6 +167,21 @@ export class GitRunner {
     return true;
   }
 
+  /**
+   * Whether `head` is still checked out, on `branch` or detached without one;
+   * false, and said, when not. What the panel shows may be out of date.
+   */
+  async isCheckedOut(head: string, branch: string | null, errorHeader: string): Promise<boolean> {
+    const now = await this.place.run(
+      ["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"],
+      LOCAL_TIMEOUT_MS,
+    );
+    if (now && answerOf(now) === `${head}\n${headRef(branch)}`) return true;
+    this.toast(errorHeader, "Another commit or branch is checked out by now.", "error");
+    await this.refresh();
+    return false;
+  }
+
   toast(header: string, body: string, type: "error" | "success"): void {
     this.context.notifications.dispatch({ header, body, type, source: "git" });
   }
@@ -263,4 +278,9 @@ function firstLine(text: string): string | undefined {
 /** Whether git failed in the way the caller handles itself. */
 function wasRefused(result: CommandRunnerResultContract | null, options: RunOptions): boolean {
   return !!result && result.exitCode !== 0 && options.refused?.(result) === true;
+}
+
+/** The full ref of what is checked out: the branch, or HEAD itself without one. */
+export function headRef(branch: string | null): string {
+  return branch === null ? "HEAD" : `refs/heads/${branch}`;
 }

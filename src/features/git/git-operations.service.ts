@@ -219,14 +219,20 @@ export class GitOperations {
     return "failed";
   }
 
-  /** `amend` replaces the last commit: its message, and its files with what is staged. */
-  commit(summary: string, description: string, amend = false): Promise<GitOperationOutcome> {
+  commit(summary: string, description: string): Promise<GitOperationOutcome> {
     const message = joinCommitMessage(summary, description);
-    return amend
-      ? this.runner.git(["commit", "--amend", "-m", message], "Amend failed", {
-          success: "Amended",
-        })
-      : this.runner.git(["commit", "-m", message], "Commit failed", { success: "Committed" });
+    return this.runner.git(["commit", "-m", message], "Commit failed", { success: "Committed" });
+  }
+
+  /**
+   * Replaces the last commit: its message, and its files with what is staged.
+   * Only while that is still `head`, the commit the message was written for.
+   */
+  async amend(head: string, summary: string, description: string): Promise<GitOperationOutcome> {
+    const failed = "Amend failed";
+    if (!(await this.runner.isCheckedOut(head, this.place.head.branch, failed))) return "failed";
+    const message = joinCommitMessage(summary, description);
+    return this.runner.git(["commit", "--amend", "-m", message], failed, { success: "Amended" });
   }
 
   /** Put a file back the way it is in `ref`, in the working tree and the index. */

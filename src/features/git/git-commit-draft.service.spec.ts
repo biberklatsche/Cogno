@@ -46,10 +46,11 @@ describe("GitCommitDraft", () => {
 
   it("is empty after the commit, also when no repository is shown by then", () => {
     type("Committed");
+    const used = draft.message();
     root.set(null);
     TestBed.tick();
 
-    draft.used("/repo");
+    draft.used("/repo", used);
 
     expect(draft.summary()).toBe("");
   });
@@ -58,8 +59,9 @@ describe("GitCommitDraft", () => {
     root.set("/other");
     TestBed.tick();
     type("For the other");
+    const used = draft.message();
 
-    draft.used("/repo");
+    draft.used("/repo", used);
 
     expect(draft.summary()).toBe("For the other");
   });
@@ -74,7 +76,7 @@ describe("GitCommitDraft", () => {
     type("Typed", "before");
 
     await draft.setAmending(true);
-    expect(loadCommitMessage).toHaveBeenCalledWith("HEAD");
+    expect(loadCommitMessage).toHaveBeenCalledWith("abc123");
     expect(draft.amending()).toBe(true);
     expect([draft.summary(), draft.description()]).toEqual(["Last commit", "Its details"]);
     // The message being amended is no name for a stash.
@@ -151,13 +153,40 @@ describe("GitCommitDraft", () => {
     expect(draft.summary()).toBe("Typed");
   });
 
+  it("keeps what was typed when amending is switched on twice at once", async () => {
+    type("Typed");
+    await Promise.all([draft.setAmending(true), draft.setAmending(true)]);
+
+    await draft.setAmending(false);
+    expect(draft.summary()).toBe("Typed");
+  });
+
   it("empties the form after a commit", async () => {
     await draft.setAmending(true);
 
-    draft.used("/repo");
+    draft.used("/repo", draft.message());
 
     expect(draft.amending()).toBe(false);
     expect([draft.summary(), draft.description()]).toEqual(["", ""]);
+  });
+
+  it.each([
+    ["changed", "Reworded"],
+    ["unchanged", "Last commit"],
+  ])("goes on with what was typed before once the %s message is used", async (_, summary) => {
+    type("Typed", "before");
+    await draft.setAmending(true);
+    type(summary, "Its details");
+    const used = draft.message();
+
+    // The amend moves HEAD before it is known to be over.
+    head.set({ sha: "def456", branch: "main" });
+    TestBed.tick();
+    draft.used("/repo", used);
+
+    expect([draft.summary(), draft.description()]).toEqual(["Typed", "before"]);
+    draft.used("/repo", draft.message());
+    expect(draft.summary()).toBe("");
   });
 
   it("keeps the draft while the panel is closed and starts empty in another repository", () => {

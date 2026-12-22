@@ -32,14 +32,12 @@ describe("GitCommitMessageComponent", () => {
         new GitCommitMessageComponent(
           {
             key: () => "/repo",
-            operation: () => null,
-            head: () => ({ sha: "a1" }),
-            commits: () => [{ sha: "a1", parents: [] }],
           } as never,
           { reword } as never,
           {
             rewording,
             openRewording: rewording,
+            canReword: () => true,
             startRewording: rewording.set,
             updatingMessage: signal(false),
           } as never,

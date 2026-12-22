@@ -5,6 +5,7 @@ import { GitRowMarks } from "./git-row-marks";
 import { GitHostId } from "./hosts/git-hosts";
 import { nextStop } from "./model/git-list-walk";
 import { GitPullMode } from "./model/git-model";
+import { isInHistory } from "./model/git-reword";
 
 /** What the detail panel on the right shows. */
 type GitSelection =
@@ -141,14 +142,15 @@ export class GitViewState {
   private untouchedRewording: GitRewording | null = null;
   /** Git is writing the edited message; nothing closes its form meanwhile. */
   readonly updatingMessage = signal(false);
-  /** The edited message while its commit is selected in its repository; else it waits unseen. */
+  /** The edited message while its form shows; else it waits unseen. */
   readonly openRewording = computed(() => {
     const edit = this.rewording();
     const selection = this.selection();
     const isShown =
       edit?.key === this.repository.key() &&
       selection.kind === "commit" &&
-      selection.sha === edit?.sha;
+      selection.sha === edit.sha &&
+      this.canReword(edit.sha);
     return isShown ? edit : null;
   });
   /**
@@ -197,6 +199,12 @@ export class GitViewState {
     if (this.rewording() === this.untouchedRewording) this.rewording.set(null);
     this.diff.set(null);
     this.reveal.set(null);
+  }
+
+  /** The message of a commit that HEAD builds on can change, while git is not stopped in an operation. */
+  canReword(sha: string): boolean {
+    const { commits, head, operation } = this.repository;
+    return operation() === null && isInHistory(commits(), head().sha, sha);
   }
 
   /** Edit a commit's message; the commit stays selected, also when changes to commit appear. */

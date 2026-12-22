@@ -11,13 +11,23 @@ describe("GitViewState", () => {
   let changeCount: ReturnType<typeof signal<number>>;
   let head: ReturnType<typeof signal<{ sha: string | null; branch: string | null }>>;
   const key = signal("/repo");
-  const commits = signal([{ sha: "abc123" }, { sha: "def456" }]);
+  const operation = signal<string | null>(null);
+  const commits = signal([
+    { sha: "abc123", parents: ["def456"] },
+    { sha: "def456", parents: [] },
+  ]);
   let view: GitViewState;
 
   const create = () =>
     TestBed.runInInjectionContext(
       () =>
-        new GitViewState({ changeCount, head, commits, key } as unknown as GitRepositoryService),
+        new GitViewState({
+          changeCount,
+          head,
+          commits,
+          key,
+          operation,
+        } as unknown as GitRepositoryService),
     );
 
   /** What a restart finds in storage: the last arrangement, written once the effect ran. */
@@ -115,6 +125,15 @@ describe("GitViewState", () => {
     view.startRewording(edit);
 
     changeCount.set(1);
+    expect(view.openRewording()).toEqual(edit);
+  });
+
+  it("leaves an edited message alone while its form cannot show", () => {
+    view.startRewording(edit);
+    operation.set("rebase");
+    expect(view.back()).toBe(false);
+
+    operation.set(null);
     expect(view.openRewording()).toEqual(edit);
   });
 

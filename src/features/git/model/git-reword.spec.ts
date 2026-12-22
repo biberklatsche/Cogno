@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildRewordImport, isInHistory, isSigned, parseRawCommits } from "./git-reword";
+import {
+  buildRewordImport,
+  importDateFormat,
+  isInHistory,
+  isSigned,
+  parseRawCommits,
+} from "./git-reword";
 
 const entry = (sha: string, text: string) =>
   `${sha} commit ${new TextEncoder().encode(text).length}\n${text}\n`;
@@ -77,4 +83,14 @@ describe("buildRewordImport", () => {
     expect(input).toContain("data 5\nNext\n\nfrom :1\nmerge c3\n");
     expect(input).toMatch(/get-mark :1\nget-mark :2\ndone\n$/);
   });
+});
+
+it("asks for the format older git does not know only where a time zone needs it", () => {
+  const formatFor = (zone: string) => {
+    const commits = parseRawCommits(entry("a1", commitText([], "x\n").replace("+0100", zone)));
+    return importDateFormat(commits ?? []);
+  };
+
+  expect(["+0100", "-0930", "+1400"].map(formatFor)).toEqual(["raw", "raw", "raw"]);
+  expect(["+051800", "-7530"].map(formatFor)).toEqual(["raw-permissive", "raw-permissive"]);
 });

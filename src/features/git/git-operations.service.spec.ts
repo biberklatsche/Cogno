@@ -125,9 +125,19 @@ describe("GitOperationsService", () => {
   });
 
   it("amends the last commit with the new message", async () => {
-    await service.commit("Fix bug", "", true);
+    headSha = "a1";
+    answer = ran("a1\nrefs/heads/dev\n");
+    await service.amend("a1", "Fix bug", "");
 
     expect(argsOfLastRun()).toEqual(["commit", "--amend", "-m", "Fix bug"]);
+  });
+
+  it("amends no other commit than the one the message was written for", async () => {
+    answer = ran("b2\nrefs/heads/dev\n");
+
+    expect(await service.amend("a1", "Fix bug", "")).toBe("failed");
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
   it("rewords the last commit without what is staged", async () => {
@@ -175,7 +185,7 @@ describe("GitOperationsService", () => {
           return `${sha} commit ${text.length}\n${text}\n`;
         })
         .join(""),
-      "cat-file --batch-check": "00 missing\n",
+      "rev-list --no-walk=unsorted": "a1\nb2\n",
     };
     run.mockImplementation((args: string[]) =>
       Promise.resolve(ran(answers[args.slice(0, 2).join(" ")] ?? answers[args[0] ?? ""] ?? "")),
@@ -183,7 +193,7 @@ describe("GitOperationsService", () => {
 
     for (const sha of ["a1", "b2"]) expect(await service.rewriter.read(sha)).toBeNull();
     expect(dispatch.mock.lastCall?.[0].body).toContain("shallow clone");
-    answers["cat-file --batch-check"] = "00 commit 9\n";
+    answers["rev-list --no-walk=unsorted"] = "a1 00\nb2 a1\n";
     expect(await service.rewriter.read("a1")).toMatchObject({ kind: "rewrite", branch: "dev" });
     expect(await service.rewriter.read("b2")).toMatchObject({ kind: "amend", branch: "dev" });
   });
@@ -227,6 +237,8 @@ describe("GitOperationsService", () => {
       parents,
       tree: "7",
       message: "m\n",
+      author: "A <a@b> 1 +0100",
+      committer: "A <a@b> 1 +0100",
     });
     const checkedOut = "b2\nrefs/heads/dev\n";
     const rewrite = {

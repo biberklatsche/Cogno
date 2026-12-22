@@ -12,7 +12,6 @@ import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
 import { GitViewState } from "../git-view-state.service";
 import { splitCommitMessage } from "../model/git-parsers";
-import { isInHistory } from "../model/git-reword";
 import { GIT_SHARED_STYLES } from "./git-styles";
 
 /** The message of a commit or stash; a click on a commit's edits it in place, as in GitKraken. */
@@ -96,16 +95,10 @@ export class GitCommitMessageComponent {
   private readonly summaryField = viewChild<ElementRef<HTMLInputElement>>("summaryField");
   /** The form was opened here and takes the keyboard; one that comes back by itself does not. */
   private takesFocus = false;
-  /** The message of a commit that HEAD builds on can change, while git is not stopped in an operation. */
-  readonly canReword = computed(
-    () =>
-      !this.isStash() &&
-      this.repository.operation() === null &&
-      isInHistory(this.repository.commits(), this.repository.head().sha, this.sha()),
-  );
+  readonly canReword = computed(() => !this.isStash() && this.view.canReword(this.sha()));
   readonly rewording = computed(() => {
     const edit = this.view.openRewording();
-    return this.canReword() && edit?.sha === this.sha() ? edit : null;
+    return edit?.sha === this.sha() ? edit : null;
   });
 
   constructor(

@@ -46,8 +46,9 @@ export class GitUiActions {
   async stash(): Promise<void> {
     const git = this.operations.here();
     const name = this.draft.stashName();
+    const message = this.draft.message();
     const outcome = await git.stash(name);
-    if (outcome === "ok" && name) this.draft.used(git.place.key);
+    if (outcome === "ok" && name) this.draft.used(git.place.key, message);
   }
 
   popLatestStash(): void {

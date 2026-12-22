@@ -107,6 +107,21 @@ function parseRawCommit(sha: string, text: string): GitRawCommit | null {
   };
 }
 
+/** A time zone `git fast-import` takes as it is: up to 14 hours. */
+const COMMON_ZONE = / [+-](0\d{3}|1[0-3]\d{2}|1400)$/;
+
+/**
+ * How `git fast-import` is to read the times of `commits`. The format that
+ * takes any time zone is only known to git 2.28 and later, so it is asked for
+ * only where a commit needs it.
+ */
+export function importDateFormat(commits: ReadonlyArray<GitRawCommit>): string {
+  const isCommon = commits.every(
+    ({ author, committer }) => COMMON_ZONE.test(author) && COMMON_ZONE.test(committer),
+  );
+  return isCommon ? "raw" : "raw-permissive";
+}
+
 /**
  * The input for `git fast-import` that writes `commits` anew, the first one
  * with `message`: the same files, authors and times, each on the new version

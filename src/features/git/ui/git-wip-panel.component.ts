@@ -272,7 +272,8 @@ export class GitWipPanelComponent {
         // The staged ones may be among those not shown.
         this.repository.statusCut() ||
         this.operation() === "merge" ||
-        this.draft.amending()),
+        // Not while another repository is still being read.
+        (this.draft.amending() && this.draft.canAmend())),
   );
   readonly commitLabel = computed(() => {
     if (this.draft.amending()) return "Amend Previous Commit";
@@ -338,11 +339,14 @@ export class GitWipPanelComponent {
     if (!this.canCommit() || this.committing()) return;
     this.committing.set(true);
     try {
-      const { summary, description, amending } = this.draft;
+      const message = this.draft.message();
+      const amended = this.draft.amended();
       const git = this.operations.here();
-      const outcome = await git.commit(summary(), description(), amending());
+      const outcome = await (amended === null
+        ? git.commit(message.summary, message.description)
+        : git.amend(amended, message.summary, message.description));
       if (outcome !== "ok") return;
-      this.draft.used(git.place.key);
+      this.draft.used(git.place.key, message);
       if (git.isShown()) this.view.closeDiff();
     } finally {
       this.committing.set(false);
