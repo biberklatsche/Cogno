@@ -118,6 +118,43 @@ export const GIT_SHARED_STYLES = `
     border-color: transparent;
     background: color-mix(in srgb, var(--color-success) 85%, var(--foreground-color));
   }
+  .commit-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+  }
+  .commit-button app-action-icon { width: 1rem; height: 1rem; }
+  .commit-actions { display: flex; gap: 0.4rem; }
+  .commit-actions .button { flex: 1 1 0; }
+
+  /* A commit message being written, in the commit form and in place of the last commit's:
+     summary and description as one field, as in GitKraken - one frame around both, the
+     summary larger than the description. */
+  .message-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.4rem 0.5rem;
+    background: var(--background-color);
+    border: 1px solid var(--git-border);
+    border-radius: var(--button-border-radius);
+  }
+  .message-fields:focus-within { border-color: var(--highlight-color); }
+  .message-fields .summary, .message-fields .description {
+    padding: 0;
+    border: none;
+    outline: none;
+    background: none;
+    color: var(--foreground-color);
+    font: inherit;
+  }
+  .message-fields .summary { font-size: 1.1em; }
+  .message-fields .description {
+    height: 64px;
+    font-size: var(--git-font-small);
+    resize: none;
+  }
 
   .icon-button app-icon, .icon-button app-spinner { width: 1rem; height: 1rem; }
   .small-icon { width: 14px; height: 14px; flex: 0 0 auto; }

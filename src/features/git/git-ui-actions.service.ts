@@ -109,10 +109,15 @@ export class GitUiActions {
     void this.overview.refresh();
   }
 
-  /** Open the last commit in the commit form, with its message to change. */
-  async amendLastCommit(): Promise<void> {
-    await this.draft.setAmending(true);
-    if (this.draft.amending()) this.view.select({ kind: "wip" });
+  /** Gives the last commit, `sha`, a new message; false when it failed. */
+  async amendLastCommit(sha: string, summary: string, description: string): Promise<boolean> {
+    return (await this.operations.here().amend(sha, summary, description)) === "ok";
+  }
+
+  /** Selects the last commit, as the amended one's place. */
+  selectHead(): void {
+    const head = this.repository.head().sha;
+    if (head) this.view.select({ kind: "commit", sha: head });
   }
 
   showDiff(source: GitDiffSource): void {

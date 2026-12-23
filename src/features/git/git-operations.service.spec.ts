@@ -122,11 +122,11 @@ describe("GitOperationsService", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  it("amends the last commit with the new message", async () => {
+  it("amends only the last commit's message, not what is staged", async () => {
     answer = ran("a1\nrefs/heads/dev\n");
     await service.amend("a1", "Fix bug", "");
 
-    expect(argsOfLastRun()).toEqual(["commit", "--amend", "-m", "Fix bug"]);
+    expect(argsOfLastRun()).toEqual(["commit", "--amend", "--only", "-m", "Fix bug"]);
   });
 
   it.each([

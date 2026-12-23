@@ -1,9 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, signal, viewChildren } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, viewChildren } from "@angular/core";
 import {
   ActionComponent,
   ActionIconComponent,
   IconComponent,
-  ToggleSwitchComponent,
   TooltipDirective,
 } from "@cogno/shared/ui";
 import { GitCommitDraft } from "../git-commit-draft.service";
@@ -34,7 +33,6 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
     ActionComponent,
     ActionIconComponent,
     IconComponent,
-    ToggleSwitchComponent,
     TooltipDirective,
     GitBranchPickerComponent,
     GitFileListComponent,
@@ -149,26 +147,19 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
     </div>
 
     <form class="commit" (submit)="$event.preventDefault(); commitAction.run(commit)">
-      <div class="message">
+      <div class="message-fields">
         <input class="summary" type="text" placeholder="Commit summary" spellcheck="false"
                [value]="draft.summary()" (input)="draft.summary.set(value($event))" />
         <textarea class="description" placeholder="Description"
                   [value]="draft.description()" (input)="draft.description.set(value($event))"></textarea>
       </div>
-      @if (draft.canAmend()) {
-        <button type="button" class="amend" [disabled]="commitAction.status() === 'busy'"
-                (click)="draft.setAmending(!draft.amending())">
-          <app-toggle-switch [checked]="draft.amending()"></app-toggle-switch>
-          Amend previous commit
-        </button>
-      }
       <div class="commit-actions">
         <!-- Disabled once the form is empty again, but not while it says it is done. -->
         <app-action #commitAction="appAction">
           <button type="submit" class="button commit commit-button"
                   [disabled]="commitAction.status() !== 'done' && (!canCommit() || commitAction.status() === 'busy')">
             <app-action-icon [action]="commitAction"></app-action-icon>
-            {{ commitAction.says(commitLabel(), committedAs()) }}
+            {{ commitAction.says(commitLabel(), "Committed") }}
           </button>
         </app-action>
         @if (operation(); as operation) {
@@ -204,46 +195,6 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         padding: var(--git-gutter);
         border-top: 1px solid var(--git-border);
       }
-      /* Summary and description as one field, as in GitKraken: one frame around both, the
-         summary larger than the description. */
-      .message {
-        display: flex;
-        flex-direction: column;
-        gap: 0.3rem;
-        padding: 0.4rem 0.5rem;
-        background: var(--background-color);
-        border: 1px solid var(--git-border);
-        border-radius: var(--button-border-radius);
-      }
-      .message:focus-within { border-color: var(--highlight-color); }
-      .summary, .description {
-        padding: 0;
-        border: none;
-        outline: none;
-        background: none;
-        color: var(--foreground-color);
-        font: inherit;
-      }
-      .summary { font-size: 1.1em; }
-      .description {
-        height: 64px;
-        font-size: var(--git-font-small);
-        resize: none;
-      }
-      .commit-actions { display: flex; gap: 0.4rem; }
-      .amend {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        align-self: flex-start;
-        padding: 0;
-        border: none;
-        background: none;
-        color: var(--git-subtle);
-        font: inherit;
-      }
-      .amend:hover:not(:disabled) { color: var(--foreground-color); }
-      .commit-actions .button { flex: 1 1 0; }
       /* What the list of branches opens below. */
       .panel-header { position: relative; }
       .panel-header.stopped { padding-top: 0.3rem; padding-bottom: 0.3rem; }
@@ -255,14 +206,6 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         border-radius: 2px;
         background: color-mix(in srgb, var(--highlight-color) 25%, transparent);
       }
-      .commit-button {
-        align-self: stretch;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.4rem;
-      }
-      .commit-button app-action-icon { width: 1rem; height: 1rem; }
     `,
   ],
 })
@@ -273,16 +216,13 @@ export class GitWipPanelComponent {
   readonly status = this.repository.status;
   readonly unstaged = computed(() => [...this.status().unstaged, ...this.status().untracked]);
 
-  /** What the Commit button says once it is done: "Committed" or "Amended". */
-  readonly committedAs = signal("Committed");
-
   /** The merge, rebase, cherry pick or revert git stopped in. */
   readonly operation = this.repository.operation;
   readonly operationName = computed(() => OPERATION_NAMES[this.operation() ?? "merge"]);
   readonly hasConflicts = computed(() => this.status().conflicted.length > 0);
   /**
    * A merge commits even with nothing staged: taking the current side everywhere
-   * is a merge too. An amend may change only the message.
+   * is a merge too.
    */
   readonly canCommit = computed(
     () =>
@@ -291,12 +231,9 @@ export class GitWipPanelComponent {
       (this.status().staged.length > 0 ||
         // The staged ones may be among those not shown.
         this.repository.statusCut() ||
-        this.operation() === "merge" ||
-        // Not while another repository is still being read.
-        (this.draft.amending() && this.draft.canAmend())),
+        this.operation() === "merge"),
   );
   readonly commitLabel = computed(() => {
-    if (this.draft.amending()) return "Amend Previous Commit";
     if (this.operation() && this.hasConflicts()) return "Resolve Conflicts First";
     if (this.operation() === "merge") return "Commit and Merge";
     if (this.repository.statusCut()) return "Commit Staged Changes";
@@ -362,12 +299,8 @@ export class GitWipPanelComponent {
   readonly commit = async (): Promise<boolean> => {
     if (!this.canCommit()) return false;
     const message = this.draft.message();
-    const amended = this.draft.amended();
     const git = this.operations.here();
-    this.committedAs.set(amended === null ? "Committed" : "Amended");
-    const outcome = await (amended === null
-      ? git.commit(message.summary, message.description)
-      : git.amend(amended, message.summary, message.description));
+    const outcome = await git.commit(message.summary, message.description);
     if (outcome !== "ok") return false;
     this.draft.used(git.place.key, message);
     if (git.isShown()) this.view.closeDiff();
