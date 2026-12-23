@@ -126,8 +126,9 @@ export type ProcessTreeNode = {
                   <span class="button icon-button terminate-slot" aria-hidden="true"></span>
                 } @else {
                   <!-- Ending asks once more, in place, as every delete does. -->
-<app-action #end="appAction" class="terminate" ask="End?">
-                    <button type="button" class="button icon-button" [appTooltip]="'End the process and what it started'" (click)="$event.stopPropagation(); end.run(terminator(processTreeNode))">
+                  <app-action #end="appAction" class="terminate" ask="End?">
+                    <button type="button" class="button icon-button" appTooltip="End the process and what it started"
+                            (click)="$event.stopPropagation(); end.run(terminator(processTreeNode))">
                       <app-action-icon [action]="end" name="mdiTrashCanOutline"></app-action-icon>
                     </button>
                   </app-action>
@@ -258,11 +259,7 @@ export type ProcessTreeNode = {
       visibility: visible;
     }
 
-    /* The error colour only under the pointer, like the git panel's discard. */
-    .button.terminate:hover:not(:disabled) {
-      color: var(--color-error);
-      background: color-mix(in srgb, var(--color-error) 12%, var(--background-color));
-    }
+    
 
     .details {
       display: grid;

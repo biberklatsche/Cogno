@@ -366,8 +366,8 @@ export class GitWipPanelComponent {
     const git = this.operations.here();
     this.committedAs.set(amended === null ? "Committed" : "Amended");
     const outcome = await (amended === null
-      ? git.commit(message.summary, message.description, true)
-      : git.amend(amended, message.summary, message.description, true));
+      ? git.commit(message.summary, message.description)
+      : git.amend(amended, message.summary, message.description));
     if (outcome !== "ok") return false;
     this.draft.used(git.place.key, message);
     if (git.isShown()) this.view.closeDiff();

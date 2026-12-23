@@ -77,8 +77,8 @@ export class GitSignIns {
     void this.signIns.cancel(origin);
   }
 
-  signOut(origin: string): void {
-    void this.signIns.signOut(origin);
+  signOut(origin: string): Promise<void> {
+    return this.signIns.signOut(origin);
   }
 
   private setAttempt(origin: string, attempt: SignInAttempt): void {

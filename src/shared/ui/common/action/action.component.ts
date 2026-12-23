@@ -70,6 +70,7 @@ export class ActionComponent implements OnDestroy {
 
   private asked?: () => Promise<unknown>;
   private doneShown?: ReturnType<typeof setTimeout>;
+  private destroyed = false;
 
   /**
    * Runs `work`, after the question if there is one. `work` resolving to
@@ -106,6 +107,7 @@ export class ActionComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     clearTimeout(this.doneShown);
   }
 
@@ -118,6 +120,8 @@ export class ActionComponent implements OnDestroy {
     } catch {
       succeeded = false;
     }
+    // The control may be gone by now, as a row whose process it ended.
+    if (this.destroyed) return;
     if (!succeeded) {
       this.status.set("idle");
       return;

@@ -215,28 +215,17 @@ export class GitOperations {
     return "failed";
   }
 
-  /** `shownOnControl`: the button that started it says it is done, and no toast does. */
-  commit(
-    summary: string,
-    description: string,
-    shownOnControl = false,
-  ): Promise<GitOperationOutcome> {
+  /** No toast on success: the Commit button says it is done. */
+  commit(summary: string, description: string): Promise<GitOperationOutcome> {
     const message = joinCommitMessage(summary, description);
-    return this.runner.git(["commit", "-m", message], "Commit failed", {
-      success: shownOnControl ? undefined : "Committed",
-    });
+    return this.runner.git(["commit", "-m", message], "Commit failed");
   }
 
   /**
    * Replaces the last commit: its message, and its files with what is staged.
    * Only while that is still `head`, the commit the message was written for.
    */
-  async amend(
-    head: string,
-    summary: string,
-    description: string,
-    shownOnControl = false,
-  ): Promise<GitOperationOutcome> {
+  async amend(head: string, summary: string, description: string): Promise<GitOperationOutcome> {
     const { branch } = this.place.head;
     const now = await this.place.run(
       ["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"],
@@ -250,9 +239,8 @@ export class GitOperations {
       return "failed";
     }
     const message = joinCommitMessage(summary, description);
-    return this.runner.git(["commit", "--amend", "-m", message], "Amend failed", {
-      success: shownOnControl ? undefined : "Amended",
-    });
+    // No toast on success: the Commit button says it is done.
+    return this.runner.git(["commit", "--amend", "-m", message], "Amend failed");
   }
 
   /** Put a file back the way it is in `ref`, in the working tree and the index. */

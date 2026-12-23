@@ -50,8 +50,9 @@ import { RemotePanelService } from "./remote-panel.service";
     </button>
     @if (canEnd()) {
       <!-- Ends the shell and what runs in it; asks once more. -->
-<app-action #end="appAction" class="row-action" ask="End?">
-        <button type="button" class="button icon-button" [appTooltip]="'End the shell'" (click)="$event.stopPropagation(); end.run(endShell)">
+      <app-action #end="appAction" class="row-action" ask="End?">
+        <button type="button" class="button icon-button" appTooltip="End the shell"
+                (click)="$event.stopPropagation(); end.run(endShell)">
           <app-action-icon [action]="end" name="mdiTrashCanOutline"></app-action-icon>
         </button>
       </app-action>

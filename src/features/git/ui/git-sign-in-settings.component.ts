@@ -51,8 +51,9 @@ import { browserSignInHosts } from "../hosts/git-hosts";
             </button>
           } @else if (signIns.status(host.origin)) {
             <!-- Signing out asks once more, in place. -->
-<app-action #signOut="appAction" ask="Sign out?">
-              <button type="button" class="button icon-button" [appTooltip]="'Sign out of ' + host.label" (click)="$event.stopPropagation(); signOut.run(signOuter(host.origin))">
+            <app-action #signOut="appAction" ask="Sign out?">
+              <button type="button" class="button icon-button" [appTooltip]="'Sign out of ' + host.label"
+                      (click)="$event.stopPropagation(); signOut.run(signOuter(host.origin))">
                 <app-action-icon [action]="signOut" name="mdiTrashCanOutline"></app-action-icon>
               </button>
             </app-action>
@@ -74,8 +75,9 @@ import { browserSignInHosts } from "../hosts/git-hosts";
           [on]="true"
           [note]="note(server)"
         >
-<app-action #signOut="appAction" ask="Sign out?">
-            <button type="button" class="button icon-button" [appTooltip]="'Sign out of ' + server.name" (click)="$event.stopPropagation(); signOut.run(signOuter(server.origin))">
+          <app-action #signOut="appAction" ask="Sign out?">
+            <button type="button" class="button icon-button" [appTooltip]="'Sign out of ' + server.name"
+                    (click)="$event.stopPropagation(); signOut.run(signOuter(server.origin))">
               <app-action-icon [action]="signOut" name="mdiTrashCanOutline"></app-action-icon>
             </button>
           </app-action>
@@ -110,7 +112,7 @@ export class GitSignInSettingsComponent {
 
   /** What the Sign out button runs once it is confirmed. */
   signOuter(origin: string): () => Promise<void> {
-    return async () => this.signIns.signOut(origin);
+    return () => this.signIns.signOut(origin);
   }
 
   note(host: { readonly origin: string }): string | undefined {

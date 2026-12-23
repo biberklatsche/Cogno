@@ -205,7 +205,7 @@ export class GitToolbarComponent {
   readonly pulling = computed(() => this.operations.busy()?.kind === "pull");
   readonly pushing = computed(() => this.operations.busy()?.kind === "push");
   /** What Pull and Push run; their buttons say when it is done. */
-  readonly pullNow = async (): Promise<boolean> => (await this.actions.pull()) === "ok";
+  readonly pullNow = (): Promise<boolean> => this.actions.pull();
   readonly pushNow = (): Promise<boolean> => this.refs.pushCurrentBranch();
   readonly cloning = computed(() => this.operations.busy()?.kind === "clone");
 

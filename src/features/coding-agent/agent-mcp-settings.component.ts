@@ -50,8 +50,9 @@ import { AgentMcpEntry, AgentMcpSetupService } from "./agent-mcp-setup.service";
               </button>
             } @else if (entry.added && !entry.busy) {
               <!-- Removing asks once more, in place. -->
-<app-action #remove="appAction" ask="Remove?">
-                <button type="button" class="button icon-button" [appTooltip]="'Remove Cogno from ' + entry.name" (click)="$event.stopPropagation(); remove.run(remover(entry))">
+              <app-action #remove="appAction" ask="Remove?">
+                <button type="button" class="button icon-button" [appTooltip]="'Remove Cogno from ' + entry.name"
+                        (click)="$event.stopPropagation(); remove.run(remover(entry))">
                   <app-action-icon [action]="remove" name="mdiTrashCanOutline"></app-action-icon>
                 </button>
               </app-action>
