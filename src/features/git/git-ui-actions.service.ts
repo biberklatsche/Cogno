@@ -109,13 +109,15 @@ export class GitUiActions {
     void this.overview.refresh();
   }
 
-  /** Gives the last commit, `sha`, a new message; the new commit is selected in its place. False when it failed. */
+  /** Gives the last commit, `sha`, a new message; false when it failed. */
   async amendLastCommit(sha: string, summary: string, description: string): Promise<boolean> {
-    const git = this.operations.here();
-    if ((await git.amend(sha, summary, description)) !== "ok") return false;
+    return (await this.operations.here().amend(sha, summary, description)) === "ok";
+  }
+
+  /** Selects the last commit, as the amended one's place. */
+  selectHead(): void {
     const head = this.repository.head().sha;
-    if (git.isShown() && head) this.view.select({ kind: "commit", sha: head });
-    return true;
+    if (head) this.view.select({ kind: "commit", sha: head });
   }
 
   showDiff(source: GitDiffSource): void {

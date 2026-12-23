@@ -7,6 +7,9 @@ import {
   input,
   linkedSignal,
   model,
+  output,
+  signal,
+  untracked,
   viewChild,
 } from "@angular/core";
 import { ActionComponent, ActionIconComponent, TooltipDirective } from "@cogno/shared/ui";
@@ -20,7 +23,8 @@ export type GitAmend = (summary: string, description: string) => Promise<boolean
  * The message of a commit or stash, as a boxed text. The last commit's is
  * changed in place: a click turns the box into the fields, with the button
  * that amends below. Whether it is being changed is the panel's, so its
- * Escape can end it.
+ * Escape can end it. Amended, the fields stay while the button says so,
+ * though the commit is no longer the last; then `amended` tells the panel.
  */
 @Component({
   selector: "app-git-commit-message",
@@ -28,8 +32,8 @@ export type GitAmend = (summary: string, description: string) => Promise<boolean
   imports: [ActionComponent, ActionIconComponent, TooltipDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (editing() && amend()) {
-      <form class="edit" (submit)="$event.preventDefault(); amendAction.run(save)"
+    @if ((editing() && amend()) || saying()) {
+      <form class="edit" (submit)="$event.preventDefault(); amendAction.run(saver(amendAction))"
             (keydown.escape)="$event.stopPropagation(); editing.set(false)">
         <div class="message-fields">
           <input #summaryField class="summary" type="text" placeholder="Commit summary" spellcheck="false"
@@ -103,22 +107,35 @@ export class GitCommitMessageComponent {
   /** Set only for the last commit, the one that can be amended. */
   readonly amend = input<GitAmend | null>(null);
   readonly editing = model(false);
+  readonly amended = output<void>();
 
   private readonly summaryField = viewChild<ElementRef<HTMLInputElement>>("summaryField");
+  /** The button that amended, while it still says so. */
+  readonly saying = signal<ActionComponent | null>(null);
 
   readonly parts = computed(() => splitCommitMessage(this.message()));
-  /** The fields start with the message as it is, each time it is changed again. */
-  readonly summary = linkedSignal({
-    source: () => ({ editing: this.editing(), parts: this.parts() }),
-    computation: ({ parts }) => parts.summary,
+  /**
+   * The fields start with the message as it is, each time it is changed
+   * again. Once editing ends they keep what they hold, for the button's moment.
+   */
+  readonly summary = linkedSignal<string | null, string>({
+    source: () => (this.editing() ? this.parts().summary : null),
+    computation: (summary, previous) => summary ?? previous?.value ?? "",
   });
-  readonly description = linkedSignal({
-    source: () => ({ editing: this.editing(), parts: this.parts() }),
-    computation: ({ parts }) => parts.description,
+  readonly description = linkedSignal<string | null, string>({
+    source: () => (this.editing() ? this.parts().description : null),
+    computation: (description, previous) => description ?? previous?.value ?? "",
   });
 
   constructor() {
     effect(() => this.summaryField()?.nativeElement.focus());
+    effect(() => {
+      if (this.saying()?.status() !== "idle") return;
+      untracked(() => {
+        this.saying.set(null);
+        this.amended.emit();
+      });
+    });
   }
 
   /** A click starts changing the message, unless it ended a selection of the text. */
@@ -130,9 +147,15 @@ export class GitCommitMessageComponent {
     if (this.amend()) this.editing.set(true);
   }
 
-  /** What the Amend button runs. */
-  readonly save = async (): Promise<boolean> =>
-    (await this.amend()?.(this.summary(), this.description())) ?? false;
+  /** What the Amend button, `action`, runs. */
+  saver(action: ActionComponent): () => Promise<boolean> {
+    return async () => {
+      const amend = this.amend();
+      if (!amend || !(await amend(this.summary(), this.description()))) return false;
+      this.saying.set(action);
+      return true;
+    };
+  }
 
   value(event: Event): string {
     return (event.target as HTMLInputElement | HTMLTextAreaElement).value;

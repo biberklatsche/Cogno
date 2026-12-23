@@ -58,7 +58,8 @@ import { PacedLoad } from "./paced-load";
         </button>
       </header>
       <app-git-commit-message [message]="commit.message" [amend]="canAmend() ? amendThis : null"
-                              [(editing)]="view.amending"></app-git-commit-message>
+                              [(editing)]="view.amending"
+                              (amended)="actions.selectHead()"></app-git-commit-message>
       <div class="meta">
         @if (avatars.url(commit.email); as avatar) {
           <img class="avatar" [src]="avatar" alt="" [appTooltip]="commit.email"
