@@ -16,10 +16,15 @@
  * The channels are `release`, the newest version for everyone, and `prerelease`,
  * the newest version there is. Both name the same release files.
  *
+ * Every download is judged as made by a person or probably by a program
+ * (bots.js), so the counter can leave out crawlers, link previews and scripts.
+ *
  * A download that is no update is also told to a Telegram chat, once the secrets
- * TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set (deploy.mjs).
+ * TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set (deploy.mjs); one that is
+ * probably a bot says so.
  */
 
+import { judge } from "./bots.js";
 import { tellOfDownload } from "./telegram.js";
 
 const CHANNELS = new Set(["release", "prerelease"]);
@@ -110,8 +115,11 @@ async function serveFile(segments, request, env, ctx, url) {
     return new Response(null, { headers });
   }
 
+  const { verdict, reasons } = judge(request);
   const download = {
     arch: undefined,
+    bot: verdict,
+    botReasons: reasons.join(", "),
     bundleType: bundleTypeOf(fileName),
     channel: url.searchParams.get("channel"),
     event: "download",
@@ -171,9 +179,13 @@ async function readJson(env, key) {
 
 /**
  * One data point per check or download. Blob order is the query schema:
- * event, channel, platform, arch, bundle type, version, from, via, country.
+ * event, channel, platform, arch, bundle type, version, from, via, country,
+ * then for downloads the verdict of bots.js (human, maybe, bot) and its reasons.
+ * Downloads counted before the verdict existed have both empty.
+ *
+ * People only:  WHERE blob1 = 'download' AND blob10 IN ('human', '')
  */
-function record(env, request, { event, channel, platform, arch, bundleType, version, from, via }) {
+function record(env, request, { event, channel, platform, arch, bundleType, version, from, via, bot, botReasons }) {
   env.EVENTS.writeDataPoint({
     blobs: [
       event,
@@ -185,6 +197,8 @@ function record(env, request, { event, channel, platform, arch, bundleType, vers
       from,
       via,
       request.cf?.country,
+      bot,
+      botReasons,
     ].map((value) => value ?? ""),
     doubles: [1],
     indexes: [event],
