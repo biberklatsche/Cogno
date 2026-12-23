@@ -1,5 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed } from "@angular/core";
-import { IconComponent, SpinnerComponent, TooltipDirective } from "@cogno/shared/ui";
+import {
+  ActionComponent,
+  ActionIconComponent,
+  IconComponent,
+  SpinnerComponent,
+  TooltipDirective,
+} from "@cogno/shared/ui";
 import { GitCommitDraft } from "../git-commit-draft.service";
 import { GitContextMenus } from "../git-context-menus.service";
 import { GitOperationsService } from "../git-operations.service";
@@ -14,7 +20,13 @@ import { GIT_SHARED_STYLES } from "./git-styles";
 @Component({
   selector: "app-git-toolbar",
   standalone: true,
-  imports: [IconComponent, SpinnerComponent, TooltipDirective],
+  imports: [
+    ActionComponent,
+    ActionIconComponent,
+    IconComponent,
+    SpinnerComponent,
+    TooltipDirective,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "[class.compact]": "view.compact()" },
   template: `
@@ -34,29 +46,25 @@ import { GIT_SHARED_STYLES } from "./git-styles";
 
     <div class="actions">
       <div class="split">
-        <button type="button" class="tool" [disabled]="!onBranch() || !!operations.busy()"
-                [appTooltip]="pullTooltip()" (click)="actions.pull()">
-          <span class="label">{{ view.pullMode() === "fetch" ? "Fetch" : "Pull" }}</span>
-          @if (pulling()) {
-            <app-spinner class="tool-icon"></app-spinner>
-          } @else {
-            <app-icon class="tool-icon" name="mdiCloudDownloadOutline"></app-icon>
-          }
-        </button>
+        <app-action #pull="appAction">
+          <button type="button" class="tool" [disabled]="!onBranch() || !!operations.busy()"
+                  [appTooltip]="pullTooltip()" (click)="pull.run(pullNow)">
+            <span class="label">{{ view.pullMode() === "fetch" ? pull.says("Fetch", "Fetched") : pull.says("Pull", "Pulled") }}</span>
+            <app-action-icon class="tool-icon" [action]="pull" [busy]="pulling()" name="mdiCloudDownloadOutline"></app-action-icon>
+          </button>
+        </app-action>
         <button type="button" class="tool caret" appTooltip="Pull options" [disabled]="!!operations.busy()"
                 (click)="menus.openPullMenu($event)">
           <app-icon name="mdiChevronDown"></app-icon>
         </button>
       </div>
-      <button type="button" class="tool" [disabled]="!onBranch() || !!operations.busy()"
-              [appTooltip]="pushTooltip()" (click)="refs.pushCurrentBranch()">
-        <span class="label">Push</span>
-        @if (pushing()) {
-          <app-spinner class="tool-icon"></app-spinner>
-        } @else {
-          <app-icon class="tool-icon" name="mdiCloudUploadOutline"></app-icon>
-        }
-      </button>
+      <app-action #push="appAction">
+        <button type="button" class="tool" [disabled]="!onBranch() || !!operations.busy()"
+                [appTooltip]="pushTooltip()" (click)="push.run(pushNow)">
+          <span class="label">{{ push.says("Push", "Pushed") }}</span>
+          <app-action-icon class="tool-icon" [action]="push" [busy]="pushing()" name="mdiCloudUploadOutline"></app-action-icon>
+        </button>
+      </app-action>
       <button type="button" class="tool wide-only" appTooltip="Create a branch at HEAD" [disabled]="!repository.head().sha"
               (click)="refs.beginBranch(repository.head().sha)">
         <span class="label">Branch</span>
@@ -145,7 +153,7 @@ import { GIT_SHARED_STYLES } from "./git-styles";
       .label { font-size: var(--git-font-small); line-height: 1.1; }
       .tool-icon { width: 1.25rem; height: 1.25rem; }
       .split { display: flex; }
-      .split .tool:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+      .split .tool:not(.caret) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
       .caret {
         min-width: 0;
         padding: 0 0.1rem;
@@ -196,6 +204,9 @@ export class GitToolbarComponent {
   /** The running network operation shows as a spinner in its own button. */
   readonly pulling = computed(() => this.operations.busy()?.kind === "pull");
   readonly pushing = computed(() => this.operations.busy()?.kind === "push");
+  /** What Pull and Push run; their buttons say when it is done. */
+  readonly pullNow = async (): Promise<boolean> => (await this.actions.pull()) === "ok";
+  readonly pushNow = (): Promise<boolean> => this.refs.pushCurrentBranch();
   readonly cloning = computed(() => this.operations.busy()?.kind === "clone");
 
   constructor(

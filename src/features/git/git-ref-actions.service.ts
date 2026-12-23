@@ -2,6 +2,7 @@ import { Injectable } from "@angular/core";
 import { GitDialogs } from "./git-dialogs.service";
 import { GitOperations, GitOperationsService } from "./git-operations.service";
 import { GitRepositoryService } from "./git-repository.service";
+import { GitOperationOutcome } from "./git-runner";
 import { GitViewState } from "./git-view-state.service";
 import { GitWorktreeActions } from "./git-worktree-actions.service";
 import {
@@ -92,12 +93,19 @@ export class GitRefActions {
   }
 
   /** Push the checked-out branch; publish it first if it has no upstream yet. */
-  async pushCurrentBranch(): Promise<void> {
+  /** The toolbar's Push: true once the branch is pushed, which the button then says. */
+  async pushCurrentBranch(): Promise<boolean> {
     const branch = this.repository.currentBranch();
-    if (branch) await this.pushBranch(this.operations.here(), branch);
+    if (!branch) return false;
+    return (await this.pushBranch(this.operations.here(), branch, true)) === "ok";
   }
 
-  async pushBranch(git: GitOperations, branch: GitBranch): Promise<void> {
+  /** `shownOnControl`: the button that started it says it is done, and no toast does. */
+  async pushBranch(
+    git: GitOperations,
+    branch: GitBranch,
+    shownOnControl = false,
+  ): Promise<GitOperationOutcome | "cancelled"> {
     let remote: string;
     let remoteBranch: string;
     let setUpstream = false;
@@ -109,7 +117,7 @@ export class GitRefActions {
       const { remotes } = git.place;
       if (remotes.length === 0) {
         await this.addRemote(git);
-        return;
+        return "cancelled";
       }
       const result = await this.dialogs.prompt(`Publish ${branch.name}`, {
         message: "The branch has no upstream yet. Push it to:",
@@ -124,7 +132,7 @@ export class GitRefActions {
         ],
         confirmLabel: "Push",
       });
-      if (!result) return;
+      if (!result) return "cancelled";
       remote = result.values["remote"] ?? "";
       remoteBranch = result.values["branch"] ?? "";
       setUpstream = true;
@@ -132,15 +140,19 @@ export class GitRefActions {
     const outcome = await git.push(branch.name, remote, remoteBranch, {
       setUpstream,
       force: false,
+      shownOnControl,
     });
-    if (outcome === "rejected") {
-      const confirmed = await this.dialogs.confirm(
-        `The remote has commits that ${branch.name} does not have. Force push and overwrite ${remote}/${remoteBranch}? It is only overwritten if nobody pushed since your last fetch.`,
-        "Force push",
-      );
-      if (confirmed)
-        await git.push(branch.name, remote, remoteBranch, { setUpstream, force: true });
-    }
+    if (outcome !== "rejected") return outcome;
+    const confirmed = await this.dialogs.confirm(
+      `The remote has commits that ${branch.name} does not have. Force push and overwrite ${remote}/${remoteBranch}? It is only overwritten if nobody pushed since your last fetch.`,
+      "Force push",
+    );
+    if (!confirmed) return "cancelled";
+    return git.push(branch.name, remote, remoteBranch, {
+      setUpstream,
+      force: true,
+      shownOnControl,
+    });
   }
 
   async setUpstream(git: GitOperations, branch: GitBranch): Promise<void> {
