@@ -13,7 +13,8 @@ import { ActionKeybindingPort } from "@cogno/core/infrastructure/keybindings/act
 import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview.service";
 import { trackPointerDrag } from "@cogno/core/workbench/drag-drop/pointer-drag";
 import {
-  CopyEditDeleteComponent,
+  ActionComponent,
+  ActionIconComponent,
   IconComponent,
   LetterBadgeComponent,
   TooltipDirective,
@@ -26,7 +27,13 @@ import { workspaceShortcutAction } from "./workspace-shortcut-action.service";
 @Component({
   selector: "app-workspace-side",
   standalone: true,
-  imports: [CopyEditDeleteComponent, IconComponent, LetterBadgeComponent, TooltipDirective],
+  imports: [
+    ActionComponent,
+    ActionIconComponent,
+    IconComponent,
+    LetterBadgeComponent,
+    TooltipDirective,
+  ],
   template: `
     <section class="workspace-side">
       <header class="panel-header">
@@ -86,12 +93,24 @@ import { workspaceShortcutAction } from "./workspace-shortcut-action.service";
                       <app-icon name="mdiContentSaveOutline"></app-icon>
                     </button>
                   }
-                  <app-copy-edit-delete
-                    [enableEdit]="true"
-                    [enableDelete]="true"
-                    [enableCopy]="false"
-                    (onEvent)="onWorkspaceAction(workspaceEntry.id, $event)"
-                  ></app-copy-edit-delete>
+                  <button
+                    class="button icon-button"
+                    type="button"
+                    appTooltip="Edit"
+                    (click)="$event.stopPropagation(); editWorkspace(workspaceEntry.id)"
+                  >
+                    <app-icon name="mdiSquareEditOutline"></app-icon>
+                  </button>
+                  <app-action #remove="appAction" ask="Delete?">
+                    <button
+                      class="button icon-button"
+                      type="button"
+                      appTooltip="Delete"
+                      (click)="$event.stopPropagation(); remove.run(deleter(workspaceEntry.id))"
+                    >
+                      <app-action-icon [action]="remove" name="mdiTrashCanOutline"></app-action-icon>
+                    </button>
+                  </app-action>
                 </div>
               }
             </div>
@@ -373,14 +392,13 @@ export class WorkspaceSideComponent implements OnDestroy {
     this.workspaceService.openCreateWorkspaceDialog();
   }
 
-  async onWorkspaceAction(workspaceId: string, action: "copy" | "edit" | "delete"): Promise<void> {
-    if (action === "edit") {
-      this.workspaceService.openEditWorkspaceDialog(workspaceId);
-      return;
-    }
-    if (action === "delete") {
-      await this.workspaceService.deleteWorkspace(workspaceId);
-    }
+  editWorkspace(workspaceId: string): void {
+    this.workspaceService.openEditWorkspaceDialog(workspaceId);
+  }
+
+  /** What the Delete button runs once it is confirmed. */
+  deleter(workspaceId: string): () => Promise<void> {
+    return () => this.workspaceService.deleteWorkspace(workspaceId);
   }
 
   getWorkspaceShortcutLabel(index: number): string {
@@ -427,8 +445,6 @@ export class WorkspaceSideComponent implements OnDestroy {
     if (!(eventTarget instanceof HTMLElement)) {
       return false;
     }
-    return !!eventTarget.closest(
-      ".workspace-close-button, app-copy-edit-delete, .workspace-actions, button",
-    );
+    return !!eventTarget.closest(".workspace-close-button, .workspace-actions, button");
   }
 }

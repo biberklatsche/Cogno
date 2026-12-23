@@ -3,7 +3,6 @@ export * from "./common/action/action-icon.component";
 export * from "./common/autofocus/side-menu-search-input.component";
 export * from "./common/color-field/color-field.component";
 export * from "./common/color-field/hex-color";
-export * from "./common/copy-edit-delete/copy-edit-delete.component";
 export * from "./common/letter-badge/letter-badge.component";
 export * from "./common/machine-badge/machine-badge.component";
 export * from "./common/progress-bar/progress-bar.component";

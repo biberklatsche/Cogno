@@ -33,9 +33,6 @@ class TestableRemoteShellRow extends RemoteShellRowComponent {
   override detail() {
     return super.detail();
   }
-  override onAction(action: "copy" | "edit" | "delete"): void {
-    super.onAction(action);
-  }
 }
 
 describe("RemoteShellRowComponent", () => {
@@ -119,7 +116,7 @@ describe("RemoteShellRowComponent", () => {
     expect(component.canEnd()).toBe(true);
     expect(component.shownWhere()).toBe("on laptop");
     component.show();
-    component.onAction("delete");
+    void component.endShell();
     expect(panel.showOpenedHere).toHaveBeenCalledWith(shell);
     expect(panel.endOpenedHere).toHaveBeenCalledWith(shell);
     expect(panel.show).not.toHaveBeenCalled();
@@ -138,14 +135,11 @@ describe("RemoteShellRowComponent", () => {
     expect(component.indicator()).toEqual({ motif: "face", mood: "asking" });
   });
 
-  it("ends the shell only when its deletion is confirmed", () => {
+  it("ends the shell on the machine it runs on", () => {
     const shell: RemoteShell = { terminalId: "t1", shown: "nowhere" };
     showing(shell);
 
-    component.onAction("edit");
-    expect(panel.end).not.toHaveBeenCalled();
-
-    component.onAction("delete");
+    void component.endShell();
     expect(panel.end).toHaveBeenCalledWith("office", shell);
   });
 });

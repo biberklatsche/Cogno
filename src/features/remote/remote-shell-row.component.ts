@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, Input } from "@angular/core";
 import { RemoteShell } from "@cogno/core/api/remote-shells-port";
 import {
-  CopyEditDeleteComponent,
+  ActionComponent,
+  ActionIconComponent,
   IconComponent,
   StartEllipsisDirective,
   StatusIndicator,
@@ -11,14 +12,14 @@ import {
 import { RemotePanelService } from "./remote-panel.service";
 
 /** What the action buttons of the line said. */
-type RowAction = "copy" | "edit" | "delete";
 
 /** A tab of a remote in the panel's tree, or a shell of it: a click shows it in this window. */
 @Component({
   selector: "app-remote-shell-row",
   standalone: true,
   imports: [
-    CopyEditDeleteComponent,
+    ActionComponent,
+    ActionIconComponent,
     IconComponent,
     StartEllipsisDirective,
     StatusIndicatorComponent,
@@ -49,12 +50,11 @@ type RowAction = "copy" | "edit" | "delete";
     </button>
     @if (canEnd()) {
       <!-- Ends the shell and what runs in it; asks once more. -->
-      <app-copy-edit-delete
-        class="row-action"
-        [enableEdit]="false"
-        deleteTooltip="End the shell"
-        (onEvent)="onAction($event)"
-      ></app-copy-edit-delete>
+<app-action #end="appAction" class="row-action" ask="End?">
+        <button type="button" class="button icon-button" [appTooltip]="'End the shell'" (click)="$event.stopPropagation(); end.run(endShell)">
+          <app-action-icon [action]="end" name="mdiTrashCanOutline"></app-action-icon>
+        </button>
+      </app-action>
     }
     @if (canBring()) {
       <button
@@ -232,9 +232,9 @@ export class RemoteShellRowComponent {
     );
   }
 
-  protected onAction(action: RowAction): void {
-    if (action !== "delete") return;
-    if (this.host !== undefined) void this.panel.end(this.host, this.shells[0]);
-    else void this.panel.endOpenedHere(this.shells[0]);
-  }
+  /** What the End button runs once it is confirmed. */
+  readonly endShell = async (): Promise<void> => {
+    if (this.host !== undefined) await this.panel.end(this.host, this.shells[0]);
+    else await this.panel.endOpenedHere(this.shells[0]);
+  };
 }

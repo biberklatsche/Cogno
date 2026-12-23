@@ -3,7 +3,7 @@ import { AgentPrograms } from "@cogno/platform/agent-programs";
 import { KNOWN_AGENTS, McpCommands } from "./known-agents";
 
 /** Where Cogno stands with one agent, as the panel shows it. */
-type AgentMcpEntry = {
+export type AgentMcpEntry = {
   readonly name: string;
   readonly mcp: McpCommands;
   /** Undefined when the agent did not say: it took too long or did not start. */
