@@ -102,7 +102,7 @@ export class RemotePanelService {
     });
   }
 
-  disconnect(host: string): Promise<void> {
+  disconnect(host: string): Promise<boolean> {
     return this.attempt(host, () => this.port.disconnect(host));
   }
 
@@ -120,7 +120,7 @@ export class RemotePanelService {
    * Removes a machine. When that machine did not hear of it, the user is
    * notified: that stays to be read, whatever the panel does meanwhile.
    */
-  removeHost(host: RemoteHost): Promise<void> {
+  removeHost(host: RemoteHost): Promise<boolean> {
     return this.attempt(host.id, async () => {
       if (await this.port.removeHost(host.id)) return;
       this.notifications.dispatch({
@@ -133,13 +133,13 @@ export class RemotePanelService {
   }
 
   /** Shows the shells in this window. */
-  show(host: string, shells: readonly RemoteShell[]): Promise<void> {
+  show(host: string, shells: readonly RemoteShell[]): Promise<boolean> {
     const terminalIds = shells.map(({ terminalId }) => terminalId);
     return this.attempt(host, () => this.port.show(host, terminalIds));
   }
 
   /** Opens a new shell on `host`, by its profile of that name or its default one. */
-  openShell(host: string, profile?: string): Promise<void> {
+  openShell(host: string, profile?: string): Promise<boolean> {
     return this.attempt(host, async () => {
       try {
         await this.port.open(host, profile);
@@ -151,26 +151,30 @@ export class RemotePanelService {
     });
   }
 
-  showOpenedHere(shell: RemoteShell): Promise<void> {
+  showOpenedHere(shell: RemoteShell): Promise<boolean> {
     return this.attempt(undefined, () => this.openedHerePort.show(shell.terminalId));
   }
 
-  endOpenedHere(shell: RemoteShell): Promise<void> {
+  /** Ends a shell another machine opened here; false when it could not. */
+  endOpenedHere(shell: RemoteShell): Promise<boolean> {
     return this.attempt(undefined, () => this.openedHerePort.end(shell.terminalId));
   }
 
-  /** Ends the shell. */
-  end(host: string, shell: RemoteShell): Promise<void> {
+  /** Ends the shell; false when it could not. */
+  end(host: string, shell: RemoteShell): Promise<boolean> {
     return this.attempt(host, () => this.port.end(host, shell.terminalId));
   }
 
   /** Does what the user asked for on `host`; why not shows there, unless they gave up on it. */
-  private async attempt(host: string | undefined, action: () => Promise<void>): Promise<void> {
+  /** Whether it worked. */
+  private async attempt(host: string | undefined, action: () => Promise<void>): Promise<boolean> {
     this.failureSignal.set(undefined);
     try {
       await action();
+      return true;
     } catch (error) {
       if (!gaveUp(error)) this.failureSignal.set({ host, message: messageOf(error) });
+      return false;
     }
   }
 }

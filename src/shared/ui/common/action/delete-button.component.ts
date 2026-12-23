@@ -6,8 +6,9 @@ import { ActionIconComponent } from "./action-icon.component";
 /**
  * The trash button of a line, the same in every place: it asks in place
  * first and answers as every control does (see ActionComponent). A press does
- * not reach the line it stands in. It takes no room of its own, so a class on
- * it (shown only while the line is hovered, say) reaches the button.
+ * not reach the line it stands in. It takes no room of its own: inherited
+ * styles on it (visibility while the line is hovered, say) reach the button,
+ * and it keeps its own width in a flex line.
  */
 @Component({
   selector: "app-delete-button",
@@ -15,6 +16,13 @@ import { ActionIconComponent } from "./action-icon.component";
   imports: [ActionComponent, ActionIconComponent, TooltipDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { style: "display: contents" },
+  styles: [
+    `
+      .button {
+        flex: none;
+      }
+    `,
+  ],
   template: `
     <app-action #action="appAction" [ask]="ask()">
       <button type="button" class="button icon-button" [appTooltip]="tooltip()"

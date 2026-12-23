@@ -381,7 +381,7 @@ export class WorkspaceSideComponent implements OnDestroy {
   }
 
   /** What the Delete button runs once it is confirmed. */
-  deleter(workspaceId: string): () => Promise<void> {
+  deleter(workspaceId: string): () => Promise<boolean> {
     return () => this.workspaceService.deleteWorkspace(workspaceId);
   }
 

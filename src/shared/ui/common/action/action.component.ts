@@ -31,7 +31,9 @@ type ActionStatus = "idle" | "asking" | "busy" | "done";
   exportAs: "appAction",
   imports: [IconComponent, TooltipDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { style: "display: contents" },
+  // Esc anywhere is ✕: the control pressed is gone once the question shows,
+  // so focus is no longer inside it.
+  host: { style: "display: contents", "(document:keydown.escape)": "cancel()" },
   template: `
     @if (status() === "asking") {
       <span class="ask" (mouseleave)="cancel()" (keydown.escape)="cancel()">
@@ -52,6 +54,7 @@ type ActionStatus = "idle" | "asking" | "busy" | "done";
   styles: [
     `
       .ask {
+        flex: none;
         display: inline-flex;
         align-items: center;
         gap: 2px;

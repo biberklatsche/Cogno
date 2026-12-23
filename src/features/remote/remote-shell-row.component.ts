@@ -227,8 +227,8 @@ export class RemoteShellRowComponent {
   }
 
   /** What the End button runs once it is confirmed. */
-  readonly endShell = async (): Promise<void> => {
-    if (this.host !== undefined) await this.panel.end(this.host, this.shells[0]);
-    else await this.panel.endOpenedHere(this.shells[0]);
-  };
+  readonly endShell = (): Promise<boolean> =>
+    this.host !== undefined
+      ? this.panel.end(this.host, this.shells[0])
+      : this.panel.endOpenedHere(this.shells[0]);
 }

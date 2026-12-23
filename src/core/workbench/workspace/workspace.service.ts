@@ -70,16 +70,16 @@ export class WorkspaceService {
     return this.workspaces.saveWorkspace(workspaceId);
   }
 
-  /** Deletes the workspace unless the user keeps it because terminals are busy. */
-  async deleteWorkspace(workspaceId: string): Promise<void> {
+  /** Deletes the workspace unless the user keeps it because terminals are busy; true once deleted. */
+  async deleteWorkspace(workspaceId: string): Promise<boolean> {
     const shouldProceed =
       await this.terminalBusyStateService.confirmProceedIfNoBusyTerminalsInWorkspace(
         "delete this workspace",
         workspaceId,
       );
-    if (shouldProceed) {
-      await this.workspaces.deleteWorkspace(workspaceId);
-    }
+    if (!shouldProceed) return false;
+    await this.workspaces.deleteWorkspace(workspaceId);
+    return true;
   }
 
   reorderWorkspaces(sourceWorkspaceId: string, targetWorkspaceId: string): Promise<void> {

@@ -143,6 +143,14 @@ describe("WorkspaceService", () => {
     expect(deleteWorkspaceMock).toHaveBeenCalledWith("WS-2");
   });
 
+  it("says whether the workspace was deleted, as busy terminals may keep it", async () => {
+    expect(await workspaceService.deleteWorkspace("WS-2")).toBe(true);
+
+    confirmCloseWorkspaceMock.mockResolvedValue(false);
+    expect(await workspaceService.deleteWorkspace("WS-2")).toBe(false);
+    expect(deleteWorkspaceMock).toHaveBeenCalledTimes(1);
+  });
+
   it("does not close a workspace when busy terminals block the action", async () => {
     confirmCloseWorkspaceMock.mockResolvedValue(false);
 
