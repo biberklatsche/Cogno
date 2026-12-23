@@ -11,8 +11,8 @@ type ActionStatus = "idle" | "asking" | "busy" | "done";
  * What a control answers when it is pressed, the same in every place: while
  * the work runs a spinner stands in its icon's place, then a check mark, and
  * the label says what happened, for a moment. With `ask`, an action that can't
- * be undone first asks in place, the question and ✓ / ✕ standing where the
- * control stood; leaving it or Esc is ✕.
+ * be undone first asks in place, the question and ✓ / ✕ lying over the line
+ * from the control's right edge; leaving it or Esc is ✕.
  *
  * It wraps the control and takes no room of its own (`display: contents`):
  *
@@ -35,29 +35,48 @@ type ActionStatus = "idle" | "asking" | "busy" | "done";
   // so focus is no longer inside it.
   host: { style: "display: contents", "(document:keydown.escape)": "cancel()" },
   template: `
-    @if (status() === "asking") {
-      <span class="ask" (mouseleave)="cancel()" (keydown.escape)="cancel()">
-        <span class="question">{{ ask() }}</span>
-        <button type="button" class="button icon-button" appTooltip="Yes"
-                (click)="confirm(); $event.stopPropagation()">
-          <app-icon name="mdiCheck"></app-icon>
-        </button>
-        <button type="button" class="button icon-button" appTooltip="No"
-                (click)="cancel(); $event.stopPropagation()">
-          <app-icon name="mdiClose"></app-icon>
-        </button>
-      </span>
-    } @else {
+    <!-- While it asks, the control keeps its room, hidden, and the question lies
+         over the line from its right edge: nothing next to it moves. -->
+    <span class="held" [class.asking]="status() === 'asking'">
       <ng-content></ng-content>
-    }
+      @if (status() === "asking") {
+        <span class="ask" (mouseleave)="cancel()" (keydown.escape)="cancel()">
+          <span class="question">{{ ask() }}</span>
+          <button type="button" class="button icon-button" appTooltip="Yes"
+                  (click)="confirm(); $event.stopPropagation()">
+            <app-icon name="mdiCheck"></app-icon>
+          </button>
+          <button type="button" class="button icon-button" appTooltip="No"
+                  (click)="cancel(); $event.stopPropagation()">
+            <app-icon name="mdiClose"></app-icon>
+          </button>
+        </span>
+      }
+    </span>
   `,
   styles: [
     `
-      .ask {
+      .held {
+        display: contents;
+      }
+      .held.asking {
+        position: relative;
         flex: none;
+        display: inline-flex;
+        visibility: hidden;
+      }
+      .ask {
+        visibility: visible;
+        position: absolute;
+        z-index: 1;
+        top: 50%;
+        right: 0;
+        transform: translateY(-50%);
         display: inline-flex;
         align-items: center;
         gap: 2px;
+        padding-left: 0.3rem;
+        background: var(--panel-opaque-background, var(--background-color));
       }
       .question {
         margin-right: 0.3rem;
