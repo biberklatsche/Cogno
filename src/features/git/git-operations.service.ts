@@ -222,8 +222,8 @@ export class GitOperations {
   }
 
   /**
-   * Replaces the last commit: its message, and its files with what is staged.
-   * Only while that is still `head`, the commit the message was written for.
+   * Gives the last commit a new message; what is staged stays staged. Only
+   * while that is still `head`, the commit the message was written for.
    */
   async amend(head: string, summary: string, description: string): Promise<GitOperationOutcome> {
     const { branch } = this.place.head;
@@ -240,7 +240,7 @@ export class GitOperations {
     }
     const message = joinCommitMessage(summary, description);
     // No toast on success: the Commit button says it is done.
-    return this.runner.git(["commit", "--amend", "-m", message], "Amend failed");
+    return this.runner.git(["commit", "--amend", "--only", "-m", message], "Amend failed");
   }
 
   /** Put a file back the way it is in `ref`, in the working tree and the index. */

@@ -1,5 +1,4 @@
 import { computed, effect, Injectable, linkedSignal, signal } from "@angular/core";
-import { GitCommitDraft } from "./git-commit-draft.service";
 import { GitDiffSource } from "./git-diff.service";
 import { GitRepositoryService } from "./git-repository.service";
 import { GitRowMarks } from "./git-row-marks";
@@ -61,14 +60,11 @@ export class GitViewState {
   readonly compact = computed(() => this.layoutSignal() === "compact");
   /**
    * The "Work in progress" row is only shown while there is something to
-   * commit, as in GitKraken: changes, or the last commit being amended. An
-   * empty repository keeps it: there is no commit to show instead.
+   * commit, as in GitKraken: changes. An empty repository keeps it: there is
+   * no commit to show instead.
    */
   readonly wipVisible = computed(
-    () =>
-      this.repository.changeCount() > 0 ||
-      this.draft.amending() ||
-      this.repository.head().sha === null,
+    () => this.repository.changeCount() > 0 || this.repository.head().sha === null,
   );
   /**
    * What the person selected, as they did. Changes when they select and never
@@ -129,6 +125,14 @@ export class GitViewState {
   /** The commit a new branch is being named at, inline in its graph row. */
   readonly newBranchAt = signal<string | null>(null);
   /**
+   * The last commit whose message is being changed in place. Another commit
+   * checked out or another repository ends it, as does selecting something else.
+   */
+  readonly amending = linkedSignal<string, string | null>({
+    source: () => `${this.repository.key()} ${this.repository.head().sha}`,
+    computation: () => null,
+  });
+  /**
    * The compact panel's list of branches to switch to is open. Another layout
    * or another repository closes it.
    */
@@ -144,10 +148,7 @@ export class GitViewState {
   readonly localMarks = new GitRowMarks();
   readonly remoteMarks = new GitRowMarks();
 
-  constructor(
-    private readonly repository: GitRepositoryService,
-    private readonly draft: GitCommitDraft,
-  ) {
+  constructor(private readonly repository: GitRepositoryService) {
     // Every change to the arrangement is written to storage; save() reads exactly what it stores.
     effect(() => this.save());
   }
@@ -173,6 +174,7 @@ export class GitViewState {
   }
 
   select(selection: GitSelection): void {
+    if (selection.kind !== "commit" || selection.sha !== this.amending()) this.amending.set(null);
     this.chosen.set(selection);
     this.diff.set(null);
     this.reveal.set(null);
@@ -209,12 +211,13 @@ export class GitViewState {
 
   /**
    * Escape: undo one thing, the nearest first - the open list of branches, the
-   * branch name being typed, the filter, the marked branches, an open diff as in GitKraken. False when
+   * branch name being typed, the message being amended, the filter, the marked branches, an open diff as in GitKraken. False when
    * nothing was left, so the panel itself goes.
    */
   back(): boolean {
     if (this.branchesOpen()) this.branchesOpen.set(false);
     else if (this.newBranchAt()) this.newBranchAt.set(null);
+    else if (this.amending()) this.amending.set(null);
     else if (this.refsFilter()) this.refsFilter.set("");
     else if (this.hasMarks()) this.clearMarks();
     else if (this.diff()) this.closeDiff();

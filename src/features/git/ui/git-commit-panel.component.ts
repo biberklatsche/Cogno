@@ -15,14 +15,14 @@ import {
   TooltipDirective,
 } from "@cogno/shared/ui";
 import { GitAvatarService } from "../git-avatar.service";
-import { GitCommitDraft } from "../git-commit-draft.service";
 import { GitContextMenus } from "../git-context-menus.service";
+import { GitOperationsService } from "../git-operations.service";
 import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
 import { GitViewState } from "../git-view-state.service";
 import { nextStop } from "../model/git-list-walk";
 import { GitCommitDetail, GitFile } from "../model/git-model";
-import { GitCommitMessageComponent } from "./git-commit-message.component";
+import { GitAmend, GitCommitMessageComponent } from "./git-commit-message.component";
 import { GitFileListComponent } from "./git-file-list.component";
 import { authorInitials, formatCommitTime } from "./git-format";
 import { GIT_SHARED_STYLES } from "./git-styles";
@@ -58,8 +58,10 @@ import { PacedLoad } from "./paced-load";
           <app-icon [name]="view.fileListMode() === 'tree' ? 'mdiFormatListBulleted' : 'mdiFileTree'"></app-icon>
         </button>
       </header>
-      <app-git-commit-message [message]="commit.message" [canAmend]="canAmend()"
-                              (amend)="actions.amendLastCommit()"></app-git-commit-message>
+      <app-git-commit-message [message]="commit.message" [amend]="amend()"
+                              [editing]="amend() !== null && view.amending() === sha()"
+                              (edit)="view.amending.set(sha())"
+                              (cancel)="view.amending.set(null)"></app-git-commit-message>
       <div class="meta">
         @if (avatars.url(commit.email); as avatar) {
           <img class="avatar" [src]="avatar" alt="" [appTooltip]="commit.email"
@@ -160,13 +162,22 @@ export class GitCommitPanelComponent {
   readonly detail = signal<GitCommitDetail | null>(null);
   readonly loading = signal(false);
 
-  /** Only the last commit can be amended. */
-  readonly canAmend = computed(
-    () =>
-      this.stashRef() === null &&
-      this.sha() === this.repository.head().sha &&
-      this.draft.canAmend(),
-  );
+  /**
+   * Only the last commit can be amended, and none while git is stopped in an
+   * operation. Once done, the new commit is selected in its place.
+   */
+  readonly amend = computed((): GitAmend | null => {
+    const sha = this.sha();
+    const isLast = this.stashRef() === null && sha === this.repository.head().sha;
+    if (!isLast || this.repository.operation() !== null) return null;
+    return async (summary, description) => {
+      const git = this.operations.here();
+      if ((await git.amend(sha, summary, description)) !== "ok") return false;
+      const head = this.repository.head().sha;
+      if (git.isShown() && head) this.view.select({ kind: "commit", sha: head });
+      return true;
+    };
+  });
   readonly summary = computed(() => {
     const { files = [], filesError } = this.detail() ?? {};
     if (filesError) return filesError;
@@ -189,7 +200,7 @@ export class GitCommitPanelComponent {
     readonly actions: GitUiActions,
     readonly menus: GitContextMenus,
     readonly view: GitViewState,
-    private readonly draft: GitCommitDraft,
+    private readonly operations: GitOperationsService,
     readonly clipboard: ClipboardAccess,
   ) {
     effect((onCleanup) => {

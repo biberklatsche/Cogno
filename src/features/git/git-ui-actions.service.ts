@@ -109,12 +109,6 @@ export class GitUiActions {
     void this.overview.refresh();
   }
 
-  /** Open the last commit in the commit form, with its message to change. */
-  async amendLastCommit(): Promise<void> {
-    await this.draft.setAmending(true);
-    if (this.draft.amending()) this.view.select({ kind: "wip" });
-  }
-
   showDiff(source: GitDiffSource): void {
     if (source.file.isDirectory) return;
     this.view.openDiff(source);

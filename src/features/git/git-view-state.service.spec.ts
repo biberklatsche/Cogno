@@ -2,7 +2,6 @@ import { provideZonelessChangeDetection, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { GitCommitDraft } from "./git-commit-draft.service";
 import type { GitRepositoryService } from "./git-repository.service";
 import { GitViewState } from "./git-view-state.service";
 
@@ -12,22 +11,18 @@ describe("GitViewState", () => {
   let changeCount: ReturnType<typeof signal<number>>;
   let head: ReturnType<typeof signal<{ sha: string | null; branch: string | null }>>;
   const key = signal("/repo");
-  const amending = signal(false);
   const commits = signal([{ sha: "abc123" }, { sha: "def456" }]);
   let view: GitViewState;
 
   const create = () =>
     TestBed.runInInjectionContext(
       () =>
-        new GitViewState(
-          {
-            changeCount,
-            head,
-            commits,
-            key,
-          } as unknown as GitRepositoryService,
-          { amending } as unknown as GitCommitDraft,
-        ),
+        new GitViewState({
+          changeCount,
+          head,
+          commits,
+          key,
+        } as unknown as GitRepositoryService),
     );
 
   /** What a restart finds in storage: the last arrangement, written once the effect ran. */
@@ -75,14 +70,21 @@ describe("GitViewState", () => {
     expect(view.back()).toBe(false);
   });
 
-  it("shows the changes while the last commit is amended, also with none", () => {
-    changeCount.set(0);
-    amending.set(true);
-    expect(view.wipVisible()).toBe(true);
-    expect(view.selection()).toEqual({ kind: "wip" });
+  it("ends changing the last commit's message with Escape, another selection or another HEAD", () => {
+    view.select({ kind: "commit", sha: "abc123" });
+    view.amending.set("abc123");
+    view.select({ kind: "commit", sha: "abc123" });
+    expect(view.amending()).toBe("abc123");
+    expect(view.back()).toBe(true);
+    expect(view.amending()).toBeNull();
 
-    amending.set(false);
-    expect(view.selection()).toEqual({ kind: "commit", sha: "abc123" });
+    view.amending.set("abc123");
+    view.select({ kind: "commit", sha: "def456" });
+    expect(view.amending()).toBeNull();
+
+    view.amending.set("abc123");
+    head.set({ sha: "fed789", branch: "main" });
+    expect(view.amending()).toBeNull();
   });
 
   it("keeps to the changes when compact, also with nothing to commit", () => {
