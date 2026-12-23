@@ -1,6 +1,6 @@
 [package]
 name = "cogno-host"
-version = "0.5.1"
+version = "0.6.0"
 description = "What Cogno runs on the machine where the shell runs"
 authors = ["Lars Wolfram"]
 edition = "2021"
