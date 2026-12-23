@@ -9,7 +9,7 @@ import {
   WritableSignal,
 } from "@angular/core";
 import { ClipboardAccess, Opener, SignInProvider } from "@cogno/platform";
-import { DIALOG_DATA, DialogRef } from "@cogno/shared/ui";
+import { ActionComponent, ActionIconComponent, DIALOG_DATA, DialogRef } from "@cogno/shared/ui";
 import { accessOptions, accessSummary } from "../hosts/git-host-access";
 import {
   browserSignIn,
@@ -43,7 +43,7 @@ export type GitAccessDialogData = {
 @Component({
   selector: "app-git-access-dialog",
   standalone: true,
-  imports: [GitSignInComponent, NgTemplateOutlet],
+  imports: [GitSignInComponent, NgTemplateOutlet, ActionComponent, ActionIconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="access">
@@ -125,7 +125,12 @@ export type GitAccessDialogData = {
                   <div class="command">
                     <code>{{ command }}</code>
                     <button type="button" class="button" (click)="insert(command)">To terminal</button>
-                    <button type="button" class="button" (click)="clipboard.writeText(command)">Copy</button>
+                    <app-action #copy="appAction">
+                      <button type="button" class="button" (click)="copy.run(copier(command))">
+                        <app-action-icon [action]="copy"></app-action-icon>
+                        {{ copy.says("Copy", "Copied") }}
+                      </button>
+                    </app-action>
                   </div>
                 }
                 @if (step.signsIn && data.onSignIn) {
@@ -266,6 +271,11 @@ export class GitAccessDialogComponent {
       this.elsewhere() || this.signIn() ? this.options() : this.options().slice(1),
     );
     this.hostLabel = computed(() => gitHost(this.situation().provider).label);
+  }
+
+  /** What the Copy button runs: puts `text` into the clipboard. */
+  copier(text: string): () => Promise<void> {
+    return () => this.clipboard.writeText(text);
   }
 
   chooseProvider(value: string): void {

@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component } from "@angular/core";
 import {
-  CopyEditDeleteComponent,
+  DeleteButtonComponent,
   IconComponent,
   SettingsEntriesComponent,
   SettingsEntryComponent,
   TooltipDirective,
 } from "@cogno/shared/ui";
-import { AgentMcpSetupService } from "./agent-mcp-setup.service";
+import { AgentMcpEntry, AgentMcpSetupService } from "./agent-mcp-setup.service";
 
 /**
  * In the settings, below the Coding Agents settings: which installed agents
@@ -17,7 +17,7 @@ import { AgentMcpSetupService } from "./agent-mcp-setup.service";
   selector: "app-agent-mcp-settings",
   standalone: true,
   imports: [
-    CopyEditDeleteComponent,
+    DeleteButtonComponent,
     IconComponent,
     SettingsEntriesComponent,
     SettingsEntryComponent,
@@ -48,11 +48,7 @@ import { AgentMcpSetupService } from "./agent-mcp-setup.service";
               </button>
             } @else if (entry.added && !entry.busy) {
               <!-- Removing asks once more, in place. -->
-              <app-copy-edit-delete
-                [enableEdit]="false"
-                [deleteTooltip]="'Remove Cogno from ' + entry.name"
-                (onEvent)="setup.change(entry, false)"
-              ></app-copy-edit-delete>
+              <app-delete-button ask="Remove?" [tooltip]="'Remove Cogno from ' + entry.name" [work]="remover(entry)"></app-delete-button>
             } @else {
               <button
                 type="button"
@@ -74,5 +70,10 @@ export class AgentMcpSettingsComponent {
   constructor(readonly setup: AgentMcpSetupService) {
     // Once per opening of the settings: the block lives as long as that.
     void setup.refresh();
+  }
+
+  /** What the Remove button runs once it is confirmed. */
+  remover(entry: AgentMcpEntry): () => Promise<void> {
+    return () => this.setup.change(entry, false);
   }
 }

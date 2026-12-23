@@ -215,9 +215,10 @@ export class GitOperations {
     return "failed";
   }
 
+  /** No toast on success: the Commit button says it is done. */
   commit(summary: string, description: string): Promise<GitOperationOutcome> {
     const message = joinCommitMessage(summary, description);
-    return this.runner.git(["commit", "-m", message], "Commit failed", { success: "Committed" });
+    return this.runner.git(["commit", "-m", message], "Commit failed");
   }
 
   /**
@@ -238,9 +239,8 @@ export class GitOperations {
       return "failed";
     }
     const message = joinCommitMessage(summary, description);
-    return this.runner.git(["commit", "--amend", "-m", message], "Amend failed", {
-      success: "Amended",
-    });
+    // No toast on success: the Commit button says it is done.
+    return this.runner.git(["commit", "--amend", "-m", message], "Amend failed");
   }
 
   /** Put a file back the way it is in `ref`, in the working tree and the index. */
@@ -492,23 +492,26 @@ export class GitOperations {
 
   // Remotes
 
-  fetch(remote: string | null): Promise<GitOperationOutcome> {
+  /** `shownOnControl`: the button that started it says it is done, and no toast does. */
+  fetch(remote: string | null, shownOnControl = false): Promise<GitOperationOutcome> {
+    const success = remote ? `Fetched ${remote}` : "Fetched all remotes";
     return this.runner.network(
       ["fetch", "--progress", "--prune", ...(remote ? [remote] : ["--all"])],
       { kind: "pull", label: "Fetching" },
       "Fetching failed",
-      remote ? `Fetched ${remote}` : "Fetched all remotes",
+      shownOnControl ? undefined : success,
     );
   }
 
-  pull(mode: GitPullMode): Promise<GitOperationOutcome> {
-    if (mode === "fetch") return this.fetch(null);
+  /** `shownOnControl`: the button that started it says it is done, and no toast does. */
+  pull(mode: GitPullMode, shownOnControl = false): Promise<GitOperationOutcome> {
+    if (mode === "fetch") return this.fetch(null, shownOnControl);
     const flag = { merge: "--no-rebase", "ff-only": "--ff-only", rebase: "--rebase" }[mode];
     return this.runner.network(
       [...NO_EDITOR, "pull", "--progress", "--prune", flag],
       { kind: "pull", label: "Pulling" },
       "Pulling failed",
-      "Pulled",
+      shownOnControl ? undefined : "Pulled",
     );
   }
 
@@ -539,7 +542,12 @@ export class GitOperations {
     branch: string,
     remote: string,
     remoteBranch: string,
-    options: { readonly setUpstream: boolean; readonly force: boolean },
+    options: {
+      readonly setUpstream: boolean;
+      readonly force: boolean;
+      /** The button that started it says it is done, and no toast does. */
+      readonly shownOnControl?: boolean;
+    },
   ): Promise<GitOperationOutcome> {
     return this.runner.network(
       [
@@ -553,7 +561,7 @@ export class GitOperations {
       ],
       { kind: "push", label: `Pushing ${branch}` },
       "Pushing failed",
-      `Pushed ${branch}`,
+      options.shownOnControl ? undefined : `Pushed ${branch}`,
       {
         machineOutput: true,
         ...(options.force ? {} : { refused: (result) => isPushRejected(result.stdout) }),

@@ -535,11 +535,6 @@
         "count": 1
       }
     },
-    "src/shared/ui/common/copy-edit-delete/copy-edit-delete.component.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
     "src/shared/ui/menu/context-menu-overlay/context-menu.component.ts": {
       "complexity_high": {
         "count": 1

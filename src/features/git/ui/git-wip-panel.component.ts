@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, signal, viewChildren } from "@angular/core";
 import {
+  ActionComponent,
+  ActionIconComponent,
   IconComponent,
-  SpinnerComponent,
   ToggleSwitchComponent,
   TooltipDirective,
 } from "@cogno/shared/ui";
@@ -30,8 +31,9 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
   selector: "app-git-wip-panel",
   standalone: true,
   imports: [
+    ActionComponent,
+    ActionIconComponent,
     IconComponent,
-    SpinnerComponent,
     ToggleSwitchComponent,
     TooltipDirective,
     GitBranchPickerComponent,
@@ -146,7 +148,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
       </section>
     </div>
 
-    <form class="commit" (submit)="$event.preventDefault(); commit()">
+    <form class="commit" (submit)="$event.preventDefault(); commitAction.run(commit)">
       <div class="message">
         <input class="summary" type="text" placeholder="Commit summary" spellcheck="false"
                [value]="draft.summary()" (input)="draft.summary.set(value($event))" />
@@ -154,23 +156,23 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
                   [value]="draft.description()" (input)="draft.description.set(value($event))"></textarea>
       </div>
       @if (draft.canAmend()) {
-        <button type="button" class="amend" [disabled]="committing()"
+        <button type="button" class="amend" [disabled]="commitAction.status() === 'busy'"
                 (click)="draft.setAmending(!draft.amending())">
           <app-toggle-switch [checked]="draft.amending()"></app-toggle-switch>
           Amend previous commit
         </button>
       }
       <div class="commit-actions">
-        <button type="submit" class="button commit commit-button" [disabled]="!canCommit() || committing()">
-          @if (committing()) {
-            <app-spinner></app-spinner>
-            Committing…
-          } @else {
-            {{ commitLabel() }}
-          }
-        </button>
+        <!-- Disabled once the form is empty again, but not while it says it is done. -->
+        <app-action #commitAction="appAction">
+          <button type="submit" class="button commit commit-button"
+                  [disabled]="commitAction.status() !== 'done' && (!canCommit() || commitAction.status() === 'busy')">
+            <app-action-icon [action]="commitAction"></app-action-icon>
+            {{ commitAction.says(commitLabel(), committedAs()) }}
+          </button>
+        </app-action>
         @if (operation(); as operation) {
-          <button type="button" class="button danger" [disabled]="committing()"
+          <button type="button" class="button danger" [disabled]="commitAction.status() === 'busy'"
                   (click)="operations.here().abortOperation(operation)">Abort {{ operationName() }}</button>
         }
       </div>
@@ -260,7 +262,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         justify-content: center;
         gap: 0.4rem;
       }
-      .commit-button app-spinner { width: 1rem; height: 1rem; }
+      .commit-button app-action-icon { width: 1rem; height: 1rem; }
     `,
   ],
 })
@@ -271,8 +273,8 @@ export class GitWipPanelComponent {
   readonly status = this.repository.status;
   readonly unstaged = computed(() => [...this.status().unstaged, ...this.status().untracked]);
 
-  /** The commit and the re-read after it are running; the button waits for both. */
-  readonly committing = signal(false);
+  /** What the Commit button says once it is done: "Committed" or "Amended". */
+  readonly committedAs = signal("Committed");
 
   /** The merge, rebase, cherry pick or revert git stopped in. */
   readonly operation = this.repository.operation;
@@ -353,23 +355,24 @@ export class GitWipPanelComponent {
     return this.actions.markResolved(this.status().conflicted.map((file) => file.path));
   }
 
-  async commit(): Promise<void> {
-    if (!this.canCommit() || this.committing()) return;
-    this.committing.set(true);
-    try {
-      const message = this.draft.message();
-      const amended = this.draft.amended();
-      const git = this.operations.here();
-      const outcome = await (amended === null
-        ? git.commit(message.summary, message.description)
-        : git.amend(amended, message.summary, message.description));
-      if (outcome !== "ok") return;
-      this.draft.used(git.place.key, message);
-      if (git.isShown()) this.view.closeDiff();
-    } finally {
-      this.committing.set(false);
-    }
-  }
+  /**
+   * What the Commit button runs, the commit and the re-read after it; true once
+   * it is committed, which the button then says.
+   */
+  readonly commit = async (): Promise<boolean> => {
+    if (!this.canCommit()) return false;
+    const message = this.draft.message();
+    const amended = this.draft.amended();
+    const git = this.operations.here();
+    this.committedAs.set(amended === null ? "Committed" : "Amended");
+    const outcome = await (amended === null
+      ? git.commit(message.summary, message.description)
+      : git.amend(amended, message.summary, message.description));
+    if (outcome !== "ok") return false;
+    this.draft.used(git.place.key, message);
+    if (git.isShown()) this.view.closeDiff();
+    return true;
+  };
 
   value(event: Event): string {
     return (event.target as HTMLInputElement | HTMLTextAreaElement).value;

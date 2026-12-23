@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef } from "@angular/core";
 import {
-  CopyEditDeleteComponent,
+  DeleteButtonComponent,
   IconComponent,
   SettingsEntriesComponent,
   SettingsEntryComponent,
@@ -19,7 +19,7 @@ import { browserSignInHosts } from "../hosts/git-hosts";
   selector: "app-git-sign-in-settings",
   standalone: true,
   imports: [
-    CopyEditDeleteComponent,
+    DeleteButtonComponent,
     IconComponent,
     SettingsEntriesComponent,
     SettingsEntryComponent,
@@ -49,11 +49,7 @@ import { browserSignInHosts } from "../hosts/git-hosts";
             </button>
           } @else if (signIns.status(host.origin)) {
             <!-- Signing out asks once more, in place. -->
-            <app-copy-edit-delete
-              [enableEdit]="false"
-              [deleteTooltip]="'Sign out of ' + host.label"
-              (onEvent)="signIns.signOut(host.origin)"
-            ></app-copy-edit-delete>
+            <app-delete-button ask="Sign out?" [tooltip]="'Sign out of ' + host.label" [work]="signOuter(host.origin)"></app-delete-button>
           } @else {
             <button
               type="button"
@@ -72,11 +68,7 @@ import { browserSignInHosts } from "../hosts/git-hosts";
           [on]="true"
           [note]="note(server)"
         >
-          <app-copy-edit-delete
-            [enableEdit]="false"
-            [deleteTooltip]="'Sign out of ' + server.name"
-            (onEvent)="signIns.signOut(server.origin)"
-          ></app-copy-edit-delete>
+          <app-delete-button ask="Sign out?" [tooltip]="'Sign out of ' + server.name" [work]="signOuter(server.origin)"></app-delete-button>
         </app-settings-entry>
       }
     </app-settings-entries>
@@ -104,6 +96,11 @@ export class GitSignInSettingsComponent {
     destroyRef.onDestroy(() => {
       for (const host of this.hosts) this.signIns.cancel(host.origin);
     });
+  }
+
+  /** What the Sign out button runs once it is confirmed. */
+  signOuter(origin: string): () => Promise<void> {
+    return () => this.signIns.signOut(origin);
   }
 
   note(host: { readonly origin: string }): string | undefined {

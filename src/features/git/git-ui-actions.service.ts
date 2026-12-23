@@ -12,6 +12,7 @@ import {
 } from "./git-operations.service";
 import { GitRepositoriesOverviewService } from "./git-repositories-overview.service";
 import { GitRepositoryService } from "./git-repository.service";
+
 import { GitViewState } from "./git-view-state.service";
 import { GitConflictSide } from "./model/git-conflict";
 import { GitFile, GitStash } from "./model/git-model";
@@ -37,8 +38,9 @@ export class GitUiActions {
     private readonly draft: GitCommitDraft,
   ) {}
 
-  pull(): void {
-    void this.operations.here().pull(this.view.pullMode());
+  /** Pull, or fetch, as the toolbar's button is set; true once done, which the button says. */
+  async pull(): Promise<boolean> {
+    return (await this.operations.here().pull(this.view.pullMode(), true)) === "ok";
   }
 
   /** Stash all changes, named after the commit summary as in GitKraken; a used name leaves the form, the description stays. */

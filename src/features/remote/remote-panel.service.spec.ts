@@ -109,13 +109,13 @@ describe("RemotePanelService", () => {
     await service.show("office", [shell("t1"), shell("t2")]);
     expect(port.show).toHaveBeenCalledWith("office", ["t1", "t2"]);
 
-    await service.end("office", shell("t1"));
+    expect(await service.end("office", shell("t1"))).toBe(true);
     expect(port.end).toHaveBeenCalledWith("office", "t1");
   });
 
   it("says why something did not work, until the next thing is tried or the panel closes", async () => {
     port.end.mockRejectedValueOnce(new Error("The host is not connected"));
-    await service.end("office", shell("t1"));
+    expect(await service.end("office", shell("t1"))).toBe(false);
     expect(service.failure()).toEqual({ host: "office", message: "The host is not connected" });
 
     await service.end("office", shell("t1"));

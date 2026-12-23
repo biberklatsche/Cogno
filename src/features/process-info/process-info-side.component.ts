@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, signal } from "@angular/core";
 import { ProcessDetails, ProcessStatusContract, ProcessTreeSnapshot } from "@cogno/platform/pty";
 import {
-  CopyEditDeleteComponent,
+  DeleteButtonComponent,
   IconComponent,
   SideMenuSearchInputComponent,
   TooltipDirective,
@@ -20,7 +20,7 @@ export type ProcessTreeNode = {
   selector: "app-process-info-side",
   standalone: true,
   imports: [
-    CopyEditDeleteComponent,
+    DeleteButtonComponent,
     IconComponent,
     SideMenuSearchInputComponent,
     TooltipDirective,
@@ -71,7 +71,7 @@ export type ProcessTreeNode = {
               {{ formatBytes(totalMemoryBytes()) }}
             </span>
             <!-- Never ended from here: the slot only keeps the memory column in line. -->
-            <app-copy-edit-delete class="terminate-slot" [enableEdit]="false" aria-hidden="true"></app-copy-edit-delete>
+            <span class="button icon-button terminate-slot" aria-hidden="true"></span>
           </div>
           @if (shellDetailsShown()) {
             <dl class="details">
@@ -121,15 +121,10 @@ export type ProcessTreeNode = {
                 }
                 <span class="memory">{{ formatBytes(processTreeNode.processDetails.memoryBytes) }}</span>
                 @if (terminating().has(processTreeNode.processDetails.processId)) {
-                  <app-copy-edit-delete class="terminate-slot" [enableEdit]="false" aria-hidden="true"></app-copy-edit-delete>
+                  <span class="button icon-button terminate-slot" aria-hidden="true"></span>
                 } @else {
                   <!-- Ending asks once more, in place, as every delete does. -->
-                  <app-copy-edit-delete
-                    class="terminate"
-                    [enableEdit]="false"
-                    deleteTooltip="End the process and what it started"
-                    (onEvent)="terminate(processTreeNode)"
-                  ></app-copy-edit-delete>
+                  <app-delete-button class="terminate" ask="End?" tooltip="End the process and what it started" [work]="terminator(processTreeNode)"></app-delete-button>
                 }
               </div>
             </ng-template>
@@ -257,11 +252,7 @@ export type ProcessTreeNode = {
       visibility: visible;
     }
 
-    /* The error colour only under the pointer, like the git panel's discard. */
-    .button.terminate:hover:not(:disabled) {
-      color: var(--color-error);
-      background: color-mix(in srgb, var(--color-error) 12%, var(--background-color));
-    }
+    
 
     .details {
       display: grid;
@@ -330,8 +321,9 @@ export class ProcessInfoSideComponent {
     this.processInfo.toggleHold();
   }
 
-  terminate(processTreeNode: ProcessTreeNode): void {
-    void this.processInfo.terminate(processTreeNode.processDetails.processId);
+  /** What the End button runs once it is confirmed. */
+  terminator(processTreeNode: ProcessTreeNode): () => Promise<void> {
+    return () => this.processInfo.terminate(processTreeNode.processDetails.processId);
   }
 
   formatBytes(value?: number | null): string {

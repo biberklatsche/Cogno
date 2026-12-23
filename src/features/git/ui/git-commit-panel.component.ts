@@ -8,7 +8,12 @@ import {
   viewChild,
 } from "@angular/core";
 import { ClipboardAccess } from "@cogno/platform";
-import { IconComponent, TooltipDirective } from "@cogno/shared/ui";
+import {
+  ActionComponent,
+  ActionIconComponent,
+  IconComponent,
+  TooltipDirective,
+} from "@cogno/shared/ui";
 import { GitAvatarService } from "../git-avatar.service";
 import { GitCommitDraft } from "../git-commit-draft.service";
 import { GitContextMenus } from "../git-context-menus.service";
@@ -27,15 +32,25 @@ import { PacedLoad } from "./paced-load";
 @Component({
   selector: "app-git-commit-panel",
   standalone: true,
-  imports: [IconComponent, TooltipDirective, GitCommitMessageComponent, GitFileListComponent],
+  imports: [
+    ActionComponent,
+    ActionIconComponent,
+    IconComponent,
+    TooltipDirective,
+    GitCommitMessageComponent,
+    GitFileListComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (detail(); as commit) {
       <header class="panel-header">
         <span class="subtle">{{ stashRef() ?? "commit" }}:</span>
-        <button type="button" class="link mono" appTooltip="Copy commit sha" (click)="clipboard.writeText(commit.sha)">
-          {{ commit.sha.slice(0, 7) }}
-        </button>
+        <app-action #copy="appAction">
+          <button type="button" class="link mono" appTooltip="Copy commit sha" (click)="copy.run(copier(commit.sha))">
+            <app-action-icon [action]="copy"></app-action-icon>
+            {{ copy.says(commit.sha.slice(0, 7), "Copied") }}
+          </button>
+        </app-action>
         <span class="grow"></span>
         <button type="button" class="button icon-button"
                 [appTooltip]="view.fileListMode() === 'tree' ? 'Show as paths' : 'Show as tree'"
@@ -186,6 +201,11 @@ export class GitCommitPanelComponent {
       this.paced.start(() => void this.load(sha));
       onCleanup(() => this.paced.cancel());
     });
+  }
+
+  /** What the Copy button runs: puts `text` into the clipboard. */
+  copier(text: string): () => Promise<void> {
+    return () => this.clipboard.writeText(text);
   }
 
   selectedPath(): string | null {

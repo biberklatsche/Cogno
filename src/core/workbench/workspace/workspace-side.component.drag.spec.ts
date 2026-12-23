@@ -256,7 +256,6 @@ describe("WorkspaceSideComponent drag interaction", () => {
     ["a button", "button", ""],
     ["the close button", "span", "workspace-close-button"],
     ["the actions", "div", "workspace-actions"],
-    ["copy/edit/delete", "app-copy-edit-delete", ""],
   ])("ignores a press inside %s", (_name, tagName, className) => {
     const control = document.createElement(tagName);
     control.className = className;

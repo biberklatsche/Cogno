@@ -108,7 +108,7 @@ export class GitRunner {
     args: string[],
     busy: GitBusy,
     errorHeader: string,
-    success: string,
+    success: string | undefined,
     options: Pick<RunOptions, "refused" | "machineOutput"> = {},
   ): Promise<GitOperationOutcome> {
     return this.withBusy(busy, () =>
