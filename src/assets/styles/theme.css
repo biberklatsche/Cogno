@@ -147,23 +147,6 @@ button, a {
     }
 }
 
-/* A control that just did what it says reads "Copied ✓" for a moment
-   (confirm.directive.ts). Its own content goes to size 0, so the control
-   keeps its place in the line. */
-.confirmed {
-    font-size: 0;
-
-    & > * {
-        display: none;
-    }
-
-    &::after {
-        content: "Copied ✓";
-        font-size: var(--confirm-font-size);
-        white-space: nowrap;
-    }
-}
-
 /* A pane that does not have the keyboard is dimmed, as far as
    terminal.inactive_overlay_opacity says: the terminals, and the pinned side
    panels, which stand among them as panes. */

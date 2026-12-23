@@ -17,7 +17,7 @@ import {
   PairingState,
 } from "@cogno/core/api/pairing-port";
 import { ClipboardAccess, isHostError } from "@cogno/platform";
-import { ConfirmDirective, TooltipDirective } from "@cogno/shared/ui";
+import { ActionComponent, ActionIconComponent, TooltipDirective } from "@cogno/shared/ui";
 import { filter, interval } from "rxjs";
 import { RemoteReachablePrompt } from "./remote-reachable.prompt";
 
@@ -64,7 +64,7 @@ function minutesAndSeconds(ms: number): string {
 @Component({
   selector: "app-remote-pair-form",
   standalone: true,
-  imports: [ConfirmDirective, TooltipDirective, NgTemplateOutlet],
+  imports: [ActionComponent, ActionIconComponent, TooltipDirective, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="pair-form">
@@ -137,9 +137,12 @@ function minutesAndSeconds(ms: number): string {
             <div class="field-label">Send this machine's invitation</div>
             <div class="line">
               <span class="name invitation" [appTooltip]="invitation() ?? ''">{{ invitation() }}</span>
-              <button type="button" class="button" appConfirm #copy="appConfirm" (click)="copy.after(copyInvitation())">
-                Copy
-              </button>
+              <app-action #copy="appAction">
+                <button type="button" class="button" (click)="copy.run(copyInvitation)">
+                  <app-action-icon [action]="copy"></app-action-icon>
+                  {{ copy.says("Copy", "Copied") }}
+                </button>
+              </app-action>
             </div>
             <div class="field-label next">Or enter the other machine's invitation</div>
             <form class="line" (submit)="pairByInvitation($event)">
@@ -543,12 +546,13 @@ export class RemotePairFormComponent {
     this.error.set(undefined);
   }
 
-  /** Puts this machine's invitation into the clipboard; fails while there is none, so the button confirms nothing. */
-  async copyInvitation(): Promise<void> {
+  /** Puts this machine's invitation into the clipboard; false while there is none, so the button confirms nothing. */
+  readonly copyInvitation = async (): Promise<boolean> => {
     const invitation = this.invitation();
-    if (!invitation) throw new Error("This machine has no invitation yet.");
+    if (!invitation) return false;
     await this.clipboard.writeText(invitation);
-  }
+    return true;
+  };
 
   /** Pairs with the machine whose invitation the user pasted. */
   async pairByInvitation(event: Event): Promise<void> {
