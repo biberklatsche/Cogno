@@ -1,5 +1,6 @@
 export * from "./common/action/action.component";
 export * from "./common/action/action-icon.component";
+export * from "./common/action/delete-button.component";
 export * from "./common/autofocus/side-menu-search-input.component";
 export * from "./common/color-field/color-field.component";
 export * from "./common/color-field/hex-color";

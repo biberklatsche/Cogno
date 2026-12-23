@@ -13,8 +13,7 @@ import { ActionKeybindingPort } from "@cogno/core/infrastructure/keybindings/act
 import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview.service";
 import { trackPointerDrag } from "@cogno/core/workbench/drag-drop/pointer-drag";
 import {
-  ActionComponent,
-  ActionIconComponent,
+  DeleteButtonComponent,
   IconComponent,
   LetterBadgeComponent,
   TooltipDirective,
@@ -27,13 +26,7 @@ import { workspaceShortcutAction } from "./workspace-shortcut-action.service";
 @Component({
   selector: "app-workspace-side",
   standalone: true,
-  imports: [
-    ActionComponent,
-    ActionIconComponent,
-    IconComponent,
-    LetterBadgeComponent,
-    TooltipDirective,
-  ],
+  imports: [DeleteButtonComponent, IconComponent, LetterBadgeComponent, TooltipDirective],
   template: `
     <section class="workspace-side">
       <header class="panel-header">
@@ -101,16 +94,7 @@ import { workspaceShortcutAction } from "./workspace-shortcut-action.service";
                   >
                     <app-icon name="mdiSquareEditOutline"></app-icon>
                   </button>
-                  <app-action #remove="appAction" ask="Delete?">
-                    <button
-                      class="button icon-button"
-                      type="button"
-                      appTooltip="Delete"
-                      (click)="$event.stopPropagation(); remove.run(deleter(workspaceEntry.id))"
-                    >
-                      <app-action-icon [action]="remove" name="mdiTrashCanOutline"></app-action-icon>
-                    </button>
-                  </app-action>
+                  <app-delete-button ask="Delete?" tooltip="Delete" [work]="deleter(workspaceEntry.id)"></app-delete-button>
                 </div>
               }
             </div>

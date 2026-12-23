@@ -1,8 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, signal } from "@angular/core";
 import { ProcessDetails, ProcessStatusContract, ProcessTreeSnapshot } from "@cogno/platform/pty";
 import {
-  ActionComponent,
-  ActionIconComponent,
+  DeleteButtonComponent,
   IconComponent,
   SideMenuSearchInputComponent,
   TooltipDirective,
@@ -21,8 +20,7 @@ export type ProcessTreeNode = {
   selector: "app-process-info-side",
   standalone: true,
   imports: [
-    ActionComponent,
-    ActionIconComponent,
+    DeleteButtonComponent,
     IconComponent,
     SideMenuSearchInputComponent,
     TooltipDirective,
@@ -126,12 +124,7 @@ export type ProcessTreeNode = {
                   <span class="button icon-button terminate-slot" aria-hidden="true"></span>
                 } @else {
                   <!-- Ending asks once more, in place, as every delete does. -->
-                  <app-action #end="appAction" class="terminate" ask="End?">
-                    <button type="button" class="button icon-button" appTooltip="End the process and what it started"
-                            (click)="$event.stopPropagation(); end.run(terminator(processTreeNode))">
-                      <app-action-icon [action]="end" name="mdiTrashCanOutline"></app-action-icon>
-                    </button>
-                  </app-action>
+                  <app-delete-button class="terminate" ask="End?" tooltip="End the process and what it started" [work]="terminator(processTreeNode)"></app-delete-button>
                 }
               </div>
             </ng-template>

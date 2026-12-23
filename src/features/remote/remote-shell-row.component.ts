@@ -1,8 +1,7 @@
 import { ChangeDetectionStrategy, Component, Input } from "@angular/core";
 import { RemoteShell } from "@cogno/core/api/remote-shells-port";
 import {
-  ActionComponent,
-  ActionIconComponent,
+  DeleteButtonComponent,
   IconComponent,
   StartEllipsisDirective,
   StatusIndicator,
@@ -18,8 +17,7 @@ import { RemotePanelService } from "./remote-panel.service";
   selector: "app-remote-shell-row",
   standalone: true,
   imports: [
-    ActionComponent,
-    ActionIconComponent,
+    DeleteButtonComponent,
     IconComponent,
     StartEllipsisDirective,
     StatusIndicatorComponent,
@@ -50,12 +48,7 @@ import { RemotePanelService } from "./remote-panel.service";
     </button>
     @if (canEnd()) {
       <!-- Ends the shell and what runs in it; asks once more. -->
-      <app-action #end="appAction" class="row-action" ask="End?">
-        <button type="button" class="button icon-button" appTooltip="End the shell"
-                (click)="$event.stopPropagation(); end.run(endShell)">
-          <app-action-icon [action]="end" name="mdiTrashCanOutline"></app-action-icon>
-        </button>
-      </app-action>
+      <app-delete-button class="row-action" ask="End?" tooltip="End the shell" [work]="endShell"></app-delete-button>
     }
     @if (canBring()) {
       <button

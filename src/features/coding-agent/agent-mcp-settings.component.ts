@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component } from "@angular/core";
 import {
-  ActionComponent,
-  ActionIconComponent,
+  DeleteButtonComponent,
   IconComponent,
   SettingsEntriesComponent,
   SettingsEntryComponent,
@@ -18,8 +17,7 @@ import { AgentMcpEntry, AgentMcpSetupService } from "./agent-mcp-setup.service";
   selector: "app-agent-mcp-settings",
   standalone: true,
   imports: [
-    ActionComponent,
-    ActionIconComponent,
+    DeleteButtonComponent,
     IconComponent,
     SettingsEntriesComponent,
     SettingsEntryComponent,
@@ -50,12 +48,7 @@ import { AgentMcpEntry, AgentMcpSetupService } from "./agent-mcp-setup.service";
               </button>
             } @else if (entry.added && !entry.busy) {
               <!-- Removing asks once more, in place. -->
-              <app-action #remove="appAction" ask="Remove?">
-                <button type="button" class="button icon-button" [appTooltip]="'Remove Cogno from ' + entry.name"
-                        (click)="$event.stopPropagation(); remove.run(remover(entry))">
-                  <app-action-icon [action]="remove" name="mdiTrashCanOutline"></app-action-icon>
-                </button>
-              </app-action>
+              <app-delete-button ask="Remove?" [tooltip]="'Remove Cogno from ' + entry.name" [work]="remover(entry)"></app-delete-button>
             } @else {
               <button
                 type="button"
