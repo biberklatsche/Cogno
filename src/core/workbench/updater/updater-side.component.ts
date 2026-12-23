@@ -69,6 +69,7 @@ const CHANGES_URL = "https://cogno.rocks/docs/changes/";
       }
 
       <div class="links more">
+        <button type="button" class="link" (click)="openChanges()">Changelog</button>
         <button type="button" class="link" (click)="openDocumentation()">Documentation</button>
         <button type="button" class="link" (click)="openLog()">Open log</button>
         <button type="button" class="link" (click)="openLicenses()">Third-party licenses</button>
