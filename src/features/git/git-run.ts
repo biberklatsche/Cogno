@@ -18,7 +18,7 @@ export type GitError =
   | "unavailable";
 
 /** The exit code the command runner reports for a process it ended after the idle timeout. */
-const TIMEOUT_EXIT_CODE = 124;
+export const TIMEOUT_EXIT_CODE = 124;
 
 /**
  * Idle time per read (`CommandRunnerRequestContract`). A status on a large

@@ -16,11 +16,20 @@ const EMPTY: GitMessage = { summary: "", description: "" };
 export class GitCommitDraft {
   readonly summary = signal("");
   readonly description = signal("");
-  /** The form amends the last commit instead of making a new one. */
-  readonly amending = signal(false);
+  /** The commit the form amends, HEAD when that was switched on; null when it makes a new one. */
+  readonly amended = signal<string | null>(null);
+  readonly amending = computed(() => this.amended() !== null);
+  readonly message = computed(
+    (): GitMessage => ({ summary: this.summary(), description: this.description() }),
+  );
 
-  /** What was typed before amending, put back when amending is switched off. */
-  private beforeAmend: GitMessage = EMPTY;
+  /** The message of that commit, as put in the form. */
+  private amendedMessage: GitMessage = EMPTY;
+  /**
+   * What was typed before amending, the latest last. It is put back when
+   * amending is switched off, or once the message kept in its place is used.
+   */
+  private setAside: GitMessage[] = [];
   /** The message git prepared, as last put in the form. */
   private prepared: GitMessage | null = null;
   /** The repository the draft belongs to (its `key`); without one the draft stays. */
@@ -32,6 +41,11 @@ export class GitCommitDraft {
   /** Amending needs a commit, and none while git is stopped in an operation. */
   readonly canAmend = computed(
     () => this.repository.head().sha !== null && this.repository.operation() === null,
+  );
+
+  /** What the repository says is there; not beside one, or while it is read for the first time. */
+  private readonly isRead = computed(
+    () => this.repository.key() !== null && !this.repository.reading(),
   );
 
   /** The name Stash gives the stash; empty for git's own. Not the message being amended. */
@@ -46,16 +60,25 @@ export class GitCommitDraft {
         this.draftOf = key;
       });
     });
+    // Another commit checked out ends amending: the form would put this
+    // commit's message on that one.
+    effect(() => {
+      if (!this.isRead()) return;
+      const head = this.repository.head().sha;
+      untracked(() => {
+        if (head !== this.amended()) this.endAmend();
+      });
+    });
     // An operation that starts (a merge that stopped) or a repository without
     // commits ends amending. A merge, cherry pick or revert that stopped has
     // its message ready; the form shows it, as `git commit` in a terminal
     // would - again for each stop (the next commit of a cherry pick), and gone
     // once the operation ends.
     effect(() => {
-      const canAmend = this.canAmend();
+      const isOver = this.isRead() && !this.canAmend();
       const message = this.preparedMessage();
       untracked(() => {
-        if (!canAmend) this.stopAmend();
+        if (isOver) this.endAmend();
         this.syncPreparedMessage(message);
       });
     });
@@ -67,32 +90,58 @@ export class GitCommitDraft {
       this.stopAmend();
       return;
     }
-    if (this.amending() || !this.canAmend()) return;
     const key = this.repository.key();
-    const message = await this.repository.loadCommitMessage("HEAD");
-    if (message === null || key !== this.repository.key() || !this.canAmend()) return;
-    this.beforeAmend = { summary: this.summary(), description: this.description() };
-    this.amending.set(true);
-    this.show(splitCommitMessage(message));
+    const head = this.repository.head().sha;
+    if (head === null || !this.canStartAmend(key, head)) return;
+    const message = await this.repository.loadCommitMessage(head);
+    // Asked again: it may be another commit by now, or have been clicked twice.
+    if (message === null || !this.canStartAmend(key, head)) return;
+    this.setAside.push(this.message());
+    this.amended.set(head);
+    this.amendedMessage = splitCommitMessage(message);
+    this.show(this.amendedMessage);
+  }
+
+  private canStartAmend(key: string | null, head: string): boolean {
+    const { repository } = this;
+    const isShown = key === repository.key() && head === repository.head().sha;
+    return isShown && this.canAmend() && !this.amending();
   }
 
   /**
-   * A commit, amend or stash in the repository `key` took the message: an
-   * empty form, unless the form is another repository's by now.
+   * A commit or amend in the repository `key` took `message`: the form
+   * goes on with what was set aside for it, else empty. It stays when it is
+   * another repository's by now, or holds something else.
    */
-  used(key: string | null): void {
-    if (key === this.draftOf) this.clear();
+  used(key: string | null, message: GitMessage): void {
+    if (key === this.draftOf && this.holds(message)) this.showSetAside();
+  }
+
+  /** A stash took the summary of `message` as its name: a description is stored nowhere and stays. */
+  usedAsStashName(key: string | null, message: GitMessage): void {
+    if (!message.description.trim()) this.used(key, message);
+    else if (key === this.draftOf && this.holds(message)) this.summary.set("");
   }
 
   private clear(): void {
-    this.amending.set(false);
+    this.amended.set(null);
+    this.setAside = [];
     this.show(EMPTY);
   }
 
   private stopAmend(): void {
-    if (!this.amending()) return;
-    this.amending.set(false);
-    this.show(this.beforeAmend);
+    if (this.amending()) this.showSetAside();
+  }
+
+  /** Amending is over without the person asking for it: a message they changed stays in the form. */
+  private endAmend(): void {
+    if (this.holds(this.amendedMessage)) this.stopAmend();
+    else this.amended.set(null);
+  }
+
+  private showSetAside(): void {
+    this.amended.set(null);
+    this.show(this.setAside.pop() ?? EMPTY);
   }
 
   /** Puts git's prepared message in the form, or takes it out; what the person typed stays. */
@@ -105,10 +154,11 @@ export class GitCommitDraft {
 
   /** The form is empty or still holds the prepared message unchanged. */
   private formIsPrepared(): boolean {
-    const summary = this.summary();
-    const description = this.description();
-    if (!summary && !description) return true;
-    return this.prepared?.summary === summary && this.prepared.description === description;
+    return this.holds(EMPTY) || (this.prepared !== null && this.holds(this.prepared));
+  }
+
+  private holds(message: GitMessage): boolean {
+    return this.summary() === message.summary && this.description() === message.description;
   }
 
   private show(message: GitMessage): void {

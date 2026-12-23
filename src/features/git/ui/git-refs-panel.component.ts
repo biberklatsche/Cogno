@@ -9,15 +9,18 @@ import {
   WritableSignal,
 } from "@angular/core";
 import { Icon, IconComponent, TooltipDirective } from "@cogno/shared/ui";
+import { GitContextMenus } from "../git-context-menus.service";
 import { GitOperationsService } from "../git-operations.service";
+import { GitRefActions } from "../git-ref-actions.service";
 import { GitRepositoryService } from "../git-repository.service";
-import { GitUiActions } from "../git-ui-actions.service";
 import { GitRefsSection, GitViewState } from "../git-view-state.service";
+import { GitWorktreeActions } from "../git-worktree-actions.service";
 import { GitBranchSort, nextSort, sortBranches } from "../model/git-branch-sort";
 import { GitBranch, GitRemoteBranch, GitWorktree } from "../model/git-model";
 import { folderName } from "../model/git-parsers";
-import { toggled } from "./git-format";
+import { toggled } from "../model/toggled";
 import { GIT_SHARED_STYLES } from "./git-styles";
+import { GitTrackComponent } from "./git-track.component";
 
 const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }>> = {
   "date-desc": { icon: "mdiSortClockDescendingOutline", label: "Newest commit first" },
@@ -38,7 +41,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
 @Component({
   selector: "app-git-refs-panel",
   standalone: true,
-  imports: [IconComponent, TooltipDirective],
+  imports: [IconComponent, TooltipDirective, GitTrackComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="filter">
@@ -69,7 +72,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
         @for (branch of branches(); track branch.name) {
           <div class="row ref" [class.selected]="branch.name === head().branch"
                [class.marked]="view.localMarks.names().has(branch.name)"
-               (click)="clickBranch($event, branch)" (dblclick)="actions.goToBranch(branch)"
+               (click)="clickBranch($event, branch)" (dblclick)="refs.goToBranch(branch)"
                (contextmenu)="openBranchMenu($event, branch)">
             @if (branch.name === head().branch) {
               <app-icon class="small-icon head-icon" name="mdiEyeOutline" appTooltip="Checked out"></app-icon>
@@ -81,14 +84,9 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
                         [appTooltip]="'Checked out in worktree ' + branch.worktree"></app-icon>
             }
             @if (branch.upstreamGone) {
-              <span class="subtle track" appTooltip="The upstream branch was deleted">gone</span>
+              <span class="small subtle" appTooltip="The upstream branch was deleted">gone</span>
             }
-            @if (branch.behind > 0) {
-              <span class="track" [appTooltip]="branch.behind + ' behind'">{{ branch.behind }}<app-icon class="track-icon" name="mdiArrowDown"></app-icon></span>
-            }
-            @if (branch.ahead > 0) {
-              <span class="track" [appTooltip]="branch.ahead + ' ahead'">{{ branch.ahead }}<app-icon class="track-icon" name="mdiArrowUp"></app-icon></span>
-            }
+            <app-git-track [branch]="branch"></app-git-track>
           </div>
         }
         </div>
@@ -107,7 +105,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
                 (click)="stepSort(remoteSort)">
           <app-icon [name]="sortIcon(remoteSort())"></app-icon>
         </button>
-        <button type="button" class="button icon-button header-action" appTooltip="Add a remote" (click)="actions.addRemote()">
+        <button type="button" class="button icon-button header-action" appTooltip="Add a remote" (click)="refs.addRemote()">
           <app-icon name="mdiPlus"></app-icon>
         </button>
       </div>
@@ -115,7 +113,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
         <div class="body">
         @for (remote of remotes(); track remote.name) {
           <div class="row" [appTooltip]="remote.url" (click)="toggleRemote(remote.name)"
-               (contextmenu)="actions.openRemoteMenu($event, remote)">
+               (contextmenu)="menus.openRemoteMenu($event, remote)">
             <app-icon class="small-icon subtle" [name]="collapsedRemotes().has(remote.name) ? 'mdiChevronRight' : 'mdiChevronDown'"></app-icon>
             <app-icon class="small-icon subtle" name="mdiSourceRepository"></app-icon>
             <span class="ellipsis grow">{{ remote.name }}</span>
@@ -123,7 +121,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
           @if (!collapsedRemotes().has(remote.name)) {
             @for (remoteBranch of remoteBranchesOf(remote.name); track remoteBranch.name) {
               <div class="row ref nested" [class.marked]="view.remoteMarks.names().has(remoteBranch.name)"
-                   (click)="clickRemoteBranch($event, remoteBranch)" (dblclick)="actions.goToRemoteBranch(remoteBranch)"
+                   (click)="clickRemoteBranch($event, remoteBranch)" (dblclick)="refs.goToRemoteBranch(remoteBranch)"
                    (contextmenu)="openRemoteBranchMenu($event, remoteBranch)">
                 <app-icon class="small-icon subtle" name="mdiSourceBranch"></app-icon>
                 <span class="ellipsis grow" [appTooltip]="remoteBranch.name">{{ remoteBranch.shortName }}</span>
@@ -157,18 +155,18 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
         @for (worktree of worktrees(); track worktree.path) {
           <div class="row ref" [class.selected]="worktree.isCurrent"
                (click)="revealWorktree(worktree)" (dblclick)="goToWorktree(worktree)"
-               (contextmenu)="actions.openWorktreeMenu($event, worktree)">
+               (contextmenu)="menus.openWorktreeMenu($event, worktree)">
             @if (worktree.isCurrent) {
               <app-icon class="small-icon head-icon" name="mdiEyeOutline" appTooltip="Shown here"></app-icon>
             }
             <app-icon class="small-icon subtle" name="mdiFolderOutline"></app-icon>
             <span class="ellipsis grow" [appTooltip]="worktree.path">{{ folder(worktree.path) }}</span>
-            <span class="subtle track ellipsis worktree-ref">{{ worktree.branch ?? (worktree.head?.slice(0, 7) ?? "") }}</span>
+            <span class="small subtle ellipsis worktree-ref">{{ worktree.branch ?? (worktree.head?.slice(0, 7) ?? "") }}</span>
             @if (worktree.locked) {
               <app-icon class="small-icon subtle" name="mdiLock" appTooltip="Locked"></app-icon>
             }
             @if (worktree.prunable) {
-              <span class="subtle track" appTooltip="Its folder is gone">gone</span>
+              <span class="small subtle" appTooltip="Its folder is gone">gone</span>
             }
           </div>
         }
@@ -193,7 +191,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
           <div class="row ref" [class.selected]="isStashSelected(stash.sha)"
                (click)="view.select({ kind: 'stash', sha: stash.sha, ref: stash.ref })"
                (dblclick)="operations.here().applyStash(stash.ref)"
-               (contextmenu)="actions.openStashMenu($event, stash)">
+               (contextmenu)="menus.openStashMenu($event, stash)">
             <app-icon class="small-icon subtle" name="mdiArchiveOutline"></app-icon>
             <span class="ellipsis grow" [appTooltip]="stash.ref">{{ stash.message }}</span>
           </div>
@@ -216,7 +214,7 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
         <div class="body">
         @for (tag of tags(); track tag.name) {
           <div class="row ref"
-               (click)="view.revealCommit(tag.sha)" (contextmenu)="actions.openTagMenu($event, tag)">
+               (click)="view.revealCommit(tag.sha)" (contextmenu)="menus.openTagMenu($event, tag)">
             <app-icon class="small-icon subtle" name="mdiTagOutline"></app-icon>
             <span class="ellipsis grow" [appTooltip]="tag.name">{{ tag.name }}</span>
           </div>
@@ -269,13 +267,6 @@ const SORT_BUTTONS: Readonly<Record<GitBranchSort, { icon: Icon; label: string }
       .row.nested { padding-left: 2.5rem; }
       /* The checked-out mark sits in the indent, in front of the branch icon. */
       .head-icon { position: absolute; left: 0.4rem; color: var(--color-green); }
-      .track {
-        display: inline-flex;
-        align-items: center;
-        font-size: var(--git-font-small);
-        color: var(--git-subtle);
-      }
-      .track-icon { width: 11px; height: 11px; }
       .worktree-ref { max-width: 45%; }
     `,
   ],
@@ -342,7 +333,9 @@ export class GitRefsPanelComponent implements OnDestroy {
   constructor(
     readonly repository: GitRepositoryService,
     readonly operations: GitOperationsService,
-    readonly actions: GitUiActions,
+    readonly refs: GitRefActions,
+    readonly menus: GitContextMenus,
+    readonly worktreeActions: GitWorktreeActions,
     readonly view: GitViewState,
   ) {
     // Marks only ever cover listed rows: a filter, a collapsed section or
@@ -413,11 +406,11 @@ export class GitRefsPanelComponent implements OnDestroy {
   openBranchMenu(event: MouseEvent, branch: GitBranch): void {
     const marked = this.branches().filter((b) => this.view.localMarks.names().has(b.name));
     if (marked.length > 1 && marked.includes(branch)) {
-      this.actions.openBranchesMenu(event, marked, () => this.view.localMarks.clear());
+      this.menus.openBranchesMenu(event, marked, () => this.view.localMarks.clear());
       return;
     }
     this.view.clearMarks();
-    this.actions.openBranchMenu(event, branch);
+    this.menus.openBranchMenu(event, branch);
   }
 
   openRemoteBranchMenu(event: MouseEvent, remoteBranch: GitRemoteBranch): void {
@@ -425,11 +418,11 @@ export class GitRefsPanelComponent implements OnDestroy {
       this.view.remoteMarks.names().has(b.name),
     );
     if (marked.length > 1 && marked.includes(remoteBranch)) {
-      this.actions.openRemoteBranchesMenu(event, marked, () => this.view.remoteMarks.clear());
+      this.menus.openRemoteBranchesMenu(event, marked, () => this.view.remoteMarks.clear());
       return;
     }
     this.view.clearMarks();
-    this.actions.openRemoteBranchMenu(event, remoteBranch);
+    this.menus.openRemoteBranchMenu(event, remoteBranch);
   }
 
   isStashSelected(sha: string): boolean {
@@ -443,7 +436,7 @@ export class GitRefsPanelComponent implements OnDestroy {
   }
 
   goToWorktree(worktree: GitWorktree): void {
-    if (!worktree.isCurrent && !worktree.prunable) this.actions.goToWorktree(worktree.path);
+    if (!worktree.isCurrent && !worktree.prunable) this.worktreeActions.goToWorktree(worktree.path);
   }
 
   folder(path: string): string {

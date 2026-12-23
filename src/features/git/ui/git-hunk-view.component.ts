@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from "@angular/core";
 import { TooltipDirective } from "@cogno/shared/ui";
 import { GitHunk, GitHunkLine, GitPatch } from "../model/git-patch";
-import { toggled } from "./git-format";
+import { toggled } from "../model/toggled";
 import { GIT_SHARED_STYLES } from "./git-styles";
 
 /** What the view offers on a hunk: the lists it can move a change to. */

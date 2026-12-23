@@ -14,6 +14,14 @@ export function ageReference(refs: GitRefs): number {
   return newest;
 }
 
+/** How much older a commit is than `reference`, short: "3 d", "5 mo", "2 y". */
+export function formatAge(seconds: number, reference: number): string {
+  const days = Math.max(0, Math.floor((reference - seconds) / (24 * 60 * 60)));
+  if (days < 30) return `${days} d`;
+  if (days < 365) return `${Math.floor(days / 30)} mo`;
+  return `${Math.floor(days / 365)} y`;
+}
+
 /** Why a branch is never offered for a bulk delete, or null when it may go. */
 export function keptReason(
   branch: GitBranch | GitRemoteBranch,

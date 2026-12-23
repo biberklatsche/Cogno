@@ -29,7 +29,7 @@ function repo(root: string, branch: string, status: string): Run {
   return (request) => {
     const args = (request.args ?? []).filter((arg) => arg !== "-C" && arg !== root);
     if (args.includes("--show-toplevel")) return Promise.resolve(ran(`${root}\n`));
-    if (args[0] === "symbolic-ref") return Promise.resolve(ran(`${branch}\n`));
+    if (args[0] === "symbolic-ref") return Promise.resolve(ran(`refs/heads/${branch}\n`));
     if (args[0] === "rev-parse") return Promise.resolve(ran("c1\n"));
     if (args[0] === "status") return Promise.resolve(ran(status));
     return Promise.resolve(ran(""));

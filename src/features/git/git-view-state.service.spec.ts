@@ -2,6 +2,7 @@ import { provideZonelessChangeDetection, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { GitCommitDraft } from "./git-commit-draft.service";
 import type { GitRepositoryService } from "./git-repository.service";
 import { GitViewState } from "./git-view-state.service";
 
@@ -10,12 +11,23 @@ TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 describe("GitViewState", () => {
   let changeCount: ReturnType<typeof signal<number>>;
   let head: ReturnType<typeof signal<{ sha: string | null; branch: string | null }>>;
+  const key = signal("/repo");
+  const amending = signal(false);
   const commits = signal([{ sha: "abc123" }, { sha: "def456" }]);
   let view: GitViewState;
 
   const create = () =>
     TestBed.runInInjectionContext(
-      () => new GitViewState({ changeCount, head, commits } as unknown as GitRepositoryService),
+      () =>
+        new GitViewState(
+          {
+            changeCount,
+            head,
+            commits,
+            key,
+          } as unknown as GitRepositoryService,
+          { amending } as unknown as GitCommitDraft,
+        ),
     );
 
   /** What a restart finds in storage: the last arrangement, written once the effect ran. */
@@ -41,6 +53,35 @@ describe("GitViewState", () => {
     changeCount.set(0);
 
     expect(view.wipVisible()).toBe(false);
+    expect(view.selection()).toEqual({ kind: "commit", sha: "abc123" });
+  });
+
+  it("closes the list of branches with another layout or repository", () => {
+    view.branchesOpen.set(true);
+    view.setLayout("narrow");
+    expect(view.branchesOpen()).toBe(false);
+
+    view.branchesOpen.set(true);
+    key.set("/other");
+    expect(view.branchesOpen()).toBe(false);
+    key.set("/repo");
+  });
+
+  it("closes the list of branches with Escape", () => {
+    view.branchesOpen.set(true);
+
+    expect(view.back()).toBe(true);
+    expect(view.branchesOpen()).toBe(false);
+    expect(view.back()).toBe(false);
+  });
+
+  it("shows the changes while the last commit is amended, also with none", () => {
+    changeCount.set(0);
+    amending.set(true);
+    expect(view.wipVisible()).toBe(true);
+    expect(view.selection()).toEqual({ kind: "wip" });
+
+    amending.set(false);
     expect(view.selection()).toEqual({ kind: "commit", sha: "abc123" });
   });
 

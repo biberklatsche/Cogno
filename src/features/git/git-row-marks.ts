@@ -1,5 +1,5 @@
 import { signal } from "@angular/core";
-import { toggled } from "./git-format";
+import { toggled } from "./model/toggled";
 
 /**
  * Rows marked with Cmd-click (Ctrl-click off macOS, where Ctrl-click is the

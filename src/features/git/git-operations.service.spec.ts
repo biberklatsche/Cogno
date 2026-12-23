@@ -71,7 +71,7 @@ describe("GitOperationsService", () => {
           return { branches: localBranches, remoteBranches: [], tags: [] };
         },
         get head() {
-          return { branch: headBranch };
+          return { branch: headBranch, sha: null };
         },
       }),
       currentSession: () => ({
@@ -123,9 +123,22 @@ describe("GitOperationsService", () => {
   });
 
   it("amends the last commit with the new message", async () => {
-    await service.commit("Fix bug", "", true);
+    answer = ran("a1\nrefs/heads/dev\n");
+    await service.amend("a1", "Fix bug", "");
 
     expect(argsOfLastRun()).toEqual(["commit", "--amend", "-m", "Fix bug"]);
+  });
+
+  it.each([
+    ["a commit made since", "b2\nrefs/heads/dev\n"],
+    ["another branch on the same commit", "a1\nrefs/heads/main\n"],
+    ["the commit without its branch", "a1\nHEAD\n"],
+  ])("does not amend %s", async (_, checkedOut) => {
+    answer = ran(checkedOut);
+
+    expect(await service.amend("a1", "Fix bug", "")).toBe("failed");
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
   it("stashes with a name, and without one under git's own", async () => {

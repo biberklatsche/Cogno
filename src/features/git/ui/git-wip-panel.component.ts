@@ -1,4 +1,3 @@
-import { NgTemplateOutlet } from "@angular/common";
 import { ChangeDetectionStrategy, Component, computed, signal, viewChildren } from "@angular/core";
 import {
   IconComponent,
@@ -7,14 +6,16 @@ import {
   TooltipDirective,
 } from "@cogno/shared/ui";
 import { GitCommitDraft } from "../git-commit-draft.service";
+import { GitContextMenus } from "../git-context-menus.service";
 import { GitOperationsService } from "../git-operations.service";
 import { GitRepositoryService } from "../git-repository.service";
 import { GitUiActions } from "../git-ui-actions.service";
 import { GitViewState, GitWipFileGroup } from "../git-view-state.service";
 import { nextStop } from "../model/git-list-walk";
 import { GitFile, GitOperation } from "../model/git-model";
+import { toggled } from "../model/toggled";
+import { GitBranchPickerComponent } from "./git-branch-picker.component";
 import { GitFileListComponent } from "./git-file-list.component";
-import { toggled } from "./git-format";
 import { GIT_SHARED_STYLES } from "./git-styles";
 
 const OPERATION_NAMES: Record<GitOperation, string> = {
@@ -29,22 +30,15 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
   selector: "app-git-wip-panel",
   standalone: true,
   imports: [
-    NgTemplateOutlet,
     IconComponent,
     SpinnerComponent,
     ToggleSwitchComponent,
     TooltipDirective,
+    GitBranchPickerComponent,
     GitFileListComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ng-template #head>
-      <span class="head grow">
-        <app-icon class="small-icon subtle" name="mdiSourceBranch"></app-icon>
-        <strong class="ellipsis" [appTooltip]="repository.headName()">{{ repository.headName() }}</strong>
-      </span>
-    </ng-template>
-
     <header class="panel-header" [class.stopped]="operation()">
       @if (operation(); as operation) {
         <span class="merge-title grow">
@@ -62,12 +56,12 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
               into <span class="ref">{{ repository.head().branch ?? "detached HEAD" }}</span>
             </span>
           } @else if (view.compact()) {
-            <ng-container *ngTemplateOutlet="head"></ng-container>
+            <app-git-branch-picker></app-git-branch-picker>
           }
         </span>
       } @else if (view.compact()) {
         <!-- The toolbar has no room for the branch then, and a long name needs most of this row. -->
-        <ng-container *ngTemplateOutlet="head"></ng-container>
+        <app-git-branch-picker></app-git-branch-picker>
         <span class="small subtle">{{ repository.changeCount() }} {{ repository.changeCount() === 1 ? "change" : "changes" }}</span>
       } @else {
         <span class="ellipsis grow">
@@ -101,7 +95,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
                              [selectedPath]="selectedPath('conflicted')"
                              (open)="openDiff($event, 'conflicted')"
                              (primary)="actions.markResolved($event)"
-                             (menu)="actions.openWipFileMenu($event.event, $event.file, 'conflicted')"></app-git-file-list>
+                             (menu)="menus.openWipFileMenu($event.event, $event.file, 'conflicted')"></app-git-file-list>
         }
         </section>
       }
@@ -127,7 +121,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
                            (open)="openDiff($event, 'unstaged')"
                            (primary)="operations.here().stage($event)"
                            (discard)="actions.discardFile($event)"
-                           (menu)="actions.openWipFileMenu($event.event, $event.file, 'unstaged')"></app-git-file-list>
+                           (menu)="menus.openWipFileMenu($event.event, $event.file, 'unstaged')"></app-git-file-list>
       }
       </section>
 
@@ -147,7 +141,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
                            [selectedPath]="selectedPath('staged')"
                            (open)="openDiff($event, 'staged')"
                            (primary)="operations.here().unstage($event)"
-                           (menu)="actions.openWipFileMenu($event.event, $event.file, 'staged')"></app-git-file-list>
+                           (menu)="menus.openWipFileMenu($event.event, $event.file, 'staged')"></app-git-file-list>
       }
       </section>
     </div>
@@ -248,8 +242,9 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
       }
       .amend:hover:not(:disabled) { color: var(--foreground-color); }
       .commit-actions .button { flex: 1 1 0; }
+      /* What the list of branches opens below. */
+      .panel-header { position: relative; }
       .panel-header.stopped { padding-top: 0.3rem; padding-bottom: 0.3rem; }
-      .head { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
       .merge-title { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
       .merge-state { display: inline-flex; align-items: center; gap: 0.3rem; }
       .merge-sides { font-size: var(--git-font-small); }
@@ -295,7 +290,8 @@ export class GitWipPanelComponent {
         // The staged ones may be among those not shown.
         this.repository.statusCut() ||
         this.operation() === "merge" ||
-        this.draft.amending()),
+        // Not while another repository is still being read.
+        (this.draft.amending() && this.draft.canAmend())),
   );
   readonly commitLabel = computed(() => {
     if (this.draft.amending()) return "Amend Previous Commit";
@@ -312,6 +308,7 @@ export class GitWipPanelComponent {
     readonly repository: GitRepositoryService,
     readonly operations: GitOperationsService,
     readonly actions: GitUiActions,
+    readonly menus: GitContextMenus,
     readonly view: GitViewState,
     readonly draft: GitCommitDraft,
   ) {}
@@ -360,11 +357,14 @@ export class GitWipPanelComponent {
     if (!this.canCommit() || this.committing()) return;
     this.committing.set(true);
     try {
-      const { summary, description, amending } = this.draft;
+      const message = this.draft.message();
+      const amended = this.draft.amended();
       const git = this.operations.here();
-      const outcome = await git.commit(summary(), description(), amending());
+      const outcome = await (amended === null
+        ? git.commit(message.summary, message.description)
+        : git.amend(amended, message.summary, message.description));
       if (outcome !== "ok") return;
-      this.draft.used(git.place.key);
+      this.draft.used(git.place.key, message);
       if (git.isShown()) this.view.closeDiff();
     } finally {
       this.committing.set(false);

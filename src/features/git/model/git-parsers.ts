@@ -412,3 +412,13 @@ export function splitCommitMessage(message: string): {
   const [summary = "", ...rest] = message.trimEnd().split("\n");
   return { summary, description: rest.join("\n").trim() };
 }
+
+/** The message git gets for a summary and a description, the counterpart of `splitCommitMessage`. */
+export function joinCommitMessage(summary: string, description: string): string {
+  return description.trim() ? `${summary.trim()}\n\n${description.trim()}` : summary.trim();
+}
+
+/** The branch a full ref names. Git's own short form differs when a tag has the same name. */
+export function branchOf(ref: string | null): string | null {
+  return ref?.replace(/^refs\/heads\//, "") ?? null;
+}

@@ -1,10 +1,11 @@
-import { computed, effect, Injectable, signal } from "@angular/core";
+import { computed, effect, Injectable, linkedSignal, signal } from "@angular/core";
+import { GitCommitDraft } from "./git-commit-draft.service";
 import { GitDiffSource } from "./git-diff.service";
 import { GitRepositoryService } from "./git-repository.service";
+import { GitRowMarks } from "./git-row-marks";
 import { GitHostId } from "./hosts/git-hosts";
 import { nextStop } from "./model/git-list-walk";
 import { GitPullMode } from "./model/git-model";
-import { GitRowMarks } from "./ui/git-row-marks";
 
 /** What the detail panel on the right shows. */
 type GitSelection =
@@ -60,11 +61,14 @@ export class GitViewState {
   readonly compact = computed(() => this.layoutSignal() === "compact");
   /**
    * The "Work in progress" row is only shown while there is something to
-   * commit, as in GitKraken. An empty repository keeps it: there is no commit
-   * to show instead.
+   * commit, as in GitKraken: changes, or the last commit being amended. An
+   * empty repository keeps it: there is no commit to show instead.
    */
   readonly wipVisible = computed(
-    () => this.repository.changeCount() > 0 || this.repository.head().sha === null,
+    () =>
+      this.repository.changeCount() > 0 ||
+      this.draft.amending() ||
+      this.repository.head().sha === null,
   );
   /**
    * What the person selected, as they did. Changes when they select and never
@@ -124,6 +128,14 @@ export class GitViewState {
   readonly hosts = signal<Readonly<Record<string, GitHostId>>>(this.stored.hosts ?? {});
   /** The commit a new branch is being named at, inline in its graph row. */
   readonly newBranchAt = signal<string | null>(null);
+  /**
+   * The compact panel's list of branches to switch to is open. Another layout
+   * or another repository closes it.
+   */
+  readonly branchesOpen = linkedSignal({
+    source: () => `${this.layout()} ${this.repository.key()}`,
+    computation: () => false,
+  });
   /** What the refs panel's filter field holds; Escape clears it before anything else closes. */
   readonly refsFilter = signal("");
   /** A commit the graph should scroll to; cleared by the graph once it did. */
@@ -132,7 +144,10 @@ export class GitViewState {
   readonly localMarks = new GitRowMarks();
   readonly remoteMarks = new GitRowMarks();
 
-  constructor(private readonly repository: GitRepositoryService) {
+  constructor(
+    private readonly repository: GitRepositoryService,
+    private readonly draft: GitCommitDraft,
+  ) {
     // Every change to the arrangement is written to storage; save() reads exactly what it stores.
     effect(() => this.save());
   }
@@ -193,12 +208,13 @@ export class GitViewState {
   }
 
   /**
-   * Escape: undo one thing, the nearest first - the branch name being typed,
-   * the filter, the marked branches, an open diff as in GitKraken. False when
+   * Escape: undo one thing, the nearest first - the open list of branches, the
+   * branch name being typed, the filter, the marked branches, an open diff as in GitKraken. False when
    * nothing was left, so the panel itself goes.
    */
   back(): boolean {
-    if (this.newBranchAt()) this.newBranchAt.set(null);
+    if (this.branchesOpen()) this.branchesOpen.set(false);
+    else if (this.newBranchAt()) this.newBranchAt.set(null);
     else if (this.refsFilter()) this.refsFilter.set("");
     else if (this.hasMarks()) this.clearMarks();
     else if (this.diff()) this.closeDiff();
