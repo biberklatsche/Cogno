@@ -9,7 +9,7 @@ import {
   WritableSignal,
 } from "@angular/core";
 import { ClipboardAccess, Opener, SignInProvider } from "@cogno/platform";
-import { DIALOG_DATA, DialogRef } from "@cogno/shared/ui";
+import { ConfirmDirective, DIALOG_DATA, DialogRef } from "@cogno/shared/ui";
 import { accessOptions, accessSummary } from "../hosts/git-host-access";
 import {
   browserSignIn,
@@ -43,7 +43,7 @@ export type GitAccessDialogData = {
 @Component({
   selector: "app-git-access-dialog",
   standalone: true,
-  imports: [GitSignInComponent, NgTemplateOutlet],
+  imports: [GitSignInComponent, NgTemplateOutlet, ConfirmDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="access">
@@ -125,7 +125,7 @@ export type GitAccessDialogData = {
                   <div class="command">
                     <code>{{ command }}</code>
                     <button type="button" class="button" (click)="insert(command)">To terminal</button>
-                    <button type="button" class="button" (click)="clipboard.writeText(command)">Copy</button>
+                    <button type="button" class="button" appConfirm #copy="appConfirm" (click)="copy.after(clipboard.writeText(command))">Copy</button>
                   </div>
                 }
                 @if (step.signsIn && data.onSignIn) {

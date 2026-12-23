@@ -8,7 +8,7 @@ import {
   viewChild,
 } from "@angular/core";
 import { ClipboardAccess } from "@cogno/platform";
-import { IconComponent, TooltipDirective } from "@cogno/shared/ui";
+import { ConfirmDirective, IconComponent, TooltipDirective } from "@cogno/shared/ui";
 import { GitAvatarService } from "../git-avatar.service";
 import { GitCommitDraft } from "../git-commit-draft.service";
 import { GitContextMenus } from "../git-context-menus.service";
@@ -27,13 +27,20 @@ import { PacedLoad } from "./paced-load";
 @Component({
   selector: "app-git-commit-panel",
   standalone: true,
-  imports: [IconComponent, TooltipDirective, GitCommitMessageComponent, GitFileListComponent],
+  imports: [
+    ConfirmDirective,
+    IconComponent,
+    TooltipDirective,
+    GitCommitMessageComponent,
+    GitFileListComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (detail(); as commit) {
       <header class="panel-header">
         <span class="subtle">{{ stashRef() ?? "commit" }}:</span>
-        <button type="button" class="link mono" appTooltip="Copy commit sha" (click)="clipboard.writeText(commit.sha)">
+        <button type="button" class="link mono" appTooltip="Copy commit sha" appConfirm #copy="appConfirm"
+                (click)="copy.after(clipboard.writeText(commit.sha))">
           {{ commit.sha.slice(0, 7) }}
         </button>
         <span class="grow"></span>

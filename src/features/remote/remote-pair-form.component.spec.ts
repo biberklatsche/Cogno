@@ -151,7 +151,6 @@ describe("RemotePairFormComponent", () => {
       await form.copyInvitation();
 
       expect(writeText).toHaveBeenCalledWith(invitation);
-      expect(form.copied()).toBe(true);
     });
 
     it("pairs with the machine whose invitation was pasted, and calls it what it says", async () => {

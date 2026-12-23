@@ -17,7 +17,7 @@ import {
   PairingState,
 } from "@cogno/core/api/pairing-port";
 import { ClipboardAccess, isHostError } from "@cogno/platform";
-import { TooltipDirective } from "@cogno/shared/ui";
+import { ConfirmDirective, TooltipDirective } from "@cogno/shared/ui";
 import { filter, interval } from "rxjs";
 import { RemoteReachablePrompt } from "./remote-reachable.prompt";
 
@@ -38,9 +38,6 @@ type AskedBy = "nearby" | "invitation";
 
 /** How often the time pairing stays open is said anew. */
 const TICK_MS = 1000;
-
-/** How long "Copied" stands on the button. */
-const COPIED_SHOWN_FOR_MS = 2000;
 
 /** Why pairing did not work, in words for the user. */
 function failureText(error: unknown): string {
@@ -67,7 +64,7 @@ function minutesAndSeconds(ms: number): string {
 @Component({
   selector: "app-remote-pair-form",
   standalone: true,
-  imports: [TooltipDirective, NgTemplateOutlet],
+  imports: [ConfirmDirective, TooltipDirective, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="pair-form">
@@ -140,8 +137,8 @@ function minutesAndSeconds(ms: number): string {
             <div class="field-label">Send this machine's invitation</div>
             <div class="line">
               <span class="name invitation" [appTooltip]="invitation() ?? ''">{{ invitation() }}</span>
-              <button type="button" class="button" (click)="copyInvitation()">
-                {{ copied() ? "Copied ✓" : "Copy" }}
+              <button type="button" class="button" appConfirm #copy="appConfirm" (click)="copy.after(copyInvitation())">
+                Copy
               </button>
             </div>
             <div class="field-label next">Or enter the other machine's invitation</div>
@@ -422,9 +419,6 @@ export class RemotePairFormComponent {
   );
   /** The invitation of another machine the user is pasting. */
   readonly pasted = signal("");
-  /** Whether this machine's invitation was just copied. */
-  readonly copied = signal(false);
-  private copiedShown?: ReturnType<typeof setTimeout>;
   private readonly pairingState = signal<PairingState | undefined>(undefined);
 
   /** Why pairing does not work on this machine at all. */
@@ -495,10 +489,7 @@ export class RemotePairFormComponent {
       .subscribe(() => this.now.set(Date.now()));
     // Open for as long as this is shown, and no longer.
     this.setOpen(true);
-    destroyRef.onDestroy(() => {
-      this.setOpen(false);
-      clearTimeout(this.copiedShown);
-    });
+    destroyRef.onDestroy(() => this.setOpen(false));
   }
 
   private setOpen(open: boolean): void {
@@ -552,13 +543,11 @@ export class RemotePairFormComponent {
     this.error.set(undefined);
   }
 
+  /** Puts this machine's invitation into the clipboard; fails while there is none, so the button confirms nothing. */
   async copyInvitation(): Promise<void> {
     const invitation = this.invitation();
-    if (!invitation) return;
+    if (!invitation) throw new Error("This machine has no invitation yet.");
     await this.clipboard.writeText(invitation);
-    this.copied.set(true);
-    clearTimeout(this.copiedShown);
-    this.copiedShown = setTimeout(() => this.copied.set(false), COPIED_SHOWN_FOR_MS);
   }
 
   /** Pairs with the machine whose invitation the user pasted. */
