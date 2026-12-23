@@ -5,9 +5,8 @@ import {
   ElementRef,
   effect,
   input,
-  output,
-  signal,
-  untracked,
+  linkedSignal,
+  model,
   viewChild,
 } from "@angular/core";
 import { ActionComponent, ActionIconComponent, TooltipDirective } from "@cogno/shared/ui";
@@ -29,25 +28,25 @@ export type GitAmend = (summary: string, description: string) => Promise<boolean
   imports: [ActionComponent, ActionIconComponent, TooltipDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (editing() && amend(); as amend) {
-      <form class="edit" (submit)="$event.preventDefault(); amendAction.run(amender(amend))"
-            (keydown.escape)="$event.stopPropagation(); cancel.emit()">
-        <div class="message fields">
+    @if (editing() && amend()) {
+      <form class="edit" (submit)="$event.preventDefault(); amendAction.run(save)"
+            (keydown.escape)="$event.stopPropagation(); editing.set(false)">
+        <div class="message-fields">
           <input #summaryField class="summary" type="text" placeholder="Commit summary" spellcheck="false"
                  [value]="summary()" (input)="summary.set(value($event))" />
           <textarea class="description" placeholder="Description"
                     [value]="description()" (input)="description.set(value($event))"></textarea>
         </div>
-        <div class="edit-actions">
+        <div class="commit-actions">
           <app-action #amendAction="appAction">
-            <button type="submit" class="button commit amend-button"
+            <button type="submit" class="button commit commit-button"
                     [disabled]="!summary().trim() || amendAction.status() === 'busy'">
               <app-action-icon [action]="amendAction"></app-action-icon>
               {{ amendAction.says("Amend Commit", "Amended") }}
             </button>
           </app-action>
           <button type="button" class="button" [disabled]="amendAction.status() === 'busy'"
-                  (click)="cancel.emit()">Cancel</button>
+                  (click)="editing.set(false)">Cancel</button>
         </div>
       </form>
     } @else {
@@ -89,42 +88,13 @@ export type GitAmend = (summary: string, description: string) => Promise<boolean
         font: inherit;
         color: var(--git-subtle);
       }
-      /* The same box, now the fields: summary and description in one frame, as in the commit form. */
-      .fields {
+      /* The fields and the buttons below, where the box was. */
+      .edit {
         display: flex;
         flex-direction: column;
-        gap: 0.3rem;
-        max-height: none;
-        margin-bottom: 0;
-        background: var(--background-color);
-        border-color: var(--highlight-color);
-      }
-      .summary, .description {
-        padding: 0;
-        border: none;
-        outline: none;
-        background: none;
-        color: var(--foreground-color);
-        font: inherit;
-      }
-      .description {
-        height: 64px;
-        color: var(--git-subtle);
-        resize: none;
-      }
-      .edit-actions {
-        display: flex;
         gap: 0.4rem;
-        margin: 0.4rem var(--git-gutter) var(--git-gutter);
+        margin: var(--git-gutter);
       }
-      .amend-button {
-        flex: 1 1 0;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.4rem;
-      }
-      .amend-button app-action-icon { width: 1rem; height: 1rem; }
     `,
   ],
 })
@@ -132,25 +102,22 @@ export class GitCommitMessageComponent {
   readonly message = input.required<string>();
   /** Set only for the last commit, the one that can be amended. */
   readonly amend = input<GitAmend | null>(null);
-  readonly editing = input(false);
-  readonly edit = output<void>();
-  readonly cancel = output<void>();
+  readonly editing = model(false);
 
   private readonly summaryField = viewChild<ElementRef<HTMLInputElement>>("summaryField");
 
   readonly parts = computed(() => splitCommitMessage(this.message()));
-  readonly summary = signal("");
-  readonly description = signal("");
+  /** The fields start with the message as it is, each time it is changed again. */
+  readonly summary = linkedSignal({
+    source: () => ({ editing: this.editing(), parts: this.parts() }),
+    computation: ({ parts }) => parts.summary,
+  });
+  readonly description = linkedSignal({
+    source: () => ({ editing: this.editing(), parts: this.parts() }),
+    computation: ({ parts }) => parts.description,
+  });
 
   constructor() {
-    // The fields start with the message as it is.
-    effect(() => {
-      if (!this.editing()) return;
-      untracked(() => {
-        this.summary.set(this.parts().summary);
-        this.description.set(this.parts().description);
-      });
-    });
     effect(() => this.summaryField()?.nativeElement.focus());
   }
 
@@ -160,13 +127,12 @@ export class GitCommitMessageComponent {
   }
 
   start(): void {
-    if (this.amend()) this.edit.emit();
+    if (this.amend()) this.editing.set(true);
   }
 
   /** What the Amend button runs. */
-  amender(amend: GitAmend): () => Promise<boolean> {
-    return () => amend(this.summary(), this.description());
-  }
+  readonly save = async (): Promise<boolean> =>
+    (await this.amend()?.(this.summary(), this.description())) ?? false;
 
   value(event: Event): string {
     return (event.target as HTMLInputElement | HTMLTextAreaElement).value;

@@ -147,7 +147,7 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
     </div>
 
     <form class="commit" (submit)="$event.preventDefault(); commitAction.run(commit)">
-      <div class="message">
+      <div class="message-fields">
         <input class="summary" type="text" placeholder="Commit summary" spellcheck="false"
                [value]="draft.summary()" (input)="draft.summary.set(value($event))" />
         <textarea class="description" placeholder="Description"
@@ -195,34 +195,6 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         padding: var(--git-gutter);
         border-top: 1px solid var(--git-border);
       }
-      /* Summary and description as one field, as in GitKraken: one frame around both, the
-         summary larger than the description. */
-      .message {
-        display: flex;
-        flex-direction: column;
-        gap: 0.3rem;
-        padding: 0.4rem 0.5rem;
-        background: var(--background-color);
-        border: 1px solid var(--git-border);
-        border-radius: var(--button-border-radius);
-      }
-      .message:focus-within { border-color: var(--highlight-color); }
-      .summary, .description {
-        padding: 0;
-        border: none;
-        outline: none;
-        background: none;
-        color: var(--foreground-color);
-        font: inherit;
-      }
-      .summary { font-size: 1.1em; }
-      .description {
-        height: 64px;
-        font-size: var(--git-font-small);
-        resize: none;
-      }
-      .commit-actions { display: flex; gap: 0.4rem; }
-      .commit-actions .button { flex: 1 1 0; }
       /* What the list of branches opens below. */
       .panel-header { position: relative; }
       .panel-header.stopped { padding-top: 0.3rem; padding-bottom: 0.3rem; }
@@ -234,14 +206,6 @@ const OPERATION_NAMES: Record<GitOperation, string> = {
         border-radius: 2px;
         background: color-mix(in srgb, var(--highlight-color) 25%, transparent);
       }
-      .commit-button {
-        align-self: stretch;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.4rem;
-      }
-      .commit-button app-action-icon { width: 1rem; height: 1rem; }
     `,
   ],
 })

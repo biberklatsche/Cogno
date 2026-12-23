@@ -125,12 +125,20 @@ export class GitViewState {
   /** The commit a new branch is being named at, inline in its graph row. */
   readonly newBranchAt = signal<string | null>(null);
   /**
-   * The last commit whose message is being changed in place. Another commit
-   * checked out or another repository ends it, as does selecting something else.
+   * The selected last commit's message is being changed in place. Selecting
+   * something else ends it, as do another commit checked out, an operation
+   * git stopped in, or another repository.
    */
-  readonly amending = linkedSignal<string, string | null>({
-    source: () => `${this.repository.key()} ${this.repository.head().sha}`,
-    computation: () => null,
+  readonly amending = linkedSignal({
+    // As text: a linkedSignal starts again whenever its source changes, and
+    // selecting the same commit again makes a new selection object.
+    source: computed(() => {
+      const selection = this.selection();
+      const selected = selection.kind === "wip" ? "wip" : selection.sha;
+      const { key, head, operation } = this.repository;
+      return `${key()} ${head().sha} ${operation()} ${selected}`;
+    }),
+    computation: () => false,
   });
   /**
    * The compact panel's list of branches to switch to is open. Another layout
@@ -174,7 +182,6 @@ export class GitViewState {
   }
 
   select(selection: GitSelection): void {
-    if (selection.kind !== "commit" || selection.sha !== this.amending()) this.amending.set(null);
     this.chosen.set(selection);
     this.diff.set(null);
     this.reveal.set(null);
@@ -217,7 +224,7 @@ export class GitViewState {
   back(): boolean {
     if (this.branchesOpen()) this.branchesOpen.set(false);
     else if (this.newBranchAt()) this.newBranchAt.set(null);
-    else if (this.amending()) this.amending.set(null);
+    else if (this.amending()) this.amending.set(false);
     else if (this.refsFilter()) this.refsFilter.set("");
     else if (this.hasMarks()) this.clearMarks();
     else if (this.diff()) this.closeDiff();

@@ -4,6 +4,7 @@ import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GitRepositoryService } from "./git-repository.service";
 import { GitViewState } from "./git-view-state.service";
+import type { GitOperation } from "./model/git-model";
 
 TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 
@@ -12,6 +13,7 @@ describe("GitViewState", () => {
   let head: ReturnType<typeof signal<{ sha: string | null; branch: string | null }>>;
   const key = signal("/repo");
   const commits = signal([{ sha: "abc123" }, { sha: "def456" }]);
+  const operation = signal<GitOperation | null>(null);
   let view: GitViewState;
 
   const create = () =>
@@ -22,6 +24,7 @@ describe("GitViewState", () => {
           head,
           commits,
           key,
+          operation,
         } as unknown as GitRepositoryService),
     );
 
@@ -70,21 +73,29 @@ describe("GitViewState", () => {
     expect(view.back()).toBe(false);
   });
 
-  it("ends changing the last commit's message with Escape, another selection or another HEAD", () => {
+  it("ends changing the last commit's message with Escape, another selection, HEAD or operation", () => {
+    const start = () => {
+      view.select({ kind: "commit", sha: head().sha ?? "" });
+      view.amending.set(true);
+    };
+    start();
     view.select({ kind: "commit", sha: "abc123" });
-    view.amending.set("abc123");
-    view.select({ kind: "commit", sha: "abc123" });
-    expect(view.amending()).toBe("abc123");
+    expect(view.amending()).toBe(true);
     expect(view.back()).toBe(true);
-    expect(view.amending()).toBeNull();
+    expect(view.amending()).toBe(false);
 
-    view.amending.set("abc123");
+    start();
     view.select({ kind: "commit", sha: "def456" });
-    expect(view.amending()).toBeNull();
+    expect(view.amending()).toBe(false);
 
-    view.amending.set("abc123");
+    start();
+    operation.set("merge");
+    expect(view.amending()).toBe(false);
+    operation.set(null);
+
+    start();
     head.set({ sha: "fed789", branch: "main" });
-    expect(view.amending()).toBeNull();
+    expect(view.amending()).toBe(false);
   });
 
   it("keeps to the changes when compact, also with nothing to commit", () => {
