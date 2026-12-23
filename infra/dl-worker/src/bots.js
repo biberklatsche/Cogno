@@ -47,12 +47,27 @@ const DATA_CENTRES =
 const NO_COUNTRY = new Set(["T1", "XX"]);
 
 export function judge(request) {
-  const headers = request.headers;
-  const agent = headers.get("User-Agent") ?? "";
+  const agent = request.headers.get("User-Agent") ?? "";
   const cf = request.cf ?? {};
-  const sure = [];
-  const hints = [];
+  const dataCentre =
+    typeof cf.asOrganization === "string" &&
+    DATA_CENTRES.test(cf.asOrganization);
 
+  const sure = sureSigns(agent, cf);
+  if (sure.length > 0) {
+    return { verdict: "bot", reasons: sure };
+  }
+  const hints = weakHints(request.headers, agent, cf, dataCentre);
+  // One weaker hint alone is common enough among people (privacy tools, old browsers).
+  if (dataCentre || hints.length >= 2) {
+    return { verdict: "maybe", reasons: hints };
+  }
+  return { verdict: "human", reasons: hints };
+}
+
+/** What makes a download a bot on its own: Cloudflare's verdict, or a program that names itself. */
+function sureSigns(agent, cf) {
+  const sure = [];
   if (cf.verifiedBotCategory || cf.botManagement?.verifiedBot) {
     sure.push("verified bot");
   } else if (
@@ -66,44 +81,32 @@ export function judge(request) {
   if (agent.trim() === "") {
     sure.push("no user agent");
   }
-  for (const [pattern, reason] of BOT_AGENTS) {
-    if (pattern.test(agent)) {
-      sure.push(reason);
-      break;
-    }
+  const named = BOT_AGENTS.find(([pattern]) => pattern.test(agent));
+  if (named) {
+    sure.push(named[1]);
   }
+  return sure;
+}
 
-  const dataCentre =
-    typeof cf.asOrganization === "string" &&
-    DATA_CENTRES.test(cf.asOrganization);
-
-  // A browser that follows a link sends these; programs mostly do not.
-  if (sure.length === 0) {
-    if (dataCentre) {
-      hints.push(`data centre (${cf.asOrganization})`);
-    }
-    if (!headers.has("Accept-Language")) {
-      hints.push("no language");
-    }
-    if (
-      /Mozilla\//u.test(agent) &&
-      !headers.has("Sec-Fetch-Mode") &&
-      /Chrome\/|Firefox\//u.test(agent)
-    ) {
-      // Chrome and Firefox have sent it for years: one that does not only claims to be one.
-      hints.push("browser without browser headers");
-    }
-    if (NO_COUNTRY.has(cf.country)) {
-      hints.push(cf.country === "T1" ? "Tor" : "unknown origin");
-    }
+/** What only points to a program: a browser that follows a link sends these, programs mostly do not. */
+function weakHints(headers, agent, cf, dataCentre) {
+  const hints = [];
+  if (dataCentre) {
+    hints.push(`data centre (${cf.asOrganization})`);
   }
-
-  if (sure.length > 0) {
-    return { verdict: "bot", reasons: sure };
+  if (!headers.has("Accept-Language")) {
+    hints.push("no language");
   }
-  // One weaker hint alone is common enough among people (privacy tools, old browsers).
-  if (dataCentre || hints.length >= 2) {
-    return { verdict: "maybe", reasons: hints };
+  if (
+    /Mozilla\//u.test(agent) &&
+    !headers.has("Sec-Fetch-Mode") &&
+    /Chrome\/|Firefox\//u.test(agent)
+  ) {
+    // Chrome and Firefox have sent it for years: one that does not only claims to be one.
+    hints.push("browser without browser headers");
   }
-  return { verdict: "human", reasons: hints };
+  if (NO_COUNTRY.has(cf.country)) {
+    hints.push(cf.country === "T1" ? "Tor" : "unknown origin");
+  }
+  return hints;
 }

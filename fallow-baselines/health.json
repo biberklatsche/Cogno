@@ -1,6 +1,11 @@
 {
   "kind": "health",
   "finding_counts": {
+    "infra/dl-worker/src/bots.js": {
+      "crap_high": {
+        "count": 3
+      }
+    },
     "infra/dl-worker/src/index.js": {
       "crap_high": {
         "count": 1
