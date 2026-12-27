@@ -981,7 +981,28 @@ function readUpdaterSignature(artifactPath) {
     throw new Error(`Updater signature missing: ${signaturePath}`);
   }
 
-  return readFileSync(signaturePath, "utf-8").trim();
+  const signature = readFileSync(signaturePath, "utf-8").trim();
+  const tauriConfig = JSON.parse(readFileSync(tauriConfigPath, "utf-8"));
+  const expectedKeyId = readMinisignKeyId(tauriConfig.plugins.updater.pubkey);
+  const signingKeyId = readMinisignKeyId(signature);
+
+  // Tauri only warns, and installed apps would refuse the update.
+  if (signingKeyId !== expectedKeyId) {
+    throw new Error(
+      `${signaturePath} is signed with key ${signingKeyId}, but ${tauriConfigPath} expects ${expectedKeyId}. Is "updater.privateKeyPath" the right key?`,
+    );
+  }
+
+  return signature;
+}
+
+/** The key ID in a public key or signature, as base64 of minisign's text: line 2, bytes 2–9. */
+function readMinisignKeyId(base64Text) {
+  const minisignText = Buffer.from(base64Text, "base64").toString("utf-8");
+  const keyIdBytes = Buffer.from(minisignText.split("\n")[1], "base64").subarray(2, 10);
+
+  // Minisign shows it little-endian.
+  return Buffer.from(keyIdBytes).reverse().toString("hex").toUpperCase();
 }
 
 function createMacosApplicationArchive(sourceApplicationPath, targetArchivePath) {
@@ -1830,6 +1851,10 @@ async function performHttpRequest({ bodyBuffer, headers, method, requestPath, ur
   return new Promise((resolveRequest, rejectRequest) => {
     const request = requestFunction(
       {
+        // A connection of its own: `pnpm release` blocks for the whole build in
+        // execFileSync, so a kept-alive one the server closed meanwhile is still
+        // pooled afterwards and the next request fails with EPIPE.
+        agent: false,
         headers,
         hostname: url.hostname,
         method,
