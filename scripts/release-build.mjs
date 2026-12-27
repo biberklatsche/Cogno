@@ -1830,6 +1830,10 @@ async function performHttpRequest({ bodyBuffer, headers, method, requestPath, ur
   return new Promise((resolveRequest, rejectRequest) => {
     const request = requestFunction(
       {
+        // A connection of its own: `pnpm release` blocks for the whole build in
+        // execFileSync, so a kept-alive one the server closed meanwhile is still
+        // pooled afterwards and the next request fails with EPIPE.
+        agent: false,
         headers,
         hostname: url.hostname,
         method,
