@@ -1880,7 +1880,9 @@ er etwas sagen könnte:
   antworten. Wer kurz fragt (`once::ask`), unterscheidet „nicht gefragt"
   (`Unreached`) von „keine Antwort" (`Unanswered`): `cogno action run`
   weicht nur im ersten Fall auf den Single-Instance-Weg aus, die Aktion kann
-  sonst schon gelaufen sein.
+  sonst schon gelaufen sein. Verbietet das System die Verbindung (die Sandbox
+  eines Coding-Agents tut das), läuft Cogno womöglich: Dann scheitert der
+  Befehl, nennt die Sandbox und startet nichts.
 
 Das Format der Fragen und Antworten gehört der App (`relayed.rs`: `RunAction`,
 `Prompt`, `Credential` und ihre Antworten), auf beiden Seiten: der Kommandozeile, die
