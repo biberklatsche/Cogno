@@ -302,13 +302,13 @@ impl HostState {
     pub fn connect(
         &self,
         id: &str,
-        pairing: &crate::pairing::Pairing,
+        pairing: &cogno_pairing::Pairing,
     ) -> CommandResult<Arc<HostConnection>> {
         let hosts = &self.0;
         hosts.connections.connect_remote(
             id,
             || {
-                let dialing = pairing.dial(id)?;
+                let dialing = crate::dial::Dialing::start(pairing.paired_at(id)?);
                 let ender = dialing.ender();
                 Ok((dialing, ender))
             },

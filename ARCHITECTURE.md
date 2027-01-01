@@ -1279,16 +1279,21 @@ Entscheidungen:
 
 ### 2.7 Hosts und Sitzungen
 
-Der Rust-Teil besteht aus zwei Crates. **`cogno-host`**
+Der Rust-Teil besteht aus drei Crates. **`cogno-host`**
 (`src-tauri/crates/cogno-host/`) ist alles, was auf dem Rechner laufen muss,
 auf dem die Shell läuft: PTYs mit Flow-Control, Shell-Start und Umgebung,
 Login-Umgebung, Line-Editor-Kanal, die Prozesse unter einer Shell, die
 installierten Shells, Läufe ohne Terminal und die Dateien der Sitzungen. Es
-importiert kein Tauri und kennt weder Fenster noch Webview. Die **App**
-(`src-tauri/src/`) ist der Rest: Fenster, Datenbank, Config, Askpass,
-Anmeldungen, Updater, und das Koppeln mit anderen Rechnern.
+importiert kein Tauri und kennt weder Fenster noch Webview. **`cogno-pairing`**
+(`src-tauri/crates/cogno-pairing/`) ist das Koppeln (2.7.3): die Identität des
+Rechners, die gekoppelten Rechner, der Endpunkt samt Ankündigung, der Handschlag
+und das Annehmen von Verbindungen. Es kennt den Host, aber weder Tauri noch
+Fenster, noch wie ein Fehler in der Webview heißt; was geschieht, sagt es über
+`PairingEvents`. Die **App** (`src-tauri/src/`) ist der Rest: Fenster, Datenbank,
+Config, Askpass, Anmeldungen, Updater, das Anwählen gekoppelter Rechner
+(`dial.rs`) und die Fehlercodes für die Webview (`command_error.rs`).
 
-Der Entwurf für Rechner ohne App (2.7.4) macht daraus vier Crates.
+Der Entwurf für Rechner ohne App (2.7.4) bringt ein viertes Crate dazu.
 
 Dieser Abschnitt hat vier Teile: der Host und sein Protokoll (2.7.1), wie
 das Frontend Hosts und Sitzungen führt (2.7.2), wie zwei Rechner sich
@@ -1545,7 +1550,8 @@ Abbild, sodass älterer Verlauf nach einem Breitenwechsel weniger gut passt.
   Strom (der Host spricht zuerst) und gibt ihn dem Host als Client eines
   anderen Rechners. Dafür bindet sie einen UDP-Port, nur solange das
   Remote-Feature an ist und ein Rechner gekoppelt oder „Koppeln" offen ist
-  (2.7.3). iroh hängt nur am App-Crate, nie an `cogno-host`.
+  (2.7.3). iroh hängt an `cogno-pairing` und am App-Crate, nie an
+  `cogno-host`.
 - **Der Starter.** `~/.cogno/bin/cogno` ist eine kleine Datei, die die App
   beim Start in ihr Cogno-Home legt und die auf ihr Binary zeigt: Wer Cogno aufruft, tut es darüber, unabhängig vom Installationsort.
 - **Das ConPTY unter Windows.** Cogno liefert Microsofts ConPTY mit
@@ -2179,7 +2185,7 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Programm-Status.
   Zahl, die niemand sah, bestätigt niemand.
 - **Wie ein Rechner sich nennt, ist fremde Eingabe.** Steuerzeichen,
   unsichtbare und richtungsändernde Zeichen fallen weg, mehr als 64 Zeichen
-  auch, bevor der Name gezeigt oder gespeichert wird (`pairing/name.rs`).
+  auch, bevor der Name gezeigt oder gespeichert wird (`name.rs`).
 - **Wer nicht gekoppelt ist, bekommt wenig.** Höchstens acht solche Rechner
   werden zugleich angehört, jeder nur einmal, und wer nach drei Sekunden nicht
   sagt, was er will, ist weg. Gekoppelte Rechner zählen nicht mit. Hat der
@@ -2254,7 +2260,7 @@ dem Server ist `cogno-server` das, was am Desktop die App für ihren Host ist.
 | Crate | Besitzt | Kennt nicht |
 |---|---|---|
 | `cogno-host` | Shells, Protokoll, wie bisher. Neu: Der Prozess, der den Host hält, kann ihm Profile und Shell-Integration direkt geben (`LocalHost`) | iroh |
-| `cogno-pairing` (neu, aus `src-tauri/src/pairing/`) | Identität, gekoppelte Rechner, Endpunkt, Ankündigung, Handschlag, Annehmen samt `HOST_ALPN` und `refusal` | Tauri, Fenster, das Anwählen, `CommandError` |
+| `cogno-pairing` | Wie bisher: Identität, gekoppelte Rechner, Endpunkt, Ankündigung, Handschlag, Annehmen samt `HOST_ALPN` und `refusal` | Tauri, Fenster, das Anwählen, `CommandError` |
 | App | Fenster, das Anwählen (`dial.rs`) und seine Tests, Fehlercodes für die Webview | |
 | `cogno-server` (neu) | Dienst, Befehle im Terminal, Update | Tauri |
 
@@ -2263,8 +2269,7 @@ endet mit seiner Verbindung (`OfferProfiles`). Die App bleibt dabei. Der Dienst
 hat keinen solchen Client und braucht deshalb den direkten Weg.
 
 `PairingEvents` bleibt die Grenze: Die App fragt damit in einem Fenster,
-`cogno-server` im Terminal. Der Umzug ändert weder Dateien noch Handschlag;
-bestehende Kopplungen bleiben gültig.
+`cogno-server` im Terminal.
 
 **Ein Programm je Benutzer**, mit dessen Rechten und nie als root (es startet
 dann nicht). Was jemand auf dem Server darf, entscheiden damit die Rechte

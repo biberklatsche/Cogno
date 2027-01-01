@@ -346,7 +346,7 @@ pasting is not affected; images (off by default, the storage limit). Settings: `
 **Sources:**
 - `ARCHITECTURE.md` section 2.7 — pairing, connecting, borrowing, who ends a shell
 - `src/features/remote/` — the panel, the pairing page and every text the user sees
-- `src/platform/host-error.ts`, `src-tauri/src/pairing/mod.rs`, `src-tauri/crates/cogno-host/src/protocol.rs` — the messages of the troubleshooting table
+- `src/platform/host-error.ts`, `src-tauri/src/command_error.rs`, `src-tauri/crates/cogno-host/src/protocol.rs` — the messages of the troubleshooting table
 - `src/core/api/contributions/feature-settings.ts` (`FeatureRemoteSchema`) — `feature.remote.*`
 - `src-tauri/src/hosts/questions.rs`, `src-tauri/src/cli.rs` — what a shell shown on another machine is refused
 - `src/core/session/exec/`, `src/core/session/handlers/link.handler.ts` — what does not work in a tab of another machine

@@ -39,8 +39,10 @@ const versionPlaces = [
   { path: tauriConfigPath, pattern: /^ {2}"version": "([^"]+)"/mu },
   { path: tauriCargoTomlPath, pattern: /^version = "([^"]+)"$/mu },
   { path: "src-tauri/crates/cogno-host/Cargo.toml", pattern: /^version = "([^"]+)"$/mu },
+  { path: "src-tauri/crates/cogno-pairing/Cargo.toml", pattern: /^version = "([^"]+)"$/mu },
   { path: "src-tauri/Cargo.lock", pattern: /^name = "cogno"\nversion = "([^"]+)"$/mu },
   { path: "src-tauri/Cargo.lock", pattern: /^name = "cogno-host"\nversion = "([^"]+)"$/mu },
+  { path: "src-tauri/Cargo.lock", pattern: /^name = "cogno-pairing"\nversion = "([^"]+)"$/mu },
 ];
 
 // Run as a command; `pnpm release` (release.mjs) only imports what it needs.

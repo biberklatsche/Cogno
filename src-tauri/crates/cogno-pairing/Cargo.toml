@@ -1,0 +1,34 @@
+[package]
+name = "cogno-pairing"
+version = "0.6.0"
+description = "How Cogno's machines learn each other and connect"
+authors = ["Lars Wolfram"]
+edition = "2021"
+license = "MPL-2.0"
+
+[features]
+# Machines for the tests of who uses this crate.
+test-support = []
+
+[dependencies]
+cogno-host = { path = "../cogno-host" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+ring = "0.16.20"
+log = "0.4"
+tokio = { version = "1", features = ["sync", "time", "io-util", "macros", "rt"] }
+# Without metrics and port mapping: neither is used, both add size.
+iroh = { version = "1.4.1", default-features = false, features = ["tls-ring", "fast-apple-datapath"] }
+# Finds the machines in the local network: paired ones to connect to, and
+# the ones to pair with.
+iroh-mdns-address-lookup = "0.6.1"
+# The stream of what the local network finds.
+n0-future = "0.3"
+# iroh's async streams for the blocking host protocol.
+tokio-util = { version = "0.7", features = ["io-util"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+iroh = { version = "1.4.1", default-features = false, features = ["tls-ring", "test-utils"] }
+uuid = { version = "1.11", features = ["v4"] }
