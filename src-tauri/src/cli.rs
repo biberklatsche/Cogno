@@ -136,11 +136,23 @@ impl Cli {
 /// How long `action run` waits for the Cogno that shows its terminal.
 const ACTION_RUN_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// What `action run` says when the system forbids the way to the host.
+const HOST_FORBIDDEN: &str = "Cogno could not be reached: the system does not allow it. A sandbox \
+    may block it. Run this command outside the sandbox.";
+
+/// Whether the system forbade the way to the host, as the sandbox of a coding
+/// agent does. Cogno may well run then: nothing is started in its place.
+fn forbidden(error: &cogno_host::once::AskError) -> bool {
+    use cogno_host::once::AskError;
+    matches!(error, AskError::Unreached(error) if error.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
 /// Inside a Cogno terminal (`COGNO_TERMINAL_ID` set), `action run` asks the
 /// Cogno that shows that terminal - through the host that runs it, wherever
 /// that Cogno is - and returns the exit code. `None` only when nothing was
-/// asked - outside a Cogno terminal, or with no host to ask: the caller
-/// falls back to the single-instance path. Once asked, it never falls back:
+/// asked and Cogno may not run - outside a Cogno terminal, or with no host
+/// to ask: the caller falls back to the single-instance path. A host the
+/// system forbids to reach is no such case (`forbidden`). Once asked, it never falls back:
 /// the action may have run, and on another machine that path would start a
 /// Cogno there.
 pub fn try_run_action_in_terminal(cli: &Cli) -> Option<i32> {
@@ -163,6 +175,10 @@ pub fn try_run_action_in_terminal(cli: &Cli) -> Option<i32> {
     let answer =
         match relayed::ask_cogno(&endpoint, Some(terminal_id), &question, ACTION_RUN_PATIENCE) {
             Ok(answer) => answer,
+            Err(error) if forbidden(&error) => {
+                eprintln!("Action '{}': {HOST_FORBIDDEN}", name);
+                return Some(1);
+            }
             Err(AskError::Unreached(error)) => {
                 eprintln!("Could not reach the Cogno host ({error}); falling back.");
                 return None;
@@ -204,5 +220,25 @@ pub fn try_run_action_in_terminal(cli: &Cli) -> Option<i32> {
             eprintln!("Unexpected response for action '{}'.", name);
             Some(1)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::forbidden;
+    use cogno_host::once::AskError;
+    use std::io::ErrorKind;
+
+    #[test]
+    fn only_a_host_the_system_forbids_to_reach_stops_the_fallback() {
+        let unreached = |kind: ErrorKind| AskError::Unreached(kind.into());
+        assert!(forbidden(&unreached(ErrorKind::PermissionDenied)));
+        // Cogno does not run: the caller starts it.
+        assert!(!forbidden(&unreached(ErrorKind::ConnectionRefused)));
+        assert!(!forbidden(&unreached(ErrorKind::NotFound)));
+        // Asked already: that never falls back, and is told as it is.
+        assert!(!forbidden(&AskError::Unanswered(
+            ErrorKind::PermissionDenied.into()
+        )));
     }
 }
