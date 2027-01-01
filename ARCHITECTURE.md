@@ -2181,10 +2181,12 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Programm-Status.
   unsichtbare und richtungsändernde Zeichen fallen weg, mehr als 64 Zeichen
   auch, bevor der Name gezeigt oder gespeichert wird (`pairing/name.rs`).
 - **Wer nicht gekoppelt ist, bekommt wenig.** Höchstens acht solche Rechner
-  werden zugleich angehört. Ist „Koppeln" zu, hören sie das und sind nach drei
-  Sekunden weg, auch wenn sie nichts sagen. Wer abgelehnt wurde, wird zehn
-  Sekunden lang nicht erneut vorgelegt, es sei denn, der Nutzer öffnet
-  „Koppeln" neu. Gekoppelte Rechner zählen nicht mit.
+  werden zugleich angehört, jeder nur einmal, und wer nach drei Sekunden nicht
+  sagt, was er will, ist weg. Gekoppelte Rechner zählen nicht mit. Hat der
+  Nutzer einen Rechner abgelehnt oder nicht geantwortet, wird er zehn Sekunden
+  lang nicht erneut nach ihm gefragt. Endete die Anfrage anders, etwa weil sie
+  dort abgebrochen wurde, sind es zwei. Öffnet er „Koppeln" neu, gilt beides
+  nicht mehr.
 - **Ablage.** Der eigene geheime Schlüssel und die Liste der gekoppelten
   Rechner (`paired.json`: Name, ID) liegen in Cognos Home, nur für den
   Eigentümer lesbar wie `host.json`, und nur die App schreibt sie. Der
