@@ -20,7 +20,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { runCommandAndCollectOutput } from "./release-build.mjs";
+import { isNewer, runCommandAndCollectOutput } from "./release-build.mjs";
 
 const downloadBaseUrl = "https://dl.cogno.rocks/download";
 const outputDirectoryPath = join("release-artifacts", "packages");
@@ -39,6 +39,8 @@ const arch = {
   licenses: ["MPL-2.0", "MIT"],
   maintainer: "Lars Wolfram",
   name: "cogno-bin",
+  // It would still update itself, past pacman.
+  newestUnfitVersion: "0.6.0",
 };
 
 try {
@@ -146,6 +148,10 @@ function submitToHomebrew({ files, version }) {
 }
 
 function submitToAur({ files, version }) {
+  if (!isNewer(version, arch.newestUnfitVersion)) {
+    return `left out, it starts after ${arch.newestUnfitVersion}`;
+  }
+
   const directoryPath = mkdtempSync(join(tmpdir(), "cogno-aur-"));
   const git = (...gitArguments) =>
     runCommandAndCollectOutput("git", ["-C", directoryPath, ...gitArguments]);
@@ -173,9 +179,10 @@ function submitToWinget({ files, version }) {
   const branch = `cogno-${version}`;
   const user = gitHub("user").login;
   const fork = `${user}/winget-pkgs`;
-  const [pullRequest] = gitHub(
+  // One closed without a merge was turned down, and the version may try again.
+  const pullRequest = gitHub(
     `repos/${wingetRepository}/pulls?state=all&head=${user}:${branch}`,
-  );
+  ).find(({ merged_at, state }) => state === "open" || merged_at !== null);
 
   if (pullRequest !== undefined) {
     return `already handed in: ${pullRequest.html_url}`;
@@ -193,7 +200,7 @@ function submitToWinget({ files, version }) {
     return "already up to date";
   }
 
-  // A branch without a pull request is left from a run that broke off.
+  // A branch without a pull request is left from a run that broke off or was turned down.
   const [leftOver] = gitHub(`repos/${fork}/git/matching-refs/heads/${branch}`);
 
   if (leftOver === undefined) {

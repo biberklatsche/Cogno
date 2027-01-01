@@ -7,7 +7,7 @@ function view(overrides: Partial<UpdaterState>) {
     phase: "idle",
     currentVersion: "0.5.0",
     version: null,
-    installable: true,
+    installer: "cogno",
     ...overrides,
   });
 }
@@ -20,9 +20,15 @@ describe("updateView", () => {
   });
 
   it("offers the download where Cogno cannot replace itself", () => {
-    const manual = view({ phase: "available", version: "0.6.0", installable: false });
+    const manual = view({ phase: "available", version: "0.6.0", installer: "user" });
     expect(manual.button).toEqual({ label: "Download", does: "download" });
     expect(manual.detail).not.toContain("Running processes");
+  });
+
+  it("leaves the update to the package manager that owns the files", () => {
+    const managed = view({ phase: "available", version: "0.6.0", installer: "packageManager" });
+    expect(managed.button).toBeUndefined();
+    expect(managed.detail).toBe("You have 0.5.0. Update it with your package manager.");
   });
 
   it("has nothing to press while it is busy", () => {

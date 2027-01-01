@@ -108,8 +108,11 @@ function checkOutTag(version) {
   git("checkout", "--quiet", "--detach", tag);
   console.log(`\n${tag} is ${git("log", "-1", "--format=%h %s (%cr)")}`);
 
-  if (!existsSync("scripts/release.mjs")) {
-    throw new Error(`${tag} is from before \`pnpm release\`. Is the new tag pushed?`);
+  // Checked before anything is published: the last step runs the tag's own script.
+  if (!existsSync("scripts/package-managers.mjs")) {
+    throw new Error(
+      `${tag} is from before releases went to the package managers. Is the new tag pushed?`,
+    );
   }
 
   validateVersionConsistency(version, resolveValidatedProjectVersion());

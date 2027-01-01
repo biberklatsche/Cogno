@@ -49,7 +49,7 @@ describe("UpdaterPanelService", () => {
     const { state, sideMenu } = create();
     TestBed.flushEffects();
 
-    state.set({ phase: "available", version: "1.0.0", installable: true } as UpdaterState);
+    state.set({ phase: "available", version: "1.0.0", installer: "cogno" } as UpdaterState);
     TestBed.flushEffects();
     expect(sideMenu.updateBadgeColor).toHaveBeenLastCalledWith(
       UPDATER_PANEL_LABEL,
