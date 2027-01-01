@@ -7,7 +7,7 @@ import { OtherCognoContract } from "@cogno/platform";
 import { TerminalId } from "@cogno/shared/domain";
 import { distinctUntilChanged, map, merge, Observable } from "rxjs";
 import { PairingService } from "./pairing.service";
-import { waitingTitle } from "./waiting-pane.component";
+import { WaitingPaneState, waitingTitle } from "./waiting-pane.component";
 
 /** The other machines the shells of a tab or pane run on, as the user calls them. */
 export type MachinesOfShells = {
@@ -105,22 +105,28 @@ export class MachineNames {
   }
 
   private machinesOf(terminalIds: readonly TerminalId[]): MachinesOfShells {
+    // By id: two machines may be called the same.
     const running = new Set<string>();
-    const missing = new Map<string, string>();
+    const missing = new Map<string, WaitingPaneState>();
     for (const terminalId of terminalIds) {
       const host = this.gridList.findHostByTerminalId(terminalId);
       if (host === undefined) continue;
-      const name = this.pairing.labelOf(host);
       const waiting = this.waitingPanes.stateOf(terminalId);
-      if (waiting) missing.set(name, waitingTitle(waiting, name));
-      else running.add(name);
+      if (waiting) missing.set(host, waiting);
+      else running.add(host);
     }
     // One shell of a machine that is shown: that machine is there.
-    for (const name of running) missing.delete(name);
+    for (const host of running) missing.delete(host);
+    const label = (host: string) => this.pairing.labelOf(host);
     return {
-      running: [...running].join(", "),
-      missing: [...missing.keys()].join(", "),
-      why: [...missing.values()].join(", "),
+      running: listed([...running].map(label)),
+      missing: listed([...missing.keys()].map(label)),
+      why: listed([...missing].map(([host, state]) => waitingTitle(state, label(host)))),
     };
   }
+}
+
+/** Each once, in a line. */
+function listed(words: readonly string[]): string {
+  return [...new Set(words)].join(", ");
 }

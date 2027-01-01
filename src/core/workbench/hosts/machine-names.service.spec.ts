@@ -70,6 +70,22 @@ describe("MachineNames", () => {
     expect(ofPane?.running).toBe("office");
   });
 
+  it("tells two machines of the same name apart", () => {
+    const { names, labels, wait } = tabOfFour();
+    labels["b"] = "office";
+    let ofTab: MachinesOfShells | undefined;
+    names.forTab$("tab-1").subscribe((machines) => (ofTab = machines));
+    expect(ofTab?.running).toBe("office");
+
+    wait("t3", { status: "connecting" });
+
+    expect(ofTab).toEqual({
+      running: "office",
+      missing: "office",
+      why: "Connecting to office",
+    });
+  });
+
   it("says which machines show a tab's shells, and whether that is all of them", () => {
     const grids$ = new BehaviorSubject([]);
     const runtimes$ = new Subject<void>();
