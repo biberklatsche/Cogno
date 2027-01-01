@@ -89,6 +89,7 @@
 <ng-template #tabButton let-tab let-slotIndex="slotIndex" let-stackId="stackId" let-order="order">
     @let tabAnimationCount = (getTabAnimationCount$(tab.id) | async) ?? 0;
     @let shownElsewhere = getTabShownElsewhere$(tab.id) | async;
+    @let machines = getTabMachines$(tab.id) | async;
     <button
             type="button"
             class="tab"
@@ -102,7 +103,7 @@
             [style.order]="order"
             [class.has-color]="!!tab.color"
             [style.--tab-color]="colorVariable(tab.color)"
-            [appTooltip]="tooltipOf(tab, getTabDirectory$(tab.id) | async, shownElsewhere)"
+            [appTooltip]="tooltipOf(tab, getTabDirectory$(tab.id) | async, shownElsewhere, machines?.why)"
             [appTooltipSecondary]="stackId ? undefined : (getTabShortcutActionName(slotIndex) | actionkeybinding)"
             [animate.enter]="'animate-tab-enter'"
             (animate.leave)="animateTabLeave($event)"
@@ -134,11 +135,14 @@
                 (blur)="commitRename(renameInput.value);">
         } @else {
             <span class="title" [appStartEllipsis]="displayTitle(tab)"></span>
-            @if (getTabMachines$(tab.id) | async; as machines) {
-                <app-machine-badge [name]="machines"></app-machine-badge>
+            @if (machines?.running; as running) {
+                <app-machine-badge [name]="running"></app-machine-badge>
+            }
+            @if (machines?.missing; as missing) {
+                <app-machine-badge [name]="missing" kind="missing"></app-machine-badge>
             }
             @if (shownElsewhere) {
-                <app-machine-badge [name]="shownElsewhere.by" [shownThere]="true"></app-machine-badge>
+                <app-machine-badge [name]="shownElsewhere.by" kind="shows"></app-machine-badge>
             }
         }
         <span class="close" (click)="$event.stopPropagation(); closeTab(tab.id)">

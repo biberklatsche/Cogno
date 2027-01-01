@@ -19,6 +19,32 @@ function wasHungUp(failure: HostError): boolean {
   return failure.code === "hungUp";
 }
 
+/** Why the pane shows no terminal, in a line that names its machine. */
+export function waitingTitle(state: WaitingPaneState, host: string): string {
+  switch (state.status) {
+    case "connecting":
+      return `Connecting to ${host}`;
+    case "lookingForShell":
+      return `Looking for the shell on ${host}`;
+    case "connectFailed":
+      if (wasHungUp(state.failure)) return `Not connected to ${host}`;
+      if (state.failure.code === "notPaired") return `Not paired with ${host} any more`;
+      return `Could not connect to ${host}`;
+    case "noAnswer":
+      return `${host} did not say whether the shell runs`;
+    case "shellGone":
+      return `The shell no longer runs on ${host}`;
+  }
+}
+
+/** What there is to say beyond the title. */
+function waitingReason(state: WaitingPaneState): string | undefined {
+  if (state.status === "noAnswer") return state.message;
+  if (state.status !== "connectFailed") return undefined;
+  const { failure } = state;
+  return wasHungUp(failure) || failure.code === "notPaired" ? undefined : failure.message;
+}
+
 /** Whether trying again could get the pane its shell. */
 function canRetry(state: WaitingPaneState): boolean {
   switch (state.status) {
@@ -44,28 +70,9 @@ function canRetry(state: WaitingPaneState): boolean {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (state; as state) {
-      @switch (state.status) {
-        @case ("connecting") {
-          <div class="waiting-title">Connecting to {{ host }}…</div>
-        }
-        @case ("lookingForShell") {
-          <div class="waiting-title">Looking for the shell on {{ host }}…</div>
-        }
-        @case ("connectFailed") {
-          @if (hungUp(state.failure)) {
-            <div class="waiting-title">Not connected to {{ host }}</div>
-          } @else {
-            <div class="waiting-title">Could not connect to {{ host }}</div>
-            <div class="waiting-reason">{{ state.failure.message }}</div>
-          }
-        }
-        @case ("noAnswer") {
-          <div class="waiting-title">{{ host }} did not say whether the shell runs</div>
-          <div class="waiting-reason">{{ state.message }}</div>
-        }
-        @case ("shellGone") {
-          <div class="waiting-title">The shell no longer runs on {{ host }}</div>
-        }
+      <div class="waiting-title">{{ title(state) }}</div>
+      @if (reason(state); as reason) {
+        <div class="waiting-reason">{{ reason }}</div>
       }
       @if (state.status !== "connecting" && state.status !== "lookingForShell") {
         <div class="waiting-actions">
@@ -119,8 +126,12 @@ export class WaitingPaneComponent {
     return canRetry(state);
   }
 
-  protected hungUp(failure: HostError): boolean {
-    return wasHungUp(failure);
+  protected title(state: WaitingPaneState): string {
+    return waitingTitle(state, this.host);
+  }
+
+  protected reason(state: WaitingPaneState): string | undefined {
+    return waitingReason(state);
   }
 
   protected retryLabel(state: WaitingPaneState): string {

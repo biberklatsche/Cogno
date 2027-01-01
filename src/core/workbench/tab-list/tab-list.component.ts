@@ -23,7 +23,11 @@ import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.servi
 import { DropTarget, TabBarItem, TabBarPlace } from "@cogno/core/workbench/drag-drop/drop-target";
 import { StackId, TabId } from "@cogno/core/workbench/grid-layout";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
-import { MachineNames, ShownElsewhere } from "@cogno/core/workbench/hosts/machine-names.service";
+import {
+  MachineNames,
+  MachinesOfShells,
+  ShownElsewhere,
+} from "@cogno/core/workbench/hosts/machine-names.service";
 import { IdCreator } from "@cogno/core/workbench/id-creator";
 import {
   flatTabs,
@@ -77,7 +81,7 @@ export class TabListComponent implements OnDestroy {
 
   private readonly animationCountCache = new Map<string, Observable<number>>();
   private readonly stackBusyCache = new Map<string, Observable<TabId | undefined>>();
-  private readonly machinesCache = new Map<TabId, Observable<string>>();
+  private readonly machinesCache = new Map<TabId, Observable<MachinesOfShells>>();
   private readonly directoryCache = new Map<TabId, Observable<string | undefined>>();
   private readonly shownElsewhereCache = new Map<TabId, Observable<ShownElsewhere | undefined>>();
 
@@ -277,7 +281,7 @@ export class TabListComponent implements OnDestroy {
   }
 
   /** The other machines the tab's shells run on; empty for this one. */
-  getTabMachines$(tabId: TabId): Observable<string> {
+  getTabMachines$(tabId: TabId): Observable<MachinesOfShells> {
     return cached(this.machinesCache, tabId, () => this.machineNames.forTab$(tabId));
   }
 
@@ -293,13 +297,18 @@ export class TabListComponent implements OnDestroy {
     return cached(this.directoryCache, tabId, () => this.gridList.directoryOfTab$(tabId));
   }
 
-  /** The tab's directory - its title until that is known - and where its shells are shown when not all here. */
+  /**
+   * The tab's directory - its title until that is known -, why a machine of it is
+   * missing, and where its shells are shown when not all here.
+   */
   tooltipOf(
     tab: Tab,
     directory: string | null | undefined,
     shown: ShownElsewhere | null | undefined,
+    whyMissing?: string,
   ): string {
-    const what = directory || this.displayTitle(tab);
+    const title = directory || this.displayTitle(tab);
+    const what = whyMissing ? `${title} - ${whyMissing}` : title;
     if (!shown) return what;
     const where = shown.by ? `on ${shown.by}` : "in another Cogno";
     return `${what} - ${shown.all ? "shown" : "partly shown"} ${where}`;

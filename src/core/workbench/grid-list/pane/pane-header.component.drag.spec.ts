@@ -131,7 +131,7 @@ describe("PaneHeaderComponent drag interaction", () => {
         gridListService as unknown as GridListService,
         dragDrop,
         { forTerminal$: () => of([]) } as unknown as BusyIndicatorService,
-        { forTerminal$: () => of("") } as never,
+        { forTerminal$: () => of({ running: "", missing: "", why: "" }) } as never,
         { hasOpenPinnedPanel: () => false } as unknown as SideMenuService,
         new TerminalSessionRegistry(),
         new AppBus(),

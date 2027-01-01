@@ -18,7 +18,7 @@ import { isHostError, SeenSessionContract, toHostError } from "@cogno/platform";
 import { HostInfo, Hosts } from "@cogno/platform/hosts";
 import { OsType } from "@cogno/platform/os";
 import { TerminalId } from "@cogno/shared/domain";
-import { filter } from "rxjs";
+import { filter, Subject } from "rxjs";
 import { Pane } from "../+model/model";
 
 /** The shell a waiting pane found, and the system it runs on. */
@@ -49,6 +49,10 @@ type WaitingPane = {
 @Injectable({ providedIn: "root" })
 export class WaitingPanes {
   private readonly waiting = new Map<TerminalId, WaitingPane>();
+  private readonly changes = new Subject<void>();
+
+  /** A pane waits, waits for something else, or waits no more: `stateOf` says it. */
+  readonly changes$ = this.changes.asObservable();
 
   constructor(
     private readonly env: EnvironmentInjector,
@@ -102,6 +106,11 @@ export class WaitingPanes {
     return this.waiting.has(terminalId);
   }
 
+  /** What the pane waits for, or why in vain; undefined for one that does not wait. */
+  stateOf(terminalId: TerminalId): WaitingPaneState | undefined {
+    return this.waiting.get(terminalId)?.state;
+  }
+
   /**
    * The pane of `pane.host` waits for its shell: the machine is connected
    * if it is not, and asked for the shell. A no-op while it waits already.
@@ -134,6 +143,7 @@ export class WaitingPanes {
       state: { status: "shellGone" },
       attempt: 0,
     });
+    this.changes.next();
   }
 
   /** Puts what the pane shows where the pane is on screen. */
@@ -162,6 +172,7 @@ export class WaitingPanes {
     this.waiting.delete(terminalId);
     waiting.view?.location.nativeElement.remove();
     waiting.view?.destroy();
+    this.changes.next();
   }
 
   /**
@@ -218,5 +229,6 @@ export class WaitingPanes {
     waiting.state = state;
     waiting.view?.setInput("state", state);
     waiting.view?.changeDetectorRef.detectChanges();
+    this.changes.next();
   }
 }

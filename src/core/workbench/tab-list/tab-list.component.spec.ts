@@ -85,6 +85,9 @@ describe("TabListComponent", () => {
 
     expect(component.tooltipOf(tab, "/dev/api", undefined)).toBe("/dev/api");
     expect(component.tooltipOf(tab, undefined, undefined)).toBe("vim");
+    expect(component.tooltipOf(tab, "/dev/api", undefined, "Not connected to office")).toBe(
+      "/dev/api - Not connected to office",
+    );
     expect(component.tooltipOf(tab, "/dev/api", { by: "office", all: true })).toBe(
       "/dev/api - shown on office",
     );
