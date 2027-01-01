@@ -25,6 +25,7 @@
     "build": "pnpm lint && pnpm generate:licenses && ng build --configuration production",
     "build:desktop": "node ./scripts/build-desktop.mjs",
     "release": "node ./scripts/release.mjs",
+    "release:packages": "node ./scripts/package-managers.mjs",
     "release:build": "node ./scripts/release-build.mjs",
     "release:build:test": "node ./scripts/release-build.mjs --test --allow-dirty",
     "release:test": "node ./scripts/release-build.mjs --test",

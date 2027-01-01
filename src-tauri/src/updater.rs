@@ -9,14 +9,18 @@ use crate::commands::window_registry::route;
 use crate::db::Db;
 use serde::Serialize;
 use std::fmt::Display;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tauri::utils::config::BundleType;
 use tauri::{AppHandle, Emitter, Manager, State, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Notify;
 
 const STATE_EVENT: &str = "updater-state";
 const ANNOUNCEMENT_EVENT: &str = "updater-announcement";
+/// Exists while dpkg has the package of the .deb installed.
+const DPKG_FILE_LIST: &str = "/var/lib/dpkg/info/cogno.list";
 const MIN_CHECK_INTERVAL: Duration = Duration::from_secs(10 * 60);
 
 /// The newest version for everyone, and the newest version there is. Which of
@@ -186,7 +190,9 @@ impl Updater {
 
 /// Whether this installation can replace itself: a release build the bundler
 /// produced. On macOS `bundle_type` is `App` for any binary, so the
-/// executable's place inside a `.app` bundle tells a bundled build apart.
+/// executable's place inside a `.app` bundle tells a bundled build apart. The
+/// AUR package holds the files of the .deb, but there pacman owns them: a .deb
+/// counts only where dpkg installed it.
 fn installable() -> bool {
     if cfg!(debug_assertions) {
         return false;
@@ -197,7 +203,10 @@ fn installable() -> bool {
                 .any(|part| part.as_os_str().to_string_lossy().ends_with(".app"))
         });
     }
-    tauri::utils::platform::bundle_type().is_some()
+    match tauri::utils::platform::bundle_type() {
+        Some(BundleType::Deb) => Path::new(DPKG_FILE_LIST).exists(),
+        bundle_type => bundle_type.is_some(),
+    }
 }
 
 #[tauri::command]
