@@ -2298,12 +2298,14 @@ der Angefragte:
 1. „'MacBook' wants to pair. Continue?" Diese Frage muss vor der Zahl stehen:
    Jede Zahl kostet auf A eine Antwort, sonst ließe sich eine passende
    herbeiraten (2.7.3).
-2. Beide zeigen die Zahl, beide Seiten bestätigen.
-
-> **Offen, für den Betreiber:** Auf dem Server die Zahl eintippen, die der Laptop
-> zeigt, statt „y". Wer zweimal „y" drückt, ohne zu vergleichen, koppelt sonst
-> womöglich einen Fremden, der unter demselben Namen zuerst fragte. Eine falsche
-> Zahl beendet den Versuch.
+2. Der Laptop zeigt die Zahl, und man **tippt sie auf dem Server ein**; der
+   Server zeigt sie nicht. Ein „y" genügte nicht: Wer nicht hinsieht, koppelte
+   womöglich einen Fremden, der unter demselben Namen zuerst fragte. Eine falsche
+   Zahl beendet den Versuch.
+3. Auf dem Laptop bestätigt man wie bisher mit einem Klick, aber auf eine andere
+   Frage: „Type this number on pi. Did pi accept it?" Der Laptop kann das nicht
+   selbst wissen. Ein Rechner, der sich nur als der Server ausgibt, behauptete
+   es einfach.
 
 - **Jede Antwort gilt einer Frage.** Was vor ihr getippt wurde, zählt nicht, und
   `Pairing::answer` nennt, welche der beiden Fragen gemeint ist.
@@ -2368,10 +2370,10 @@ schon benutzt:
 
 Übernehmen zwischen zwei Laptops auf einem Server kann der Host schon.
 
-> **Offen, für den Betreiber:** Ein Programm in einer Shell darf heute ungefragt
-> die Zwischenablage dieses Rechners beschreiben (`clipboard.write`, OSC 52),
-> auch auf einem anderen Rechner. Ein übernommener Server könnte dort einen
-> Befehl ablegen, den man dann lokal einfügt.
+**Die Zwischenablage** bleibt, wie sie ist: Ein Programm in einer Shell darf sie
+beschreiben, auch auf einem Server (`clipboard.write`, OSC 52). Kopieren aus
+Programmen dort soll gehen. Ein übernommener Server könnte so einen Befehl
+ablegen, den man lokal einfügt; wer das nicht will, stellt es ab.
 
 **Dienst.** `install` schreibt eine systemd-Unit des Benutzers und prüft, ob sie
 auch ohne Anmeldung läuft (`loginctl enable-linger`); verlangt das System dafür
