@@ -299,7 +299,11 @@ function createWingetManifests({ nsis, version }) {
   };
 }
 
-/** `auto_updates`: Cogno updates itself, and `brew upgrade` may leave it alone. */
+/**
+ * `auto_updates`: Cogno updates itself. `brew upgrade` still replaces an older one, but does not
+ * end it: without `uninstall quit:` the shells in a running Cogno go on.
+ * `zap` names the LaunchAgent too, which "start at login" writes.
+ */
 function createHomebrewCask({ dmg, version }) {
   return `cask "cogno" do
   version "${version}"
@@ -320,6 +324,7 @@ function createHomebrewCask({ dmg, version }) {
     "~/.cogno",
     "~/Library/Application Support/rocks.cogno",
     "~/Library/Caches/rocks.cogno",
+    "~/Library/LaunchAgents/Cogno.plist",
     "~/Library/Logs/rocks.cogno",
     "~/Library/Preferences/rocks.cogno.plist",
     "~/Library/WebKit/rocks.cogno",
