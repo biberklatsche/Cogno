@@ -2306,7 +2306,7 @@ nicht auf die Rechner kommen, die mit ihm gekoppelt sind.
   bevor eine Zahl erscheint; was ein Server von sich aus anfragt, lehnt er
   ab. Steht ein Rechner in beiden Dateien, weil ein älteres Cogno ihn koppelte,
   gilt er als Server. Nennt sich umgekehrt ein Rechner aus `paired.json` jetzt
-  Server, zieht er um und darf nicht mehr herein. Ist die Datei nicht zu lesen,
+  Server, zieht er um, behält seinen Namen und darf nicht mehr herein. Ist die Datei nicht zu lesen,
   darf niemand herein.
 - **Zu alte Cognos** würden beide Richtungen speichern. Deshalb sagt ein
   Rechner in seiner Anfrage, dass er Server kennt (`Pair.knowsServers`). Fehlt

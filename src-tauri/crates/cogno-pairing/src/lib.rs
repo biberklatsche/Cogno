@@ -268,7 +268,7 @@ impl Pairing {
     }
 
     /// Pairing on a server (ARCHITECTURE.md 2.7.4): machines reach it, and
-    /// it dials none of them.
+    /// it dials none of them - `pair` and `paired_at` fail there.
     pub fn of_server(home: &Path, host: Arc<LocalHost>, events: Arc<dyn PairingEvents>) -> Self {
         Self::on(true, home, host, events)
     }
@@ -644,6 +644,11 @@ impl Pairing {
         to: EndpointAddr,
         on_request: impl FnOnce(PairRequest),
     ) -> Result<PairedMachine, PairingError> {
+        if self.0.is_server {
+            return Err(a_server_reaches_nobody());
+        }
+        // Before anyone is asked: without the list nobody knows who is a server.
+        self.0.store.servers.all()?;
         let closed = self.0.closed.notified();
         let endpoint = self.endpoint()?;
         let _in_pairing = self
@@ -730,13 +735,29 @@ impl Pairing {
             endpoint_id: peer,
         };
         let machine = if is_server {
-            // First: it may not come in any more, should the rest fail.
-            self.forget(peer);
-            self.0.store.servers.keep(machine)?
+            self.keep_as_server(machine)?
         } else {
             self.0.store.paired.keep(machine)?
         };
         self.0.events.changed();
+        Ok(machine)
+    }
+
+    /// Keeps `machine` as a server. One that could come in until now cannot
+    /// any more, and keeps the name the user knows it by. This machine stays
+    /// connected to it.
+    fn keep_as_server(&self, mut machine: PairedMachine) -> io::Result<PairedMachine> {
+        let peer = machine.endpoint_id;
+        let store = &self.0.store;
+        if let Some(known) = store.paired.find(peer)? {
+            machine.name = known.name;
+        }
+        // From here on it is a server, whatever `paired.json` still says.
+        let machine = store.servers.keep(machine)?;
+        self.shut_out(peer);
+        if let Err(error) = store.paired.remove(peer) {
+            log::warn!(target: "pairing", "a server stays in paired.json: {error}");
+        }
         Ok(machine)
     }
 
@@ -775,13 +796,19 @@ impl Pairing {
         let Ok(id) = id.parse::<EndpointId>() else {
             return Ok(true);
         };
-        let was_paired = self.0.store.paired.remove(id)?;
-        let was_server = self.0.store.servers.remove(id)?;
-        if !was_paired && !was_server {
+        let store = &self.0.store;
+        let (paired, server) = (store.paired.remove(id), store.servers.remove(id));
+        let removed = matches!(paired, Ok(true)) || matches!(server, Ok(true));
+        if removed {
+            self.cut_off(id);
+            self.0.events.changed();
+        }
+        // Only now: what was removed is cut off, also when the rest failed.
+        paired?;
+        server?;
+        if !removed {
             return Ok(true);
         }
-        self.cut_off(id);
-        self.0.events.changed();
         // A server dials nobody, not for this either.
         if self.0.is_server {
             self.rest();
@@ -799,6 +826,9 @@ impl Pairing {
 
     /// Where to dial the paired machine `id`.
     pub fn paired_at(&self, id: &str) -> Result<PairedAt, PairingError> {
+        if self.0.is_server {
+            return Err(a_server_reaches_nobody());
+        }
         let endpoint = self.endpoint()?;
         let id = id.parse().map_err(|_| PairingError::NotPaired)?;
         let store = &self.0.store;
@@ -1041,6 +1071,12 @@ impl Pairing {
     /// pairing.
     fn cut_off(&self, peer: EndpointId) {
         self.0.events.unpaired(&peer.to_string());
+        self.shut_out(peer);
+    }
+
+    /// The machine `peer` may not come in any more: closes its connections
+    /// that the host serves, and ends the shells it started here.
+    fn shut_out(&self, peer: EndpointId) {
         for connection in lock(&self.0.passed).iter() {
             if connection.remote_id() == peer {
                 connection.close(refusal::NOT_PAIRED.into(), b"cut off");
@@ -1048,6 +1084,10 @@ impl Pairing {
         }
         self.0.host.machine_gone(&peer.to_string());
     }
+}
+
+fn a_server_reaches_nobody() -> PairingError {
+    PairingError::Unreachable("A server is reached and reaches nobody".to_string())
 }
 
 /// How this machine calls itself towards others.
@@ -1781,10 +1821,12 @@ mod tests {
         };
         laptop.0.store.paired.keep(before).unwrap();
 
-        asked_to_pair(&pi, &pi_told, &laptop, true).await.unwrap();
+        let paired = asked_to_pair(&pi, &pi_told, &laptop, true).await.unwrap();
 
         assert!(laptop.0.store.paired.all().unwrap().is_empty());
-        assert_eq!(*lock(&laptop_told.unpaired), [pi_id.to_string()]);
+        assert_eq!(paired.name, "my pi");
+        // This machine stays connected to it.
+        assert!(lock(&laptop_told.unpaired).is_empty());
         assert!(refused_by(&pi, &laptop).await);
     }
 
@@ -1822,5 +1864,69 @@ mod tests {
 
         assert_eq!(laptop.view().unwrap().machines[0].name, "pi");
         assert_eq!(laptop.paired_at(&pi_id).unwrap().name, "pi");
+    }
+
+    /// A machine in `home`, with the Remote feature on and pairing open.
+    async fn machine_in(home: &Path) -> (Pairing, Arc<Told>) {
+        let host = LocalHost::open(&home.join("host.json"), None, Default::default()).unwrap();
+        let told = Arc::new(Told::default());
+        let pairing = Pairing::new(home, Arc::new(host), told.clone());
+        pairing.enable(None).await.unwrap();
+        pairing.set_open(true).await.unwrap();
+        (pairing, told)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_server_asks_nobody_and_dials_nobody() {
+        let (pi, pi_told) = server().await;
+        let (laptop, laptop_told) = machine().await;
+        asked_to_pair(&pi, &pi_told, &laptop, true).await.unwrap();
+        let laptop_id = address_of(&laptop).id.to_string();
+        laptop.set_open(true).await.unwrap();
+
+        let asked = pi.pair(&laptop_id, |_| panic!("no number")).await;
+
+        assert!(matches!(asked, Err(PairingError::Unreachable(_))));
+        assert!(lock(&laptop_told.asked).is_empty());
+        let dialed = pi.paired_at(&laptop_id);
+        assert!(matches!(dialed, Err(PairingError::Unreachable(_))));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn servers_that_cannot_be_read_are_said_before_anyone_is_asked() {
+        let home = home();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("paired-servers.json"), b"incomplete").unwrap();
+        let (laptop, _) = machine_in(&home).await;
+        let (office, office_told) = machine().await;
+
+        let asked = laptop
+            .pair_at(address_of(&office), |_| panic!("no number"))
+            .await;
+
+        assert!(matches!(asked, Err(PairingError::Storage(_))));
+        assert!(lock(&office_told.asked).is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_machine_removed_from_one_list_only_is_cut_off_all_the_same() {
+        let pi = PairedMachine {
+            name: "pi".into(),
+            endpoint_id: iroh::SecretKey::generate().public(),
+        };
+        // An older Cogno paired it both ways; the list of servers is a later one's.
+        let home = home();
+        std::fs::create_dir_all(&home).unwrap();
+        let later = serde_json::json!({"version": 2, "machines": [pi]});
+        std::fs::write(home.join("paired-servers.json"), later.to_string()).unwrap();
+        let (laptop, told) = machine_in(&home).await;
+        laptop.0.store.paired.keep(pi.clone()).unwrap();
+        let id = pi.endpoint_id.to_string();
+
+        let removed = laptop.remove(&id).await;
+
+        assert!(matches!(removed, Err(PairingError::Storage(_))));
+        assert_eq!(*lock(&told.unpaired), [id]);
+        assert!(laptop.0.store.paired.all().unwrap().is_empty());
     }
 }

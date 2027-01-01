@@ -30,7 +30,7 @@ impl PairingEvents for Told {
     fn changed(&self) {}
 }
 
-fn home() -> PathBuf {
+pub(crate) fn home() -> PathBuf {
     // A new key is as good as any name that is not taken.
     let unique = iroh::SecretKey::generate().public();
     std::env::temp_dir().join(format!("cogno-pairing-{unique}"))
