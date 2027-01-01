@@ -281,7 +281,7 @@ export class TabListComponent implements OnDestroy {
     );
   }
 
-  /** The other machines the tab's shells run on; empty for this one. */
+  /** The other machines of the tab's shells, those that are there and those that are missing. */
   getTabMachines$(tabId: TabId): Observable<MachinesOfShells> {
     return cached(this.machinesCache, tabId, () => this.machineNames.forTab$(tabId));
   }
@@ -321,11 +321,11 @@ export class TabListComponent implements OnDestroy {
     shown: ShownElsewhere | null | undefined,
     whyMissing?: string,
   ): string {
-    const title = directory || this.displayTitle(tab);
-    const what = whyMissing ? `${title} - ${whyMissing}` : title;
-    if (!shown) return what;
-    const where = shown.by ? `on ${shown.by}` : "in another Cogno";
-    return `${what} - ${shown.all ? "shown" : "partly shown"} ${where}`;
+    const where = shown?.by ? `on ${shown.by}` : "in another Cogno";
+    const shownThere = shown && `${shown.all ? "shown" : "partly shown"} ${where}`;
+    return [directory || this.displayTitle(tab), whyMissing, shownThere]
+      .filter(Boolean)
+      .join(" - ");
   }
 
   /**

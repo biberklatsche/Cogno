@@ -7,7 +7,7 @@ import { OtherCognoContract } from "@cogno/platform";
 import { TerminalId } from "@cogno/shared/domain";
 import { distinctUntilChanged, map, merge, Observable } from "rxjs";
 import { PairingService } from "./pairing.service";
-import { WaitingPaneState, waitingTitle } from "./waiting-pane.component";
+import { WaitingPaneState, waitingTitle } from "./waiting-pane-state";
 
 /** The other machines the shells of a tab or pane run on, as the user calls them. */
 export type MachinesOfShells = {

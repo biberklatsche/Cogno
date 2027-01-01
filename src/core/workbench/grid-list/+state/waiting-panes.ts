@@ -10,10 +10,8 @@ import { ActionFired } from "@cogno/core/workbench/bus/action.models";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { PairingService } from "@cogno/core/workbench/hosts/pairing.service";
 import { RemoteHostsService } from "@cogno/core/workbench/hosts/remote-hosts.service";
-import {
-  WaitingPaneComponent,
-  WaitingPaneState,
-} from "@cogno/core/workbench/hosts/waiting-pane.component";
+import { WaitingPaneComponent } from "@cogno/core/workbench/hosts/waiting-pane.component";
+import { WaitingPaneState } from "@cogno/core/workbench/hosts/waiting-pane-state";
 import { isHostError, SeenSessionContract, toHostError } from "@cogno/platform";
 import { HostInfo, Hosts } from "@cogno/platform/hosts";
 import { OsType } from "@cogno/platform/os";

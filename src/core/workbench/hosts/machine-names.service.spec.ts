@@ -2,7 +2,7 @@ import type { OtherCognoContract } from "@cogno/platform";
 import { BehaviorSubject, Subject } from "rxjs";
 import { describe, expect, it } from "vitest";
 import { MachineNames, MachinesOfShells } from "./machine-names.service";
-import { WaitingPaneState } from "./waiting-pane.component";
+import { WaitingPaneState } from "./waiting-pane-state";
 
 describe("MachineNames", () => {
   /** A tab of four shells: two on `a`, one here, one on `b`. */
