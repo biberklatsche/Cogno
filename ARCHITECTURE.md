@@ -1952,8 +1952,10 @@ Die Zuständigkeiten:
   benutzen es beide. So kommt ein Feature, das nur eine Terminal-Id kennt, auch
   zu einer Shell eines verbundenen Rechners, ohne vom Remote-Feature zu wissen.
   **Wo eine Shell läuft, sagt der Tab** (`MachineNames`): Ein Tab nennt rechts
-  den Rechner jeder entfernten Shell, die er zeigt, ein Pane den seinen. Der
-  linke Platz gehört dem Status. Der Name kommt aus dem Pairing, nie vom
+  den Rechner jeder entfernten Shell, die er zeigt, ein Pane den seinen. Ein
+  Rechner, auf dessen Shell ein Pane wartet, steht dort als fehlend, mit dem
+  Grund, den auch das Pane nennt (`WaitingPanes`). Der linke Platz gehört dem
+  Status. Der Name kommt aus dem Pairing, nie vom
   anderen Rechner selbst. `PairingService` führt, was vom Koppeln zu sehen ist, in
   beiden Richtungen: Auch was ein anderer Rechner fragt, der koppeln will,
   reicht er über `PairingPort` weiter (`requests$`). Den Nutzer fragt das

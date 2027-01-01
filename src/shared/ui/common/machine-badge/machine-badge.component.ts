@@ -1,18 +1,34 @@
-import { ChangeDetectionStrategy, Component, input } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, input } from "@angular/core";
+import { Icon } from "../../icon";
 import { IconComponent } from "../../icons/icon/icon.component";
 
 /**
- * On which other machine something runs - or, with `shownThere`, on which one
- * something of this window is shown right now: muted, behind an arrow. That
- * one may have no name.
+ * What another machine is to something of this window:
+ * - `runs`: it runs there.
+ * - `shows`: it is shown there right now. Muted, behind an arrow; that machine
+ *   may have no name.
+ * - `missing`: it belongs there and is not to be had, as when that machine is
+ *   not connected. An empty outline, behind a broken link.
+ */
+export type MachineBadgeKind = "runs" | "shows" | "missing";
+
+const ICONS: Partial<Record<MachineBadgeKind, Icon>> = {
+  shows: "mdiArrowTopRight",
+  missing: "mdiLinkVariantOff",
+};
+
+/**
+ * Names another machine, and by its look what that one is to what it stands at.
+ * Where there is no room for the name, `--machine-name-display: none` leaves
+ * the icon.
  */
 @Component({
   selector: "app-machine-badge",
   standalone: true,
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { "[class.shown-there]": "shownThere()" },
-  template: `@if (shownThere()) {<app-icon name="mdiArrowTopRight"></app-icon>}@if (name()) {<span>{{ name() }}</span>}`,
+  host: { "[class]": "kind()" },
+  template: `@if (icon(); as icon) {<app-icon [name]="icon"></app-icon>}@if (name()) {<span>{{ name() }}</span>}`,
   styles: `
     :host {
       flex: none;
@@ -28,9 +44,21 @@ import { IconComponent } from "../../icons/icon/icon.component";
       background: color-mix(in srgb, var(--highlight-color) 16%, transparent);
     }
 
-    :host(.shown-there) {
+    :host(.shows),
+    :host(.missing) {
       color: color-mix(in srgb, var(--foreground-color) var(--opacity-strong), transparent);
       background: color-mix(in srgb, var(--foreground-color) 12%, transparent);
+    }
+
+    /* Drawn inside its box: as high as the others. */
+    :host(.missing) {
+      background: none;
+      outline: 1px dashed color-mix(in srgb, var(--foreground-color) var(--opacity-subtle), transparent);
+      outline-offset: -1px;
+    }
+
+    span {
+      display: var(--machine-name-display, inline);
     }
 
     app-icon {
@@ -47,5 +75,7 @@ import { IconComponent } from "../../icons/icon/icon.component";
 })
 export class MachineBadgeComponent {
   readonly name = input.required<string>();
-  readonly shownThere = input(false);
+  readonly kind = input<MachineBadgeKind>("runs");
+
+  protected readonly icon = computed((): Icon | undefined => ICONS[this.kind()]);
 }

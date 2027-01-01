@@ -69,7 +69,7 @@ describe("PaneHeaderComponent", () => {
         new DragDropService({} as DragPreviewService, {} as never),
         { forTerminal$: () => of([]) } as unknown as BusyIndicatorService,
         {
-          forTerminal$: () => of("office"),
+          forTerminal$: () => of({ running: "office", missing: "", why: "" }),
           ofCognos$: (_id: string, cognos: readonly OtherCognoContract[]) =>
             of(cognos.map(({ name }) => name ?? undefined)),
         } as never,

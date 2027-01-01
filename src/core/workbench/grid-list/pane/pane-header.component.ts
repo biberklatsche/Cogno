@@ -47,6 +47,9 @@ import { PaneTagComponent } from "./pane-tag.component";
       @if (machine(); as machine) {
         <app-machine-badge [name]="machine"></app-machine-badge>
       }
+      @if (machines()?.missing; as missing) {
+        <app-machine-badge [name]="missing" kind="missing" [appTooltip]="machines()?.why ?? ''"></app-machine-badge>
+      }
       @if (tag(); as tag) {
         <app-pane-tag [tag]="tag" (act)="actOnTag(tag.kind)"></app-pane-tag>
       }
@@ -187,12 +190,12 @@ export class PaneHeaderComponent {
       ),
     ),
   );
-  private readonly machineName = toSignal(
+  readonly machines = toSignal(
     toObservable(this.terminalId).pipe(switchMap((id) => this.machineNames.forTerminal$(id))),
   );
   /** The other machine the shell runs on, unless the tag names it already. */
   readonly machine = computed(() => {
-    const name = this.machineName();
+    const name = this.machines()?.running;
     return name && !this.tag()?.machines.includes(name) ? name : undefined;
   });
   readonly hasBusyRegistrations = computed(() => this.busyRegistrations().length > 0);

@@ -85,6 +85,17 @@ describe("TabListComponent", () => {
 
     expect(component.tooltipOf(tab, "/dev/api", undefined)).toBe("/dev/api");
     expect(component.tooltipOf(tab, undefined, undefined)).toBe("vim");
+    expect(component.tooltipOf(tab, "/dev/api", undefined, "Not connected to office")).toBe(
+      "/dev/api - Not connected to office",
+    );
+    expect(component.badgesOf(undefined, undefined)).toEqual([]);
+    expect(
+      component.badgesOf({ running: "nas", missing: "office", why: "" }, { by: "", all: false }),
+    ).toEqual([
+      { kind: "runs", name: "nas" },
+      { kind: "missing", name: "office" },
+      { kind: "shows", name: "" },
+    ]);
     expect(component.tooltipOf(tab, "/dev/api", { by: "office", all: true })).toBe(
       "/dev/api - shown on office",
     );

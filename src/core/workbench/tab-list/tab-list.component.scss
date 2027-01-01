@@ -101,7 +101,8 @@
       opacity: var(--opacity-subtle);
     }
 
-    app-machine-badge {
+    // A missing machine is news, and seen from any tab.
+    app-machine-badge:not(.missing) {
       opacity: var(--opacity-subtle);
     }
   }
@@ -216,9 +217,25 @@ app-machine-badge + app-machine-badge {
   max-width: 22%;
 }
 
+// A missing machine is seen in any tab: its name goes, its icon stays.
+@container (max-width: 130px) {
+  app-machine-badge.missing {
+    --machine-name-display: none;
+    flex: none;
+    max-width: none;
+  }
+}
+
 @container (max-width: 90px) {
-  app-machine-badge {
+  app-machine-badge:not(.missing) {
     display: none;
+  }
+}
+
+@container (max-width: 40px) {
+  app-machine-badge.missing {
+    padding: 0;
+    outline: none;
   }
 }
 
