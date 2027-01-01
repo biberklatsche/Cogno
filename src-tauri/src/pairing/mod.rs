@@ -18,7 +18,6 @@ mod handshake;
 mod name;
 mod store;
 
-use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::path::Path;
@@ -699,7 +698,7 @@ impl Pairing {
     ) -> Result<PairedMachine, PairingError> {
         let peer = pending.peer;
         let confirmed = self.answer_to(id, peer, Some(pending.check.clone()));
-        let name = name_of(pending.peer_name.as_deref());
+        let name = pending.peer_name.clone();
         tell(PairRequest {
             id,
             name: name.clone(),
@@ -731,16 +730,13 @@ impl Pairing {
     /// same on both machines. An answer to another question than the one that
     /// waits is none: nobody confirms a number they were not shown.
     pub fn answer(&self, id: u64, check: Option<&str>, confirmed: bool) {
-        let waiting = {
-            let mut requests = lock(&self.0.requests);
-            match requests.entry(id) {
-                Entry::Occupied(waiting) if waiting.get().check.as_deref() == check => {
-                    waiting.remove()
-                }
-                _ => return,
+        let mut requests = lock(&self.0.requests);
+        let is_asked = |waiting: &Waiting| waiting.check.as_deref() == check;
+        if requests.get(&id).is_some_and(is_asked) {
+            if let Some(waiting) = requests.remove(&id) {
+                let _ = waiting.answer.send(confirmed);
             }
-        };
-        let _ = waiting.answer.send(confirmed);
+        }
     }
 
     /// Calls the paired machine `id` `name` from now on.
@@ -889,7 +885,7 @@ impl Pairing {
         let goes_on = self.answer_to(id, peer, None);
         self.0.events.asked(AskedRequest {
             id,
-            name: name_of(asking.name.as_deref()),
+            name: asking.name.clone(),
         });
         let goes_on = tokio::select! {
             goes_on = goes_on => goes_on,
@@ -1152,11 +1148,8 @@ mod tests {
         office.set_open(true).await.unwrap();
         answer_when_asked(&office, &office_told, true);
 
-        let asking = laptop.clone();
         let paired = laptop
-            .pair(&invitation, move |request| {
-                asking.answer(request.id, Some(&request.check), true)
-            })
+            .pair(&invitation, answers(&laptop, true))
             .await
             .unwrap();
 
@@ -1181,19 +1174,10 @@ mod tests {
         let office_id = office.view().unwrap().invitation.unwrap();
         // Finding each other takes longer the more machines there are, and the
         // other tests bring many.
-        until(|| {
-            let nearby = laptop.view().unwrap().nearby;
-            nearby.iter().any(|m| m.id == office_id).then_some(())
-        })
-        .await;
+        until(|| sees(&laptop, &office_id).then_some(())).await;
         answer_when_asked(&office, &office_told, true);
 
-        let asking = laptop.clone();
-        let paired = laptop
-            .pair(&office_id, move |request| {
-                asking.answer(request.id, Some(&request.check), true)
-            })
-            .await;
+        let paired = laptop.pair(&office_id, answers(&laptop, true)).await;
 
         assert!(paired.is_ok(), "{paired:?}");
     }
@@ -1250,6 +1234,17 @@ mod tests {
         }
     }
 
+    /// What the user of `pairing` says to the number of a machine it asked.
+    fn answers(pairing: &Pairing, confirmed: bool) -> impl FnOnce(PairRequest) {
+        let pairing = pairing.clone();
+        move |request| pairing.answer(request.id, Some(&request.check), confirmed)
+    }
+
+    fn sees(pairing: &Pairing, id: &str) -> bool {
+        let nearby = pairing.view().unwrap().nearby;
+        nearby.iter().any(|machine| machine.id == id)
+    }
+
     /// Lets the next pairing `told` hears of go on, and answers its check
     /// number with `confirmed`.
     fn answer_when_asked(pairing: &Pairing, told: &Arc<Told>, confirmed: bool) {
@@ -1282,11 +1277,8 @@ mod tests {
         // An earlier pairing is over there too.
         until(|| office.0.in_pairing.try_lock().ok().map(drop)).await;
         answer_when_asked(office, office_told, office_confirms);
-        let asking = laptop.clone();
         laptop
-            .pair_at(address_of(office), move |request| {
-                asking.answer(request.id, Some(&request.check), true)
-            })
+            .pair_at(address_of(office), answers(laptop, true))
             .await
     }
 
@@ -1391,18 +1383,10 @@ mod tests {
         let (laptop, _) = machine().await;
         let asking = laptop.clone();
         let to = address_of(&office);
-        let pairing = tokio::spawn(async move {
-            let answering = asking.clone();
-            asking
-                .pair_at(to, move |request| {
-                    answering.answer(request.id, Some(&request.check), true)
-                })
-                .await
-        });
+        let pairing = tokio::spawn(async move { asking.pair_at(to, answers(&asking, true)).await });
         let asked = until(|| lock(&office_told.asked).first().cloned()).await;
         office.answer(asked.id, Some("123456"), true);
-        office.answer(asked.id, None, true);
-        // The user's second press, before the number was there to see.
+        // The user presses on until the number is there to see, and once more.
         let request = until(|| {
             office.answer(asked.id, None, true);
             lock(&office_told.requests).first().cloned()
@@ -1524,18 +1508,14 @@ mod tests {
             let (office, office_told) = machine().await;
             let (laptop, _) = machine().await;
             answer_when_asked(&office, &office_told, office_confirms);
-            let answering = laptop.clone();
             let declined = laptop
-                .pair_at(address_of(&office), move |request| {
-                    answering.answer(request.id, Some(&request.check), !office_confirms)
-                })
+                .pair_at(address_of(&office), answers(&laptop, !office_confirms))
                 .await;
             assert!(declined.is_err());
 
             let laptop_id = address_of(&laptop).id;
-            until(|| office.is_on_hold(laptop_id).then_some(())).await;
-            tokio::time::sleep(ENDED_FOR + Duration::from_millis(500)).await;
-            assert_eq!(office.is_on_hold(laptop_id), waits_long);
+            let until_when = until(|| lock(&office.0.on_hold).get(&laptop_id).copied()).await;
+            assert_eq!(until_when > Instant::now() + ENDED_FOR, waits_long);
         }
     }
 
@@ -1598,11 +1578,8 @@ mod tests {
             closing.set_open(false).await.unwrap();
         });
 
-        let asking = laptop.clone();
         let given_up = laptop
-            .pair_at(address_of(&office), move |request| {
-                asking.answer(request.id, Some(&request.check), true)
-            })
+            .pair_at(address_of(&office), answers(&laptop, true))
             .await;
 
         assert!(matches!(given_up, Err(PairingError::Declined)));
@@ -1875,28 +1852,13 @@ mod tests {
         let (office, _) = machine_that_is_paired().await;
         let (laptop, _) = machine().await;
         let office_id = office.endpoint().unwrap().id().to_string();
-        let sees_the_office = || {
-            laptop
-                .view()
-                .unwrap()
-                .nearby
-                .iter()
-                .any(|nearby| nearby.id == office_id)
-        };
         laptop.set_open(true).await.unwrap();
         // The office is there, but has pairing closed.
         tokio::time::sleep(Duration::from_secs(2)).await;
-        assert!(!sees_the_office());
+        assert!(!sees(&laptop, &office_id));
 
         office.set_open(true).await.unwrap();
-        let started = std::time::Instant::now();
-        while !sees_the_office() {
-            assert!(
-                started.elapsed() < Duration::from_secs(20),
-                "the office was never seen nearby"
-            );
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+        until(|| sees(&laptop, &office_id).then_some(())).await;
 
         // Closed here, nothing is listed.
         laptop.set_open(false).await.unwrap();

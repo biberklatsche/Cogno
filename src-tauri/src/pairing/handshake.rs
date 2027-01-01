@@ -25,6 +25,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 
 use super::frame;
+use super::name::name_of;
 
 pub const PAIR_ALPN: &[u8] = b"cogno/pair/1";
 
@@ -117,7 +118,7 @@ enum Side {
 pub struct Pending {
     pub peer: EndpointId,
     /// How the other machine calls itself.
-    pub peer_name: Option<String>,
+    pub peer_name: String,
     /// The number both machines show.
     pub check: String,
     side: Side,
@@ -143,7 +144,7 @@ pub async fn ask_to_pair(
     // The other machine asks its user before it offers.
     let (peer_name, their_nonce) = match frame::read(&mut recv, CONFIRM_WAIT).await? {
         Message::Offer { name, nonce } => (
-            name,
+            name_of(name.as_deref()),
             hex::decode(nonce).map_err(|_| broken("not a random number"))?,
         ),
         Message::Declined => {
@@ -178,7 +179,7 @@ pub enum Incoming {
 pub struct AskedToPair {
     pub peer: EndpointId,
     /// How the other machine calls itself.
-    pub name: Option<String>,
+    pub name: String,
     commitment: String,
     answering: Answering,
     recv: RecvStream,
@@ -213,7 +214,7 @@ pub async fn receive(connection: Connection, patience: Duration) -> io::Result<O
     Ok(match request {
         Message::Pair { name, commitment } => Some(Incoming::Pair(AskedToPair {
             peer: answering.peer,
-            name,
+            name: name_of(name.as_deref()),
             commitment,
             answering,
             recv,
@@ -410,8 +411,8 @@ mod tests {
 
         assert_eq!(asking.check, asked.check);
         assert_eq!(asking.check.len(), 6);
-        assert_eq!(asking.peer_name.as_deref(), Some("office"));
-        assert_eq!(asked.peer_name.as_deref(), Some("laptop"));
+        assert_eq!(asking.peer_name, "office");
+        assert_eq!(asked.peer_name, "laptop");
     }
 
     #[test]
