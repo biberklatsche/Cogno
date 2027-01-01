@@ -1298,8 +1298,8 @@ Sache überall gleich, in Rust wie in TypeScript:
 | Begriff | Bedeutung | Im Code |
 |---|---|---|
 | Rechner, Remote | Ein Rechner, auf dem Shells laufen. Ein Remote ist ein anderer, gekoppelter Rechner. Erkannt wird er an seiner ID (Panes, Verbindungen und die Historie nennen sie); sein Name ist nur, wie der Nutzer ihn nennt, und frei zu ändern | `paired.json`, `RemoteHost` |
-| Koppeln | Zwei Rechner lernen sich einmal kennen und speichern einander, zwischen zwei Apps in beide Richtungen. Entkoppeln wirkt auf beiden Seiten | `pairing/`, `PairingPort` |
-| Server | Ein Remote ohne App: Er wird erreicht und erreicht niemanden (2.7.4, Entwurf) | `cogno-server`, `servers` in `paired.json` |
+| Koppeln | Zwei Rechner lernen sich einmal kennen und speichern einander, zwischen zwei Apps in beide Richtungen. Entkoppeln wirkt auf beiden Seiten; entfernt ein Server jemanden, hört der es erst beim nächsten Versuch | `pairing/`, `PairingPort` |
+| Server | Ein Remote ohne App: Er wird erreicht und erreicht niemanden (2.7.4, Entwurf) | `cogno-server`, `paired-servers.json` |
 | Verbinden | Jeder spätere Zugriff auf einen gekoppelten Rechner, ohne Rückfrage dort | `host_connect`, `RemoteHostsService` |
 | Annehmen | Die App nimmt die Verbindung eines gekoppelten Rechners an und gibt sie ihrem Host | `pairing/` |
 | Host | Was auf einem Rechner die Shells hält: die Struktur `Host`, in der App dieses Rechners. Als Feld eines Panes, Backends oder Shell-Kontexts die ID eines Remotes; fehlt sie, ist es dieser Rechner | `Host`, `Pane.host`, `SessionBackend.host` |
@@ -2241,10 +2241,14 @@ dem Server ist `cogno-server` das, was am Desktop die App für ihren Host ist.
 
 | Crate | Besitzt | Kennt nicht |
 |---|---|---|
-| `cogno-host` | Shells, Protokoll, wie bisher | iroh |
-| `cogno-pairing` (neu, aus `src-tauri/src/pairing/`) | Identität, `paired.json`, Endpunkt, Ankündigung, Handschlag, Annehmen | Tauri, Fenster, das Anwählen |
-| App | Fenster, das Anwählen (`dial.rs`), Fehlercodes für die Webview | |
+| `cogno-host` | Shells, Protokoll, wie bisher. Neu: Der Prozess, der den Host hält, kann ihm Profile und Shell-Integration direkt geben (`LocalHost`) | iroh |
+| `cogno-pairing` (neu, aus `src-tauri/src/pairing/`) | Identität, gekoppelte Rechner, Endpunkt, Ankündigung, Handschlag, Annehmen samt `HOST_ALPN` und `refusal` | Tauri, Fenster, das Anwählen, `CommandError` |
+| App | Fenster, das Anwählen (`dial.rs`) und seine Tests, Fehlercodes für die Webview | |
 | `cogno-server` (neu) | Dienst, Befehle im Terminal, Update | Tauri |
+
+Heute kann ein Profil nur ein Client dieses Rechners anbieten, und das Angebot
+endet mit seiner Verbindung (`OfferProfiles`). Die App bleibt dabei. Der Dienst
+hat keinen solchen Client und braucht deshalb den direkten Weg.
 
 `PairingEvents` bleibt die Grenze: Die App fragt damit in einem Fenster,
 `cogno-server` im Terminal. Der Umzug ändert weder Dateien noch Handschlag;
@@ -2265,16 +2269,18 @@ selbst prüft es nicht, er startet mit dem Rechner und damit meist vor ihr.
 niemanden: Auf ihm haben womöglich andere Zugang, und wer ihn übernimmt, soll
 nicht auf die Rechner kommen, die mit ihm gekoppelt sind.
 
-- **Der geschützte Rechner entscheidet.** In seiner `paired.json` stehen Server
-  in einer eigenen Liste (`servers`). Anwählen darf er sie, angenommen werden
-  Verbindungen nur von `machines`. Ein Cogno, das die Liste nicht kennt, lehnt
-  einen Server dadurch ab, statt ihn hereinzulassen. Steht einer darin, trägt
-  die Datei Version 2: Ein älteres Cogno überschreibt sie dann nicht.
-- **Beim Koppeln sagt der Server, was er ist** (`Offer.server`). Die Frage nach
-  der Prüfzahl nennt es: „You can open shells on pi. pi cannot open any here."
-  Fehlt dieser Satz bei einem Server, stimmt etwas nicht. Denn ein schon
-  übernommener Server könnte sich als gewöhnlicher Rechner ausgeben; das kann
-  Cogno nicht erkennen, nur zeigen.
+- **Der geschützte Rechner entscheidet.** Server stehen bei ihm in einer eigenen
+  Datei, `paired-servers.json`. Anwählen darf er sie, angenommen werden
+  Verbindungen nur von Rechnern aus `paired.json`. Ein älteres Cogno kennt die
+  Datei nicht: Es lehnt einen Server ab, überschreibt sie nie und kann sonst
+  alles wie bisher.
+- **Beim Koppeln sagt der Server, was er ist** (`Offer.server`). Das verringert
+  nur seinen Zugang. Ein schon übernommener Server könnte es verschweigen;
+  darum nennt die Frage nach der Prüfzahl **immer**, was erlaubt wird: „You can
+  open shells on pi. pi cannot open any here." oder „You and pi can open shells
+  on each other's machine."
+- **Ein Server bleibt einer.** Fragt ein Rechner aus `paired-servers.json`
+  erneut an, ohne sich Server zu nennen, wird er abgelehnt.
 - **Zu alte Cognos** würden beide Richtungen speichern. Deshalb sagt ein
   Rechner in seiner Anfrage, dass er Server kennt (`Pair.knowsServers`). Fehlt
   das, lehnt der Server ab, bevor eine Zahl erscheint, und sein Terminal sagt,
@@ -2289,13 +2295,29 @@ nicht auf die Rechner kommen, die mit ihm gekoppelt sind.
 und zeigt die Einladung. Der Handschlag ist der aus 2.7.3, der Server ist immer
 der Angefragte:
 
-1. „MacBook wants to pair. Continue?" Diese Frage muss vor der Zahl stehen:
+1. „'MacBook' wants to pair. Continue?" Diese Frage muss vor der Zahl stehen:
    Jede Zahl kostet auf A eine Antwort, sonst ließe sich eine passende
    herbeiraten (2.7.3).
 2. Beide zeigen die Zahl, beide Seiten bestätigen.
 
-Auf einem Server sind **Namen eindeutig**: Ein zweites „MacBook-Pro" wird beim
-Koppeln zu „MacBook-Pro 2". Erkannt wird ein Rechner weiter an seiner ID.
+> **Offen, für den Betreiber:** Auf dem Server die Zahl eintippen, die der Laptop
+> zeigt, statt „y". Wer zweimal „y" drückt, ohne zu vergleichen, koppelt sonst
+> womöglich einen Fremden, der unter demselben Namen zuerst fragte. Eine falsche
+> Zahl beendet den Versuch.
+
+- **Jede Antwort gilt einer Frage.** Was vor ihr getippt wurde, zählt nicht, und
+  `Pairing::answer` nennt, welche der beiden Fragen gemeint ist.
+- **Nur solange der Befehl läuft.** Strg-C oder eine abgebrochene Verbindung
+  schließt „Koppeln".
+- **Namen sind fremde Eingabe.** `cogno-pairing` entfernt daraus
+  Steuerzeichen, unsichtbare und richtungsändernde Zeichen und kürzt sie auf 64,
+  bevor sie jemand speichert oder zeigt. Sonst schriebe ein Name die Frage im
+  Terminal um. Das gilt auch für die App.
+- **Namen sind auf einem Server eindeutig:** Ein zweites „MacBook-Pro" bekommt
+  die nächste freie Nummer. Die Listen zeigen dazu den Anfang der ID.
+- **Wer anklopft, ohne gekoppelt zu sein,** wird sofort abgewiesen, solange
+  „Koppeln" zu ist. Die Zahl gleichzeitiger Gespräche ist begrenzt, und nach
+  einer Ablehnung muss derselbe Rechner warten. Auch das gilt für die App.
 
 | Befehl | Tut |
 |---|---|
@@ -2307,8 +2329,13 @@ Koppeln zu „MacBook-Pro 2". Erkannt wird ein Rechner weiter an seiner ID.
 | `uninstall` | beendet und entfernt den Dienst |
 
 **Befehl und Dienst sind zwei Prozesse.** Endpunkt und `paired.json` gehören
-dem Dienst. Die Befehle sprechen mit ihm über einen Unix-Socket in seinem Home,
-den nur der Benutzer öffnen kann. Das Host-Protokoll bleibt davon frei: Koppeln
+dem Dienst; kein Befehl schreibt die Datei selbst, sonst nähme der Dienst einen
+entfernten Rechner weiter an. Die Befehle sprechen mit ihm über einen Unix-Socket
+in seinem Home. Das Home gehört nur dem Benutzer (0700), sonst startet der Dienst
+nicht, und er prüft, wer sich am Socket meldet. Der Socket ist zugleich die
+Sperre gegen einen zweiten Dienst. Wer an den Host selbst will (`host.json`),
+muss sich in einer festen Frist ausweisen, und die Zahl der Wartenden ist
+begrenzt: Auf einem Server sitzen andere Benutzer auf demselben Rechner. Das Host-Protokoll bleibt davon frei: Koppeln
 ist keine Sache des Hosts. Wer auf dem Server eine Shell hat, kann damit auch
 koppeln und entfernen. Das ist so gewollt und nicht zu verhindern: Er ist dieser
 Benutzer.
@@ -2316,44 +2343,75 @@ Benutzer.
 **Shells.**
 
 - **Neue sind von Anfang an erlaubt.** Der Dienst bietet seinem Host ein Profil
-  an (`OfferProfiles`): die Login-Shell des Benutzers, wenn es Bash oder Zsh
-  ist, sonst Bash.
+  an: die Login-Shell des Benutzers, wenn es Bash oder Zsh ist, sonst Bash.
+  Fehlt auch das, sagt es `install`. Den Befehl `cogno` gibt es in diesen Shells
+  nicht (`inject_cogno_cli: false`), er zeigte sonst auf `cogno-server`.
 - **Die Shell-Integration** bringt das Programm mit. Skripte und ihre Version
-  haben weiter eine Quelle, `core/session/shells/`; sie werden beim Bauen
-  eingebettet.
+  haben weiter eine Quelle, `core/session/shells/`. Version und Pfade stehen
+  heute in TypeScript; sie ziehen in eine Datei neben den Skripten, die beide
+  Seiten lesen, und werden beim Bauen eingebettet. Der Laptop muss die Marker
+  älterer Skripte verstehen, denn ein Server wird seltener aktualisiert.
 - **Wer öffnet, beendet** (2.7.1), unverändert. Die Shells enden außerdem mit
   dem Dienst, also auch bei einem Update oder Neustart des Rechners.
 - **Git** läuft mit dem, was der Benutzer dort eingerichtet hat. Anmeldungen
   über Cogno und Rückfragen von ssh gibt es auf einem Server noch nicht (#225),
   ebenso keinen Status von Coding-Agents, der über Hooks kommt: Die trägt die
-  App ein.
+  App ein. Was ein Programm selbst über sein Terminal meldet, geht.
 
-**Dienst.** `install` schreibt eine systemd-Unit des Benutzers. Damit sie ohne
-Anmeldung startet, braucht es `loginctl enable-linger`; verlangt das System
-dafür einen Administrator, nennt `install` den Befehl. Ohne systemd sagt es, wie
-man das Programm selbst startet. Der Endpunkt folgt derselben Regel wie in der
-App: Er läuft nur, solange ein Rechner gekoppelt oder „Koppeln" offen ist. Das
-Relay ist `relay.cogno.rocks`, ein anderes nennt `install --relay <url|off>`.
+**Am Desktop** kommen drei Dinge dazu, alle in Verträgen, die das Remote-Panel
+schon benutzt:
+
+- `PairingCheck` sagt, was erlaubt wird (beide Richtungen oder nur eine).
+- Ein Remote sagt, ob er ein Server ist und welche Version dort läuft.
+- Wurde dieser Rechner auf dem Server entfernt, bietet das Panel wie bisher das
+  Entfernen an (`notPaired`), sobald man es erneut versucht.
+
+Übernehmen zwischen zwei Laptops auf einem Server kann der Host schon.
+
+> **Offen, für den Betreiber:** Ein Programm in einer Shell darf heute ungefragt
+> die Zwischenablage dieses Rechners beschreiben (`clipboard.write`, OSC 52),
+> auch auf einem anderen Rechner. Ein übernommener Server könnte dort einen
+> Befehl ablegen, den man dann lokal einfügt.
+
+**Dienst.** `install` schreibt eine systemd-Unit des Benutzers und prüft, ob sie
+auch ohne Anmeldung läuft (`loginctl enable-linger`); verlangt das System dafür
+einen Administrator, nennt es den Befehl. Ohne das endeten die Shells, sobald die
+ssh-Sitzung endet. Ohne systemd sagt es, wie man das Programm selbst startet. Die
+Unit schränkt die Shells nicht ein (`NoNewPrivileges` und Ähnliches bräche
+`sudo`). Der Endpunkt folgt derselben Regel wie in der App: Er läuft nur, solange
+ein Rechner gekoppelt oder „Koppeln" offen ist. Das Relay ist
+`relay.cogno.rocks`, ein anderes nennt `install --relay <url|off>`; beide Seiten
+müssen dasselbe benutzen.
 
 **Update.** Nie von selbst, denn es beendet die Shells.
 
 - Der Host nennt seine Version im `HostHello` (ein Feld, das ältere überlesen).
   Ist die eines Servers älter als dieses Cogno, sagt es das Remote-Panel. Der
   Server fragt von sich aus nirgends nach.
-- `update` fragt `dl.cogno.rocks` über denselben Weg wie die App, prüft die
-  Unterschrift mit demselben Schlüssel (`minisign-verify`) und fragt nach, wenn
-  Shells laufen. Dann ersetzt es die Datei in einem Schritt und startet den
-  Dienst neu. Antwortet der nicht, kommt die vorige Datei zurück.
+- `update` fragt `dl.cogno.rocks` über denselben Weg wie die App und prüft die
+  Unterschrift mit demselben Schlüssel (`minisign-verify`). Die Unterschrift
+  nennt auch den Dateinamen: Er muss Programm, Prozessor und eine **neuere**
+  Version nennen. Sonst ließe sich eine alte Fassung mit bekannter Lücke
+  unterschieben.
+- **Den Tausch macht der Dienst, nicht der Befehl.** Der Befehl läuft womöglich in
+  einer Shell, die der Neustart beendet. Der Dienst fragt nach, wenn Shells
+  laufen, ersetzt die Datei in einem Schritt und beendet sich; systemd startet
+  die neue. Ohne systemd sagt er, dass man ihn neu starten muss.
+- Die vorige Datei bleibt daneben liegen. Von selbst zurück geht es in der ersten
+  Version nicht.
 - Zueinander passen müssen die Versionen nicht: Es gilt der Bereich des
   Protokolls (2.7.1).
 
-**Ausliefern.** Eine statisch gebundene Datei je Prozessor, x86-64 und ARM mit
+**Ausliefern.** `dl.cogno.rocks` bekommt dafür eine eigene Art Datei, das liegt im
+Repository des Backends. Eine statisch gebundene Datei je Prozessor, x86-64 und ARM mit
 64 Bit, aus demselben Release. Das Skript auf cogno.rocks lädt sie nach
 `~/.local/bin` und ruft `install` auf. Beim ersten Mal steht dafür nur HTTPS
-ein, die Unterschrift prüft erst das Programm selbst bei jedem Update.
+ein, die Unterschrift prüft erst das Programm selbst bei jedem Update; wie man sie
+von Hand prüft, steht in der Anleitung.
 
-**Sicherheit vor Veröffentlichung.** Zwei unabhängige Prüfungen durch Agenten
-vor 0.7.0, und der Server heißt dort Beta. Eine bezahlte Prüfung kommt, bevor
+**Sicherheit vor Veröffentlichung.** Der Entwurf ist einmal geprüft. Der fertige
+Code wird es vor 0.7.0 noch einmal, von zwei unabhängigen Agenten, und der Server
+heißt dort Beta. Eine bezahlte Prüfung kommt, bevor
 eine Firma dafür zahlt.
 
 ---
@@ -3130,5 +3188,5 @@ erreicht, ohne sie zu importieren.
 - Pane in ein anderes Fenster verschieben: von 2.6 getragen (Snapshot + PTY-Übernahme), aber nicht gebaut
 - Shells, die am Desktop das Beenden von Cogno überleben: Der Host läuft in der App (2.7.1)
 - Rechner erreichen, auf denen weder die App noch `cogno-server` läuft (kein `ssh`): Verbindungen nimmt nur einer von beiden an (2.7.3, 2.7.4)
-- `cogno-server` für macOS und Windows
+- `cogno-server` für macOS, Windows und Prozessoren mit 32 Bit
 - Feature-Funktionen in einer Sitzung, in der der Nutzer selbst `ssh` tippt: `boundSession.run` gibt es dort nicht, also kein Git-Panel, keine Prozess-Info, keine Agent-Erkennung. Dafür gibt es Sitzungen auf einem Host (2.7).
