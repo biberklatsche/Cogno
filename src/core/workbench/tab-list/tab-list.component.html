@@ -135,14 +135,8 @@
                 (blur)="commitRename(renameInput.value);">
         } @else {
             <span class="title" [appStartEllipsis]="displayTitle(tab)"></span>
-            @if (machines?.running; as running) {
-                <app-machine-badge [name]="running"></app-machine-badge>
-            }
-            @if (machines?.missing; as missing) {
-                <app-machine-badge [name]="missing" kind="missing"></app-machine-badge>
-            }
-            @if (shownElsewhere) {
-                <app-machine-badge [name]="shownElsewhere.by" kind="shows"></app-machine-badge>
+            @for (badge of badgesOf(machines, shownElsewhere); track badge.kind) {
+                <app-machine-badge [name]="badge.name" [kind]="badge.kind"></app-machine-badge>
             }
         }
         <span class="close" (click)="$event.stopPropagation(); closeTab(tab.id)">

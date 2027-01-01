@@ -46,6 +46,7 @@ import {
   ContextMenuOverlayService,
   IconComponent,
   MachineBadgeComponent,
+  MachineBadgeKind,
   StartEllipsisDirective,
   TooltipDirective,
 } from "@cogno/shared/ui";
@@ -290,6 +291,19 @@ export class TabListComponent implements OnDestroy {
     return cached(this.shownElsewhereCache, tabId, () =>
       this.machineNames.shownElsewhereForTab$(tabId),
     );
+  }
+
+  /** The badges of a tab: the machines its shells run on, those that are missing, those that show them. */
+  badgesOf(
+    machines: MachinesOfShells | null | undefined,
+    shown: ShownElsewhere | null | undefined,
+  ): { kind: MachineBadgeKind; name: string }[] {
+    const badges: { kind: MachineBadgeKind; name: string }[] = [];
+    if (machines?.running) badges.push({ kind: "runs", name: machines.running });
+    if (machines?.missing) badges.push({ kind: "missing", name: machines.missing });
+    // A machine that shows a shell may have no name.
+    if (shown) badges.push({ kind: "shows", name: shown.by });
+    return badges;
   }
 
   /** Where the pane is that the tab is called after. */
