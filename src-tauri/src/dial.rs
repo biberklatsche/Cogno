@@ -167,7 +167,7 @@ mod tests {
     use cogno_pairing::Pairing;
 
     use super::*;
-    use crate::host_connection::test_support::{test_host, NoEvents};
+    use crate::host_connection::test_support::NoEvents;
 
     /// What dialing `id` from `from` comes to, through to the host's hello.
     async fn dial(from: &Pairing, id: &str) -> CommandResult<HostConnection> {
@@ -277,7 +277,7 @@ mod tests {
         use cogno_host::protocol::{
             OfferedProfile, Request, Response, SessionInfo, ShellProfile, ShellType,
         };
-        let (endpoint, host) = test_host();
+        let (endpoint, host) = crate::host_connection::test_support::test_host();
         let (office, told) = machine_with(host);
         office.enable(None).await.unwrap();
         let (laptop, _) = machine().await;
