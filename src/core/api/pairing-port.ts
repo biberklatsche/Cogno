@@ -30,12 +30,18 @@ export type PairingState =
       readonly reason: string;
     };
 
-/** The number both machines show, and what the user says to it. */
+/** The number the other machine is to have too, and what the user says to it. */
 export type PairingCheck = {
   readonly check: string;
+  /**
+   * What is allowed: with a server this machine opens shells there and never
+   * the other way, else both do. A server does not show the number, it is
+   * typed in there.
+   */
+  readonly isServer: boolean;
   /** What the other machine is called: as it calls itself. */
   readonly name: string;
-  /** Whether the other machine shows the same number. */
+  /** Whether the other machine shows the same number, or took it. */
   answer(same: boolean): void;
 };
 

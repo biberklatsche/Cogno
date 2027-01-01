@@ -73,8 +73,13 @@ describe("Pairing", () => {
     ];
     expect(command).toBe("pairing_pair");
     expect(args).toMatchObject({ id: "abc" });
-    args.onRequest.onmessage({ id: 1, name: "office", check: "123456" });
-    expect(onRequest).toHaveBeenCalledWith({ id: 1, name: "office", check: "123456" });
+    args.onRequest.onmessage({ id: 1, name: "office", check: "123456", isServer: false });
+    expect(onRequest).toHaveBeenCalledWith({
+      id: 1,
+      name: "office",
+      check: "123456",
+      isServer: false,
+    });
   });
 
   it("rejects with the code the app gave", async () => {

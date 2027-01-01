@@ -210,18 +210,18 @@ describe("PairingService", () => {
   it("pairs with a machine nearby, handing the check number and the user's answer on", async () => {
     create();
     pairing.pair.mockImplementation(async (_id: string, onRequest) => {
-      onRequest({ id: 7, name: "laptop", check: "123456" });
+      onRequest({ id: 7, name: "laptop", check: "123456", isServer: true });
       return { name: "laptop", endpointId: "abc" };
     });
-    const checks: string[] = [];
+    const checks: [string, boolean][] = [];
 
     const paired = service.pair("abc", (check) => {
-      checks.push(check.check);
+      checks.push([check.check, check.isServer]);
       check.answer(true);
     });
 
     await expect(paired).resolves.toBe("laptop");
-    expect(checks).toEqual(["123456"]);
+    expect(checks).toEqual([["123456", true]]);
     expect(pairing.answer).toHaveBeenCalledWith(7, "123456", true);
   });
 

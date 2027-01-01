@@ -21,8 +21,8 @@ export type RemotePairingCheckDialogData = {
     <div class="pairing-check">
       <p>Does <bdi>{{ data.name }}</bdi> show this exact number?</p>
       <p>
-        Pair only if you trust both machines. Each can see all terminals on the other
-        and run commands as that user without asking again.
+        You and <bdi>{{ data.name }}</bdi> can open shells on each other's machine and
+        see all that run there, without asking again. Pair only if you trust both machines.
       </p>
       <div class="check">{{ data.check }}</div>
       <div class="actions">
