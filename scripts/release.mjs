@@ -13,6 +13,9 @@
 // files to everyone, without a new build. A prerelease that turns out bad is
 // followed by a new version, never by the same one built anew.
 //
+// A release for everyone also goes to winget and Homebrew
+// (package-managers.mjs).
+//
 // What counts is the tag on GitHub, never a local one. A tag on the wrong commit
 // is deleted there and set anew: builds of the old one are not used.
 
@@ -105,8 +108,11 @@ function checkOutTag(version) {
   git("checkout", "--quiet", "--detach", tag);
   console.log(`\n${tag} is ${git("log", "-1", "--format=%h %s (%cr)")}`);
 
-  if (!existsSync("scripts/release.mjs")) {
-    throw new Error(`${tag} is from before \`pnpm release\`. Is the new tag pushed?`);
+  // Checked before anything is published: the last step runs the tag's own script.
+  if (!existsSync("scripts/package-managers.mjs")) {
+    throw new Error(
+      `${tag} is from before releases went to the package managers. Is the new tag pushed?`,
+    );
   }
 
   validateVersionConsistency(version, resolveValidatedProjectVersion());
@@ -142,6 +148,10 @@ function publish(release) {
   }
 
   runReleaseBuild(release, "--finalize", ...publishing[release.feed].options);
+
+  if (release.feed === "release") {
+    runCommand("node", ["scripts/package-managers.mjs", "--submit"]);
+  }
 }
 
 /** In a process of its own: what is checked out now is the code of the tag. */
