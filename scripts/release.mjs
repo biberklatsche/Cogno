@@ -13,7 +13,7 @@
 // files to everyone, without a new build. A prerelease that turns out bad is
 // followed by a new version, never by the same one built anew.
 //
-// A release for everyone also goes to winget, Homebrew and the AUR
+// A release for everyone also goes to winget and Homebrew
 // (package-managers.mjs).
 //
 // What counts is the tag on GitHub, never a local one. A tag on the wrong commit

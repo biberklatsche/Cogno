@@ -9,18 +9,14 @@ use crate::commands::window_registry::route;
 use crate::db::Db;
 use serde::Serialize;
 use std::fmt::Display;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::utils::config::BundleType;
 use tauri::{AppHandle, Emitter, Manager, State, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Notify;
 
 const STATE_EVENT: &str = "updater-state";
 const ANNOUNCEMENT_EVENT: &str = "updater-announcement";
-/// Exists while dpkg has the package of the .deb installed.
-const DPKG_FILE_LIST: &str = "/var/lib/dpkg/info/cogno.list";
 const MIN_CHECK_INTERVAL: Duration = Duration::from_secs(10 * 60);
 
 /// The newest version for everyone, and the newest version there is. Which of
@@ -48,19 +44,10 @@ pub struct UpdaterState {
     phase: UpdaterPhase,
     current_version: String,
     version: Option<String>,
-    installer: Installer,
-}
-
-/// Who puts a new version in place of this one.
-#[derive(Clone, Copy, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub enum Installer {
-    Cogno,
-    /// It owns the files, as pacman does those of the AUR package.
-    PackageManager,
-    /// This installation cannot replace itself: a debug build, or a package the
-    /// bundler did not produce. The app then only points to the download page.
-    User,
+    /// False when this installation cannot replace itself: a debug build, or a
+    /// Linux package the bundler did not produce. The app then only points to
+    /// the download page.
+    installable: bool,
 }
 
 struct Inner {
@@ -111,7 +98,7 @@ impl Updater {
                     phase: UpdaterPhase::Idle,
                     current_version,
                     version: None,
-                    installer: installer(),
+                    installable: installable(),
                 },
                 update: None,
                 bytes: None,
@@ -197,30 +184,20 @@ impl Updater {
     }
 }
 
-/// Cogno replaces itself only as a release build the bundler produced. On macOS
-/// `bundle_type` is `App` for any binary, so the executable's place inside a
-/// `.app` bundle tells a bundled build apart. The AUR package holds the files of
-/// the .deb, but there pacman owns them: a .deb counts only where dpkg installed it.
-fn installer() -> Installer {
+/// Whether this installation can replace itself: a release build the bundler
+/// produced. On macOS `bundle_type` is `App` for any binary, so the
+/// executable's place inside a `.app` bundle tells a bundled build apart.
+fn installable() -> bool {
     if cfg!(debug_assertions) {
-        return Installer::User;
+        return false;
     }
     if cfg!(target_os = "macos") {
-        let in_app_bundle = std::env::current_exe().is_ok_and(|exe| {
+        return std::env::current_exe().is_ok_and(|exe| {
             exe.components()
                 .any(|part| part.as_os_str().to_string_lossy().ends_with(".app"))
         });
-        return if in_app_bundle {
-            Installer::Cogno
-        } else {
-            Installer::User
-        };
     }
-    match tauri::utils::platform::bundle_type() {
-        Some(BundleType::Deb) if !Path::new(DPKG_FILE_LIST).exists() => Installer::PackageManager,
-        Some(_) => Installer::Cogno,
-        None => Installer::User,
-    }
+    tauri::utils::platform::bundle_type().is_some()
 }
 
 #[tauri::command]
@@ -257,7 +234,7 @@ pub async fn updater_check(
             Err(download
                 && !busy
                 && inner.state.phase == UpdaterPhase::Available
-                && inner.state.installer == Installer::Cogno)
+                && inner.state.installable)
         } else {
             inner.state.phase = UpdaterPhase::Checking;
             inner.last_check = Some(Instant::now());
@@ -317,10 +294,7 @@ async fn run_check(
                 inner.update = Some(update);
                 already_ready
             });
-            if download
-                && already_ready == Some(false)
-                && updater.snapshot().installer == Installer::Cogno
-            {
+            if download && already_ready == Some(false) && updater.snapshot().installable {
                 fetch_update(app, updater).await;
             }
         }
@@ -362,7 +336,7 @@ pub async fn updater_install(
     updater: State<'_, Updater>,
     quit: State<'_, QuitState>,
 ) -> Result<(), String> {
-    if updater.snapshot().installer != Installer::Cogno {
+    if !updater.snapshot().installable {
         return Err("This installation cannot update itself.".into());
     }
     updater.wait_for_download().await;

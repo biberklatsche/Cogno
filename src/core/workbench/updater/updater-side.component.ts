@@ -222,8 +222,6 @@ interface UpdateView {
 }
 
 const CHECK_BUTTON: UpdateButton = { label: "Check for updates", does: "check" };
-const INSTALL_BUTTON: UpdateButton = { label: "Update now", does: "install" };
-const DOWNLOAD_BUTTON: UpdateButton = { label: "Download", does: "download" };
 
 /** What the panel says about an update, and the one button that goes with it. */
 export function updateView(state: UpdaterState): UpdateView {
@@ -242,11 +240,10 @@ export function updateView(state: UpdaterState): UpdateView {
     case "available":
       return {
         title: `${offered} is available`,
-        ...{
-          cogno: { detail: installing, button: INSTALL_BUTTON },
-          packageManager: { detail: `${youHave} Update it with your package manager.` },
-          user: { detail: youHave, button: DOWNLOAD_BUTTON },
-        }[state.installer],
+        detail: state.installable ? installing : youHave,
+        button: state.installable
+          ? { label: "Update now", does: "install" }
+          : { label: "Download", does: "download" },
       };
     case "downloading":
       return { title: `Downloading ${offered}...`, detail: youHave };

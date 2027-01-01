@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// Writes what winget, Homebrew and the AUR need to install the newest release:
+// Writes what winget and Homebrew need to install the newest release:
 //
 //   pnpm release:packages            only writes the files
 //   pnpm release:packages --submit   also hands them in
@@ -12,15 +12,13 @@
 // It asks dl.cogno.rocks like the website does, so it never sees a prerelease,
 // and it takes each checksum from the file users get.
 //
-// Handing in needs `gh`, signed in, and for the AUR an SSH key known there.
+// Handing in needs `gh`, signed in.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { isNewer, runCommandAndCollectOutput } from "./release-build.mjs";
 
 const downloadBaseUrl = "https://dl.cogno.rocks/download";
 const outputDirectoryPath = join("release-artifacts", "packages");
@@ -32,16 +30,6 @@ const summary = "Terminal for you and your coding agents";
 
 const wingetManifestVersion = "1.10.0";
 const wingetIdentifier = "Cogno.Cogno";
-
-const arch = {
-  // WebKitGTK brings the rest, like glib, cairo and libsoup.
-  dependencies: ["dbus", "gtk3", "libayatana-appindicator", "webkit2gtk-4.1"],
-  licenses: ["MPL-2.0", "MIT"],
-  maintainer: "Lars Wolfram",
-  name: "cogno-bin",
-  // It would still update itself, past pacman.
-  newestUnfitVersion: "0.6.0",
-};
 
 try {
   await main();
@@ -69,28 +57,17 @@ async function main() {
 
 /** The files of each package manager, by their path in its repository. */
 async function createPackages() {
-  const [dmg, nsis, deb] = await Promise.all([
+  const [dmg, nsis] = await Promise.all([
     readNewestPackage("macos/dmg"),
     readNewestPackage("windows/nsis"),
-    readNewestPackage("linux/deb"),
   ]);
   const { version } = dmg;
 
-  if (nsis.version !== version || deb.version !== version) {
-    throw new Error(
-      `the downloads are of different versions: ${version}, ${nsis.version}, ${deb.version}.`,
-    );
+  if (nsis.version !== version) {
+    throw new Error(`the downloads are of different versions: ${version}, ${nsis.version}.`);
   }
 
-  // The .deb carries no license of `src/features`.
-  const license = await readFile(
-    `https://raw.githubusercontent.com/biberklatsche/Cogno/v${version}/src/features/LICENSE`,
-  );
   const packages = {
-    aur: {
-      PKGBUILD: createPkgbuild({ deb, license, version }),
-      ".SRCINFO": createSrcinfo({ deb, license, version }),
-    },
     homebrew: { "Casks/cogno.rb": createHomebrewCask({ dmg, version }) },
     winget: createWingetManifests({ nsis, version }),
   };
@@ -106,11 +83,10 @@ function writeFiles(directoryPath, files) {
   }
 }
 
-/** One that fails does not keep the others from getting the version. */
+/** One that fails does not keep the other from getting the version. */
 function handIn({ packages, version }) {
   const steps = {
     Homebrew: () => submitToHomebrew({ files: packages.homebrew, version }),
-    AUR: () => submitToAur({ files: packages.aur, version }),
     winget: () => submitToWinget({ files: packages.winget, version }),
   };
   const failed = [];
@@ -145,33 +121,6 @@ function submitToHomebrew({ files, version }) {
 
   gitHub(`repos/${homebrewTap}/git/refs/heads/main`, { sha: commit }, "PATCH");
   return `updated to ${version}`;
-}
-
-function submitToAur({ files, version }) {
-  if (!isNewer(version, arch.newestUnfitVersion)) {
-    return `left out, it starts after ${arch.newestUnfitVersion}`;
-  }
-
-  const directoryPath = mkdtempSync(join(tmpdir(), "cogno-aur-"));
-  const git = (...gitArguments) =>
-    runCommandAndCollectOutput("git", ["-C", directoryPath, ...gitArguments]);
-
-  try {
-    git("clone", "--quiet", `ssh://aur@aur.archlinux.org/${arch.name}.git`, ".");
-    writeFiles(directoryPath, files);
-    git("add", "--all");
-
-    if (git("status", "--porcelain") === "") {
-      return "already up to date";
-    }
-
-    git("commit", "--quiet", "-m", `Cogno ${version}`);
-    // The AUR takes no other branch.
-    git("push", "--quiet", "origin", "HEAD:master");
-    return `updated to ${version}`;
-  } finally {
-    rmSync(directoryPath, { force: true, recursive: true });
-  }
 }
 
 function submitToWinget({ files, version }) {
@@ -272,10 +221,10 @@ async function readNewestPackage(path) {
     throw new Error(`no version in ${url}.`);
   }
 
-  return { ...(await readFile(url.toString())), version };
+  return { sha256: await checksumOf(url), url: url.toString(), version };
 }
 
-async function readFile(url) {
+async function checksumOf(url) {
   // The name keeps this out of the count of people's downloads.
   const response = await fetch(url, { headers: { "User-Agent": "cogno-release-bot" } });
 
@@ -283,9 +232,7 @@ async function readFile(url) {
     throw new Error(`${url} answered ${response.status}.`);
   }
 
-  const content = Buffer.from(await response.arrayBuffer());
-
-  return { sha256: createHash("sha256").update(content).digest("hex"), url };
+  return createHash("sha256").update(Buffer.from(await response.arrayBuffer())).digest("hex");
 }
 
 /**
@@ -378,62 +325,5 @@ function createHomebrewCask({ dmg, version }) {
     "~/Library/WebKit/rocks.cogno",
   ]
 end
-`;
-}
-
-/** The files of the .deb. Cogno sees that dpkg did not install it and leaves updates to pacman. */
-function createPkgbuild({ deb, license, version }) {
-  const list = (values) => `(${values.map((value) => `'${value}'`).join(" ")})`;
-  const source = ({ url }) => url.replaceAll(version, "$" + "{pkgver}");
-
-  return `# Maintainer: ${arch.maintainer}
-
-pkgname=${arch.name}
-pkgver=${version}
-pkgrel=1
-pkgdesc="${summary}"
-arch=('x86_64')
-url="${homepage}"
-license=${list(arch.licenses)}
-depends=${list(arch.dependencies)}
-provides=('cogno')
-conflicts=('cogno')
-options=('!strip' '!debug')
-source=("${source(deb)}"
-        "LICENSE-MIT-$pkgver::${source(license)}")
-sha256sums=('${deb.sha256}'
-            '${license.sha256}')
-
-package() {
-  bsdtar -xf data.tar.gz -C "$pkgdir"
-  install -Dm644 "LICENSE-MIT-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
-}
-`;
-}
-
-/** What `makepkg --printsrcinfo` says about the PKGBUILD; the AUR reads only this. */
-function createSrcinfo({ deb, license, version }) {
-  return `pkgbase = ${arch.name}
-${[
-  ["pkgdesc", summary],
-  ["pkgver", version],
-  ["pkgrel", "1"],
-  ["url", homepage],
-  ["arch", "x86_64"],
-  ...arch.licenses.map((name) => ["license", name]),
-  ...arch.dependencies.map((name) => ["depends", name]),
-  ["provides", "cogno"],
-  ["conflicts", "cogno"],
-  ["options", "!strip"],
-  ["options", "!debug"],
-  ["source", deb.url],
-  ["source", `LICENSE-MIT-${version}::${license.url}`],
-  ["sha256sums", deb.sha256],
-  ["sha256sums", license.sha256],
-]
-  .map(([key, value]) => `\t${key} = ${value}`)
-  .join("\n")}
-
-pkgname = ${arch.name}
 `;
 }

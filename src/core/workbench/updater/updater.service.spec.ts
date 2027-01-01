@@ -14,7 +14,7 @@ function state(overrides: Partial<UpdaterState>): UpdaterState {
     phase: "idle",
     currentVersion: "0.5.0",
     version: null,
-    installer: "cogno",
+    installable: true,
     ...overrides,
   };
 }
@@ -175,17 +175,9 @@ describe("UpdaterService", () => {
 
   it("points to the download when the announced version cannot be installed here", () => {
     service.start();
-    announcement$.next(state({ phase: "available", version: "0.6.0", installer: "user" }));
+    announcement$.next(state({ phase: "available", version: "0.6.0", installable: false }));
     expect(dispatch.mock.calls[0][0].header).toBe("Cogno 0.6.0 is available");
     expect(dispatch.mock.calls[0][0].body).toContain("download");
-  });
-
-  it("points to the package manager that owns the files", () => {
-    service.start();
-    announcement$.next(
-      state({ phase: "available", version: "0.6.0", installer: "packageManager" }),
-    );
-    expect(dispatch.mock.calls[0][0].body).toBe("Update it with your package manager.");
   });
 
   it("opens the download page for this platform", async () => {

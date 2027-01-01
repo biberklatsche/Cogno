@@ -23,8 +23,8 @@ export interface UpdaterState {
   readonly currentVersion: string;
   /** The version on offer, while one is available, downloading or ready. */
   readonly version: string | null;
-  /** Who installs a new version; where it is the user, only the download page helps. */
-  readonly installer: "cogno" | "packageManager" | "user";
+  /** False when this installation cannot replace itself; then only the download page helps. */
+  readonly installable: boolean;
 }
 
 @Injectable({ providedIn: "root" })
@@ -54,7 +54,7 @@ export class Updater {
   /**
    * Asks for a check. Without `force`, a check shortly after the last one is
    * skipped, so every window may ask on its own schedule. With `download`, an
-   * update Cogno installs itself is fetched right away.
+   * installable update is fetched right away.
    */
   check(options: { force: boolean; download: boolean }): Promise<void> {
     return invoke("updater_check", options);

@@ -120,11 +120,9 @@ export class UpdaterService {
   private announce(state: UpdaterState): void {
     this.notificationCenter.dispatch({
       header: `Cogno ${state.version} is ${state.phase === "ready" ? "ready" : "available"}`,
-      body: {
-        cogno: "Open About Cogno in the side menu to install it.",
-        packageManager: "Update it with your package manager.",
-        user: "Open About Cogno in the side menu to download it.",
-      }[state.installer],
+      body: state.installable
+        ? "Open About Cogno in the side menu to install it."
+        : "Open About Cogno in the side menu to download it.",
       type: "info",
       timestamp: new Date(),
     });
