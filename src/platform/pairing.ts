@@ -113,11 +113,12 @@ export class Pairing {
   }
 
   /**
-   * What the user says to request `id`: whether the pairing goes on, then
-   * whether the check number is the same on both machines.
+   * What the user says to request `id`: with `check` null whether the pairing
+   * goes on, then whether the number `check` is the same on both machines. An
+   * answer to a question that is not asked now does nothing.
    */
-  answer(id: number, confirmed: boolean): Promise<void> {
-    return invokeHost("pairing_answer", { id, confirmed });
+  answer(id: number, check: string | null, confirmed: boolean): Promise<void> {
+    return invokeHost("pairing_answer", { id, check, confirmed });
   }
 
   /** Calls the paired machine `id` `name` from now on. */

@@ -2174,7 +2174,17 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Programm-Status.
   angefragt oder anfragend; weitere Anfragen lehnt er ab. Ein Rechner, der
   sich im Netz nur als A oder B ausgibt, kann so keine passende Zahl
   herbeirechnen: Je Klick trifft er sie mit eins zu einer Million. Eine
-  Anfrage, die niemand bestätigt, verfällt nach zwei Minuten.
+  Anfrage, die niemand bestätigt, verfällt nach zwei Minuten. Jede Antwort
+  nennt die Frage, zu der sie gehört (die Zahl, oder keine für „weiter?"): Eine
+  Zahl, die niemand sah, bestätigt niemand.
+- **Wie ein Rechner sich nennt, ist fremde Eingabe.** Steuerzeichen,
+  unsichtbare und richtungsändernde Zeichen fallen weg, mehr als 64 Zeichen
+  auch, bevor der Name gezeigt oder gespeichert wird (`pairing/name.rs`).
+- **Wer nicht gekoppelt ist, bekommt wenig.** Höchstens acht solche Rechner
+  werden zugleich angehört. Ist „Koppeln" zu, hören sie das und sind nach drei
+  Sekunden weg, auch wenn sie nichts sagen. Wer abgelehnt wurde, wird zehn
+  Sekunden lang nicht erneut vorgelegt, es sei denn, der Nutzer öffnet
+  „Koppeln" neu. Gekoppelte Rechner zählen nicht mit.
 - **Ablage.** Der eigene geheime Schlüssel und die Liste der gekoppelten
   Rechner (`paired.json`: Name, ID) liegen in Cognos Home, nur für den
   Eigentümer lesbar wie `host.json`, und nur die App schreibt sie. Der
@@ -2307,19 +2317,12 @@ der Angefragte:
    selbst wissen. Ein Rechner, der sich nur als der Server ausgibt, behauptete
    es einfach.
 
-- **Jede Antwort gilt einer Frage.** Was vor ihr getippt wurde, zählt nicht, und
-  `Pairing::answer` nennt, welche der beiden Fragen gemeint ist.
+- **Jede Antwort gilt einer Frage** (2.7.3). Was vor ihr getippt wurde, zählt
+  nicht.
 - **Nur solange der Befehl läuft.** Strg-C oder eine abgebrochene Verbindung
   schließt „Koppeln".
-- **Namen sind fremde Eingabe.** `cogno-pairing` entfernt daraus
-  Steuerzeichen, unsichtbare und richtungsändernde Zeichen und kürzt sie auf 64,
-  bevor sie jemand speichert oder zeigt. Sonst schriebe ein Name die Frage im
-  Terminal um. Das gilt auch für die App.
 - **Namen sind auf einem Server eindeutig:** Ein zweites „MacBook-Pro" bekommt
   die nächste freie Nummer. Die Listen zeigen dazu den Anfang der ID.
-- **Wer anklopft, ohne gekoppelt zu sein,** wird sofort abgewiesen, solange
-  „Koppeln" zu ist. Die Zahl gleichzeitiger Gespräche ist begrenzt, und nach
-  einer Ablehnung muss derselbe Rechner warten. Auch das gilt für die App.
 
 | Befehl | Tut |
 |---|---|
