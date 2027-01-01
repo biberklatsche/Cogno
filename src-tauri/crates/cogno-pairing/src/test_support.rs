@@ -58,6 +58,17 @@ pub async fn machine() -> (Pairing, Arc<Told>) {
     (pairing, told)
 }
 
+/// The same as a server.
+pub async fn server() -> (Pairing, Arc<Told>) {
+    let home = home();
+    let host = LocalHost::open(&home.join("host.json"), None, Default::default()).unwrap();
+    let told = Arc::new(Told::default());
+    let pairing = Pairing::of_server(&home, Arc::new(host), told.clone());
+    pairing.enable(None).await.unwrap();
+    pairing.set_open(true).await.unwrap();
+    (pairing, told)
+}
+
 /// Office and laptop, paired; the id the laptop knows the office by.
 pub async fn paired_pair() -> (Pairing, Pairing, String) {
     let (office, office_told) = machine().await;
@@ -136,11 +147,7 @@ pub async fn takes_for_paired(pairing: &Pairing, other: &Pairing) {
         name: "someone".into(),
         endpoint_id: there.id,
     };
-    pairing
-        .0
-        .store
-        .change(|paired| paired.push(machine))
-        .unwrap();
+    pairing.0.store.paired.keep(machine).unwrap();
     let endpoint = pairing.endpoint().unwrap();
     let _ = handshake::tell_unpaired(&endpoint, there, UNPAIR_PATIENCE).await;
 }

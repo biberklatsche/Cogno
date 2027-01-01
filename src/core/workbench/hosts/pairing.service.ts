@@ -129,6 +129,7 @@ export class PairingService extends PairingPort {
       onCheck({
         check: request.check,
         name: request.name,
+        isServer: request.isServer,
         answer: (same) => this.answer(request.id, request.check, same),
       }),
     );

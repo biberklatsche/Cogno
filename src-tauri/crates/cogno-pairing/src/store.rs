@@ -13,9 +13,11 @@ use serde::{Deserialize, Serialize};
 
 /// This machine's secret key, hex: its identity towards paired machines.
 const KEY_FILE_NAME: &str = "pairing-key";
-/// The machines this one is paired with.
+/// The machines this one is paired with, both ways.
 const PAIRED_FILE_NAME: &str = "paired.json";
-/// The format of `paired.json` this build writes.
+/// The servers among them: this one reaches them, they never reach it.
+const SERVERS_FILE_NAME: &str = "paired-servers.json";
+/// The format of both files this build writes.
 const PAIRED_VERSION: u32 = 1;
 
 /// A machine this one is paired with, under the name the user knows it by.
@@ -34,46 +36,76 @@ struct PairedFile {
 
 /// The pairing files of one Cogno home.
 pub struct Store {
-    home: PathBuf,
-    /// The paired machines as `paired.json` has them, once read: only this
-    /// app writes the file. Held from reading to writing back, so a change
-    /// never writes over another one made meanwhile.
-    paired: Mutex<Option<Vec<PairedMachine>>>,
+    key_path: PathBuf,
+    /// The machines that reach this one and are reached.
+    pub paired: MachineList,
+    /// The machines that are only reached. In a file of their own: a Cogno
+    /// that does not know of servers finds none of them in `paired`, and so
+    /// lets none in.
+    pub servers: MachineList,
 }
 
 impl Store {
     pub fn new(home: &Path) -> Self {
         Self {
-            home: home.to_path_buf(),
-            paired: Mutex::new(None),
+            key_path: home.join(KEY_FILE_NAME),
+            paired: MachineList::new(home.join(PAIRED_FILE_NAME)),
+            servers: MachineList::new(home.join(SERVERS_FILE_NAME)),
         }
     }
 
     /// This machine's secret key, made on first use and kept from then on.
     /// Without the file there is a new identity, and every pairing is gone.
     pub fn key(&self) -> io::Result<SecretKey> {
-        let path = self.home.join(KEY_FILE_NAME);
-        match std::fs::read_to_string(&path) {
+        match std::fs::read_to_string(&self.key_path) {
             Ok(text) => parse_key(text.trim()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 let key = SecretKey::generate();
-                private_file::write_atomically(&path, hex::encode(key.to_bytes()).as_bytes())?;
+                private_file::write_atomically(
+                    &self.key_path,
+                    hex::encode(key.to_bytes()).as_bytes(),
+                )?;
                 Ok(key)
             }
             Err(error) => Err(error),
         }
     }
+}
 
-    /// The paired machines; none before the first pairing.
+/// Machines this one is paired with, in a file.
+pub struct MachineList {
+    path: PathBuf,
+    /// The machines as the file has them, once read: only this app writes
+    /// it. Held from reading to writing back, so a change never writes over
+    /// another one made meanwhile.
+    known: Mutex<Option<Vec<PairedMachine>>>,
+}
+
+impl MachineList {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            known: Mutex::new(None),
+        }
+    }
+
+    /// The machines; none before the first one is paired.
     /// A file of a later Cogno is read as far as it is understood - and
     /// `save` refuses to overwrite it.
-    pub fn paired(&self) -> io::Result<Vec<PairedMachine>> {
-        let mut known = lock(&self.paired);
-        self.known(&mut known).cloned()
+    pub fn all(&self) -> io::Result<Vec<PairedMachine>> {
+        let mut known = lock(&self.known);
+        self.read_once(&mut known).cloned()
+    }
+
+    /// The machine `id`, if it is one of them.
+    pub fn find(&self, id: EndpointId) -> io::Result<Option<PairedMachine>> {
+        let mut known = lock(&self.known);
+        let machines = self.read_once(&mut known)?;
+        Ok(machines.iter().find(|m| m.endpoint_id == id).cloned())
     }
 
     /// What `known` holds, read from the file the first time.
-    fn known<'a>(
+    fn read_once<'a>(
         &self,
         known: &'a mut Option<Vec<PairedMachine>>,
     ) -> io::Result<&'a mut Vec<PairedMachine>> {
@@ -84,7 +116,7 @@ impl Store {
     }
 
     fn read(&self) -> io::Result<Vec<PairedMachine>> {
-        match std::fs::read(self.paired_path()) {
+        match std::fs::read(&self.path) {
             Ok(bytes) => {
                 let file: PairedFile = serde_json::from_slice(&bytes).map_err(invalid)?;
                 Ok(file.machines)
@@ -94,21 +126,53 @@ impl Store {
         }
     }
 
-    /// Changes the paired machines as `change` says, and saves them when
-    /// that changed any.
+    /// Changes the machines as `change` says, and saves them when that
+    /// changed any.
     pub fn change<T>(&self, change: impl FnOnce(&mut Vec<PairedMachine>) -> T) -> io::Result<T> {
-        let mut known = lock(&self.paired);
-        let before = self.known(&mut known)?;
-        let mut paired = before.clone();
-        let result = change(&mut paired);
-        if paired != *before {
-            self.save(&paired)?;
-            *known = Some(paired);
+        let mut known = lock(&self.known);
+        let before = self.read_once(&mut known)?;
+        let mut machines = before.clone();
+        let result = change(&mut machines);
+        if machines != *before {
+            self.save(&machines)?;
+            *known = Some(machines);
         }
         Ok(result)
     }
 
-    fn save(&self, paired: &[PairedMachine]) -> io::Result<()> {
+    /// Keeps `machine`. One that was kept before stays as it is, under the
+    /// name the user knows it by; what is kept is returned.
+    pub fn keep(&self, machine: PairedMachine) -> io::Result<PairedMachine> {
+        self.change(|machines| {
+            let id = machine.endpoint_id;
+            if let Some(known) = machines.iter().find(|known| known.endpoint_id == id) {
+                return known.clone();
+            }
+            machines.push(machine.clone());
+            machine
+        })
+    }
+
+    /// Calls the machine `id` `name`. Whether it is one of them.
+    pub fn rename(&self, id: EndpointId, name: &str) -> io::Result<bool> {
+        self.change(|machines| {
+            let machine = machines.iter_mut().find(|m| m.endpoint_id == id);
+            machine
+                .map(|machine| machine.name = name.to_string())
+                .is_some()
+        })
+    }
+
+    /// Removes the machine `id`. Whether it was one of them.
+    pub fn remove(&self, id: EndpointId) -> io::Result<bool> {
+        self.change(|machines| {
+            let before = machines.len();
+            machines.retain(|machine| machine.endpoint_id != id);
+            machines.len() != before
+        })
+    }
+
+    fn save(&self, machines: &[PairedMachine]) -> io::Result<()> {
         if self.written_by_a_later_cogno()? {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -117,10 +181,10 @@ impl Store {
         }
         let file = PairedFile {
             version: PAIRED_VERSION,
-            machines: paired.to_vec(),
+            machines: machines.to_vec(),
         };
         let content = serde_json::to_vec_pretty(&file).map_err(invalid)?;
-        private_file::write_atomically(&self.paired_path(), &content)
+        private_file::write_atomically(&self.path, &content)
     }
 
     fn written_by_a_later_cogno(&self) -> io::Result<bool> {
@@ -128,7 +192,7 @@ impl Store {
         struct Version {
             version: u32,
         }
-        match std::fs::read(self.paired_path()) {
+        match std::fs::read(&self.path) {
             Ok(bytes) => Ok(serde_json::from_slice::<Version>(&bytes)
                 .map_err(invalid)?
                 .version
@@ -136,10 +200,6 @@ impl Store {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
             Err(error) => Err(error),
         }
-    }
-
-    fn paired_path(&self) -> PathBuf {
-        self.home.join(PAIRED_FILE_NAME)
     }
 }
 
@@ -162,10 +222,12 @@ fn invalid(error: impl std::fmt::Display) -> io::Error {
 mod tests {
     use super::*;
 
+    fn home() -> PathBuf {
+        std::env::temp_dir().join(format!("cogno-pairing-{}", uuid::Uuid::new_v4().simple()))
+    }
+
     fn store() -> Store {
-        Store::new(
-            &std::env::temp_dir().join(format!("cogno-pairing-{}", uuid::Uuid::new_v4().simple())),
-        )
+        Store::new(&home())
     }
 
     #[cfg(unix)]
@@ -176,6 +238,7 @@ mod tests {
         let store = store();
         store.key().unwrap();
         store
+            .paired
             .change(|paired| {
                 paired.push(PairedMachine {
                     name: "office".into(),
@@ -183,9 +246,9 @@ mod tests {
                 })
             })
             .unwrap();
-        store.change(|paired| paired.clear()).unwrap();
+        store.paired.change(|paired| paired.clear()).unwrap();
 
-        for path in [store.home.join(KEY_FILE_NAME), store.paired_path()] {
+        for path in [&store.key_path, &store.paired.path] {
             let mode = path.metadata().unwrap().permissions().mode();
             assert_eq!(mode & 0o077, 0);
         }
@@ -194,15 +257,15 @@ mod tests {
     #[test]
     fn damaged_pairing_files_are_never_silently_replaced() {
         let store = store();
-        let key = store.home.join(KEY_FILE_NAME);
-        for path in [&key, &store.paired_path()] {
+        let key = store.key_path.clone();
+        for path in [&key, &store.paired.path] {
             private_file::write_atomically(path, b"incomplete").unwrap();
         }
 
         assert!(matches!(store.key(), Err(e) if e.kind() == io::ErrorKind::InvalidData));
-        assert!(store.change(|paired| paired.clear()).is_err());
+        assert!(store.paired.change(|paired| paired.clear()).is_err());
         assert_eq!(std::fs::read(key).unwrap(), b"incomplete");
-        assert_eq!(std::fs::read(store.paired_path()).unwrap(), b"incomplete");
+        assert_eq!(std::fs::read(store.paired.path).unwrap(), b"incomplete");
     }
 
     #[test]
@@ -217,18 +280,22 @@ mod tests {
 
     #[test]
     fn paired_machines_come_back_as_they_were_saved() {
-        let store = store();
-        assert!(store.paired().unwrap().is_empty());
+        let home = home();
+        let store = Store::new(&home);
+        assert!(store.paired.all().unwrap().is_empty());
         let paired = vec![PairedMachine {
             name: "laptop".into(),
             endpoint_id: SecretKey::generate().public(),
         }];
 
-        store.change(|machines| *machines = paired.clone()).unwrap();
+        store
+            .paired
+            .change(|machines| *machines = paired.clone())
+            .unwrap();
 
-        assert_eq!(store.paired().unwrap(), paired);
+        assert_eq!(store.paired.all().unwrap(), paired);
         // Also for the app started the next time.
-        assert_eq!(Store::new(&store.home).paired().unwrap(), paired);
+        assert_eq!(Store::new(&home).paired.all().unwrap(), paired);
     }
 
     #[test]
@@ -240,6 +307,7 @@ mod tests {
                 let store = store.clone();
                 std::thread::spawn(move || {
                     store
+                        .paired
                         .change(|paired| {
                             paired.push(PairedMachine {
                                 name: format!("machine {n}"),
@@ -254,17 +322,17 @@ mod tests {
             change.join().unwrap();
         }
 
-        assert_eq!(store.paired().unwrap().len(), 8);
+        assert_eq!(store.paired.all().unwrap().len(), 8);
     }
 
     #[test]
     fn a_file_of_a_later_cogno_is_never_overwritten() {
         let store = store();
         let later = r#"{"version":2,"machines":[],"groups":[]}"#;
-        private_file::write_atomically(&store.paired_path(), later.as_bytes()).unwrap();
+        private_file::write_atomically(&store.paired.path, later.as_bytes()).unwrap();
 
-        assert!(store.paired().unwrap().is_empty());
-        assert!(store.save(&[]).is_err());
-        assert_eq!(std::fs::read_to_string(store.paired_path()).unwrap(), later);
+        assert!(store.paired.all().unwrap().is_empty());
+        assert!(store.paired.save(&[]).is_err());
+        assert_eq!(std::fs::read_to_string(store.paired.path).unwrap(), later);
     }
 }

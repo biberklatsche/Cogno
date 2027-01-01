@@ -2196,7 +2196,8 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Programm-Status.
   dort abgebrochen wurde, sind es zwei. Öffnet er „Koppeln" neu, gilt beides
   nicht mehr.
 - **Ablage.** Der eigene geheime Schlüssel und die Liste der gekoppelten
-  Rechner (`paired.json`: Name, ID) liegen in Cognos Home, nur für den
+  Rechner (`paired.json`: Name, ID; Server in `paired-servers.json`, 2.7.4)
+  liegen in Cognos Home, nur für den
   Eigentümer lesbar wie `host.json`, und nur die App schreibt sie. Der
   Schlüssel ist das einzige dauerhafte Geheimnis. Die Config bleibt die Datei
   des Nutzers: Eine Kopplung entsteht durch den Handschlag und gilt nur mit
@@ -2247,7 +2248,9 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Programm-Status.
 
 #### 2.7.4 Ein Rechner ohne App: `cogno-server`
 
-> Entwurf, noch nicht gebaut (#269).
+> Gebaut ist der Teil, der beim Koppeln schützt („Zugriff nur in eine
+> Richtung", in `cogno-pairing` und im Remote-Panel). Das Programm selbst ist
+> noch Entwurf (#284 bis #287).
 
 Auf einem Server, einem Raspberry Pi oder einem NAS läuft keine App. Dort hält
 ein kleines Programm ohne Oberfläche den Host: **`cogno-server`**, nur für
@@ -2298,8 +2301,13 @@ nicht auf die Rechner kommen, die mit ihm gekoppelt sind.
   darum nennt die Frage nach der Prüfzahl **immer**, was erlaubt wird: „You can
   open shells on pi. pi cannot open any here." oder „You and pi can open shells
   on each other's machine."
-- **Ein Server bleibt einer.** Fragt ein Rechner aus `paired-servers.json`
-  erneut an, ohne sich Server zu nennen, wird er abgelehnt.
+- **Ein Server bleibt einer.** Sagt ein Rechner aus `paired-servers.json`
+  beim Koppeln nicht mehr, dass er einer ist, koppelt dieser Rechner nicht,
+  bevor eine Zahl erscheint; was ein Server von sich aus anfragt, lehnt er
+  ab. Steht ein Rechner in beiden Dateien, weil ein älteres Cogno ihn koppelte,
+  gilt er als Server. Nennt sich umgekehrt ein Rechner aus `paired.json` jetzt
+  Server, zieht er um und darf nicht mehr herein. Ist die Datei nicht zu lesen,
+  darf niemand herein.
 - **Zu alte Cognos** würden beide Richtungen speichern. Deshalb sagt ein
   Rechner in seiner Anfrage, dass er Server kennt (`Pair.knowsServers`). Fehlt
   das, lehnt der Server ab, bevor eine Zahl erscheint, und sein Terminal sagt,

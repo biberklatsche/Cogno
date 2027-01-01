@@ -78,7 +78,7 @@ describe("RemotePairFormComponent", () => {
     let paired!: (name: string) => void;
     const answer = vi.fn();
     pair.mockImplementation((_id: string, onCheck: (check: PairingCheck) => void) => {
-      onCheck({ check: "123456", name: "office", answer });
+      onCheck({ check: "123456", name: "office", isServer: false, answer });
       return new Promise((resolve) => (paired = resolve));
     });
 
@@ -86,7 +86,8 @@ describe("RemotePairFormComponent", () => {
 
     expect(pair).toHaveBeenCalledWith("abc", expect.any(Function));
     expect(form.state().step).toBe("comparing");
-    expect(form.check()).toBe("123456");
+    expect(form.check()?.check).toBe("123456");
+    expect(form.view()).toBe("comparing");
     expect(form.machineName()).toBe("office");
 
     form.answer(true);
@@ -98,11 +99,27 @@ describe("RemotePairFormComponent", () => {
     expect(form.state()).toEqual({ step: "paired", name: "office" });
   });
 
+  it("asks whether a server took the number, which it does not show", () => {
+    const answer = vi.fn();
+    pair.mockImplementation((_id: string, onCheck: (check: PairingCheck) => void) => {
+      onCheck({ check: "123456", name: "pi", isServer: true, answer });
+      return new Promise(() => undefined);
+    });
+
+    void form.pair({ id: "pi-id", name: "pi" });
+    expect(form.view()).toBe("typingThere");
+
+    form.answer(true);
+    expect(answer).toHaveBeenCalledWith(true);
+    expect(form.view()).toBe("confirmed");
+  });
+
   it("goes back to choosing, with the reason, when the numbers do not match", async () => {
     pair.mockImplementation((_id: string, onCheck: (check: PairingCheck) => void) => {
       return new Promise((_resolve, reject) =>
         onCheck({
           check: "123456",
+          isServer: false,
           name: "office",
           answer: () => reject(new HostError("pairingDeclined", "not confirmed")),
         }),
@@ -156,7 +173,7 @@ describe("RemotePairFormComponent", () => {
     it("pairs with the machine whose invitation was pasted, and calls it what it says", async () => {
       let paired!: (name: string) => void;
       pair.mockImplementation((_id: string, onCheck: (check: PairingCheck) => void) => {
-        onCheck({ check: "123456", name: "office", answer: vi.fn() });
+        onCheck({ check: "123456", name: "office", isServer: false, answer: vi.fn() });
         return new Promise((resolve) => (paired = resolve));
       });
       paste(`  ${invitation} `);

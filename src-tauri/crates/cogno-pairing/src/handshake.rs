@@ -47,12 +47,23 @@ const NONCE_BYTES: usize = 32;
 pub enum Message {
     /// Asks to pair. `name` is how the asking machine calls itself;
     /// `commitment` is the hash of its random number.
+    /// `knows_servers`: it keeps a server as one it only reaches. A Cogno
+    /// too old for that does not say so.
+    #[serde(rename_all = "camelCase")]
     Pair {
         name: Option<String>,
         commitment: String,
+        #[serde(default)]
+        knows_servers: bool,
     },
-    /// The asked machine's name and random number.
-    Offer { name: Option<String>, nonce: String },
+    /// The asked machine's name and random number, and whether it is a
+    /// server: reached by the other one, and never reaching it.
+    Offer {
+        name: Option<String>,
+        nonce: String,
+        #[serde(default)]
+        server: bool,
+    },
     /// The asking machine's random number, which it committed to.
     Reveal { nonce: String },
     /// This machine's user confirmed the check number.
@@ -121,6 +132,8 @@ pub struct Pending {
     pub peer_name: String,
     /// The number both machines show.
     pub check: String,
+    /// Whether the other machine says that it is a server.
+    pub is_server: bool,
     side: Side,
     connection: Connection,
     send: SendStream,
@@ -139,13 +152,19 @@ pub async fn ask_to_pair(
     let asking = Message::Pair {
         name,
         commitment: commitment_to(&own_nonce),
+        knows_servers: true,
     };
     frame::write(&mut send, &asking).await?;
     // The other machine asks its user before it offers.
-    let (peer_name, their_nonce) = match frame::read(&mut recv, CONFIRM_WAIT).await? {
-        Message::Offer { name, nonce } => (
+    let (peer_name, their_nonce, is_server) = match frame::read(&mut recv, CONFIRM_WAIT).await? {
+        Message::Offer {
+            name,
+            nonce,
+            server,
+        } => (
             name_of(name.as_deref()),
             hex::decode(nonce).map_err(|_| broken("not a random number"))?,
+            server,
         ),
         Message::Declined => {
             connection.close(0u32.into(), b"done");
@@ -162,6 +181,7 @@ pub async fn ask_to_pair(
         peer,
         peer_name,
         check: check_number(endpoint.id(), peer, &own_nonce, &their_nonce),
+        is_server,
         side: Side::Asking,
         connection,
         send,
@@ -180,6 +200,8 @@ pub struct AskedToPair {
     pub peer: EndpointId,
     /// How the other machine calls itself.
     pub name: String,
+    /// Whether it would keep this one as a server, if this one is.
+    pub knows_servers: bool,
     commitment: String,
     answering: Answering,
     recv: RecvStream,
@@ -212,9 +234,14 @@ pub async fn receive(connection: Connection, patience: Duration) -> io::Result<O
         patience,
     };
     Ok(match request {
-        Message::Pair { name, commitment } => Some(Incoming::Pair(AskedToPair {
+        Message::Pair {
+            name,
+            commitment,
+            knows_servers,
+        } => Some(Incoming::Pair(AskedToPair {
             peer: answering.peer,
             name: name_of(name.as_deref()),
+            knows_servers,
             commitment,
             answering,
             recv,
@@ -246,14 +273,20 @@ impl AskedToPair {
         self.answering.connection.closed().await;
     }
 
-    /// Goes on with the pairing, as `name`: both machines get their check
-    /// number. Only once this machine's user let it: the asker can work out
+    /// Goes on with the pairing, as `name` and, with `server`, as a server:
+    /// both machines get their check number. Only once this machine's user let it: the asker can work out
     /// the check number from the offer, before anyone sees it.
-    pub async fn offer(self, endpoint: &Endpoint, name: Option<String>) -> io::Result<Pending> {
+    pub async fn offer(
+        self,
+        endpoint: &Endpoint,
+        name: Option<String>,
+        server: bool,
+    ) -> io::Result<Pending> {
         let AskedToPair {
             peer,
             name: peer_name,
             commitment,
+            knows_servers: _,
             answering:
                 Answering {
                     connection,
@@ -266,6 +299,7 @@ impl AskedToPair {
         let offer = Message::Offer {
             name,
             nonce: hex::encode(own_nonce),
+            server,
         };
         frame::write(&mut send, &offer).await?;
         let their_nonce = match frame::read(&mut recv, STEP_PATIENCE).await? {
@@ -281,6 +315,8 @@ impl AskedToPair {
             peer,
             peer_name,
             check: check_number(peer, endpoint.id(), &their_nonce, &own_nonce),
+            // A server never asks.
+            is_server: false,
             side: Side::Asked,
             connection,
             send,
@@ -385,9 +421,10 @@ mod tests {
     async fn offered(asked: Endpoint, name: &'static str) -> Pending {
         let connection = asked.accept().await.unwrap().await.unwrap();
         match receive(connection, STEP_PATIENCE).await.unwrap() {
-            Some(Incoming::Pair(asking)) => {
-                asking.offer(&asked, Some(name.to_string())).await.unwrap()
-            }
+            Some(Incoming::Pair(asking)) => asking
+                .offer(&asked, Some(name.to_string()), false)
+                .await
+                .unwrap(),
             _ => panic!("not asked to pair"),
         }
     }
@@ -482,7 +519,7 @@ mod tests {
         let asked = tokio::spawn(async move {
             let connection = office.accept().await.unwrap().await.unwrap();
             match receive(connection, STEP_PATIENCE).await.unwrap() {
-                Some(Incoming::Pair(asking)) => asking.offer(&office, None).await,
+                Some(Incoming::Pair(asking)) => asking.offer(&office, None, false).await,
                 _ => panic!("not asked to pair"),
             }
         });
@@ -493,6 +530,7 @@ mod tests {
         let asking = Message::Pair {
             name: None,
             commitment: commitment_to(b"committed"),
+            knows_servers: true,
         };
         frame::write(&mut send, &asking).await.unwrap();
         let _offer: Message = frame::read(&mut recv, STEP_PATIENCE).await.unwrap();

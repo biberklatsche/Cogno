@@ -81,14 +81,21 @@ function minutesAndSeconds(ms: number): string {
         @case ("comparing") {
           <div class="status">Does <bdi>{{ machineName() }}</bdi> show this exact number?</div>
           <div class="status">
-            Pair only if you trust both machines. Each can see all terminals on the other
-            and run commands as that user without asking again.
+            You and <bdi>{{ machineName() }}</bdi> can open shells on each other's machine and
+            see all that run there, without asking again. Pair only if you trust both machines.
           </div>
-          <div class="check">{{ check() }}</div>
-          <div class="form-actions">
-            <button type="button" class="button" (click)="answer(false)">No</button>
-            <button type="button" class="button" (click)="answer(true)">Pair machines</button>
+          <ng-container [ngTemplateOutlet]="number"></ng-container>
+        }
+        @case ("typingThere") {
+          <div class="status">
+            Type this number on <bdi>{{ machineName() }}</bdi>.
+            Did <bdi>{{ machineName() }}</bdi> accept it?
           </div>
+          <div class="status">
+            You can open shells on <bdi>{{ machineName() }}</bdi>.
+            <bdi>{{ machineName() }}</bdi> cannot open any here.
+          </div>
+          <ng-container [ngTemplateOutlet]="number"></ng-container>
         }
         @case ("confirmed") {
           <div class="status">Confirm the number on {{ machineName() }} too…</div>
@@ -183,6 +190,16 @@ function minutesAndSeconds(ms: number): string {
           </button>
         </div>
       }
+    </ng-template>
+
+    <ng-template #number>
+      <div class="check">{{ check()?.check }}</div>
+      <div class="form-actions">
+        <button type="button" class="button" (click)="answer(false)">No</button>
+        <button type="button" class="button" (click)="answer(true)">
+          {{ check()?.isServer ? "Yes" : "Pair machines" }}
+        </button>
+      </div>
     </ng-template>
   `,
   styles: `
@@ -433,6 +450,7 @@ export class RemotePairFormComponent {
   readonly view = computed(() => {
     if (this.unavailable() !== undefined) return "unavailable";
     const step = this.state().step;
+    if (step === "comparing" && this.check()?.isServer) return "typingThere";
     if (step !== "choosing") return step;
     if (this.ended()) return "ended";
     // Without an invitation there is only the one way.
@@ -465,7 +483,7 @@ export class RemotePairFormComponent {
   });
   readonly check = computed(() => {
     const state = this.state();
-    return state.step === "comparing" ? state.check.check : undefined;
+    return state.step === "comparing" ? state.check : undefined;
   });
 
   constructor(

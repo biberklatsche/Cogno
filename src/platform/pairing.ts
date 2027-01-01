@@ -50,6 +50,8 @@ type PairingRequestContract = {
   name: string;
   /** The number the other machine shows too. */
   check: string;
+  /** Whether the other machine is a server: this one reaches it, and it never reaches this one. */
+  isServer: boolean;
 };
 
 /** Another machine asks to pair; to the window that was focused last. */
