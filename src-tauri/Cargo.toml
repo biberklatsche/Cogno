@@ -16,14 +16,16 @@ name = "cogno_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [workspace]
-members = [".", "crates/cogno-host"]
-default-members = [".", "crates/cogno-host"]
+members = [".", "crates/cogno-host", "crates/cogno-pairing"]
+default-members = [".", "crates/cogno-host", "crates/cogno-pairing"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 cogno-host = { path = "crates/cogno-host" }
+# Pairing with another machine (ARCHITECTURE.md 2.7.3).
+cogno-pairing = { path = "crates/cogno-pairing" }
 which = "5"
 tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
 serde = { version = "1", features = ["derive"] }
@@ -50,13 +52,9 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 rusqlite = { version = "0.40", features = ["bundled"] }
 log = "0.4"
 tokio = { version = "1", features = ["net", "sync", "time", "io-util", "macros", "rt"] }
-# Pairing with another machine (ARCHITECTURE.md 2.7.3). Without metrics and
-# port mapping: neither is used, both add size.
-iroh = { version = "1.4.1", default-features = false, features = ["tls-ring", "fast-apple-datapath"] }
-# Finds the machines in the local network: paired ones to connect to, and
-# the ones to pair with.
-iroh-mdns-address-lookup = "0.6.1"
-# The stream of what the local network finds.
+# Dials the paired machines (dial.rs); how it is built, cogno-pairing says.
+iroh = { version = "1.4.1", default-features = false }
+# The stream of the ways a connection takes.
 n0-future = "0.3"
 # iroh's async streams for the blocking host protocol.
 tokio-util = { version = "0.7", features = ["io-util"] }
@@ -93,7 +91,7 @@ libc = "0.2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
-iroh = { version = "1.4.1", default-features = false, features = ["tls-ring", "test-utils"] }
+cogno-pairing = { path = "crates/cogno-pairing", features = ["test-support"] }
 
 # Plays the portal and logind without a bus (system_quit/).
 [target.'cfg(target_os = "linux")'.dev-dependencies]

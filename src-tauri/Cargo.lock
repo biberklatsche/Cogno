@@ -929,10 +929,10 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "cogno-host",
+ "cogno-pairing",
  "dirs 6.0.0",
  "hex",
  "iroh",
- "iroh-mdns-address-lookup",
  "keepawake",
  "keyring",
  "libc",
@@ -985,6 +985,24 @@ dependencies = [
  "uuid",
  "which",
  "winapi",
+]
+
+[[package]]
+name = "cogno-pairing"
+version = "0.6.0"
+dependencies = [
+ "cogno-host",
+ "hex",
+ "iroh",
+ "iroh-mdns-address-lookup",
+ "log",
+ "n0-future",
+ "ring 0.16.20",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]

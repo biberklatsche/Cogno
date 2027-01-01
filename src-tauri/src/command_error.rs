@@ -5,6 +5,7 @@
 use std::fmt;
 
 use cogno_host::protocol::{HostError, HostErrorCode};
+use cogno_pairing::PairingError;
 use serde::Serialize;
 
 /// What went wrong in this app, as opposed to on a host.
@@ -104,6 +105,41 @@ impl From<HostError> for CommandError {
         Self {
             code: ErrorCode::Host(error.code),
             message: error.message,
+        }
+    }
+}
+
+impl From<PairingError> for CommandError {
+    fn from(error: PairingError) -> Self {
+        match error {
+            PairingError::Off => CommandError::new(
+                AppErrorCode::PairingOff,
+                "Pairing is off: switch on the Remote feature",
+            ),
+            PairingError::Unreachable(reason) => CommandError::new(
+                AppErrorCode::PairingUnreachable,
+                format!("Could not reach the other machine: {reason}"),
+            ),
+            PairingError::NoInvitation => CommandError::new(
+                AppErrorCode::NoInvitation,
+                "This is not an invitation. Copy it on the other machine and paste all of it",
+            ),
+            PairingError::NotPaired => CommandError::new(
+                AppErrorCode::NotPaired,
+                "This machine is not paired with that machine (any more)",
+            ),
+            PairingError::NameMissing => {
+                CommandError::new(AppErrorCode::NameMissing, "A remote needs a name")
+            }
+            PairingError::Busy => CommandError::new(
+                AppErrorCode::PairingBusy,
+                "This machine is in another pairing: finish that one first",
+            ),
+            PairingError::Declined => CommandError::new(
+                AppErrorCode::PairingDeclined,
+                "The pairing was not confirmed on both machines",
+            ),
+            PairingError::Storage(error) => CommandError::internal(error),
         }
     }
 }

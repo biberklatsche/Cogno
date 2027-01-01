@@ -7,15 +7,15 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use cogno_pairing::{
+    AskedRequest, PairRequest, PairedMachine, Pairing, PairingEvents, PairingView,
+};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::command_error::{AppErrorCode, CommandError, CommandResult};
 use crate::commands::window_registry::route;
 use crate::host_endpoint::DEVELOPMENT_BUILD;
-use crate::pairing::{
-    AskedRequest, PairRequest, PairedMachine, Pairing, PairingEvents, PairingView,
-};
 
 /// A machine asks to pair; to the last focused window.
 const PAIRING_ASKED_EVENT: &str = "pairing-asked";

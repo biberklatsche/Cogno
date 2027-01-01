@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use cogno_host::sync::lock;
 
 use crate::command_error::{AppErrorCode, CommandError, CommandResult};
+use crate::dial::Way;
 use crate::host_connection::{HangUp, HostConnection};
-use crate::pairing::Way;
 
 /// How far the connection to a machine is, for every window to show; a
 /// machine without one is not connected.

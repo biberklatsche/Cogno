@@ -1,5 +1,5 @@
 //! A connection to a host, spoken in the host's wire format: to this
-//! machine's host, or to the host of a paired machine (`pairing::dial`).
+//! machine's host, or to the host of a paired machine (`dial`).
 //! Requests go out with an id and their replies come back under it; events
 //! and output go to the `HostEvents` the connection was given, which
 //! answers what the host passes on over the same connection (`Answers`).
