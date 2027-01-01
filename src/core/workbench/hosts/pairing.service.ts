@@ -62,7 +62,12 @@ export class PairingService extends PairingPort {
     ]).pipe(map(([read, enableFailure]) => toState(read, enableFailure)));
     this.machines$ = this.read.pipe(map(machinesOf));
     const asked = (id: number, name: string, check?: string) =>
-      this.requests.next({ id, name, check, answer: (confirmed) => this.answer(id, confirmed) });
+      this.requests.next({
+        id,
+        name,
+        check,
+        answer: (confirmed) => this.answer(id, check ?? null, confirmed),
+      });
     for (const listening of [
       pairing.onChanged(() => void this.readState()),
       pairing.onAsked(({ id, name }) => asked(id, name)),
@@ -124,16 +129,16 @@ export class PairingService extends PairingPort {
       onCheck({
         check: request.check,
         name: request.name,
-        answer: (same) => this.answer(request.id, same),
+        answer: (same) => this.answer(request.id, request.check, same),
       }),
     );
     return paired.name;
   }
 
-  private answer(id: number, confirmed: boolean): void {
+  private answer(id: number, check: string | null, confirmed: boolean): void {
     // Over already (given up there, timed out): nobody waits for the answer,
     // and that it ended is told by itself.
-    void this.pairing.answer(id, confirmed).catch(() => undefined);
+    void this.pairing.answer(id, check, confirmed).catch(() => undefined);
   }
 
   private async readState(): Promise<void> {

@@ -202,15 +202,16 @@ pub async fn pairing_pair(
         .map_err(CommandError::from)
 }
 
-/// What the user says to a request: whether the pairing goes on, then whether
-/// the check number is the same on both machines.
+/// What the user says to a request: without `check` whether the pairing goes
+/// on, then whether the number `check` is the same on both machines.
 #[tauri::command]
 pub fn pairing_answer(
     state: State<'_, PairingState>,
     id: u64,
+    check: Option<String>,
     confirmed: bool,
 ) -> CommandResult<()> {
-    state.pairing()?.answer(id, confirmed);
+    state.pairing()?.answer(id, check.as_deref(), confirmed);
     Ok(())
 }
 

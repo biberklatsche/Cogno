@@ -25,11 +25,12 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 
 use super::frame;
+use super::name::name_of;
 
 pub const PAIR_ALPN: &[u8] = b"cogno/pair/1";
 
 /// How long one step of the handshake may take.
-const STEP_PATIENCE: Duration = Duration::from_secs(10);
+pub const STEP_PATIENCE: Duration = Duration::from_secs(10);
 /// How long a user may take to answer: whether a pairing goes on, and whether
 /// the check number is the same.
 pub const CONFIRM_PATIENCE: Duration = Duration::from_secs(120);
@@ -117,7 +118,7 @@ enum Side {
 pub struct Pending {
     pub peer: EndpointId,
     /// How the other machine calls itself.
-    pub peer_name: Option<String>,
+    pub peer_name: String,
     /// The number both machines show.
     pub check: String,
     side: Side,
@@ -143,7 +144,7 @@ pub async fn ask_to_pair(
     // The other machine asks its user before it offers.
     let (peer_name, their_nonce) = match frame::read(&mut recv, CONFIRM_WAIT).await? {
         Message::Offer { name, nonce } => (
-            name,
+            name_of(name.as_deref()),
             hex::decode(nonce).map_err(|_| broken("not a random number"))?,
         ),
         Message::Declined => {
@@ -178,7 +179,7 @@ pub enum Incoming {
 pub struct AskedToPair {
     pub peer: EndpointId,
     /// How the other machine calls itself.
-    pub name: Option<String>,
+    pub name: String,
     commitment: String,
     answering: Answering,
     recv: RecvStream,
@@ -189,25 +190,31 @@ pub struct Answering {
     pub peer: EndpointId,
     connection: Connection,
     send: SendStream,
+    patience: Duration,
 }
 
 /// The request on a connection that came in on `PAIR_ALPN`; `None` for one
-/// this Cogno does not know.
-pub async fn receive(connection: Connection) -> io::Result<Option<Incoming>> {
-    let (send, mut recv) = tokio::time::timeout(STEP_PATIENCE, connection.accept_bi())
+/// this Cogno does not know. The other machine has `patience` to say it, and
+/// again to hang up once it has the reply.
+pub async fn receive(connection: Connection, patience: Duration) -> io::Result<Option<Incoming>> {
+    let asking = async {
+        let (send, mut recv) = connection.accept_bi().await.map_err(io::Error::other)?;
+        let request = frame::read(&mut recv, patience).await?;
+        Ok::<_, io::Error>((send, recv, request))
+    };
+    let (send, recv, request) = tokio::time::timeout(patience, asking)
         .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "no request in time"))?
-        .map_err(io::Error::other)?;
-    let request = frame::read(&mut recv, STEP_PATIENCE).await?;
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "no request in time"))??;
     let answering = Answering {
         peer: connection.remote_id(),
         connection,
         send,
+        patience,
     };
     Ok(match request {
         Message::Pair { name, commitment } => Some(Incoming::Pair(AskedToPair {
             peer: answering.peer,
-            name,
+            name: name_of(name.as_deref()),
             commitment,
             answering,
             recv,
@@ -223,7 +230,7 @@ impl Answering {
         frame::write(&mut self.send, reply).await?;
         self.send.finish().map_err(io::Error::other)?;
         // The asker hangs up once it has the reply.
-        let _ = tokio::time::timeout(STEP_PATIENCE, self.connection.closed()).await;
+        let _ = tokio::time::timeout(self.patience, self.connection.closed()).await;
         Ok(())
     }
 }
@@ -377,7 +384,7 @@ mod tests {
     /// The asked machine's side of a pairing, up to the check number.
     async fn offered(asked: Endpoint, name: &'static str) -> Pending {
         let connection = asked.accept().await.unwrap().await.unwrap();
-        match receive(connection).await.unwrap() {
+        match receive(connection, STEP_PATIENCE).await.unwrap() {
             Some(Incoming::Pair(asking)) => {
                 asking.offer(&asked, Some(name.to_string())).await.unwrap()
             }
@@ -404,8 +411,8 @@ mod tests {
 
         assert_eq!(asking.check, asked.check);
         assert_eq!(asking.check.len(), 6);
-        assert_eq!(asking.peer_name.as_deref(), Some("office"));
-        assert_eq!(asked.peer_name.as_deref(), Some("laptop"));
+        assert_eq!(asking.peer_name, "office");
+        assert_eq!(asked.peer_name, "laptop");
     }
 
     #[test]
@@ -455,7 +462,7 @@ mod tests {
         let office_addr = office.addr();
         let declining = tokio::spawn(async move {
             let connection = office.accept().await.unwrap().await.unwrap();
-            match receive(connection).await.unwrap() {
+            match receive(connection, STEP_PATIENCE).await.unwrap() {
                 Some(Incoming::Pair(asking)) => asking.decline().await.unwrap(),
                 _ => panic!("not asked to pair"),
             }
@@ -474,7 +481,7 @@ mod tests {
         let office_addr = office.addr();
         let asked = tokio::spawn(async move {
             let connection = office.accept().await.unwrap().await.unwrap();
-            match receive(connection).await.unwrap() {
+            match receive(connection, STEP_PATIENCE).await.unwrap() {
                 Some(Incoming::Pair(asking)) => asking.offer(&office, None).await,
                 _ => panic!("not asked to pair"),
             }
@@ -505,7 +512,7 @@ mod tests {
         let office_addr = office.addr();
         let answering = tokio::spawn(async move {
             let connection = office.accept().await.unwrap().await.unwrap();
-            match receive(connection).await.unwrap() {
+            match receive(connection, STEP_PATIENCE).await.unwrap() {
                 Some(Incoming::Unpair(answering)) => {
                     assert_eq!(answering.peer, laptop_id);
                     answering.reply(&Message::Done).await.unwrap();

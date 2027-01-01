@@ -40,8 +40,12 @@ describe("Pairing", () => {
       relay: "https://relay.example",
     });
 
-    await pairing.answer(3, true);
-    expect(invokeMock).toHaveBeenLastCalledWith("pairing_answer", { id: 3, confirmed: true });
+    await pairing.answer(3, "482913", true);
+    expect(invokeMock).toHaveBeenLastCalledWith("pairing_answer", {
+      id: 3,
+      check: "482913",
+      confirmed: true,
+    });
 
     await pairing.setOpen(true);
     expect(invokeMock).toHaveBeenLastCalledWith("pairing_set_open", { open: true });

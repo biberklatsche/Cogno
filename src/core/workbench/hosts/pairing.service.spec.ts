@@ -109,8 +109,8 @@ describe("PairingService", () => {
       { id: 7, name: "laptop", check: "123456" },
     ]);
     expect(pairing.answer.mock.calls).toEqual([
-      [7, false],
-      [7, true],
+      [7, null, false],
+      [7, "123456", true],
     ]);
     expect(over).toEqual([7]);
   });
@@ -222,7 +222,7 @@ describe("PairingService", () => {
 
     await expect(paired).resolves.toBe("laptop");
     expect(checks).toEqual(["123456"]);
-    expect(pairing.answer).toHaveBeenCalledWith(7, true);
+    expect(pairing.answer).toHaveBeenCalledWith(7, "123456", true);
   });
 
   it("opens and closes pairing", async () => {
