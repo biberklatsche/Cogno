@@ -163,6 +163,13 @@ ist, und jede andere Implementierung der xterm-API ebenso; eine eigene
 Abstraktion darüber gibt es nicht. Ein Member kommt mit seinem ersten Nutzer
 dazu, nicht vorher.
 
+Was Cogno von xterm nimmt und nicht in dessen öffentlicher API steht, liegt in
+`xterm-internals.ts` und nur dort: die Zellgröße, die Höhe des leeren
+Alternate-Buffers und die Suche ohne Scrollen (`findNextInPlace`). Eine andere
+xterm-Version oder eine andere Implementierung der API ist gegen diese eine
+Datei zu prüfen; `xterm-internals.spec.ts` schlägt fehl, wenn eines davon
+wegfällt.
+
 `input.handler` gehört **nicht** hierher: er schreibt Text in das Terminal,
 als wäre er getippt, und leert es — Sitzungsarbeit. Vom Theme kennt die
 Maschine nur, was `setOptions`

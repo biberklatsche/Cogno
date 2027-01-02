@@ -25,7 +25,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
   private readonly subscription: Subscription = new Subscription();
   private readonly blockSearchDecorations: IDisposable[] = [];
   private terminal?: MachineTerminal;
-  private searchAddon?: TerminalSearch;
+  private terminalSearch?: TerminalSearch;
 
   private searchDecorationOptions: TerminalSearchOptions["decorations"];
   private blockSearchLineCache?: BlockSearchLineCache;
@@ -40,8 +40,8 @@ export class TerminalSearchHandler implements ITerminalHandler {
     return this.model.terminalId;
   }
 
-  registerSearch(searchAddon: TerminalSearch): void {
-    this.searchAddon = searchAddon;
+  registerSearch(terminalSearch: TerminalSearch): void {
+    this.terminalSearch = terminalSearch;
   }
 
   registerTerminal(terminal: MachineTerminal): IDisposable {
@@ -86,7 +86,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
     this.currentSearchRange = searchRange;
     if (query.length === 0) {
       this.clearBlockSearchDecorations();
-      this.searchAddon?.clearDecorations();
+      this.terminalSearch?.clearDecorations();
       if (payload.terminalId === this.terminalId) {
         this.publishSearchResult(
           "",
@@ -106,7 +106,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
     const searchExpression = this.createSearchExpression(query, caseSensitive, regularExpression);
     if (!searchExpression) {
       this.clearBlockSearchDecorations();
-      this.searchAddon?.clearDecorations();
+      this.terminalSearch?.clearDecorations();
       this.publishSearchResult(
         query,
         [],
@@ -121,10 +121,10 @@ export class TerminalSearchHandler implements ITerminalHandler {
     }
 
     if (searchRange) {
-      this.searchAddon?.clearDecorations();
+      this.terminalSearch?.clearDecorations();
     } else {
       this.clearBlockSearchDecorations();
-      this.searchAddon?.findNext(query, searchOptions);
+      this.terminalSearch?.findNext(query, searchOptions);
     }
 
     const pagedSearchResult = this.collectMatchingLines(
@@ -355,7 +355,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
     targetMatchStartIndex: number,
     searchRange?: TerminalSearchRange,
   ): boolean {
-    if (!this.searchAddon || !this.terminal) {
+    if (!this.terminalSearch || !this.terminal) {
       return false;
     }
 
@@ -367,13 +367,8 @@ export class TerminalSearchHandler implements ITerminalHandler {
     const searchOptions = searchRange
       ? this.createSearchNavigationOptions(caseSensitive, regularExpression)
       : this.createSearchOptions(caseSensitive, regularExpression);
-    const searchAddonWithInternalOptions = this
-      .searchAddon as unknown as SearchAddonWithInternalOptions;
-
     this.terminal.clearSelection();
-    const firstFindSucceeded = searchAddonWithInternalOptions.findNext(query, searchOptions, {
-      noScroll: true,
-    });
+    const firstFindSucceeded = this.terminalSearch.findNextInPlace(query, searchOptions);
     if (!firstFindSucceeded) {
       return false;
     }
@@ -388,9 +383,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
         currentSelection &&
         !this.selectionFallsWithinRange(currentSelection, searchRange)
       ) {
-        const movedToNextMatch = searchAddonWithInternalOptions.findNext(query, searchOptions, {
-          noScroll: true,
-        });
+        const movedToNextMatch = this.terminalSearch.findNextInPlace(query, searchOptions);
         if (!movedToNextMatch) {
           return false;
         }
@@ -414,9 +407,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
         return false;
       }
 
-      const movedToNextMatch = searchAddonWithInternalOptions.findNext(query, searchOptions, {
-        noScroll: true,
-      });
+      const movedToNextMatch = this.terminalSearch.findNextInPlace(query, searchOptions);
       if (!movedToNextMatch) {
         return false;
       }
@@ -648,16 +639,6 @@ type TerminalSelectionPoint = {
 type TerminalSelectionRange = {
   start: TerminalSelectionPoint;
   end: TerminalSelectionPoint;
-};
-
-type SearchAddonWithInternalOptions = TerminalSearch & {
-  findNext(
-    term: string,
-    searchOptions?: TerminalSearchOptions,
-    internalSearchOptions?: {
-      noScroll?: boolean;
-    },
-  ): boolean;
 };
 
 type TerminalSearchRange = {

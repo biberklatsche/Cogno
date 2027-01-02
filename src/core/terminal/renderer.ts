@@ -8,7 +8,6 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { BehaviorSubject, Observable, Subject } from "rxjs";
-import { fitAlternateBuffer } from "./alternate-buffer";
 import type { MachineTerminal } from "./machine-terminal";
 import {
   IFitHandler,
@@ -19,6 +18,7 @@ import {
   isTerminalHandler,
 } from "./terminal-handler";
 import { TerminalMachineOptions } from "./terminal-machine.options";
+import { fitAlternateBuffer, searchOf } from "./xterm-internals";
 
 export interface IRenderer {
   open(terminalContainer: HTMLDivElement, enableLigatures: boolean): void;
@@ -110,6 +110,7 @@ export class Renderer implements IRenderer, IDisposable, WebglPoolMember {
 
   private _fitAddon = new FitAddon();
   private _searchAddon = new SearchAddon();
+  private _search = searchOf(this._searchAddon);
   private _unicodeAddon = new Unicode11Addon();
   private _ligaturesAddon: LigaturesAddon | undefined = undefined;
   private _webglAddon: WebglAddon | undefined = undefined;
@@ -183,7 +184,7 @@ export class Renderer implements IRenderer, IDisposable, WebglPoolMember {
       handler.registerFitAddon(this._fitAddon);
     }
     if (isSearchHandler(handler)) {
-      handler.registerSearch(this._searchAddon);
+      handler.registerSearch(this._search);
     }
     if (isTerminalHandler(handler)) {
       return handler.registerTerminal(this._terminal);

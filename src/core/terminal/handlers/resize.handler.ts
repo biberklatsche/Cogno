@@ -5,6 +5,7 @@ import { IPty } from "../pty";
 import { IFitHandler, ITerminalHandler } from "../terminal-handler";
 import { isValidTerminalDimensions, TerminalDimensions } from "../terminal-machine.events";
 import type { TerminalMachineState } from "../terminal-machine.state";
+import { cellSizeOf } from "../xterm-internals";
 
 /**
  * The least time between two sizes the pty is told. xterm refits on every
@@ -13,17 +14,6 @@ import type { TerminalMachineState } from "../terminal-machine.state";
  * first size at once and then one per period, the last of a drag included.
  */
 export const PTY_RESIZE_SETTLE_MS = 80;
-
-type TerminalCoreWithCharSize = {
-  _core?: {
-    _renderService?: {
-      _charSizeService?: {
-        height?: number;
-        width?: number;
-      };
-    };
-  };
-};
 
 export class ResizeHandler implements ITerminalHandler, IFitHandler {
   private _resizeObserver?: ResizeObserver;
@@ -106,10 +96,9 @@ export class ResizeHandler implements ITerminalHandler, IFitHandler {
     };
     const newRendererDimensions = this._fitAddon.proposeDimensions();
     if (!newRendererDimensions) return undefined;
-    const terminalCore = this._terminal as MachineTerminal & TerminalCoreWithCharSize;
-    const coreBeforeFit = terminalCore._core;
-    const cellHeightBeforeFit = coreBeforeFit?._renderService?._charSizeService?.height;
-    const cellWidthBeforeFit = coreBeforeFit?._renderService?._charSizeService?.width;
+    const cellBeforeFit = cellSizeOf(this._terminal);
+    const cellHeightBeforeFit = cellBeforeFit?.height;
+    const cellWidthBeforeFit = cellBeforeFit?.width;
     const viewportWidth = this._terminalContainer.clientWidth;
     const viewportHeight = this._terminalContainer.clientHeight;
 
@@ -120,9 +109,9 @@ export class ResizeHandler implements ITerminalHandler, IFitHandler {
       this._fitAddon.fit();
       fitted = newRendererDimensions;
     }
-    const core = terminalCore._core;
-    const cellHeight = core?._renderService?._charSizeService?.height ?? cellHeightBeforeFit ?? 0;
-    const cellWidth = core?._renderService?._charSizeService?.width ?? cellWidthBeforeFit ?? 0;
+    const cell = cellSizeOf(this._terminal);
+    const cellHeight = cell?.height ?? cellHeightBeforeFit ?? 0;
+    const cellWidth = cell?.width ?? cellWidthBeforeFit ?? 0;
     this._stateManager.updateDimensions({
       cols: this._terminal.cols,
       rows: this._terminal.rows,

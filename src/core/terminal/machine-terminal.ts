@@ -159,6 +159,8 @@ interface TerminalLink {
 /** The search of the terminal: the part of xterm's search addon Cogno uses. */
 export interface TerminalSearch {
   findNext(term: string, options?: TerminalSearchOptions): boolean;
+  /** Selects the next match and leaves the viewport where it is. */
+  findNextInPlace(term: string, options?: TerminalSearchOptions): boolean;
   clearDecorations(): void;
 }
 
