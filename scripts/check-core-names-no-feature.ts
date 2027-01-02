@@ -9,14 +9,14 @@
 import { globSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { featureManifests } from "../src/bootstrap/features";
-import { actionsOf, FEATURE_SETTINGS_KEY } from "../src/core/api/contributions/feature-manifest";
+import { actionsOf, configPathOf } from "../src/core/api/contributions/feature-manifest";
 
 const REPO_ROOT = resolve(__dirname, "..");
 
 /** What only a feature may say: its action names and where its settings stand. */
 const names = featureManifests.flatMap((manifest) => [
   ...actionsOf(manifest).map((action) => action.name),
-  `${FEATURE_SETTINGS_KEY}.${manifest.settings.key}`,
+  configPathOf(manifest),
 ]);
 const pattern = new RegExp(
   `(?<![A-Za-z0-9_])(${names.map((name) => name.replace(/\./g, "\\.")).join("|")})(?![A-Za-z0-9_])`,

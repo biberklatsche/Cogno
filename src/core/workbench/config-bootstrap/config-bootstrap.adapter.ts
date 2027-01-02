@@ -7,7 +7,6 @@ import { KeybindInterpreter } from "@cogno/core/infrastructure/keybindings/keybi
 import { ShellConfigurator } from "@cogno/core/session/shells/shell-configurator";
 import { ShellIntegrationWriter } from "@cogno/core/session/shells/shell-integration.writer";
 import { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
-import { toKnownCoreAction } from "@cogno/core/workbench/actions/catalog";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { Hash } from "@cogno/core/workbench/config-bootstrap/hash";
 import { FeatureHost } from "@cogno/core/workbench/feature-host/feature-host";
@@ -39,7 +38,7 @@ export class ConfigBootstrapAdapter {
     private readonly shells: ShellConfigurator,
     private readonly featureHost: FeatureHost,
     private readonly shellIntegration: ShellIntegrationWriter,
-    private readonly featureActionNames: ActionNameRegistry,
+    private readonly actionNames: ActionNameRegistry,
     private readonly welcome: WelcomeService,
     destroyRef: DestroyRef,
   ) {
@@ -100,7 +99,7 @@ export class ConfigBootstrapAdapter {
   private unknownKeybindActions(keybindLines: ReadonlyArray<string>): ConfigDiagnostic[] {
     return keybindLines.flatMap((line) => {
       const actionName = KeybindInterpreter.parse(line)?.actionDefinition.actionName;
-      if (!actionName || toKnownCoreAction(actionName) || this.featureActionNames.has(actionName)) {
+      if (!actionName || this.actionNames.has(actionName)) {
         return [];
       }
       return [{ level: "warning", message: `Unknown action "${actionName}" in keybind = ${line}` }];

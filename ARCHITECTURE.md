@@ -3032,12 +3032,12 @@ Manifest (<feature>.manifest.ts) - Daten, kein Angular
   id
   mode: "on" | "off"                     // bis der Nutzer feature.<key>.mode setzt
   settings: { key, modeNote?, values? }  // Schlüssel unter feature.*, eigene Settings je mit Schema und Default
-  panel?: { title, icon, order, open }   // höchstens eines; open ist die Aktion, die es nach vorn holt
+  panel: { title, icon, order, open }    // genau eines; open ist die Aktion, die es nach vorn holt
   actions?                               // eigene Aktionen: Name, Label, Beschreibung, Default-Keybindings
   notificationSources?                   // Quellen und Ereignisse für notification.source.<id>
 
 Code (<feature>.feature.ts) - implementFeature(manifest, { ... })
-  panel?: { component, createLifecycle? }   // genau dann, wenn das Manifest ein Panel hat
+  panel: { component, createLifecycle? }    // component lädt das Panel, wenn es gebraucht wird
   actions?: { <name>: (injector) => handler }  // ein Handler je deklarierter Aktion
   settingsBlocks?                            // im Settings-Panel unter den eigenen Settings, nur solange aktiv
 ```
@@ -3047,7 +3047,8 @@ entstehen Config-Schema, Default-Config, Referenz, Palette und CLI. Es
 importiert kein Angular und keinen Code des Features (`lint:architecture`),
 damit die Generatoren es lesen können. Der **Code** ist, was das Feature tut.
 `implementFeature` prüft zur Compile-Zeit, dass beide zusammenpassen: Ein
-fehlender Handler oder ein fehlendes Panel kompiliert nicht. Namen stehen
+fehlender Handler kompiliert nicht. Jedes Feature hat ein Panel: Ein Feature
+ohne Panel gibt es heute nicht, also auch keinen Zweig dafür. Namen stehen
 einmal, im Manifest, als Literale (`defineManifest`); niemand wiederholt sie
 als Text.
 

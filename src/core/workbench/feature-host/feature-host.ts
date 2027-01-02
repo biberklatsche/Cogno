@@ -3,24 +3,23 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ApplicationConfigurationPort } from "@cogno/core/api/application-configuration-port";
 import {
   actionsOf,
+  configPathOf,
   FeatureCodeContract,
   FeatureManifestContract,
   NotificationSourceContract,
+  readFeatureConfig,
 } from "@cogno/core/api/contributions";
 import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
 import { shellDefinitions } from "@cogno/core/session/shells/shell-definitions";
 import { ShellSupportDefinitionContract } from "@cogno/core/session/shells/shell-support";
 import { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
-import { ActionName } from "@cogno/core/workbench/bus/action.models";
 import {
-  configPathOf,
   SideMenuFeatureDefinition,
   sideMenuDefinitionOf,
 } from "@cogno/core/workbench/side-menu/+state/side-menu-feature-definitions";
 import { FeatureModeContract } from "@cogno/shared/domain";
 import { BehaviorSubject, Observable } from "rxjs";
 import { ActionFeatureRegistrar } from "./action-feature-registrar";
-import { readFeatureConfig } from "./feature-config";
 import { FEATURES } from "./feature-definitions.token";
 import { FeatureContributionRegistrar, FeatureReconciler } from "./feature-reconciler";
 import { SideMenuFeatureRegistrar } from "./side-menu-feature-registrar";
@@ -43,7 +42,6 @@ export class FeatureHost {
   private readonly declarationConflicts: ReadonlyArray<string>;
   private reconciler?: FeatureReconciler;
   private readonly reconciled$$ = new BehaviorSubject<void>(undefined);
-  private featureActionOwners?: ReadonlyMap<ActionName, string>;
 
   constructor(
     @Inject(FEATURES)
@@ -54,7 +52,9 @@ export class FeatureHost {
     private readonly applicationConfigurationPort: ApplicationConfigurationPort,
     private readonly destroyRef: DestroyRef,
   ) {
-    this.declarationConflicts = findDeclarationConflicts(this.getManifests());
+    this.declarationConflicts = findDeclarationConflicts(this.getManifests(), (actionName) =>
+      this.actionNameRegistry.has(actionName),
+    );
     if (this.declarationConflicts.length > 0) {
       reportDeclarationConflicts(this.declarationConflicts);
       return;
@@ -77,7 +77,12 @@ export class FeatureHost {
         for (const registrar of registrars) registrar.register(feature);
       },
       unregister: (feature) => {
-        for (const registrar of [...registrars].reverse()) registrar.unregister(feature);
+        // Each takes its own part back, also when the one before it throws.
+        try {
+          this.actionRegistrar.unregister(feature);
+        } finally {
+          this.sideMenuRegistrar.unregister(feature);
+        }
       },
     };
   }
@@ -88,9 +93,7 @@ export class FeatureHost {
    */
   getSideMenuFeatureDefinitions(): ReadonlyArray<SideMenuFeatureDefinition> {
     if (this.declarationConflicts.length > 0) return [];
-    return this.features
-      .flatMap((feature) => sideMenuDefinitionOf(feature) ?? [])
-      .sort((left, right) => left.order - right.order);
+    return this.features.map(sideMenuDefinitionOf).sort((left, right) => left.order - right.order);
   }
 
   /** The features' manifests - for config bootstrap: the schema and defaults of `feature`. */
@@ -104,7 +107,7 @@ export class FeatureHost {
       .filter((feature) => this.reconciler?.statusOf(feature.manifest.id) === "active")
       .flatMap((feature) =>
         (feature.settingsBlocks ?? []).map((component) => ({
-          configPath: configPathOf(feature),
+          configPath: configPathOf(feature.manifest),
           component,
         })),
       );
@@ -121,34 +124,8 @@ export class FeatureHost {
   }
 
   /**
-   * True when the feature that declared `actionName` is currently active - for
-   * classifying a CLI/HTTP action as dispatched vs "not active". A
-   * core action (not declared by any feature) is not covered here.
-   */
-  isActionActive(actionName: ActionName): boolean {
-    const featureId = this.featureIdByActionName().get(actionName);
-    if (!featureId) {
-      return false;
-    }
-    return this.reconciler?.statusOf(featureId) === "active";
-  }
-
-  private featureIdByActionName(): ReadonlyMap<ActionName, string> {
-    if (!this.featureActionOwners) {
-      const owners = new Map<ActionName, string>();
-      for (const manifest of this.getManifests()) {
-        for (const action of actionsOf(manifest)) {
-          owners.set(action.name, manifest.id);
-        }
-      }
-      this.featureActionOwners = owners;
-    }
-    return this.featureActionOwners;
-  }
-
-  /**
    * Emits after every reconciliation, and at once with the current state - for
-   * whoever reports which feature actions are active.
+   * whoever reports which feature actions have a handler now.
    */
   get reconciled$(): Observable<void> {
     return this.reconciled$$.asObservable();
@@ -167,7 +144,7 @@ export class FeatureHost {
   private desiredModeOf(feature: FeatureCodeContract): FeatureModeContract {
     const mode = readFeatureConfig(
       this.applicationConfigurationPort.getConfiguration(),
-      configPathOf(feature),
+      feature.manifest.settings.key,
     )?.["mode"];
     return mode === "on" || mode === "off" ? mode : feature.manifest.mode;
   }
@@ -205,7 +182,11 @@ function reportActivationError(featureId: string, error: unknown): void {
  */
 function findDeclarationConflicts(
   manifests: ReadonlyArray<FeatureManifestContract>,
+  isCoreAction: (actionName: string) => boolean,
 ): ReadonlyArray<string> {
+  const actionNames = manifests.flatMap((manifest) =>
+    actionsOf(manifest).map((action) => action.name),
+  );
   return [
     ...findDuplicates(
       manifests.map((manifest) => manifest.id),
@@ -216,9 +197,12 @@ function findDeclarationConflicts(
       (key) => `Settings key declared by two features: ${key}`,
     ),
     ...findDuplicates(
-      manifests.flatMap((manifest) => actionsOf(manifest).map((action) => action.name)),
+      actionNames,
       (actionName) => `Action declared by two features: ${actionName}`,
     ),
+    ...actionNames
+      .filter(isCoreAction)
+      .map((actionName) => `Action of a feature is already one of Cogno's: ${actionName}`),
   ];
 }
 

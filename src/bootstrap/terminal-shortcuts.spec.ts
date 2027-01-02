@@ -3,11 +3,14 @@ import path from "node:path";
 import { actionsOf } from "@cogno/core/api/contributions/feature-manifest";
 import { KeybindInterpreter } from "@cogno/core/infrastructure/keybindings/keybind-action.interpreter";
 import { coreActionCatalog } from "@cogno/core/workbench/actions/catalog";
+import {
+  terminalShortcutLines,
+  terminalShortcuts,
+} from "@cogno/core/workbench/welcome/terminal-shortcuts";
 import { describe, expect, it } from "vitest";
-import { featureManifests } from "../../../bootstrap/features";
-import { terminalShortcutLines, terminalShortcuts } from "./terminal-shortcuts";
+import { featureManifests } from "./features";
 
-/** Every action of the app, as the welcome screen gets them. */
+/** Every action of the composed app, as the welcome screen gets them. */
 const actions = [...coreActionCatalog, ...featureManifests.flatMap(actionsOf)];
 const TERMINAL_SHORTCUTS = terminalShortcuts(actions);
 

@@ -13,6 +13,7 @@ describe("TerminalSearchSideMenuLifecycle", () => {
     | "handleSideMenuOpen"
     | "handleSideMenuClose"
     | "move"
+    | "searchWithin"
     | "repeatSearch"
     | "selectedMatch"
     | "showSelectedMatch"
@@ -39,6 +40,7 @@ describe("TerminalSearchSideMenuLifecycle", () => {
       handleSideMenuOpen: vi.fn(),
       handleSideMenuClose: vi.fn(),
       move: vi.fn(),
+      searchWithin: vi.fn(),
       repeatSearch: vi.fn(),
       showSelectedMatch: vi.fn(),
       selectedMatch: signal(undefined),
@@ -72,6 +74,9 @@ describe("TerminalSearchSideMenuLifecycle", () => {
 
     lifecycle.onModeChange?.("on");
     panelRequests.next({ terminalId: "t1" });
+    expect(terminalSearchService.searchWithin).toHaveBeenCalledExactlyOnceWith({
+      terminalId: "t1",
+    });
     expect(sideMenuFeatureHandle.open).toHaveBeenCalledOnce();
 
     lifecycle.onModeChange?.("off");

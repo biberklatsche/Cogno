@@ -1,7 +1,6 @@
 import type { DestroyRef } from "@angular/core";
 import type { ApplicationConfigurationPort } from "@cogno/core/api/application-configuration-port";
 import type { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
-import type { ActionName } from "@cogno/core/workbench/bus/action.models";
 import { BehaviorSubject } from "rxjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActionFeatureRegistrar } from "./action-feature-registrar";
@@ -33,7 +32,7 @@ describe("FeatureHost activation", () => {
     unregisterActions = vi.fn();
     const actionNameRegistry = {
       register: vi.fn(),
-      getActionNames: () => [],
+      has: () => false,
     } as unknown as ActionNameRegistry;
     const sideMenuRegistrar = { register, unregister } as unknown as SideMenuFeatureRegistrar;
     const actionRegistrar = {
@@ -59,17 +58,16 @@ describe("FeatureHost activation", () => {
   }
 
   it("reads the mode at the feature's settings key, not its id", () => {
-    const host = makeHost({
+    makeHost({
       feature: { coding_agents: { mode: "on" }, git: { mode: "off" } },
     });
 
     expect(register).toHaveBeenCalledWith(featureWithId("coding-agents"));
     expect(register).not.toHaveBeenCalledWith(featureWithId("git"));
-    expect(host.isActionActive("open_coding-agents" as ActionName)).toBe(true);
   });
 
   it("activates and deactivates on config changes (hot-reload)", () => {
-    const host = makeHost({
+    makeHost({
       feature: { coding_agents: { mode: "on" }, git: { mode: "off" } },
     });
     register.mockClear();
@@ -78,21 +76,17 @@ describe("FeatureHost activation", () => {
 
     expect(register).toHaveBeenCalledWith(featureWithId("git"));
     expect(unregister).toHaveBeenCalledWith(featureWithId("coding-agents"));
-    expect(host.isActionActive("open_git" as ActionName)).toBe(true);
-    expect(host.isActionActive("open_coding-agents" as ActionName)).toBe(false);
   });
 
   it("gives a feature's own actions to the action registrar with the feature", () => {
-    const host = makeHost({
+    makeHost({
       feature: { coding_agents: { mode: "on" }, git: { mode: "off" } },
     });
     expect(registerActions).not.toHaveBeenCalledWith(featureWithId("git"));
-    expect(host.isActionActive("git_fetch")).toBe(false);
 
     configSubject.next({ feature: { coding_agents: { mode: "on" }, git: { mode: "on" } } });
 
     expect(registerActions).toHaveBeenCalledWith(featureWithId("git"));
-    expect(host.isActionActive("git_fetch")).toBe(true);
 
     configSubject.next({ feature: { coding_agents: { mode: "on" }, git: { mode: "off" } } });
 
@@ -105,7 +99,9 @@ describe("FeatureHost activation", () => {
     });
     const gitActiveWhenAnnounced: boolean[] = [];
     host.reconciled$.subscribe(() =>
-      gitActiveWhenAnnounced.push(host.isActionActive("open_git" as ActionName)),
+      gitActiveWhenAnnounced.push(
+        registerActions.mock.calls.some(([feature]) => feature.manifest.id === "git"),
+      ),
     );
 
     configSubject.next({ feature: { coding_agents: { mode: "on" }, git: { mode: "on" } } });

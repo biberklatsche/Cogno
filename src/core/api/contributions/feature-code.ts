@@ -13,9 +13,9 @@ type FeatureActionHandlerContract = (
 /** Builds the handler of an action when the feature is switched on. */
 type FeatureActionHandlerFactory = (injector: Injector) => FeatureActionHandlerContract;
 
-/** The panel of a feature: its component, loaded when it is first shown, and its lifecycle. */
-interface FeaturePanelCodeContract {
-  readonly component: Type<unknown> | (() => Promise<Type<unknown>>);
+/** The panel of a feature: how its component is loaded, and its lifecycle. */
+export interface FeaturePanelCodeContract {
+  readonly component: () => Promise<Type<unknown>>;
   readonly createLifecycle?: (
     injector: Injector,
     sideMenuFeatureHandle: SideMenuFeatureHandleContract,
@@ -25,7 +25,7 @@ interface FeaturePanelCodeContract {
 /** What a feature does, with the manifest it belongs to. */
 export interface FeatureCodeContract {
   readonly manifest: FeatureManifestContract;
-  readonly panel?: FeaturePanelCodeContract;
+  readonly panel: FeaturePanelCodeContract;
   readonly actions?: Readonly<Record<string, FeatureActionHandlerFactory>>;
   /**
    * Components for what the feature changes elsewhere, which the settings
@@ -42,14 +42,11 @@ type ActionNamesOf<TManifest> = TManifest extends {
   ? TName
   : never;
 
-/** What the code of a manifest has to bring: a panel for a panel, a handler for every action. */
+/** What the code of a manifest has to bring: its panel, and a handler for every action. */
 type FeatureImplementationOf<TManifest extends FeatureManifestContract> = Pick<
   FeatureCodeContract,
-  "settingsBlocks"
+  "panel" | "settingsBlocks"
 > &
-  (TManifest extends { readonly panel: object }
-    ? { readonly panel: FeaturePanelCodeContract }
-    : { readonly panel?: never }) &
   ([ActionNamesOf<TManifest>] extends [never]
     ? { readonly actions?: never }
     : {
@@ -66,7 +63,7 @@ export interface FeatureEntryContract {
   readonly code: () => Promise<FeatureCodeContract>;
 }
 
-/** Gives a manifest its code. A missing handler or panel does not compile. */
+/** Gives a manifest its code. A missing handler does not compile. */
 export function implementFeature<TManifest extends FeatureManifestContract>(
   manifest: TManifest,
   implementation: FeatureImplementationOf<TManifest>,

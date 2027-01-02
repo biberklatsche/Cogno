@@ -92,25 +92,6 @@ describe("WorkspaceManagerService", () => {
     expect(port.show).toHaveBeenCalledWith("WS-1");
   });
 
-  it("hands close, save, delete and the order to the workspaces", async () => {
-    await service.closeWorkspace("WS-1");
-    await service.reorderWorkspaces("WS-2", "WS-1");
-    await service.persistWorkspaceOrder();
-    await service.saveWorkspace("WS-1");
-
-    expect(port.close).toHaveBeenCalledWith("WS-1");
-    expect(port.reorder).toHaveBeenCalledWith("WS-2", "WS-1");
-    expect(port.keepOrder).toHaveBeenCalledTimes(1);
-    expect(port.save).toHaveBeenCalledWith("WS-1");
-  });
-
-  it("says whether the workspace was deleted, as the user may keep it", async () => {
-    expect(await service.deleteWorkspace("WS-2")).toBe(true);
-
-    port.delete.mockResolvedValue(false);
-    expect(await service.deleteWorkspace("WS-2")).toBe(false);
-  });
-
   it("knows the workspace that stays where it is", () => {
     expect(service.isFixed("WS-DEFAULT")).toBe(true);
     expect(service.isFixed("WS-1")).toBe(false);

@@ -14,8 +14,8 @@ interface FeatureSettingContract {
 }
 
 /**
- * The settings of a feature, under `feature.<key>`. Every feature has `mode`,
- * and `order` when it has a panel: core adds both. `values` are its own.
+ * The settings of a feature, under `feature.<key>`. Every feature has `mode`
+ * and `order`: core adds both. `values` are its own.
  */
 interface FeatureSettingsManifestContract {
   /** The name in the config file. It differs from the id for some features and stays, for the files that exist. */
@@ -46,7 +46,8 @@ export interface FeatureManifestContract {
   /** The mode until the user sets `feature.<key>.mode`. */
   readonly mode: FeatureModeContract;
   readonly settings: FeatureSettingsManifestContract;
-  readonly panel?: FeaturePanelManifestContract;
+  /** Every feature has a panel in the side menu; it is switched on and off with it. */
+  readonly panel: FeaturePanelManifestContract;
   /** The actions of the feature besides the one that opens its panel. */
   readonly actions?: ReadonlyArray<ActionCatalogEntryContract>;
   /** What the feature notifies about; core composes `notification.source.<id>` from it. */
@@ -64,7 +65,7 @@ export function defineManifest<const TManifest extends FeatureManifestContract>(
 export function actionsOf(
   manifest: FeatureManifestContract,
 ): ReadonlyArray<ActionCatalogEntryContract> {
-  return [...(manifest.panel ? [manifest.panel.open] : []), ...(manifest.actions ?? [])];
+  return [manifest.panel.open, ...(manifest.actions ?? [])];
 }
 
 /** The settings of a feature as its manifest types them. One is missing until the config is read. */
@@ -79,6 +80,25 @@ export function featureSettingsOf<TManifest extends FeatureManifestContract>(
   manifest: TManifest,
   configuration: Readonly<Record<string, unknown>> | undefined,
 ): FeatureSettingsOf<TManifest> {
-  const features = configuration?.[FEATURE_SETTINGS_KEY] as Record<string, unknown> | undefined;
-  return (features?.[manifest.settings.key] ?? {}) as FeatureSettingsOf<TManifest>;
+  return (readFeatureConfig(configuration, manifest.settings.key) ??
+    {}) as FeatureSettingsOf<TManifest>;
+}
+
+/** Where a feature's settings stand in the config: `feature.<key>`. */
+export function configPathOf(manifest: FeatureManifestContract): string {
+  return `${FEATURE_SETTINGS_KEY}.${manifest.settings.key}`;
+}
+
+/** What the config says under a feature's settings key; undefined when nothing is set there. */
+export function readFeatureConfig(
+  configuration: Readonly<Record<string, unknown>> | undefined,
+  settingsKey: string,
+): Readonly<Record<string, unknown>> | undefined {
+  const features = configuration?.[FEATURE_SETTINGS_KEY];
+  const value = isRecord(features) ? features[settingsKey] : undefined;
+  return isRecord(value) ? value : undefined;
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null;
 }

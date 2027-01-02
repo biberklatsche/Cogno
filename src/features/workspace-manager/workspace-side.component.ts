@@ -1,4 +1,5 @@
 import { Component, DestroyRef, ElementRef, OnDestroy, Signal, viewChildren } from "@angular/core";
+import { WorkspacesPort } from "@cogno/core/api/workspaces-port";
 import {
   DeleteButtonComponent,
   DragPreviewService,
@@ -268,6 +269,7 @@ export class WorkspaceSideComponent implements OnDestroy {
 
   constructor(
     private readonly workspaceService: WorkspaceManagerService,
+    private readonly workspaces: WorkspacesPort,
     private readonly dragPreviewService: DragPreviewService,
     destroyRef: DestroyRef,
   ) {
@@ -285,7 +287,7 @@ export class WorkspaceSideComponent implements OnDestroy {
   }
 
   async restoreWorkspace(workspaceId: string): Promise<void> {
-    await this.workspaceService.restoreWorkspace(workspaceId);
+    await this.workspaces.show(workspaceId);
   }
 
   onWorkspaceClick(workspaceId: string, event: MouseEvent): void {
@@ -305,12 +307,12 @@ export class WorkspaceSideComponent implements OnDestroy {
 
   async closeWorkspace(workspaceId: string, event: MouseEvent): Promise<void> {
     event.stopPropagation();
-    await this.workspaceService.closeWorkspace(workspaceId);
+    await this.workspaces.close(workspaceId);
   }
 
   async saveWorkspace(workspaceId: string, event: MouseEvent): Promise<void> {
     event.stopPropagation();
-    await this.workspaceService.saveWorkspace(workspaceId);
+    await this.workspaces.save(workspaceId);
   }
 
   startWorkspaceReorderInteraction(event: MouseEvent, workspaceId: string): void {
@@ -335,7 +337,7 @@ export class WorkspaceSideComponent implements OnDestroy {
         if (!dragged) return;
         // The browser still fires a click on the tile the drag ended over.
         this.suppressWorkspaceClickOnce();
-        void this.workspaceService.persistWorkspaceOrder();
+        void this.workspaces.keepOrder();
       },
       onCancel: () => this.endWorkspaceDrag(),
     });
@@ -354,9 +356,9 @@ export class WorkspaceSideComponent implements OnDestroy {
     this.workspaceService.openEditWorkspaceDialog(workspaceId);
   }
 
-  /** What the Delete button runs once it is confirmed. */
+  /** What the Delete button runs once it is confirmed; false when the user keeps the workspace after all. */
   deleter(workspaceId: string): () => Promise<boolean> {
-    return () => this.workspaceService.deleteWorkspace(workspaceId);
+    return () => this.workspaces.delete(workspaceId);
   }
 
   reorderWhileDragging(targetWorkspaceIdentifier: string, event: MouseEvent): void {
@@ -370,10 +372,7 @@ export class WorkspaceSideComponent implements OnDestroy {
       return;
     }
 
-    void this.workspaceService.reorderWorkspaces(
-      this.draggedWorkspaceIdentifier,
-      targetWorkspaceIdentifier,
-    );
+    void this.workspaces.reorder(this.draggedWorkspaceIdentifier, targetWorkspaceIdentifier);
   }
 
   private suppressWorkspaceClickOnce(): void {

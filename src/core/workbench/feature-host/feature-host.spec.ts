@@ -60,7 +60,9 @@ describe("FeatureHost declaration phase", () => {
       { id: "b", actions: ["run_b"] },
     ]);
 
-    expect(actionNameRegistry.getActionNames()).toEqual(["open_a", "run_b"]);
+    expect(actionNameRegistry.getActionNames()).toEqual(
+      expect.arrayContaining(["open_a", "open_b", "run_b"]),
+    );
     expect(actionNameRegistry.labelOf("run_b")).toBe("run_b");
   });
 
@@ -68,7 +70,7 @@ describe("FeatureHost declaration phase", () => {
     const { actionNameRegistry } = makeHost([{ id: "dup", actions: ["run_dup"] }, { id: "dup" }]);
 
     expect(reportedConflicts()).toContain("Feature declared twice: dup");
-    expect(actionNameRegistry.getActionNames()).toEqual([]);
+    expect(actionNameRegistry.has("run_dup")).toBe(false);
   });
 
   it("aborts when two features name the same settings key", () => {
@@ -95,11 +97,18 @@ describe("FeatureHost declaration phase", () => {
     expect(host.getSideMenuFeatureDefinitions()).toEqual([]);
   });
 
+  it("refuses a feature action that is already one of Cogno's", () => {
+    const { host } = makeHost([{ id: "a", actions: ["new_tab"] }]);
+
+    expect(reportedConflicts()).toEqual(["Action of a feature is already one of Cogno's: new_tab"]);
+    expect(host.getSideMenuFeatureDefinitions()).toEqual([]);
+  });
+
   it("composes a side-menu entry from the manifest and the code", () => {
-    const { host } = makeHost([{ id: "a", key: "a_key", open: "open_a" }, { id: "b" }]);
+    const { host } = makeHost([{ id: "a", key: "a_key", open: "open_a" }]);
 
     expect(host.getSideMenuFeatureDefinitions()).toEqual([
-      expect.objectContaining({ id: "a", actionName: "open_a", configPath: "feature.a_key" }),
+      expect.objectContaining({ id: "a", actionName: "open_a", settingsKey: "a_key" }),
     ]);
   });
 });

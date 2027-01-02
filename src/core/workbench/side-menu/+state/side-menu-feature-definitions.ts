@@ -1,10 +1,4 @@
-import { Injector, Type } from "@angular/core";
-import {
-  FEATURE_SETTINGS_KEY,
-  FeatureCodeContract,
-  SideMenuFeatureHandleContract,
-  SideMenuFeatureLifecycleContract,
-} from "@cogno/core/api/contributions";
+import { FeatureCodeContract, FeaturePanelCodeContract } from "@cogno/core/api/contributions";
 import { ActionName } from "@cogno/core/workbench/bus/action.models";
 import { Icon } from "@cogno/shared/ui";
 
@@ -13,41 +7,26 @@ import { Icon } from "@cogno/shared/ui";
  * icon, order, the action that brings its panel up) from the feature's
  * manifest, and the panel component and lifecycle from its code.
  */
-export interface SideMenuFeatureDefinition {
+export interface SideMenuFeatureDefinition extends FeaturePanelCodeContract {
   readonly id: string;
   readonly title: string;
   readonly icon: Icon;
   readonly order: number;
   readonly actionName: ActionName;
-  readonly configPath: string;
-  readonly targetComponent: Type<unknown> | (() => Promise<Type<unknown>>);
-  readonly createLifecycle?: (
-    injector: Injector,
-    sideMenuFeatureHandle: SideMenuFeatureHandleContract,
-  ) => SideMenuFeatureLifecycleContract;
+  /** The feature's key under `feature`, where its `mode` and `order` stand. */
+  readonly settingsKey: string;
 }
 
-/** Where a feature's settings stand in the config: `feature.<key>`. */
-export function configPathOf(feature: FeatureCodeContract): string {
-  return `${FEATURE_SETTINGS_KEY}.${feature.manifest.settings.key}`;
-}
-
-/** The side-menu entry of a feature; none for a feature without a panel. */
-export function sideMenuDefinitionOf(
-  feature: FeatureCodeContract,
-): SideMenuFeatureDefinition | undefined {
+/** The side-menu entry of a feature. */
+export function sideMenuDefinitionOf(feature: FeatureCodeContract): SideMenuFeatureDefinition {
   const { manifest, panel } = feature;
-  if (!manifest.panel || !panel) {
-    return undefined;
-  }
   return {
+    ...panel,
     id: manifest.id,
     title: manifest.panel.title,
     icon: manifest.panel.icon,
     order: manifest.panel.order,
     actionName: manifest.panel.open.name,
-    configPath: configPathOf(feature),
-    targetComponent: panel.component,
-    createLifecycle: panel.createLifecycle,
+    settingsKey: manifest.settings.key,
   };
 }

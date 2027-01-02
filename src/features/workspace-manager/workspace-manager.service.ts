@@ -61,31 +61,6 @@ export class WorkspaceManagerService {
     }
   }
 
-  restoreWorkspace(workspaceId: string): Promise<void> {
-    return this.workspaces.show(workspaceId);
-  }
-
-  saveWorkspace(workspaceId: string): Promise<void> {
-    return this.workspaces.save(workspaceId);
-  }
-
-  /** True once deleted; the user may keep a workspace whose terminals are busy. */
-  deleteWorkspace(workspaceId: string): Promise<boolean> {
-    return this.workspaces.delete(workspaceId);
-  }
-
-  closeWorkspace(workspaceId: string): Promise<void> {
-    return this.workspaces.close(workspaceId);
-  }
-
-  reorderWorkspaces(sourceWorkspaceId: string, targetWorkspaceId: string): Promise<void> {
-    return this.workspaces.reorder(sourceWorkspaceId, targetWorkspaceId);
-  }
-
-  persistWorkspaceOrder(): Promise<void> {
-    return this.workspaces.keepOrder();
-  }
-
   /** Whether the workspace stays where it is: it is not dragged and nothing is dropped on it. */
   isFixed(workspaceId: string): boolean {
     return this.workspaces.workspaces().some((entry) => entry.id === workspaceId && entry.isFixed);

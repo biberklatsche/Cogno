@@ -11,8 +11,8 @@ import { createNotificationConfigSchema } from "./models/notification-config";
  * declared sources, core's and the features' alike.
  */
 export function createConfigSchema(
-  features: ReadonlyArray<FeatureManifestContract> = [],
-  notificationSources: ReadonlyArray<NotificationSourceContract> = [],
+  features: ReadonlyArray<FeatureManifestContract>,
+  notificationSources: ReadonlyArray<NotificationSourceContract>,
 ): z.ZodObject<ZodRawShape> {
   return z
     .object({
@@ -20,7 +20,7 @@ export function createConfigSchema(
       notification: createNotificationConfigSchema(notificationSources)
         .optional()
         .describe(baseConfigSchemaShape.notification.description ?? ""),
-      ...(features.length > 0 ? createFeatureConfigSchema(features) : {}),
+      ...createFeatureConfigSchema(features),
     })
     .strict();
 }

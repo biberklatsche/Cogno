@@ -38,12 +38,6 @@ describe("the feature settings, composed from the manifests", () => {
       remote: { mode: "on", order: "90", new_shells: "off", relay: "https://relay.cogno.rocks" },
     });
   });
-
-  it("refuses two features with the same settings key", () => {
-    const [first] = featureManifestsFixture;
-
-    expect(() => createConfigSchema([first, first], [])).toThrow(/Duplicate feature settings key/);
-  });
 });
 
 describe("featureSettingsOf", () => {

@@ -1,9 +1,9 @@
-import { FeatureCodeContract, implementFeature } from "@cogno/core/api/contributions";
+import { implementFeature } from "@cogno/core/api/contributions";
 import { terminalSearchManifest } from "./terminal-search.manifest";
 import { TerminalSearchService } from "./terminal-search.service";
 import { TerminalSearchSideMenuLifecycle } from "./terminal-search-side-menu.lifecycle";
 
-export const terminalSearchFeature: FeatureCodeContract = implementFeature(terminalSearchManifest, {
+export const terminalSearchFeature = implementFeature(terminalSearchManifest, {
   panel: {
     component: () =>
       import("./terminal-search-side.component").then(

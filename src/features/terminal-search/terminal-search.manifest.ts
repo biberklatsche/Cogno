@@ -26,8 +26,8 @@ export const terminalSearchManifest = defineManifest({
       label: "Search: Next Match",
       description: "Go to the next older match of the terminal search",
       defaultKeys: {
-        default: [{ combo: "Ctrl+G", always: true, performable: true }],
-        macos: [{ combo: "Command+G", always: true, performable: true }],
+        default: [{ combo: "Ctrl+G", performable: true }],
+        macos: [{ combo: "Command+G", performable: true }],
       },
     }),
     defineAction({
@@ -35,8 +35,8 @@ export const terminalSearchManifest = defineManifest({
       label: "Search: Previous Match",
       description: "Go back to the next newer match of the terminal search",
       defaultKeys: {
-        default: [{ combo: "Ctrl+Shift+G", always: true, performable: true }],
-        macos: [{ combo: "Command+Shift+G", always: true, performable: true }],
+        default: [{ combo: "Ctrl+Shift+G", performable: true }],
+        macos: [{ combo: "Command+Shift+G", performable: true }],
       },
     }),
   ],

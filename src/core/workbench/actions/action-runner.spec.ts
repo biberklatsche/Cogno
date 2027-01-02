@@ -5,18 +5,18 @@ import { ActionRunner } from "./action-runner";
 
 describe("ActionRunner", () => {
   let registry: ActionNameRegistry;
-  let isActionActive: ReturnType<typeof vi.fn>;
+  let handles: ReturnType<typeof vi.fn>;
   let dispatchAction: ReturnType<typeof vi.fn>;
   let runner: ActionRunner;
 
   beforeEach(() => {
     registry = new ActionNameRegistry();
     registry.register([{ name: "open_git", label: "Open Git", description: "Open the Git panel" }]);
-    isActionActive = vi.fn().mockReturnValue(false);
+    handles = vi.fn().mockReturnValue(false);
     dispatchAction = vi.fn();
     runner = new ActionRunner(
       registry,
-      { isActionActive } as never,
+      { handles } as never,
       { dispatchAction } as unknown as ActionDispatcher,
     );
   });
@@ -32,13 +32,13 @@ describe("ActionRunner", () => {
   });
 
   it("reports a feature action whose feature is off as inactive", () => {
-    isActionActive.mockReturnValue(false);
+    handles.mockReturnValue(false);
     expect(runner.run("open_git")).toBe("inactive");
     expect(dispatchAction).not.toHaveBeenCalled();
   });
 
   it("dispatches a feature action whose feature is active", () => {
-    isActionActive.mockReturnValue(true);
+    handles.mockReturnValue(true);
     expect(runner.run("open_git", ["arg"])).toBe("dispatched");
     expect(dispatchAction).toHaveBeenCalledWith({ actionName: "open_git", args: ["arg"] });
   });

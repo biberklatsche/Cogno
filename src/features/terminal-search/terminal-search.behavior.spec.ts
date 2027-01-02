@@ -2,7 +2,6 @@ import type { TerminalSearchApi } from "@cogno/core/api/terminal-search-api";
 import type {
   TerminalSearchColorConfigContract,
   TerminalSearchLineResultContract,
-  TerminalSearchPanelRequestContract,
   TerminalSearchResultContract,
 } from "@cogno/shared/domain";
 import { Subject } from "rxjs";
@@ -25,7 +24,6 @@ describe("terminal search behaviour", () => {
   let service: TerminalSearchService;
   let terminalSearchResultSubject: Subject<TerminalSearchResultContract>;
   let terminalSearchColorConfigSubject: Subject<TerminalSearchColorConfigContract>;
-  let terminalSearchPanelRequestSubject: Subject<TerminalSearchPanelRequestContract>;
   let getFocusedTerminalIdMock: Mock<() => string | undefined>;
   let requestSearchMock: Mock<TerminalSearchApi["requestSearch"]>;
   let requestRevealMock: Mock<TerminalSearchApi["requestReveal"]>;
@@ -60,7 +58,6 @@ describe("terminal search behaviour", () => {
     vi.useFakeTimers();
     terminalSearchResultSubject = new Subject();
     terminalSearchColorConfigSubject = new Subject();
-    terminalSearchPanelRequestSubject = new Subject();
     getFocusedTerminalIdMock = vi.fn().mockReturnValue("terminal-1");
     requestSearchMock = vi.fn();
     requestRevealMock = vi.fn();
@@ -69,7 +66,6 @@ describe("terminal search behaviour", () => {
     const terminalSearchApi = {
       terminalSearchResult$: terminalSearchResultSubject.asObservable(),
       terminalSearchColorConfig$: terminalSearchColorConfigSubject.asObservable(),
-      terminalSearchPanelRequest$: terminalSearchPanelRequestSubject.asObservable(),
       getFocusedTerminalId: getFocusedTerminalIdMock,
       requestSearch: requestSearchMock,
       requestSearchDecorationClear: requestSearchDecorationClearMock,
@@ -587,7 +583,7 @@ describe("terminal search behaviour", () => {
       answer({ lines: [lineOne, lineTwo], hasMore: true });
       requestSearchMock.mockClear();
 
-      terminalSearchPanelRequestSubject.next({
+      service.searchWithin({
         terminalId: "terminal-7",
         beginBufferLine: 10,
         endBufferLine: 20,
@@ -618,7 +614,7 @@ describe("terminal search behaviour", () => {
     });
 
     it("is active with only one bound", () => {
-      terminalSearchPanelRequestSubject.next({ terminalId: "terminal-7", endBufferLine: 20 });
+      service.searchWithin({ terminalId: "terminal-7", endBufferLine: 20 });
 
       expect(service.isBlockSearchActive()).toBe(true);
     });
@@ -627,7 +623,7 @@ describe("terminal search behaviour", () => {
       search("needle", [lineOne]);
       getFocusedTerminalIdMock.mockReturnValue("terminal-2");
 
-      terminalSearchPanelRequestSubject.next({});
+      service.searchWithin({});
       service.handleSideMenuOpen();
 
       expect(service.isBlockSearchActive()).toBe(false);
@@ -637,7 +633,7 @@ describe("terminal search behaviour", () => {
     });
 
     it("clears the block, keeps the terminal and the shown results, and searches again", () => {
-      terminalSearchPanelRequestSubject.next({
+      service.searchWithin({
         terminalId: "terminal-7",
         beginBufferLine: 10,
         endBufferLine: 20,
@@ -673,7 +669,7 @@ describe("terminal search behaviour", () => {
 
   describe("close", () => {
     it("drops the pending search, the decorations and the whole search state", () => {
-      terminalSearchPanelRequestSubject.next({
+      service.searchWithin({
         terminalId: "terminal-1",
         beginBufferLine: 10,
         endBufferLine: 20,

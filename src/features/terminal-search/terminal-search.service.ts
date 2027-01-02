@@ -5,6 +5,7 @@ import {
   TerminalSearchLineMatchContract,
   TerminalSearchLineResultContract,
   TerminalSearchMatchColorsContract,
+  TerminalSearchPanelRequestContract,
   TerminalSearchResultContract,
 } from "@cogno/shared/domain";
 import {
@@ -69,17 +70,16 @@ export class TerminalSearchService {
           activeMatch: cssColorsOf(colorConfig.activeMatch, DEFAULT_COLORS.activeMatch),
         });
       });
+  }
 
-    this.terminalSearchApi.terminalSearchPanelRequest$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((terminalSearchPanelPayload) => {
-        this.patchSearchState({
-          activeTerminalId: terminalSearchPanelPayload.terminalId,
-          beginBufferLine: terminalSearchPanelPayload.beginBufferLine,
-          endBufferLine: terminalSearchPanelPayload.endBufferLine,
-        });
-        this.showSearchResults();
-      });
+  /** A terminal asks for the search, maybe within one block: the search looks there. */
+  searchWithin(request: TerminalSearchPanelRequestContract): void {
+    this.patchSearchState({
+      activeTerminalId: request.terminalId,
+      beginBufferLine: request.beginBufferLine,
+      endBufferLine: request.endBufferLine,
+    });
+    this.showSearchResults();
   }
 
   submitSearchQuery(query: string): void {

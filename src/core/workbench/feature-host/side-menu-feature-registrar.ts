@@ -14,13 +14,13 @@ import { SideMenuFeatureRuntime } from "./side-menu-feature-runtime";
 
 /**
  * The side-menu contribution as the reconciler sees it: activating a feature
- * builds and shows its side-menu entries, deactivating disposes them. One
- * runtime per activation - nothing outlives the feature being off - and every
- * live runtime is disposed when the app shuts down.
+ * builds and shows its side-menu entry, deactivating disposes it. One runtime
+ * per activation - nothing outlives the feature being off - and every live
+ * runtime is disposed when the app shuts down.
  */
 @Injectable({ providedIn: "root" })
 export class SideMenuFeatureRegistrar implements FeatureContributionRegistrar {
-  private readonly runtimesByFeatureId = new Map<string, SideMenuFeatureRuntime[]>();
+  private readonly runtimeByFeatureId = new Map<string, SideMenuFeatureRuntime>();
 
   constructor(
     private readonly injector: Injector,
@@ -32,42 +32,28 @@ export class SideMenuFeatureRegistrar implements FeatureContributionRegistrar {
     destroyRef: DestroyRef,
   ) {
     destroyRef.onDestroy(() => {
-      for (const featureId of [...this.runtimesByFeatureId.keys()]) {
-        this.disposeRuntimes(featureId);
+      for (const featureId of [...this.runtimeByFeatureId.keys()]) {
+        this.dispose(featureId);
       }
     });
   }
 
   register(feature: FeatureCodeContract): void {
-    if (this.runtimesByFeatureId.has(feature.manifest.id)) {
-      return;
-    }
-    // Known before they start, so a feature whose entry fails to come up
-    // leaves none of its entries behind.
-    const runtimes: SideMenuFeatureRuntime[] = [];
-    this.runtimesByFeatureId.set(feature.manifest.id, runtimes);
-    try {
-      const definition = sideMenuDefinitionOf(feature);
-      if (definition) {
-        const runtime = this.createRuntime(definition);
-        runtimes.push(runtime);
-        runtime.activate();
-      }
-    } catch (error) {
-      this.disposeRuntimes(feature.manifest.id);
-      throw error;
-    }
+    const runtime = this.createRuntime(sideMenuDefinitionOf(feature));
+    // Known before it starts: an entry that fails to come up is disposed by
+    // the rollback that follows (`unregister`).
+    this.runtimeByFeatureId.set(feature.manifest.id, runtime);
+    runtime.activate();
   }
 
   unregister(feature: FeatureCodeContract): void {
-    this.disposeRuntimes(feature.manifest.id);
+    this.dispose(feature.manifest.id);
   }
 
-  private disposeRuntimes(featureId: string): void {
-    for (const runtime of this.runtimesByFeatureId.get(featureId) ?? []) {
-      runtime.dispose();
-    }
-    this.runtimesByFeatureId.delete(featureId);
+  private dispose(featureId: string): void {
+    const runtime = this.runtimeByFeatureId.get(featureId);
+    this.runtimeByFeatureId.delete(featureId);
+    runtime?.dispose();
   }
 
   private createRuntime(definition: SideMenuFeatureDefinition): SideMenuFeatureRuntime {

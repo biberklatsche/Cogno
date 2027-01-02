@@ -441,11 +441,6 @@ const coreActionNameSet: ReadonlySet<string> = new Set(
   coreActionCatalog.map((entry) => entry.name),
 );
 
-/** The core action names as a plain list (the old core-action-names.ts surface). */
-export const coreActionNames: ReadonlyArray<CoreActionName> = coreActionCatalog.map(
-  (entry) => entry.name,
-);
-
 const coreActionLabels: ReadonlyMap<string, string> = new Map(
   coreActionCatalog.map((entry) => [entry.name, entry.label]),
 );
@@ -456,11 +451,6 @@ const coreActionLabels: ReadonlyMap<string, string> = new Map(
  */
 export function actionLabel(actionName: string): string {
   return coreActionLabels.get(actionName) ?? actionName.replaceAll("_", " ");
-}
-
-/** The catalog label of a core action; undefined for any other action. */
-export function coreActionLabel(actionName: string): string | undefined {
-  return coreActionLabels.get(actionName);
 }
 
 /** Narrow an arbitrary string (config/CLI/HTTP) to a known core action, or undefined. */

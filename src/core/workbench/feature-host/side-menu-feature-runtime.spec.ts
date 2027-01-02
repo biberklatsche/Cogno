@@ -40,8 +40,8 @@ describe("SideMenuFeatureRuntime", () => {
     icon: "mdiFolder",
     order: 1,
     actionName: "open_workspace",
-    configPath: "feature.workspace",
-    targetComponent: DummyComponent,
+    settingsKey: "workspace",
+    component: () => Promise.resolve(DummyComponent),
   };
 
   function createRuntime(lifecycle: Record<string, unknown> = {}): SideMenuFeatureRuntime {
@@ -101,6 +101,20 @@ describe("SideMenuFeatureRuntime", () => {
     runtime.dispose();
     expect(lifecycle.onModeChange).toHaveBeenCalledWith("off");
     expect(sideMenuService.removeMenuItem).toHaveBeenCalledWith("Workspace");
+  });
+
+  it("removes the entry also when the lifecycle throws on the way out", () => {
+    const runtime = createRuntime({
+      onModeChange: vi.fn((mode: string) => {
+        if (mode === "off") throw new Error("boom");
+      }),
+    });
+    runtime.activate();
+
+    expect(() => runtime.dispose()).toThrow("boom");
+
+    expect(sideMenuService.removeMenuItem).toHaveBeenCalledWith("Workspace");
+    expect(keybindService.unregisterListener).toHaveBeenCalledWith("workspace");
   });
 
   it("closes its panel on dispose, pinned or floating, before the lifecycle goes off", () => {
@@ -178,7 +192,7 @@ describe("SideMenuFeatureRuntime", () => {
     expect(keybindService.registerListener).not.toHaveBeenCalled();
 
     appBus.publish({ type: "SideMenuViewBlurred", payload: { label: "Workspace" } });
-    expect(keybindService.unregisterListener).toHaveBeenCalledWith("feature.workspace");
+    expect(keybindService.unregisterListener).toHaveBeenCalledWith("workspace");
     expect(calls).toEqual(["onFocus", "onBlur", "unregister"]);
   });
 
@@ -211,7 +225,7 @@ describe("SideMenuFeatureRuntime", () => {
     runtime.activate();
     runtime.dispose();
 
-    expect(keybindService.unregisterListener).toHaveBeenCalledWith("feature.workspace");
+    expect(keybindService.unregisterListener).toHaveBeenCalledWith("workspace");
   });
 
   it("exposes the feature handle", () => {
@@ -225,7 +239,7 @@ describe("SideMenuFeatureRuntime", () => {
     runtime.showBeside(DummyComponent);
 
     expect(keybindService.registerListener).toHaveBeenCalledWith(
-      "feature.workspace",
+      "workspace",
       ["Enter"],
       expect.any(Function),
       takes,

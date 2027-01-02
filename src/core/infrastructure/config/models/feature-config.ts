@@ -22,17 +22,15 @@ const featureOrderSchema = z
   .describe("Position in the side menu. Lower numbers come first.");
 
 /**
- * The schema of `feature`, composed from the manifests: `mode` for every
- * feature, `order` for one with a panel, and the feature's own settings.
+ * The schema of `feature`, composed from the manifests: `mode` and `order`
+ * for every feature, and the feature's own settings. That no two features
+ * name the same key is the feature-host's rule.
  */
 export function createFeatureConfigSchema(
   features: ReadonlyArray<FeatureManifestContract>,
 ): ZodRawShape {
   const shape: Record<string, z.ZodType> = {};
-  for (const { settings, panel } of features) {
-    if (settings.key in shape) {
-      throw new Error(`Duplicate feature settings key: ${settings.key}`);
-    }
+  for (const { settings } of features) {
     const modeDescription = [featureModeDescription, settings.modeNote].filter(Boolean).join(" ");
     const own: Record<string, z.ZodType> = {};
     for (const [name, setting] of Object.entries(settings.values ?? {})) {
@@ -41,7 +39,7 @@ export function createFeatureConfigSchema(
     shape[settings.key] = z
       .strictObject({
         mode: featureModeSchema.optional().describe(modeDescription),
-        ...(panel ? { order: featureOrderSchema } : {}),
+        order: featureOrderSchema,
         ...own,
       })
       .optional();
@@ -66,7 +64,7 @@ export function composeFeatureDefaults(
     }
     defaults[settings.key] = {
       mode,
-      ...(panel ? { order: String(panel.order) } : {}),
+      order: String(panel.order),
       ...own,
     };
   }

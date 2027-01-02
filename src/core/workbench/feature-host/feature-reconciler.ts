@@ -62,9 +62,14 @@ export class FeatureReconciler {
       this.registrar.register(feature);
       this.status.set(feature.manifest.id, "active");
     } catch (error) {
-      this.registrar.unregister(feature);
-      this.status.set(feature.manifest.id, "failed");
       this.reportError(feature.manifest.id, error);
+      // The way out runs the feature's code as well: it must not stop the others.
+      try {
+        this.registrar.unregister(feature);
+      } catch (rollbackError) {
+        this.reportError(feature.manifest.id, rollbackError);
+      }
+      this.status.set(feature.manifest.id, "failed");
     }
   }
 

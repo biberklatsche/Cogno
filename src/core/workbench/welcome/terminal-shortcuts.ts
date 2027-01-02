@@ -26,7 +26,7 @@ export function terminalShortcuts(
   });
 }
 
-/** Moved along, because the keys above take theirs. */
+/** Moved along, because the keys above take theirs. Not in the table: nobody chooses them. */
 const MOVED_ALONG = [
   "always:Alt+F4=close_window",
   "always:Ctrl+Alt+Shift+Q=close_all_tabs",

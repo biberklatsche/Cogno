@@ -97,7 +97,7 @@ describe("NativeMenuService", () => {
           order: 2,
           icon: "mdiRobot",
           actionName: "open_ai",
-          configPath: "feature.ai",
+          settingsKey: "ai",
         },
         {
           id: "workspace",
@@ -105,7 +105,7 @@ describe("NativeMenuService", () => {
           order: 1,
           icon: "mdiFolder",
           actionName: "open_workspace",
-          configPath: "feature.workspace",
+          settingsKey: "workspace",
         },
         {
           id: "git",
@@ -113,7 +113,7 @@ describe("NativeMenuService", () => {
           order: 3,
           icon: "mdiGit",
           actionName: "open_git",
-          configPath: "feature.git",
+          settingsKey: "git",
         },
       ]),
     };

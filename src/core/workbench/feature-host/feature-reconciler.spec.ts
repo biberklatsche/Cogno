@@ -7,6 +7,7 @@ import { FeatureContributionRegistrar, FeatureReconciler } from "./feature-recon
 function harness(
   fakes: ReadonlyArray<FakeFeature>,
   failRegister: (id: string) => boolean = () => false,
+  failUnregister: (id: string) => boolean = () => false,
 ) {
   const features = fakes.map(fakeFeature);
   const desired = new Map<string, FeatureModeContract>(
@@ -18,7 +19,10 @@ function harness(
       calls.push(`register:${feature.manifest.id}`);
       if (failRegister(feature.manifest.id)) throw new Error("boom");
     },
-    unregister: (feature) => calls.push(`unregister:${feature.manifest.id}`),
+    unregister: (feature) => {
+      calls.push(`unregister:${feature.manifest.id}`);
+      if (failUnregister(feature.manifest.id)) throw new Error("boom on the way out");
+    },
   };
   const reconciler = new FeatureReconciler(
     features,
@@ -45,6 +49,20 @@ describe("FeatureReconciler", () => {
 
     expect(calls).toEqual(["register:a", "unregister:a"]);
     expect(reconciler.statusOf("a")).toBe("failed");
+  });
+
+  it("fails the feature and starts the others when the rollback throws as well", () => {
+    const { reconciler, calls } = harness(
+      [{ id: "a" }, { id: "b" }],
+      (id) => id === "a",
+      (id) => id === "a",
+    );
+
+    reconciler.reconcile();
+
+    expect(calls).toEqual(["register:a", "unregister:a", "register:b"]);
+    expect(reconciler.statusOf("a")).toBe("failed");
+    expect(reconciler.statusOf("b")).toBe("active");
   });
 
   it("unregisters a feature switched off and ends inactive (rule 2)", () => {

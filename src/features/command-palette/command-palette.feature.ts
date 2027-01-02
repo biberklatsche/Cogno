@@ -1,8 +1,8 @@
-import { FeatureCodeContract, implementFeature } from "@cogno/core/api/contributions";
+import { implementFeature } from "@cogno/core/api/contributions";
 import { commandPaletteManifest } from "./command-palette.manifest";
 import { CommandPaletteSideMenuLifecycle } from "./command-palette-side-menu.lifecycle";
 
-export const commandPaletteFeature: FeatureCodeContract = implementFeature(commandPaletteManifest, {
+export const commandPaletteFeature = implementFeature(commandPaletteManifest, {
   panel: {
     component: () =>
       import("./command-palette.component").then((module) => module.CommandPaletteComponent),

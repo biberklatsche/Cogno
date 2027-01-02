@@ -1,9 +1,11 @@
 import { Injector, Type } from "@angular/core";
 import { ApplicationConfigurationPort } from "@cogno/core/api/application-configuration-port";
 import {
+  readFeatureConfig,
   SideMenuFeatureHandleContract,
   SideMenuFeatureLifecycleContract,
 } from "@cogno/core/api/contributions";
+import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
 import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { KeybindService } from "@cogno/core/workbench/keybindings/keybind.service";
@@ -13,7 +15,6 @@ import {
 } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
 import { SideMenuFeatureDefinition } from "@cogno/core/workbench/side-menu/+state/side-menu-feature-definitions";
 import { Subscription } from "rxjs";
-import { readFeatureConfig } from "./feature-config";
 
 /**
  * One side-menu entry for as long as its feature is on. The feature-host builds
@@ -40,23 +41,28 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
     private readonly applicationConfigurationPort: ApplicationConfigurationPort,
     private readonly actions: ActionHandlers,
   ) {
-    const isLazy =
-      typeof config.targetComponent === "function" && !config.targetComponent.prototype;
     this.menuItem = {
       id: config.id,
       label: config.title,
       icon: config.icon,
       order: config.order,
-      component: isLazy ? null : (config.targetComponent as Type<unknown>),
+      component: null,
       actionName: config.actionName,
     };
 
-    if (isLazy) {
-      void (config.targetComponent as () => Promise<Type<unknown>>)().then((component) => {
+    void config.component().then(
+      (component) => {
         this.menuItem = { ...this.menuItem, component };
         sideMenuService.resolveComponent(config.title, component);
-      });
-    }
+      },
+      (error) =>
+        ErrorReporter.reportException({
+          error,
+          handled: true,
+          source: "FeatureHost",
+          context: { operation: "load panel", featureId: config.id },
+        }),
+    );
 
     this.lifecycle = config.createLifecycle?.(injector, this) ?? {};
     this.setupSideMenuListeners();
@@ -88,12 +94,16 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
     if (this.disposed) return;
     this.disposed = true;
     this.sideMenuService.close(this.menuItem.label);
-    this.lifecycle.onModeChange?.("off");
-    this.stopHandlingAction?.();
-    this.stopHandlingAction = undefined;
-    this.keybinds.unregisterListener(this.config.configPath);
-    this.sideMenuService.removeMenuItem(this.menuItem.label);
-    this.subscriptions.unsubscribe();
+    try {
+      this.lifecycle.onModeChange?.("off");
+    } finally {
+      // The entry goes also when the feature's own code throws on the way out.
+      this.stopHandlingAction?.();
+      this.stopHandlingAction = undefined;
+      this.keybinds.unregisterListener(this.config.id);
+      this.sideMenuService.removeMenuItem(this.menuItem.label);
+      this.subscriptions.unsubscribe();
+    }
   }
 
   registerKeybindListener(
@@ -101,7 +111,7 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
     handler: (evt: KeyboardEvent) => void,
     takes?: (evt: KeyboardEvent) => boolean,
   ): void {
-    this.keybinds.registerListener(this.config.configPath, keys, handler, takes);
+    this.keybinds.registerListener(this.config.id, keys, handler, takes);
   }
 
   open(): void {
@@ -143,7 +153,7 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
       this.bus.on$("SideMenuViewBlurred").subscribe((event) => {
         if (event.payload?.label !== this.config.title) return;
         this.lifecycle.onBlur?.();
-        this.keybinds.unregisterListener(this.config.configPath);
+        this.keybinds.unregisterListener(this.config.id);
       }),
     );
   }
@@ -163,7 +173,7 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
   private resolveOrder(): number {
     const order = readFeatureConfig(
       this.applicationConfigurationPort.getConfiguration(),
-      this.config.configPath,
+      this.config.settingsKey,
     )?.["order"];
     return typeof order === "number" ? order : this.config.order;
   }

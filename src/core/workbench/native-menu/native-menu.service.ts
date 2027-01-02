@@ -1,5 +1,6 @@
 import { DestroyRef, Injectable } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { readFeatureConfig } from "@cogno/core/api/contributions";
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
 import { Config } from "@cogno/core/infrastructure/config/models/config";
 import { actionLabel } from "@cogno/core/workbench/actions/catalog";
@@ -12,7 +13,6 @@ import { TauriMenu, TauriMenuItemHandle } from "@cogno/platform/native-menu";
 import { OsPlatform } from "@cogno/platform/os";
 import { AppWindow } from "@cogno/platform/window";
 import { fromEvent } from "rxjs";
-import { readFeatureConfig } from "../feature-host/feature-config";
 
 @Injectable({
   providedIn: "root",
@@ -117,7 +117,7 @@ export class NativeMenuService {
         this.buildMenuItem(
           sideMenuFeatureDefinition.actionName,
           sideMenuFeatureDefinition.title,
-          this.isFeatureEnabled(sideMenuFeatureDefinition.configPath),
+          this.isFeatureEnabled(sideMenuFeatureDefinition.settingsKey),
         ),
       ),
     );
@@ -159,7 +159,7 @@ export class NativeMenuService {
   }
 
   /** A feature's entry is enabled unless its config says "off". */
-  private isFeatureEnabled(configPath: string): boolean {
-    return readFeatureConfig(this.latestConfig, configPath)?.["mode"] !== "off";
+  private isFeatureEnabled(settingsKey: string): boolean {
+    return readFeatureConfig(this.latestConfig, settingsKey)?.["mode"] !== "off";
   }
 }

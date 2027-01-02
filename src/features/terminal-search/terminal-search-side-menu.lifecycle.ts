@@ -26,9 +26,10 @@ export class TerminalSearchSideMenuLifecycle {
           return;
         }
         // A terminal asks for the search, with a block to search in: the panel comes up.
-        panelRequests = this.terminalSearchApi.terminalSearchPanelRequest$.subscribe(() =>
-          sideMenuFeatureHandle.open(),
-        );
+        panelRequests = this.terminalSearchApi.terminalSearchPanelRequest$.subscribe((request) => {
+          this.terminalSearchService.searchWithin(request);
+          sideMenuFeatureHandle.open();
+        });
       },
       onOpen: () => this.terminalSearchService.handleSideMenuOpen(),
       onClose: () => this.terminalSearchService.handleSideMenuClose(),

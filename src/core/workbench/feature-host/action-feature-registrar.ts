@@ -18,9 +18,6 @@ export class ActionFeatureRegistrar implements FeatureContributionRegistrar {
   ) {}
 
   register(feature: FeatureCodeContract): void {
-    if (this.stopHandlingByFeatureId.has(feature.manifest.id)) {
-      return;
-    }
     // Known before they start, so a feature whose action fails to come up
     // leaves no handler behind.
     const stopHandling: Array<() => void> = [];

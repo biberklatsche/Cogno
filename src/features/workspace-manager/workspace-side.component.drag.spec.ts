@@ -1,6 +1,7 @@
 import { provideZonelessChangeDetection, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
+import type { WorkspacesPort } from "@cogno/core/api/workspaces-port";
 import { DragPreviewService } from "@cogno/shared/ui";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { getDestroyRef } from "../../__test__/destroy-ref";
@@ -88,10 +89,12 @@ describe("WorkspaceSideComponent drag interaction", () => {
     workspaceEntries: ReturnType<typeof signal>;
     registerColumnCount: ReturnType<typeof vi.fn>;
     unregisterColumnCount: ReturnType<typeof vi.fn>;
-    reorderWorkspaces: ReturnType<typeof vi.fn>;
-    persistWorkspaceOrder: ReturnType<typeof vi.fn>;
-    restoreWorkspace: ReturnType<typeof vi.fn>;
     isFixed: (workspaceId: string) => boolean;
+  };
+  let workspaces: {
+    reorder: ReturnType<typeof vi.fn>;
+    keepOrder: ReturnType<typeof vi.fn>;
+    show: ReturnType<typeof vi.fn>;
   };
   let dragPreview: {
     startDragPreview: ReturnType<typeof vi.fn>;
@@ -104,10 +107,12 @@ describe("WorkspaceSideComponent drag interaction", () => {
       workspaceEntries: signal([]),
       registerColumnCount: vi.fn(),
       unregisterColumnCount: vi.fn(),
-      reorderWorkspaces: vi.fn().mockResolvedValue(undefined),
-      persistWorkspaceOrder: vi.fn().mockResolvedValue(undefined),
-      restoreWorkspace: vi.fn().mockResolvedValue(undefined),
       isFixed: (workspaceId) => workspaceId === fixedWorkspaceId,
+    };
+    workspaces = {
+      reorder: vi.fn().mockResolvedValue(undefined),
+      keepOrder: vi.fn().mockResolvedValue(undefined),
+      show: vi.fn().mockResolvedValue(undefined),
     };
     dragPreview = {
       startDragPreview: vi.fn(),
@@ -119,6 +124,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
       () =>
         new WorkspaceSideComponent(
           workspaceService as unknown as WorkspaceManagerService,
+          workspaces as unknown as WorkspacesPort,
           dragPreview as unknown as DragPreviewService,
           getDestroyRef(),
         ),
@@ -144,7 +150,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
 
     expect(component.isDraggingWorkspace).toBe(false);
     expect(dragPreview.startDragPreview).not.toHaveBeenCalled();
-    expect(workspaceService.persistWorkspaceOrder).not.toHaveBeenCalled();
+    expect(workspaces.keepOrder).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -178,7 +184,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
     windowMouse("mousemove", 110, 100);
     windowMouse("mouseup", 110, 100);
 
-    expect(workspaceService.persistWorkspaceOrder).toHaveBeenCalledTimes(1);
+    expect(workspaces.keepOrder).toHaveBeenCalledTimes(1);
     expect(component.isDraggingWorkspace).toBe(false);
     expect(component.draggedWorkspaceIdentifier).toBeUndefined();
     expect(dragPreview.stopDragPreview).toHaveBeenCalled();
@@ -193,10 +199,10 @@ describe("WorkspaceSideComponent drag interaction", () => {
     component.onWorkspaceClick("ws-1", clickAfterDrop);
     expect(clickAfterDrop.preventDefault).toHaveBeenCalled();
     expect(clickAfterDrop.stopPropagation).toHaveBeenCalled();
-    expect(workspaceService.restoreWorkspace).not.toHaveBeenCalled();
+    expect(workspaces.show).not.toHaveBeenCalled();
 
     component.onWorkspaceClick("ws-1", click());
-    expect(workspaceService.restoreWorkspace).toHaveBeenCalledExactlyOnceWith("ws-1");
+    expect(workspaces.show).toHaveBeenCalledExactlyOnceWith("ws-1");
   });
 
   it("does not swallow a click after a press without a drag", () => {
@@ -205,7 +211,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
 
     component.onWorkspaceClick("ws-1", click());
 
-    expect(workspaceService.restoreWorkspace).toHaveBeenCalledExactlyOnceWith("ws-1");
+    expect(workspaces.show).toHaveBeenCalledExactlyOnceWith("ws-1");
   });
 
   it("stops listening after the release", () => {
@@ -222,7 +228,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
     component.startWorkspaceReorderInteraction(mouseDown(), "ws-1");
     windowMouse("mouseup", 100, 100, 2);
 
-    expect(workspaceService.persistWorkspaceOrder).not.toHaveBeenCalled();
+    expect(workspaces.keepOrder).not.toHaveBeenCalled();
     expect(dragPreview.stopDragPreview).toHaveBeenCalled();
 
     windowMouse("mousemove", 200, 200);
@@ -276,7 +282,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
 
       component.reorderWhileDragging("ws-2", entering(1));
 
-      expect(workspaceService.reorderWorkspaces).toHaveBeenCalledExactlyOnceWith("ws-1", "ws-2");
+      expect(workspaces.reorder).toHaveBeenCalledExactlyOnceWith("ws-1", "ws-2");
     });
 
     it("does nothing without a drag, without a pressed button, over itself or over the default workspace", () => {
@@ -288,7 +294,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
       component.reorderWhileDragging("ws-1", entering(1));
       component.reorderWhileDragging(fixedWorkspaceId, entering(1));
 
-      expect(workspaceService.reorderWorkspaces).not.toHaveBeenCalled();
+      expect(workspaces.reorder).not.toHaveBeenCalled();
     });
   });
 
