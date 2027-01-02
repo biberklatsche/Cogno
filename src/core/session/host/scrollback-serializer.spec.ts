@@ -1,51 +1,22 @@
 import type { TerminalBufferCell } from "@cogno/core/terminal/machine-terminal";
 import { describe, expect, it } from "vitest";
 import {
+  type CellMockOptions,
+  TerminalMockFactory,
+} from "../../../__test__/mocks/terminal-mock.factory";
+import {
   type SerializableBuffer,
   type SerializableLine,
   serializeScrollback,
 } from "./scrollback-serializer";
 
-interface CellOptions {
-  width?: number;
-  bold?: boolean;
-  italic?: boolean;
-  underline?: boolean;
-  inverse?: boolean;
-  invisible?: boolean;
-  fg?: number;
-  bg?: number;
-  fgRgb?: boolean;
-  bgRgb?: boolean;
-}
-
-function cell(char: string, o: CellOptions = {}): TerminalBufferCell {
-  return {
-    getChars: () => char,
-    getWidth: () => o.width ?? (char.length > 0 ? 1 : 0),
-    isBold: () => (o.bold ? 1 : 0),
-    isDim: () => 0,
-    isItalic: () => (o.italic ? 1 : 0),
-    isUnderline: () => (o.underline ? 1 : 0),
-    isBlink: () => 0,
-    isInverse: () => (o.inverse ? 1 : 0),
-    isInvisible: () => (o.invisible ? 1 : 0),
-    isStrikethrough: () => 0,
-    isOverline: () => 0,
-    isFgDefault: () => o.fg === undefined,
-    isBgDefault: () => o.bg === undefined,
-    isFgRGB: () => o.fgRgb === true,
-    isBgRGB: () => o.bgRgb === true,
-    getFgColor: () => o.fg ?? -1,
-    getBgColor: () => o.bg ?? -1,
-  };
-}
+const cell = TerminalMockFactory.createCell;
 
 function line(cells: TerminalBufferCell[]): SerializableLine {
   return { length: cells.length, getCell: (index) => cells[index] };
 }
 
-function cellsOf(text: string, o: CellOptions = {}): TerminalBufferCell[] {
+function cellsOf(text: string, o: CellMockOptions = {}): TerminalBufferCell[] {
   return [...text].map((char) => cell(char, o));
 }
 

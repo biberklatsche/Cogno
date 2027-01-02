@@ -15,7 +15,6 @@ interface TerminalMockOptions {
   onCursorMove?: (callback: () => void) => { dispose: () => void };
   onData?: (callback: (data: string) => void) => { dispose: () => void };
   onResize?: (callback: (event: { cols: number; rows: number }) => void) => { dispose: () => void };
-  onTitleChange?: (callback: (title: string) => void) => { dispose: () => void };
   onSelectionChange?: (callback: () => void) => { dispose: () => void };
   onWriteParsed?: (callback: () => void) => { dispose: () => void };
   onKey?: (callback: (event: { key: string; domEvent: KeyboardEvent }) => void) => {
@@ -33,8 +32,17 @@ interface BufferMockOptions {
   length?: number;
 }
 
-interface CellMockOptions {
+export interface CellMockOptions {
   width?: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  inverse?: boolean;
+  invisible?: boolean;
+  fg?: number;
+  bg?: number;
+  fgRgb?: boolean;
+  bgRgb?: boolean;
 }
 
 export class TerminalMockFactory {
@@ -48,7 +56,6 @@ export class TerminalMockFactory {
       onCursorMove = () => ({ dispose: vi.fn() }),
       onData = () => ({ dispose: vi.fn() }),
       onResize = () => ({ dispose: vi.fn() }),
-      onTitleChange = () => ({ dispose: vi.fn() }),
       onSelectionChange = () => ({ dispose: vi.fn() }),
       onWriteParsed = () => ({ dispose: vi.fn() }),
       onKey = () => ({ dispose: vi.fn() }),
@@ -63,13 +70,10 @@ export class TerminalMockFactory {
       rows,
       buffer: {
         active: buffer,
-        normal: buffer,
-        alternate: buffer,
       },
       onCursorMove: vi.fn().mockImplementation(onCursorMove),
       onData: vi.fn().mockImplementation(onData),
       onResize: vi.fn().mockImplementation(onResize),
-      onTitleChange: vi.fn().mockImplementation(onTitleChange),
       onSelectionChange: vi.fn().mockImplementation(onSelectionChange),
       onWriteParsed: vi.fn().mockImplementation(onWriteParsed),
       onKey: vi.fn().mockImplementation(onKey),
@@ -77,23 +81,18 @@ export class TerminalMockFactory {
       onRender: vi.fn().mockImplementation(onRender),
       parser: {
         registerCsiHandler: vi.fn().mockReturnValue({ dispose: vi.fn() }),
-        registerDcsHandler: vi.fn().mockReturnValue({ dispose: vi.fn() }),
-        registerEscHandler: vi.fn().mockReturnValue({ dispose: vi.fn() }),
         registerOscHandler: vi.fn().mockReturnValue({ dispose: vi.fn() }),
       },
       focus: vi.fn(),
       blur: vi.fn(),
       resize: vi.fn(),
       write: vi.fn(),
-      writeln: vi.fn(),
       reset: vi.fn(),
       clear: vi.fn(),
       scrollToLine: vi.fn(),
       scrollToBottom: vi.fn(),
-      scrollToTop: vi.fn(),
-      input: vi.fn(),
+      scrollLines: vi.fn(),
       paste: vi.fn(),
-      dispose: vi.fn(),
       getSelection: vi.fn(),
       getSelectionPosition: vi.fn(),
       hasSelection: vi.fn(),
@@ -102,26 +101,20 @@ export class TerminalMockFactory {
       attachCustomKeyEventHandler: vi.fn(),
       registerLinkProvider: vi.fn().mockReturnValue({ dispose: vi.fn() }),
       registerMarker: vi.fn().mockImplementation((cursorYOffset?: number) => ({
-        id: cursorYOffset ?? 0,
         line: (buffer.baseY ?? 0) + (buffer.cursorY ?? 0) + (cursorYOffset ?? 0),
         isDisposed: false,
         onDispose: vi.fn().mockImplementation(() => ({ dispose: vi.fn() })),
         dispose: vi.fn(),
       })),
-      registerDecoration: vi
-        .fn()
-        .mockImplementation((decorationOptions: { marker: { line: number } }) => ({
-          marker: decorationOptions.marker,
-          element: undefined,
-          options: {},
-          isDisposed: false,
-          onRender: vi.fn().mockImplementation((listener: (element: HTMLElement) => void) => {
-            listener(document.createElement("div"));
-            return { dispose: vi.fn() };
-          }),
-          onDispose: vi.fn().mockImplementation(() => ({ dispose: vi.fn() })),
-          dispose: vi.fn(),
-        })),
+      registerDecoration: vi.fn().mockImplementation(() => ({
+        isDisposed: false,
+        onRender: vi.fn().mockImplementation((listener: (element: HTMLElement) => void) => {
+          listener(document.createElement("div"));
+          return { dispose: vi.fn() };
+        }),
+        onDispose: vi.fn().mockImplementation(() => ({ dispose: vi.fn() })),
+        dispose: vi.fn(),
+      })),
       options: {},
       element: document.createElement("div"),
       textarea: {
@@ -130,7 +123,7 @@ export class TerminalMockFactory {
         focus: vi.fn(),
         blur: vi.fn(),
       } as unknown as HTMLTextAreaElement,
-    } as unknown as MachineTerminal;
+    };
   }
 
   static createBuffer(options: BufferMockOptions = {}): TerminalBuffer {
@@ -155,7 +148,7 @@ export class TerminalMockFactory {
 
     return {
       length: cells.length,
-      getCell: vi.fn((index: number) => cells[index] || null),
+      getCell: vi.fn((index: number) => cells[index]),
       translateToString: vi.fn((trimRight?: boolean, startColumn?: number, endColumn?: number) => {
         let str = typeof content === "string" ? content : cells.map((c) => c.getChars()).join("");
         if (startColumn !== undefined || endColumn !== undefined) {
@@ -167,30 +160,28 @@ export class TerminalMockFactory {
         return str;
       }),
       isWrapped: false,
-    } as unknown as TerminalBufferLine;
+    };
   }
 
   static createCell(char: string, options: CellMockOptions = {}): TerminalBufferCell {
-    const { width = char.length > 0 ? 1 : 0 } = options;
-
     return {
       getChars: () => char,
-      getWidth: () => width,
-      getFgColor: () => -1,
-      getBgColor: () => -1,
-      isBold: () => 0,
-      isItalic: () => 0,
+      getWidth: () => options.width ?? (char.length > 0 ? 1 : 0),
+      getFgColor: () => options.fg ?? -1,
+      getBgColor: () => options.bg ?? -1,
+      isBold: () => (options.bold ? 1 : 0),
+      isItalic: () => (options.italic ? 1 : 0),
       isDim: () => 0,
-      isUnderline: () => 0,
+      isUnderline: () => (options.underline ? 1 : 0),
       isBlink: () => 0,
-      isInverse: () => 0,
-      isInvisible: () => 0,
+      isInverse: () => (options.inverse ? 1 : 0),
+      isInvisible: () => (options.invisible ? 1 : 0),
       isStrikethrough: () => 0,
       isOverline: () => 0,
-      isFgRGB: () => false,
-      isBgRGB: () => false,
-      isFgDefault: () => true,
-      isBgDefault: () => true,
+      isFgRGB: () => options.fgRgb === true,
+      isBgRGB: () => options.bgRgb === true,
+      isFgDefault: () => options.fg === undefined,
+      isBgDefault: () => options.bg === undefined,
     };
   }
 }

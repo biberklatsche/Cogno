@@ -1,4 +1,3 @@
-import type { Terminal } from "@xterm/xterm";
 import type { MachineTerminal, TerminalSearch, TerminalSearchOptions } from "./machine-terminal";
 
 /**
@@ -23,9 +22,10 @@ type TerminalCoreWithBuffers = {
  * the terminal the next program's first page scrolls instead of replacing
  * lines, and shows rotated.
  */
-export function fitAlternateBuffer(terminal: Terminal): void {
+export function fitAlternateBuffer(terminal: MachineTerminal): void {
   terminal.onResize(({ rows }) => {
-    const lines = (terminal as Terminal & TerminalCoreWithBuffers)._core?.buffers?.alt?.lines;
+    const lines = (terminal as MachineTerminal & TerminalCoreWithBuffers)._core?.buffers?.alt
+      ?.lines;
     if (lines?.length === 0) lines.maxLength = rows;
   });
 }

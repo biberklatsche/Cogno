@@ -66,7 +66,6 @@ export class MouseHandler implements ITerminalHandler {
       // Try to read the character under the mouse from xterm's buffer
       let char = "";
       try {
-        // 0-based absolute row in buffer
         char =
           buffer
             .getLine(absRow)

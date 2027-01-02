@@ -32,7 +32,7 @@ module.exports = {
       severity: "error",
       comment: "shared/domain and shared/support import no framework.",
       from: { path: sharedFrameworkFreePattern },
-      to: { path: "(^|/node_modules/)(@angular/|rxjs(/|$))" },
+      to: { path: "(^|/)(@angular/|rxjs(/|$))" },
     },
     {
       name: "t2b-shared-domain-knows-no-ui",
@@ -53,7 +53,7 @@ module.exports = {
       severity: "error",
       comment: "Only platform imports @tauri-apps/*; everything else goes through its services.",
       from: { path: "^src/", pathNot: `${platformPattern}|${testSupportPattern}` },
-      to: { path: "(^|/node_modules/)@tauri-apps/" },
+      to: { path: "(^|/)@tauri-apps/" },
     },
     {
       name: "t4b-only-the-machine-talks-to-xterm",
@@ -61,7 +61,7 @@ module.exports = {
       comment:
         "Only core/terminal imports @xterm/*; everything else gets the machine's own types (machine-terminal.ts).",
       from: { path: "^src/", pathNot: `${corePattern}terminal/` },
-      to: { path: "(^|/node_modules/)@xterm/" },
+      to: { path: "(^|/)@xterm/" },
     },
     {
       name: "t5-infrastructure-knows-no-product-layer",
