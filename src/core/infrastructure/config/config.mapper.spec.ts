@@ -3,7 +3,7 @@ import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ConfigMapper } from "./config.mapper";
 import { createConfigSchema } from "./config-schema";
-import { featureSettingsExtensionFixture } from "./feature-settings.extension.fixture";
+import { featureManifestsFixture } from "./feature-manifests.fixture";
 import { notificationSourcesFixture } from "./notification-sources.fixture";
 
 type FeatureSettings = {
@@ -13,7 +13,7 @@ type FeatureSettings = {
   notification_overview?: { max_items?: number };
 };
 
-const schema = createConfigSchema([featureSettingsExtensionFixture], notificationSourcesFixture);
+const schema = createConfigSchema(featureManifestsFixture, notificationSourcesFixture);
 /** The defaults plus `user`, as the reader composes them on Linux. */
 const read = (user: string) => ConfigMapper.fromStringToConfig("linux", defaultText, user, schema);
 let defaultText = "";

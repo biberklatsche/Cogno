@@ -11,11 +11,11 @@ import {
   SettingDescriptor,
 } from "./config-schema-walker";
 import { composeDefaultSettings } from "./default-settings";
-import { featureSettingsExtensionFixture } from "./feature-settings.extension.fixture";
+import { featureManifestsFixture } from "./feature-manifests.fixture";
 import { platformSettingOverrides } from "./models/default-config-values";
 import { notificationSourcesFixture } from "./notification-sources.fixture";
 
-const schema = createConfigSchema([featureSettingsExtensionFixture], notificationSourcesFixture);
+const schema = createConfigSchema(featureManifestsFixture, notificationSourcesFixture);
 const settings = describeSettings(schema.shape, {
   defaults: composeDefaultSettings(notificationSourcesFixture),
   platformOverrides: platformSettingOverrides,

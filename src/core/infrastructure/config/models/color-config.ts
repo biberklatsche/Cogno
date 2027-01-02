@@ -1,6 +1,6 @@
-import { hexColorSchema } from "@cogno/core/api/contributions";
 import { z } from "zod";
 import { themeIds } from "../themes";
+import { hexColorSchema } from "./hex-color";
 import { ThemeColorSchema } from "./shared";
 
 /**

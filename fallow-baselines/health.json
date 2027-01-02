@@ -2,14 +2,11 @@
   "kind": "health",
   "finding_counts": {
     "scripts/generate-actions.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
       "crap_critical": {
         "count": 1
       },
       "crap_moderate": {
-        "count": 3
+        "count": 2
       }
     },
     "scripts/generate-config-docs.ts": {

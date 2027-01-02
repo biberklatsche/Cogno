@@ -71,7 +71,7 @@ export class ConfigBootstrapAdapter {
   private async load(): Promise<void> {
     const shellSupportDefinitions = this.featureHost.getShellSupportDefinitions();
     await this.config.load({
-      settingsExtensions: this.featureHost.getSettingsExtensions(),
+      features: this.featureHost.getManifests(),
       notificationSources: [
         ...CORE_NOTIFICATION_SOURCES,
         ...this.featureHost.getNotificationSources(),

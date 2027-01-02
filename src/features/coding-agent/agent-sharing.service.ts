@@ -3,13 +3,14 @@ import {
   ApplicationConfigurationContract,
   ApplicationConfigurationPort,
 } from "@cogno/core/api/application-configuration-port";
+import { featureSettingsOf } from "@cogno/core/api/contributions";
 import { ProgramStatusPort } from "@cogno/core/api/program-status-port";
 import { concatMap, distinctUntilChanged, map, Subject, Subscription } from "rxjs";
+import { codingAgentsManifest } from "./coding-agents.manifest";
 
 /** Whether the config lets paired machines see the agents here (`feature.coding_agents.share`). */
 function sharesOf(config: ApplicationConfigurationContract): boolean {
-  const feature = config["feature"] as { coding_agents?: { share?: string } } | undefined;
-  return feature?.coding_agents?.share === "on";
+  return featureSettingsOf(codingAgentsManifest, config).share === "on";
 }
 
 /**

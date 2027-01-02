@@ -144,13 +144,14 @@ export class TerminalSearchService {
   /**
    * Goes one match on and shows it in the terminal: to the next older one (1)
    * or the next newer one (-1). Past the oldest listed match it loads more if
-   * there are more, else it starts over at the other end.
+   * there are more, else it starts over at the other end. False when there is
+   * no match to go from.
    */
-  move(delta: 1 | -1): void {
+  move(delta: 1 | -1): boolean {
     const matches = this.matches();
     const selectedMatch = this.selectedMatch();
     if (!selectedMatch) {
-      return;
+      return false;
     }
 
     const nextMatch = matches[matches.indexOf(selectedMatch) + delta];
@@ -158,11 +159,12 @@ export class TerminalSearchService {
       if (delta === 1) {
         this.loadMoreSearchResults();
       }
-      return;
+      return true;
     }
 
     this.explicitlySelectedMatchIdSignal.set((nextMatch ?? matches.at(delta === 1 ? 0 : -1))?.id);
     this.revealSelectedMatch(true);
+    return true;
   }
 
   /** Scrolls the terminal to the selected match. */

@@ -1,9 +1,10 @@
 import { computed, DestroyRef, Injectable, Signal, signal } from "@angular/core";
 import { ApplicationConfigurationPort } from "@cogno/core/api/application-configuration-port";
-import { Limit, resolveLimit } from "@cogno/core/api/contributions";
+import { featureSettingsOf, resolveLimit } from "@cogno/core/api/contributions";
 import { NotificationCenterPort } from "@cogno/core/api/notification-center-port";
 import { NotificationEventPayloadContract, NotificationTargetContract } from "@cogno/shared/domain";
 import { Subscription } from "rxjs";
+import { notificationManifest } from "./notification.manifest";
 import {
   NotificationCenterItemContract,
   NotificationCenterItemIdContract,
@@ -100,10 +101,8 @@ export class NotificationCenterStateService {
 
   /** How many notifications the overview keeps, from the feature's own settings. */
   private overviewMaxItems(): number {
-    const config = this.configPort.getConfiguration() as
-      | { feature?: { notification_overview?: { max_items?: Limit } } }
-      | undefined;
-    return resolveLimit(config?.feature?.notification_overview?.max_items, 30);
+    const settings = featureSettingsOf(notificationManifest, this.configPort.getConfiguration());
+    return resolveLimit(settings.max_items, 30);
   }
 }
 

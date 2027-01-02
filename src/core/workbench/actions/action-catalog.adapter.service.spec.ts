@@ -9,7 +9,7 @@ import { ActionNameRegistry } from "./action-name-registry";
 
 function entries(): ReadonlyArray<ActionEntryContract> {
   const featureActionNames = new ActionNameRegistry();
-  featureActionNames.register(["open_git"]);
+  featureActionNames.register([{ name: "open_git", label: "Open Git" }]);
   const adapter = new ActionCatalogAdapterService(
     new AppBus(),
     { config$: of({}) } as unknown as ConfigService,
@@ -34,10 +34,9 @@ describe("ActionCatalogAdapterService", () => {
     expect(settings?.label).toBe("Settings");
   });
 
-  it("leaves a feature action without a label", () => {
+  it("gives a feature's action the label its manifest declares", () => {
     const git = entries().find((entry) => entry.actionDefinition.actionName === "open_git");
 
-    expect(git).toBeDefined();
-    expect(git?.label).toBeUndefined();
+    expect(git?.label).toBe("Open Git");
   });
 });

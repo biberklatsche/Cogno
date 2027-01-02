@@ -2,8 +2,9 @@ import { DestroyRef, Inject, Injectable, Type } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ApplicationConfigurationPort } from "@cogno/core/api/application-configuration-port";
 import {
-  ApplicationSettingsExtensionContract,
-  FeatureDefinition,
+  actionsOf,
+  FeatureCodeContract,
+  FeatureManifestContract,
   NotificationSourceContract,
 } from "@cogno/core/api/contributions";
 import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
@@ -11,28 +12,31 @@ import { shellDefinitions } from "@cogno/core/session/shells/shell-definitions";
 import { ShellSupportDefinitionContract } from "@cogno/core/session/shells/shell-support";
 import { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
 import { ActionName } from "@cogno/core/workbench/bus/action.models";
-import { SideMenuFeatureDefinition } from "@cogno/core/workbench/side-menu/+state/side-menu-feature-definitions";
+import {
+  configPathOf,
+  SideMenuFeatureDefinition,
+  sideMenuDefinitionOf,
+} from "@cogno/core/workbench/side-menu/+state/side-menu-feature-definitions";
 import { FeatureModeContract } from "@cogno/shared/domain";
 import { BehaviorSubject, Observable } from "rxjs";
+import { ActionFeatureRegistrar } from "./action-feature-registrar";
 import { readFeatureConfig } from "./feature-config";
-import { FEATURE_DEFINITIONS } from "./feature-definitions.token";
-import { FeatureReconciler } from "./feature-reconciler";
+import { FEATURES } from "./feature-definitions.token";
+import { FeatureContributionRegistrar, FeatureReconciler } from "./feature-reconciler";
 import { SideMenuFeatureRegistrar } from "./side-menu-feature-registrar";
 
 /**
  * The one service that handles features (ARCHITECTURE.md 6.1). Its declaration
  * phase runs first: before the config that holds `mode` is read, it checks the
- * whole feature set for the errors a single declaration cannot catch -
- * duplicate ids, colliding settings paths, duplicate action names - and only
- * then registers what must be known independent of mode (the action names). A
- * conflict is a
- * programming error: the host registers nothing, the app starts with an empty
- * feature set, and the reasons are kept for the start-up message.
+ * whole feature set for the errors a single manifest cannot catch - duplicate
+ * ids, duplicate settings keys, duplicate action names - and only then
+ * registers what must be known independent of mode (the actions). A conflict
+ * is a programming error: the host registers nothing, the app starts with an
+ * empty feature set, and the reasons are kept for the start-up message.
  *
  * Its activation phase then reconciles each feature's status against the mode
  * the config wants and re-reconciles on every config change (hot-reload). The
- * mode is read through the feature's existing `configPath`, whose key is not
- * always the feature id (coding-agents -> feature.coding_agents, and so on).
+ * mode is read at `feature.<key>`, the key the manifest names for its settings.
  */
 @Injectable({ providedIn: "root" })
 export class FeatureHost {
@@ -42,60 +46,73 @@ export class FeatureHost {
   private featureActionOwners?: ReadonlyMap<ActionName, string>;
 
   constructor(
-    @Inject(FEATURE_DEFINITIONS)
-    private readonly features: ReadonlyArray<FeatureDefinition<ActionName>>,
+    @Inject(FEATURES)
+    private readonly features: ReadonlyArray<FeatureCodeContract>,
     private readonly actionNameRegistry: ActionNameRegistry,
     private readonly sideMenuRegistrar: SideMenuFeatureRegistrar,
+    private readonly actionRegistrar: ActionFeatureRegistrar,
     private readonly applicationConfigurationPort: ApplicationConfigurationPort,
     private readonly destroyRef: DestroyRef,
   ) {
-    this.declarationConflicts = findDeclarationConflicts(this.features);
+    this.declarationConflicts = findDeclarationConflicts(this.getManifests());
     if (this.declarationConflicts.length > 0) {
       reportDeclarationConflicts(this.declarationConflicts);
       return;
     }
-    this.declare();
+    this.actionNameRegistry.register(this.getManifests().flatMap(actionsOf));
     this.reconciler = new FeatureReconciler(
       this.features,
-      this.sideMenuRegistrar,
+      this.contributionRegistrar(),
       (feature) => this.desiredModeOf(feature),
       (featureId, error) => reportActivationError(featureId, error),
     );
     this.startActivation();
   }
 
+  /** Fans a feature's activation out to every contribution consumer. */
+  private contributionRegistrar(): FeatureContributionRegistrar {
+    const registrars = [this.sideMenuRegistrar, this.actionRegistrar];
+    return {
+      register: (feature) => {
+        for (const registrar of registrars) registrar.register(feature);
+      },
+      unregister: (feature) => {
+        for (const registrar of [...registrars].reverse()) registrar.unregister(feature);
+      },
+    };
+  }
+
   /**
-   * The features' side-menu contributions, ordered - for the native menu. None
+   * The features' side-menu entries, ordered - for the native menu. None
    * when the feature set did not start: the menu must not offer its panels.
    */
   getSideMenuFeatureDefinitions(): ReadonlyArray<SideMenuFeatureDefinition> {
     if (this.declarationConflicts.length > 0) return [];
     return this.features
-      .flatMap((feature) => feature.sideMenu ?? [])
-      .slice()
+      .flatMap((feature) => sideMenuDefinitionOf(feature) ?? [])
       .sort((left, right) => left.order - right.order);
   }
 
-  /** The features' settings extensions - for config bootstrap. */
-  getSettingsExtensions(): ReadonlyArray<ApplicationSettingsExtensionContract> {
-    return this.features.flatMap((feature) => (feature.settings ? [feature.settings] : []));
+  /** The features' manifests - for config bootstrap: the schema and defaults of `feature`. */
+  getManifests(): ReadonlyArray<FeatureManifestContract> {
+    return this.features.map((feature) => feature.manifest);
   }
 
   /** The settings blocks of the features that are active now - for the settings panel. */
   getActiveSettingsBlocks(): ReadonlyArray<PlacedSettingsBlock> {
     return this.features
-      .filter((feature) => this.reconciler?.statusOf(feature.id) === "active")
-      .flatMap((feature) => {
-        const configPath = configPathOf(feature);
-        return configPath
-          ? (feature.settingsBlocks ?? []).map((component) => ({ configPath, component }))
-          : [];
-      });
+      .filter((feature) => this.reconciler?.statusOf(feature.manifest.id) === "active")
+      .flatMap((feature) =>
+        (feature.settingsBlocks ?? []).map((component) => ({
+          configPath: configPathOf(feature),
+          component,
+        })),
+      );
   }
 
   /** The features' notification sources - for config bootstrap and the settings page. */
   getNotificationSources(): ReadonlyArray<NotificationSourceContract> {
-    return this.features.flatMap((feature) => feature.notificationSources ?? []);
+    return this.getManifests().flatMap((manifest) => manifest.notificationSources ?? []);
   }
 
   /** The available shells' support descriptors - for config bootstrap. */
@@ -119,12 +136,9 @@ export class FeatureHost {
   private featureIdByActionName(): ReadonlyMap<ActionName, string> {
     if (!this.featureActionOwners) {
       const owners = new Map<ActionName, string>();
-      for (const feature of this.features) {
-        for (const definition of feature.sideMenu ?? []) {
-          owners.set(definition.actionName, feature.id);
-        }
-        for (const action of feature.actions ?? []) {
-          owners.set(action.actionName, feature.id);
+      for (const manifest of this.getManifests()) {
+        for (const action of actionsOf(manifest)) {
+          owners.set(action.name, manifest.id);
         }
       }
       this.featureActionOwners = owners;
@@ -140,15 +154,6 @@ export class FeatureHost {
     return this.reconciled$$.asObservable();
   }
 
-  private declare(): void {
-    this.actionNameRegistry.register(
-      this.features.flatMap((feature) => [
-        ...(feature.sideMenu ?? []).map((definition) => definition.actionName),
-        ...(feature.actions ?? []).map((action) => action.actionName),
-      ]),
-    );
-  }
-
   private startActivation(): void {
     this.applicationConfigurationPort.configuration$
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -158,21 +163,13 @@ export class FeatureHost {
       });
   }
 
-  /**
-   * The mode a feature is configured for: for a side-menu feature, read from
-   * its `configPath` (whose key differs from the id for several features);
-   * otherwise the feature's declared default.
-   */
-  private desiredModeOf(feature: FeatureDefinition<ActionName>): FeatureModeContract {
-    const configPath = configPathOf(feature);
-    if (!configPath) {
-      return feature.mode;
-    }
+  /** The mode a feature is configured for, else the one its manifest starts with. */
+  private desiredModeOf(feature: FeatureCodeContract): FeatureModeContract {
     const mode = readFeatureConfig(
       this.applicationConfigurationPort.getConfiguration(),
-      configPath,
+      configPathOf(feature),
     )?.["mode"];
-    return mode === "on" || mode === "off" ? mode : feature.mode;
+    return mode === "on" || mode === "off" ? mode : feature.manifest.mode;
   }
 }
 
@@ -180,11 +177,6 @@ export class FeatureHost {
 export interface PlacedSettingsBlock {
   readonly configPath: string;
   readonly component: Type<unknown>;
-}
-
-/** Where a feature's settings live: under its side menu's config path. */
-function configPathOf(feature: FeatureDefinition<ActionName>): string | undefined {
-  return feature.sideMenu?.[0]?.configPath;
 }
 
 /** A conflict is a programming error: Cogno starts without features and says why. */
@@ -209,22 +201,22 @@ function reportActivationError(featureId: string, error: unknown): void {
 
 /**
  * Every reason the feature set as a whole is invalid, each as its own message.
- * "Cannot fail" holds for a single declaration, never for the set.
+ * "Cannot fail" holds for a single manifest, never for the set.
  */
 function findDeclarationConflicts(
-  features: ReadonlyArray<FeatureDefinition<ActionName>>,
+  manifests: ReadonlyArray<FeatureManifestContract>,
 ): ReadonlyArray<string> {
   return [
     ...findDuplicates(
-      features.map((feature) => feature.id),
+      manifests.map((manifest) => manifest.id),
       (id) => `Feature declared twice: ${id}`,
     ),
     ...findDuplicates(
-      features.flatMap((feature) => Object.keys(feature.settings?.schemaShape ?? {})),
-      (path) => `Settings path declared by two features: ${path}`,
+      manifests.map((manifest) => manifest.settings.key),
+      (key) => `Settings key declared by two features: ${key}`,
     ),
     ...findDuplicates(
-      features.flatMap((feature) => (feature.actions ?? []).map((action) => action.actionName)),
+      manifests.flatMap((manifest) => actionsOf(manifest).map((action) => action.name)),
       (actionName) => `Action declared by two features: ${actionName}`,
     ),
   ];

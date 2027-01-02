@@ -1,5 +1,5 @@
-import { hexColorSchema } from "@cogno/core/api/contributions";
 import { z } from "zod";
+import { hexColorSchema } from "./hex-color";
 
 export const ScrollbarSchema = z.strictObject({
   width: z

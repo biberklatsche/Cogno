@@ -133,6 +133,27 @@ module.exports = {
       to: { path: "^src/features/", pathNot: "^src/features/$1/" },
     },
     {
+      name: "t17-manifest-is-data",
+      severity: "error",
+      comment:
+        "A manifest is data the generators read without starting the app: it imports no Angular and none of the feature's code.",
+      from: { path: "\\.manifest\\.ts$" },
+      to: {
+        path: "node_modules/@angular|\\.(feature|component|service|lifecycle|directive)\\.ts$",
+      },
+    },
+    {
+      name: "t18-feature-list-names-manifests",
+      severity: "error",
+      comment:
+        "bootstrap/features.ts imports manifests, and a feature's code only lazily, so the generators and the app read the same list.",
+      from: { path: "^src/bootstrap/features\\.ts$" },
+      to: {
+        pathNot: "\\.manifest\\.ts$|^src/core/api/contributions/feature-code\\.ts$",
+        dependencyTypesNot: ["dynamic-import"],
+      },
+    },
+    {
       name: "t13-nothing-imports-bootstrap",
       severity: "error",
       comment: "bootstrap is the composition root; nothing depends on it.",

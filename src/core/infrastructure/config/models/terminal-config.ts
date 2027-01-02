@@ -1,5 +1,6 @@
-import { hexColorSchema, limitSchema } from "@cogno/core/api/contributions";
+import { limitSchema } from "@cogno/core/api/contributions";
 import { z } from "zod";
+import { hexColorSchema } from "./hex-color";
 
 /** The colors of a search match. `match` names which one, as the descriptions say it. */
 function decorationColorSchema(match: string) {

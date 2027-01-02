@@ -17,6 +17,7 @@
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
+import { featureManifests } from "../src/bootstrap/features";
 import { createConfigSchema } from "../src/core/infrastructure/config/config-schema";
 import {
   controlLabel,
@@ -26,18 +27,17 @@ import {
 } from "../src/core/infrastructure/config/config-schema-walker";
 import { composeDefaultSettings } from "../src/core/infrastructure/config/default-settings";
 import { platformSettingOverrides } from "../src/core/infrastructure/config/models/default-config-values";
-import { defaultFeatureSettingsExtension } from "../src/features/feature-settings-extension";
 import { ALL_NOTIFICATION_SOURCES } from "./notification-sources";
 
 const REPO_ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const DOCS_MD = `${REPO_ROOT}/docs/config.md`;
 const SITE_MD = `${REPO_ROOT}/../meetcogno/src/content/docs/config/settings.md`;
 
-/** The same composition as at runtime: features' settings and the notification sources. */
-const shape = createConfigSchema([defaultFeatureSettingsExtension], ALL_NOTIFICATION_SOURCES).shape;
+/** The same composition as at runtime: the features' manifests and the notification sources. */
+const shape = createConfigSchema(featureManifests, ALL_NOTIFICATION_SOURCES).shape;
 const sections = describeSections(shape);
 const settings = describeSettings(shape, {
-  defaults: composeDefaultSettings(ALL_NOTIFICATION_SOURCES),
+  defaults: composeDefaultSettings(ALL_NOTIFICATION_SOURCES, featureManifests),
   platformOverrides: platformSettingOverrides,
 });
 

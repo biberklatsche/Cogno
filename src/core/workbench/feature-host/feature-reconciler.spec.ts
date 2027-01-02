@@ -1,32 +1,29 @@
-import type { FeatureDefinition } from "@cogno/core/api/contributions";
-import type { ActionName } from "@cogno/core/workbench/bus/action.models";
 import type { FeatureModeContract } from "@cogno/shared/domain";
 import { describe, expect, it, vi } from "vitest";
+import { FakeFeature, fakeFeature } from "./feature.fixture";
 import { FeatureContributionRegistrar, FeatureReconciler } from "./feature-reconciler";
-
-type FakeFeature = Partial<FeatureDefinition<ActionName>> & { id: string };
 
 /** `failRegister` makes registering that feature throw, as a lifecycle might. */
 function harness(
   fakes: ReadonlyArray<FakeFeature>,
   failRegister: (id: string) => boolean = () => false,
 ) {
-  const features = fakes.map((fake): FeatureDefinition<ActionName> => ({ mode: "on", ...fake }));
+  const features = fakes.map(fakeFeature);
   const desired = new Map<string, FeatureModeContract>(
-    features.map((feature) => [feature.id, feature.mode]),
+    features.map((feature) => [feature.manifest.id, feature.manifest.mode]),
   );
   const calls: string[] = [];
   const registrar: FeatureContributionRegistrar = {
     register: (feature) => {
-      calls.push(`register:${feature.id}`);
-      if (failRegister(feature.id)) throw new Error("boom");
+      calls.push(`register:${feature.manifest.id}`);
+      if (failRegister(feature.manifest.id)) throw new Error("boom");
     },
-    unregister: (feature) => calls.push(`unregister:${feature.id}`),
+    unregister: (feature) => calls.push(`unregister:${feature.manifest.id}`),
   };
   const reconciler = new FeatureReconciler(
     features,
     registrar,
-    (feature) => desired.get(feature.id) ?? "off",
+    (feature) => desired.get(feature.manifest.id) ?? "off",
   );
   return { reconciler, desired, calls };
 }
@@ -65,7 +62,7 @@ describe("FeatureReconciler", () => {
     let desiredMode: FeatureModeContract = "on";
     const reportError = vi.fn();
     const reconciler = new FeatureReconciler(
-      [{ id: "a", mode: "on" }],
+      [fakeFeature({ id: "a" })],
       {
         register: () => {},
         unregister: () => {

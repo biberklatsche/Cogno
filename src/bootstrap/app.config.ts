@@ -51,7 +51,6 @@ import { ErrorReportingRuntimeService } from "@cogno/core/workbench/error/error-
 import { AgentQuestionsService } from "@cogno/core/workbench/external/agent-questions.service";
 import { CliActionService } from "@cogno/core/workbench/external/cli-action.service";
 import { RunnableActionsPublisher } from "@cogno/core/workbench/external/runnable-actions-publisher.service";
-import { FEATURE_DEFINITIONS } from "@cogno/core/workbench/feature-host/feature-definitions.token";
 import { FeatureHost } from "@cogno/core/workbench/feature-host/feature-host";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { PaneLayoutLookup } from "@cogno/core/workbench/grid-list/+state/pane-layout-lookup";
@@ -77,7 +76,6 @@ import { WorkspaceHostApplicationService } from "@cogno/core/workbench/workspace
 import { WorkspaceShortcutActionService } from "@cogno/core/workbench/workspace/workspace-shortcut-action.service";
 
 import { Logger } from "@cogno/platform/logger";
-import { features } from "./features";
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -92,7 +90,6 @@ export const appConfig: ApplicationConfig = {
       provide: ApplicationConfigurationPort,
       useExisting: ApplicationConfigurationPortAdapterService,
     },
-    { provide: FEATURE_DEFINITIONS, useValue: features },
     { provide: NotificationCenterPort, useExisting: NotificationCenterPortAdapterService },
     { provide: SessionApi, useExisting: TerminalGatewayService },
     { provide: TerminalSearchApi, useExisting: TerminalSearchApiService },

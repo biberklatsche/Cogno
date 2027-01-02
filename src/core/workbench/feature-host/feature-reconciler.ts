@@ -1,5 +1,4 @@
-import { FeatureDefinition } from "@cogno/core/api/contributions";
-import { ActionName } from "@cogno/core/workbench/bus/action.models";
+import { FeatureCodeContract } from "@cogno/core/api/contributions";
 import { FeatureModeContract } from "@cogno/shared/domain";
 
 /**
@@ -9,14 +8,13 @@ import { FeatureModeContract } from "@cogno/shared/domain";
 type FeatureRuntimeStatus = "inactive" | "active" | "failed";
 
 /**
- * Where a feature's contributions are announced and withdrawn. The consumer
- * (the side menu) lives behind this so the reconciler stays pure. Registering
- * can throw: a side-menu lifecycle runs the feature's own code when it is told
- * the feature is on.
+ * Where a feature's contributions are announced and withdrawn. The consumers
+ * (the side menu, the action handlers) live behind this so the reconciler
+ * stays pure. Registering can throw: it runs the feature's own code.
  */
 export interface FeatureContributionRegistrar {
-  register(feature: FeatureDefinition<ActionName>): void;
-  unregister(feature: FeatureDefinition<ActionName>): void;
+  register(feature: FeatureCodeContract): void;
+  unregister(feature: FeatureCodeContract): void;
 }
 
 /**
@@ -31,13 +29,13 @@ export class FeatureReconciler {
   private readonly status = new Map<string, FeatureRuntimeStatus>();
 
   constructor(
-    private readonly features: ReadonlyArray<FeatureDefinition<ActionName>>,
+    private readonly features: ReadonlyArray<FeatureCodeContract>,
     private readonly registrar: FeatureContributionRegistrar,
-    private readonly desiredModeOf: (feature: FeatureDefinition<ActionName>) => FeatureModeContract,
+    private readonly desiredModeOf: (feature: FeatureCodeContract) => FeatureModeContract,
     private readonly reportError: (featureId: string, error: unknown) => void = () => {},
   ) {
     for (const feature of features) {
-      this.status.set(feature.id, "inactive");
+      this.status.set(feature.manifest.id, "inactive");
     }
   }
 
@@ -48,7 +46,7 @@ export class FeatureReconciler {
   /** Brings every feature in line with the wanted modes. */
   reconcile(): void {
     for (const feature of this.features) {
-      const status = this.statusOf(feature.id);
+      const status = this.statusOf(feature.manifest.id);
       const wanted = this.desiredModeOf(feature);
       if (wanted === "on" && status === "inactive") {
         this.activate(feature);
@@ -59,14 +57,14 @@ export class FeatureReconciler {
   }
 
   /** Rule 1: register the contributions; on throw, roll back and fail. */
-  private activate(feature: FeatureDefinition<ActionName>): void {
+  private activate(feature: FeatureCodeContract): void {
     try {
       this.registrar.register(feature);
-      this.status.set(feature.id, "active");
+      this.status.set(feature.manifest.id, "active");
     } catch (error) {
       this.registrar.unregister(feature);
-      this.status.set(feature.id, "failed");
-      this.reportError(feature.id, error);
+      this.status.set(feature.manifest.id, "failed");
+      this.reportError(feature.manifest.id, error);
     }
   }
 
@@ -74,12 +72,12 @@ export class FeatureReconciler {
    * Rule 2: unregister the contributions. Ends `inactive` even when the
    * feature's own code throws on the way out (its lifecycle is told `off`).
    */
-  private deactivate(feature: FeatureDefinition<ActionName>): void {
+  private deactivate(feature: FeatureCodeContract): void {
     try {
       this.registrar.unregister(feature);
     } catch (error) {
-      this.reportError(feature.id, error);
+      this.reportError(feature.manifest.id, error);
     }
-    this.status.set(feature.id, "inactive");
+    this.status.set(feature.manifest.id, "inactive");
   }
 }

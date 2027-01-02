@@ -1,12 +1,14 @@
 import { DestroyRef, Injectable, Injector } from "@angular/core";
 import { ApplicationConfigurationPort } from "@cogno/core/api/application-configuration-port";
-import { FeatureDefinition } from "@cogno/core/api/contributions";
+import { FeatureCodeContract } from "@cogno/core/api/contributions";
 import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
-import { ActionName } from "@cogno/core/workbench/bus/action.models";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { KeybindService } from "@cogno/core/workbench/keybindings/keybind.service";
 import { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
-import { SideMenuFeatureDefinition } from "@cogno/core/workbench/side-menu/+state/side-menu-feature-definitions";
+import {
+  SideMenuFeatureDefinition,
+  sideMenuDefinitionOf,
+} from "@cogno/core/workbench/side-menu/+state/side-menu-feature-definitions";
 import { FeatureContributionRegistrar } from "./feature-reconciler";
 import { SideMenuFeatureRuntime } from "./side-menu-feature-runtime";
 
@@ -36,28 +38,29 @@ export class SideMenuFeatureRegistrar implements FeatureContributionRegistrar {
     });
   }
 
-  register(feature: FeatureDefinition<ActionName>): void {
-    if (this.runtimesByFeatureId.has(feature.id)) {
+  register(feature: FeatureCodeContract): void {
+    if (this.runtimesByFeatureId.has(feature.manifest.id)) {
       return;
     }
     // Known before they start, so a feature whose entry fails to come up
     // leaves none of its entries behind.
     const runtimes: SideMenuFeatureRuntime[] = [];
-    this.runtimesByFeatureId.set(feature.id, runtimes);
+    this.runtimesByFeatureId.set(feature.manifest.id, runtimes);
     try {
-      for (const definition of feature.sideMenu ?? []) {
-        const runtime = this.createRuntime(definition as SideMenuFeatureDefinition);
+      const definition = sideMenuDefinitionOf(feature);
+      if (definition) {
+        const runtime = this.createRuntime(definition);
         runtimes.push(runtime);
         runtime.activate();
       }
     } catch (error) {
-      this.disposeRuntimes(feature.id);
+      this.disposeRuntimes(feature.manifest.id);
       throw error;
     }
   }
 
-  unregister(feature: FeatureDefinition<ActionName>): void {
-    this.disposeRuntimes(feature.id);
+  unregister(feature: FeatureCodeContract): void {
+    this.disposeRuntimes(feature.manifest.id);
   }
 
   private disposeRuntimes(featureId: string): void {

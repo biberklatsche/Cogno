@@ -1,28 +1,67 @@
-import { FeatureDefinition } from "@cogno/core/api/contributions";
-import { ActionName } from "@cogno/core/workbench/bus/action.models";
-import { workspaceFeature } from "@cogno/core/workbench/workspace/workspace.feature-definition";
-import { codingAgentsFeature } from "@cogno/features/coding-agent";
-import { commandPaletteFeature } from "@cogno/features/command-palette";
-import { featureSettingsFeature } from "@cogno/features/feature-settings-extension";
-import { gitFeature } from "@cogno/features/git";
-import { notificationFeature } from "@cogno/features/notification-overview";
-import { processInfoFeature } from "@cogno/features/process-info";
-import { remoteFeature } from "@cogno/features/remote";
-import { terminalSearchFeature } from "@cogno/features/terminal-search";
+import type { FeatureEntryContract } from "@cogno/core/api/contributions/feature-code";
+import { workspaceManifest } from "@cogno/core/workbench/workspace/workspace.manifest";
+import { codingAgentsManifest } from "@cogno/features/coding-agent/coding-agents.manifest";
+import { commandPaletteManifest } from "@cogno/features/command-palette/command-palette.manifest";
+import { gitManifest } from "@cogno/features/git/git.manifest";
+import { notificationManifest } from "@cogno/features/notification-overview/notification.manifest";
+import { processInfoManifest } from "@cogno/features/process-info/process-info.manifest";
+import { remoteManifest } from "@cogno/features/remote/remote.manifest";
+import { terminalSearchManifest } from "@cogno/features/terminal-search/terminal-search.manifest";
 
 /**
- * Every feature of the application. Adding one means adding it here. `as
- * const` keeps each entry's literal types so the action-name manifest can
- * read them; `satisfies` still checks every entry is a feature.
+ * Every feature of the application: its manifest, and how its code is loaded.
+ * Adding a feature means adding its line here, and nothing else outside its
+ * folder. The app loads each feature's code at its start; the generators read
+ * the manifests from the same list and never load the code.
  */
-export const features = [
-  featureSettingsFeature,
-  workspaceFeature,
-  commandPaletteFeature,
-  notificationFeature,
-  terminalSearchFeature,
-  gitFeature,
-  processInfoFeature,
-  remoteFeature,
-  codingAgentsFeature,
-] as const satisfies readonly FeatureDefinition<ActionName>[];
+export const features: ReadonlyArray<FeatureEntryContract> = [
+  {
+    manifest: workspaceManifest,
+    code: () =>
+      import("@cogno/core/workbench/workspace/workspace.feature").then((m) => m.workspaceFeature),
+  },
+  {
+    manifest: notificationManifest,
+    code: () =>
+      import("@cogno/features/notification-overview/notification.feature").then(
+        (m) => m.notificationFeature,
+      ),
+  },
+  {
+    manifest: commandPaletteManifest,
+    code: () =>
+      import("@cogno/features/command-palette/command-palette.feature").then(
+        (m) => m.commandPaletteFeature,
+      ),
+  },
+  {
+    manifest: terminalSearchManifest,
+    code: () =>
+      import("@cogno/features/terminal-search/terminal-search.feature").then(
+        (m) => m.terminalSearchFeature,
+      ),
+  },
+  {
+    manifest: gitManifest,
+    code: () => import("@cogno/features/git/git.feature").then((m) => m.gitFeature),
+  },
+  {
+    manifest: processInfoManifest,
+    code: () =>
+      import("@cogno/features/process-info/process-info.feature").then((m) => m.processInfoFeature),
+  },
+  {
+    manifest: remoteManifest,
+    code: () => import("@cogno/features/remote/remote.feature").then((m) => m.remoteFeature),
+  },
+  {
+    manifest: codingAgentsManifest,
+    code: () =>
+      import("@cogno/features/coding-agent/coding-agents.feature").then(
+        (m) => m.codingAgentsFeature,
+      ),
+  },
+];
+
+/** The manifests alone, for whoever reads the features without starting them. */
+export const featureManifests = features.map((feature) => feature.manifest);

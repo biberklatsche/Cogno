@@ -3,6 +3,7 @@ import type { ShellProfile } from "@cogno/core/infrastructure/config/models/shel
 import type { KeyboardMappingService } from "@cogno/core/infrastructure/keybindings/keyboard/keyboard-layout.loader";
 import type { SessionHost } from "@cogno/core/session/host/session-host";
 import type { SessionFact } from "@cogno/core/session/session-facts";
+import type { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
 import { TerminalFullscreenService } from "@cogno/core/workbench/terminal/terminal-fullscreen.service";
@@ -69,6 +70,9 @@ describe("KeybindService", () => {
       getDestroyRef(),
       { hasOpen: () => dialogOpen } as DialogService,
       { isOpen: () => menuOpen } as ContextMenuOverlayService,
+      {
+        handles: (actionName) => actionName !== "action_of_a_feature_that_is_off",
+      } as ActionHandlers,
     );
   });
 
@@ -141,6 +145,24 @@ describe("KeybindService", () => {
     expect(publishSpy).not.toHaveBeenCalledWith(
       expect.objectContaining({ payload: "test_action" }),
     );
+  });
+
+  it("leaves the key of an action nobody handles to the terminal", () => {
+    config$.next({ keybind: ["always:ctrl+shift+k=action_of_a_feature_that_is_off"] as never[] });
+    const publishSpy = vi.spyOn(bus, "publish");
+
+    const dispatchResult = window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "k",
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+
+    expect(publishSpy).not.toHaveBeenCalled();
+    expect(dispatchResult).toBe(true);
   });
 
   it("leaves pasting to a text field of an open dialog, also when paste is marked always", () => {

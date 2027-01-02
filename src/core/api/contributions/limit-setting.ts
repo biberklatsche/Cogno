@@ -3,7 +3,7 @@ import { z } from "zod";
 /** How a limit setting says "no limit" in the config file. */
 export const UNLIMITED = "unlimited";
 
-export type Limit = number | typeof UNLIMITED;
+type Limit = number | typeof UNLIMITED;
 
 /**
  * A limit the user can lift: a whole number, or `unlimited`. A number is taken

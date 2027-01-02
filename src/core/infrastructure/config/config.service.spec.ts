@@ -224,7 +224,7 @@ describe("RealConfigService hot reload", () => {
       fs,
     );
     const report = vi.spyOn(ErrorReporter, "reportException").mockImplementation(() => {});
-    await service.load({ settingsExtensions: [], notificationSources: [] });
+    await service.load({ features: [], notificationSources: [] });
     expect(service.config.cursor?.blink).toBe(false);
 
     vi.mocked(fs.readTextFile).mockRejectedValueOnce(new Error("file is locked"));
@@ -269,7 +269,7 @@ describe("RealConfigService hot reload", () => {
     it("writes the entries into the file and reads them back", async () => {
       const userConfig = { text: "# mine\ncursor.blink = false\n" };
       const { service, fs } = createLoadedService(userConfig);
-      await service.load({ settingsExtensions: [], notificationSources: [] });
+      await service.load({ features: [], notificationSources: [] });
 
       await service.update({
         "cursor.blink": true,
@@ -287,7 +287,7 @@ describe("RealConfigService hot reload", () => {
     it("refuses an unknown key and writes nothing", async () => {
       const userConfig = { text: "cursor.blink = false\n" };
       const { service, fs } = createLoadedService(userConfig);
-      await service.load({ settingsExtensions: [], notificationSources: [] });
+      await service.load({ features: [], notificationSources: [] });
 
       await expect(service.update({ "cursor.blink": true, "cursor.nope": true })).rejects.toThrow(
         "Unknown config key: cursor.nope",
@@ -300,7 +300,7 @@ describe("RealConfigService hot reload", () => {
     it("refuses a value of the wrong type and writes nothing", async () => {
       const userConfig = { text: "" };
       const { service, fs } = createLoadedService(userConfig);
-      await service.load({ settingsExtensions: [], notificationSources: [] });
+      await service.load({ features: [], notificationSources: [] });
 
       await expect(service.update({ "cursor.blink": "maybe" })).rejects.toThrow(
         "Invalid value for cursor.blink",
@@ -312,7 +312,7 @@ describe("RealConfigService hot reload", () => {
     it("removes a key when its value is undefined and tells which keys the file sets", async () => {
       const userConfig = { text: "cursor.blink = false\nterminal.webgl = false\n" };
       const { service } = createLoadedService(userConfig);
-      await service.load({ settingsExtensions: [], notificationSources: [] });
+      await service.load({ features: [], notificationSources: [] });
       let userKeys: ReadonlySet<string> = new Set();
       service.userKeys$.subscribe((keys) => (userKeys = keys));
       expect([...userKeys]).toEqual(["cursor.blink", "terminal.webgl"]);
@@ -328,7 +328,7 @@ describe("RealConfigService hot reload", () => {
     it("refuses a value with a line break, which would write another key", async () => {
       const userConfig = { text: "" };
       const { service, fs } = createLoadedService(userConfig);
-      await service.load({ settingsExtensions: [], notificationSources: [] });
+      await service.load({ features: [], notificationSources: [] });
 
       await expect(service.update({ "font.family": "x\nshell.default = evil" })).rejects.toThrow(
         "Invalid value for font.family",
@@ -340,7 +340,7 @@ describe("RealConfigService hot reload", () => {
     it("keeps both of two changes made at the same time", async () => {
       const userConfig = { text: "" };
       const { service } = createLoadedService(userConfig);
-      await service.load({ settingsExtensions: [], notificationSources: [] });
+      await service.load({ features: [], notificationSources: [] });
 
       await Promise.all([
         service.update({ "cursor.blink": false }),
@@ -354,7 +354,7 @@ describe("RealConfigService hot reload", () => {
     it("goes on writing after a change that was refused", async () => {
       const userConfig = { text: "" };
       const { service } = createLoadedService(userConfig);
-      await service.load({ settingsExtensions: [], notificationSources: [] });
+      await service.load({ features: [], notificationSources: [] });
 
       await expect(service.update({ "cursor.nope": true })).rejects.toThrow();
       await service.update({ "cursor.blink": false });
@@ -365,7 +365,7 @@ describe("RealConfigService hot reload", () => {
     it("renders a list the way the file spells it", async () => {
       const userConfig = { text: "cursor.blink = false\n" };
       const { service } = createLoadedService(userConfig);
-      await service.load({ settingsExtensions: [], notificationSources: [] });
+      await service.load({ features: [], notificationSources: [] });
 
       await service.update({ "autocomplete.allowed_return_codes": [0, 1] });
 
@@ -412,7 +412,7 @@ describe("RealConfigService first start", () => {
     const { service, fs, file } = setup();
     let answer: (() => void) | undefined;
     const loaded = service.load({
-      settingsExtensions: [],
+      features: [],
       notificationSources: [],
       firstStart: (config) =>
         new Promise<void>((resolve) => {
@@ -436,7 +436,7 @@ describe("RealConfigService first start", () => {
   it("takes the colours of the theme the file names as defaults, under what the user set himself", async () => {
     const { service, file } = setup();
     await service.load({
-      settingsExtensions: [],
+      features: [],
       notificationSources: [],
       firstStart: async (config) => {
         config.color = { ...config.color, theme: "paper" };
@@ -470,7 +470,7 @@ describe("RealConfigService first start", () => {
           };
         }),
     );
-    const loaded = service.load({ settingsExtensions: [], notificationSources: [], firstStart });
+    const loaded = service.load({ features: [], notificationSources: [], firstStart });
     await vi.waitFor(() => expect(answer).toBeDefined());
     const reloaded = service.reload();
     await Promise.resolve();
@@ -485,7 +485,7 @@ describe("RealConfigService first start", () => {
   it("keeps the file another window wrote while this one was asking", async () => {
     const { service, file } = setup();
     await service.load({
-      settingsExtensions: [],
+      features: [],
       notificationSources: [],
       firstStart: async () => {
         file.text = "color.theme = moss\n";

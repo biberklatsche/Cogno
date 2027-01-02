@@ -1,23 +1,29 @@
 import { bootstrapApplication } from "@angular/platform-browser";
 import { Environment } from "@cogno/core/infrastructure/environment/environment";
+import { FEATURES } from "@cogno/core/workbench/feature-host/feature-definitions.token";
 import { AppComponent } from "@cogno/core/workbench/shell/app.component";
 import { Paths } from "@cogno/platform/path";
 import { appConfig } from "./app.config";
+import { features } from "./features";
 
 // The application's paths must be known before anything reads them, so they
 // are determined here and handed to the injector as ready-made instances.
 const paths = new Paths();
 const environment = new Environment(paths);
 
-environment
-  .init()
-  .then(() =>
+// What each feature does is loaded here, once, so the feature-host starts
+// with features that are complete.
+const loadingFeatures = Promise.all(features.map((feature) => feature.code()));
+
+Promise.all([loadingFeatures, environment.init()])
+  .then(([loadedFeatures]) =>
     bootstrapApplication(AppComponent, {
       ...appConfig,
       providers: [
         ...appConfig.providers,
         { provide: Paths, useValue: paths },
         { provide: Environment, useValue: environment },
+        { provide: FEATURES, useValue: loadedFeatures },
       ],
     }),
   )

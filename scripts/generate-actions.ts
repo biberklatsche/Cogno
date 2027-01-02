@@ -1,7 +1,7 @@
 /**
  * Generates every action/config artifact from the TypeScript source of truth
- * (the action catalog + default-config-values.ts), so there is no second place
- * to maintain (steps 26 + K):
+ * (core's action catalog and default values, and the features' manifests in
+ * `bootstrap/features.ts`), so there is no second place to maintain:
  *   - src-tauri/src/actions.generated.rs   (the Rust action list the CLI uses)
  *   - docs/actions.md                      (the human catalogue)
  *   - src-tauri/src/default_{windows,linux,macos}.config
@@ -13,13 +13,13 @@
  *
  * Run: `npx tsx scripts/generate-actions.ts [--check] [--site]`.
  */
-import { globSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { featureManifests } from "../src/bootstrap/features";
+import { actionsOf } from "../src/core/api/contributions/feature-manifest";
 import { composeDefaultSettings } from "../src/core/infrastructure/config/default-settings";
-import {
-  featureKeybinds,
-  platformSettingOverrides,
-} from "../src/core/infrastructure/config/models/default-config-values";
+import { platformSettingOverrides } from "../src/core/infrastructure/config/models/default-config-values";
 import { coreActionCatalog } from "../src/core/workbench/actions/catalog";
+import type { ActionCatalogEntryContract } from "../src/shared/domain";
 import { ALL_NOTIFICATION_SOURCES } from "./notification-sources";
 
 const REPO_ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -30,42 +30,18 @@ const OS_CONFIGS = ["windows", "linux", "macos"] as const;
 type Os = (typeof OS_CONFIGS)[number];
 const configPath = (os: Os) => `${REPO_ROOT}/src-tauri/src/default_${os}.config`;
 
-type ActionRow = { readonly name: string; readonly description: string };
-
-/** Feature action names and titles, read textually so no Angular is loaded. */
-function featureActions(): ActionRow[] {
-  const rows: ActionRow[] = [];
-  // Feature definitions live under features/, plus a few workbench-owned ones in
-  // core/ (e.g. workspace -> open_workspace).
-  const files = [
-    ...globSync(`${REPO_ROOT}/src/features/**/*.feature-definition.ts`),
-    ...globSync(`${REPO_ROOT}/src/core/**/*.feature-definition.ts`),
-  ];
-  for (const file of files.sort()) {
-    const text = readFileSync(file, "utf8");
-    const name = text.match(/actionName:\s*"([a-z0-9_]+)"/)?.[1];
-    const title = text.match(/title:\s*"([^"]+)"/)?.[1];
-    if (name) {
-      rows.push({ name, description: title ? `Open the ${title} panel` : name });
-    }
-  }
-  return rows;
-}
-
-function allActions(): ActionRow[] {
-  const core = coreActionCatalog.map((entry) => ({
-    name: entry.name,
-    description: entry.description,
-  }));
-  return [...core, ...featureActions()];
-}
+/** Every action, core's and the features', in one list: a user sees no difference. */
+const allActions: ReadonlyArray<ActionCatalogEntryContract> = [
+  ...coreActionCatalog,
+  ...featureManifests.flatMap(actionsOf),
+];
 
 function rustString(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
 function renderRust(): string {
-  const rows = allActions()
+  const rows = allActions
     .map((row) => `    ("${rustString(row.name)}", "${rustString(row.description)}"),`)
     .join("\n");
   return (
@@ -82,20 +58,13 @@ ${rows}
   );
 }
 
-function comboFor(action: (typeof coreActionCatalog)[number], os: Os): string {
+function comboFor(action: ActionCatalogEntryContract, os: Os): string {
   const keys = action.defaultKeys;
   if (!keys) {
     return "";
   }
   const perOs = os === "macos" && keys.macos ? keys.macos : keys.default;
   return perOs.map((key) => key.combo).join(", ") || "";
-}
-
-function featureComboFor(actionName: string, os: Os): string {
-  return featureKeybinds
-    .filter((entry) => entry.action === actionName)
-    .map((entry) => (os === "macos" && entry.macos ? entry.macos : entry.combo))
-    .join(", ");
 }
 
 /**
@@ -116,6 +85,7 @@ const ACTION_GROUPS: ReadonlyArray<{ title: string; match: RegExp }> = [
   { title: "Shell profiles", match: /^open_shell_/ },
   { title: "Workspaces", match: /^select_workspace_/ },
   { title: "Feature panels", match: /^open_(?!config$|documentation$|about$)/ },
+  { title: "Terminal search", match: /^search_/ },
   { title: "Window", match: /^(new_window|close_window|minimize_window|quit)$/ },
   { title: "App", match: /./ },
 ];
@@ -123,19 +93,12 @@ const ACTION_GROUPS: ReadonlyArray<{ title: string; match: RegExp }> = [
 type DocRow = { name: string; description: string; win: string; mac: string };
 
 function docRows(): DocRow[] {
-  const core = coreActionCatalog.map((action) => ({
+  return allActions.map((action) => ({
     name: action.name,
     description: action.description,
     win: comboFor(action, "windows") || "-",
     mac: comboFor(action, "macos") || "-",
   }));
-  const features = featureActions().map((row) => ({
-    name: row.name,
-    description: row.description,
-    win: featureComboFor(row.name, "windows") || "-",
-    mac: featureComboFor(row.name, "macos") || "-",
-  }));
-  return [...core, ...features];
 }
 
 /** The grouped reference tables, shared by `docs/actions.md` and the website page. */
@@ -186,8 +149,8 @@ function renderSitePage(): string {
     "- Bind a key: `keybind = Ctrl+M=minimize_window`, see [Keybindings](/docs/config/keybindings)",
     "- Run from a script: `cogno action run <name>`, see [CLI](/docs/cli#cogno-action)",
     "",
-    "A feature's `open_…` action disappears when the feature is",
-    "[switched off](/docs/config/settings/#feature).",
+    "An action of a feature does nothing while the feature is",
+    "[switched off](/docs/config/settings/#feature). Its key then goes on to the terminal.",
     "",
     renderDocsBody(),
   ].join("\n");
@@ -225,7 +188,7 @@ function keyFlags(entry: { always?: boolean; performable?: boolean }): string {
 /** Render a full default_<os>.config from the TS source of truth (step K). */
 function renderConfig(os: Os): string {
   const merged = deepMerge(
-    composeDefaultSettings(ALL_NOTIFICATION_SOURCES) as unknown as Nested,
+    composeDefaultSettings(ALL_NOTIFICATION_SOURCES, featureManifests) as unknown as Nested,
     (platformSettingOverrides as Record<string, Nested>)[os] ?? {},
   );
   const lines: string[] = ["# @generated by scripts/generate-actions.ts - do not edit.", ""];
@@ -233,7 +196,7 @@ function renderConfig(os: Os): string {
     lines.push(value === "" ? `${key} =` : `${key} = ${value}`);
   }
   lines.push("", "# Keybindings");
-  for (const action of coreActionCatalog) {
+  for (const action of allActions) {
     if (!action.defaultKeys) continue;
     const keys =
       os === "macos" && action.defaultKeys.macos
@@ -242,10 +205,6 @@ function renderConfig(os: Os): string {
     for (const key of keys) {
       lines.push(`keybind = ${keyFlags(key)}${key.combo}=${action.name}`);
     }
-  }
-  for (const entry of featureKeybinds) {
-    const combo = os === "macos" && entry.macos ? entry.macos : entry.combo;
-    lines.push(`keybind = ${keyFlags(entry)}${combo}=${entry.action}`);
   }
   return `${lines.join("\n")}\n`;
 }

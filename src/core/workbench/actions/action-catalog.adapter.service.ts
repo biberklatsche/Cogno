@@ -51,7 +51,7 @@ export class ActionCatalogAdapterService implements ActionCatalog, ActionDispatc
           trigger: actionDefinition.trigger,
           args: actionDefinition.args ?? [],
         },
-        label: coreActionLabel(actionName),
+        label: coreActionLabel(actionName) ?? this.actionNameRegistry.labelOf(actionName),
         keybinding: this.keybindService.getKeybinding(actionName) ?? "",
       };
     });

@@ -37,7 +37,7 @@ function setup() {
 
   const shells = { apply: vi.fn(async () => {}) } as unknown as ShellConfigurator;
   const wiring = {
-    getSettingsExtensions: vi.fn().mockReturnValue([]),
+    getManifests: vi.fn().mockReturnValue([]),
     getNotificationSources: vi.fn().mockReturnValue([]),
     getShellSupportDefinitions: vi.fn().mockReturnValue([]),
   } as unknown as FeatureHost;
@@ -49,7 +49,7 @@ function setup() {
   bus.on$("ConfigLoaded").subscribe((message) => configLoadedEvents.push(message));
 
   const featureActionNames = new ActionNameRegistry();
-  featureActionNames.register(["open_git"]);
+  featureActionNames.register([{ name: "open_git", label: "Open Git" }]);
   const welcome = { ask: vi.fn(async () => {}) } as unknown as WelcomeService;
 
   new ConfigBootstrapAdapter(
