@@ -1,213 +1,370 @@
 import type { ConfigService } from "@cogno/core/infrastructure/config/config.service";
-import type { TerminalSearch } from "@cogno/core/terminal/machine-terminal";
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
+import { Renderer } from "@cogno/core/terminal/renderer";
+import type { TerminalSearchResultContract } from "@cogno/shared/domain";
 import { of } from "rxjs";
-import { beforeEach, describe, expect, it, type Mocked, vi } from "vitest";
-import { TerminalMockFactory } from "../../../__test__/mocks/terminal-mock.factory";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { TerminalCommandHistoryStore } from "../model/command-history.store";
 import { SessionModel } from "../model/session-model";
-import { CommandRecorder } from "../recorder/command-recorder";
-import type { SessionFact } from "../session-facts";
-import { TerminalSearchHandler } from "./terminal-search.handler";
+import type { CommandRecorder } from "../recorder/command-recorder";
+import { SEARCH_REFRESH_DELAY_MS, TerminalSearchHandler } from "./terminal-search.handler";
 
-function createModel(terminalId: string): SessionModel {
-  const recorder = {
-    initialize: vi.fn(),
-    onCwdChanged: vi.fn(),
-    onCommandExecuted: vi.fn(),
-  } as unknown as CommandRecorder;
-  const model = new SessionModel("linux", new TerminalCommandHistoryStore(), recorder);
-  model.initialize(terminalId, "Bash", undefined, "linux");
-  return model;
-}
+const COLS = 20;
+const ROWS = 5;
+const MATCH = "#112233";
+const ACTIVE_MATCH = "#445566";
 
+/** The search against a real terminal: what it finds, where it draws, when it scrolls. */
 describe("TerminalSearchHandler", () => {
-  let facts: SessionFact[];
-  let terminalSearchHandler: TerminalSearchHandler;
-  let terminalMock: ReturnType<typeof TerminalMockFactory.createTerminal>;
-  let searchMock: Mocked<TerminalSearch>;
+  let handler: TerminalSearchHandler;
+  let renderer: Renderer;
+  let terminal: MachineTerminal;
+  let results: TerminalSearchResultContract[];
+  let registerDecoration: MockInstance<MachineTerminal["registerDecoration"]>;
+  let scrollLines: MockInstance<MachineTerminal["scrollLines"]>;
+
+  const write = async (data: string) => {
+    const written = new Promise<void>((resolve) => terminal.write(data, resolve));
+    // The terminal parses on a timer; let it run when the clock is held.
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+    await written;
+  };
+  const writeLines = (lines: string[]) => write(lines.map((line) => `${line}\r\n`).join(""));
+  const search = (query: string, options: Partial<Parameters<typeof handler.search>[0]> = {}) => {
+    handler.search({
+      terminalId: "terminal-1",
+      query,
+      caseSensitive: false,
+      regularExpression: false,
+      ...options,
+    });
+    return results.at(-1) as TerminalSearchResultContract;
+  };
+  const reveal = (lineNumber: number, matchStartIndex: number, scroll = true) =>
+    handler.reveal({ terminalId: "terminal-1", lineNumber, matchStartIndex, scroll });
+
+  /** What is drawn right now, as `row:column+width` with its colour. */
+  const drawn = (background: string) =>
+    registerDecoration.mock.calls
+      .map(([options], index) => ({ options, decoration: registerDecoration.mock.results[index] }))
+      .filter(
+        ({ options, decoration }) =>
+          options.backgroundColor === background && !decoration.value?.isDisposed,
+      )
+      .map(({ options }) => `${options.marker.line}:${options.x}+${options.width}`)
+      .sort();
+  const scrollbarMarks = () =>
+    registerDecoration.mock.calls.filter(
+      ([options], index) =>
+        options.overviewRulerOptions && !registerDecoration.mock.results[index].value?.isDisposed,
+    ).length;
 
   beforeEach(() => {
-    const model = createModel("terminal-1");
-    facts = [];
-    model.facts$.subscribe((fact) => facts.push(fact));
-    searchMock = {
-      clearDecorations: vi.fn(),
-      findNext: vi.fn(),
-    };
-    terminalSearchHandler = new TerminalSearchHandler(model, {
+    const recorder = {
+      initialize: vi.fn(),
+      onCwdChanged: vi.fn(),
+      onCommandExecuted: vi.fn(),
+    } as unknown as CommandRecorder;
+    const model = new SessionModel("linux", new TerminalCommandHistoryStore(), recorder);
+    model.initialize("terminal-1", "Bash", undefined, "linux");
+    results = [];
+    model.facts$.subscribe((fact) => {
+      if (fact.type === "searchResult") results.push(fact.result);
+    });
+
+    handler = new TerminalSearchHandler(model, {
       config$: of({
         terminal: {
           decoration: {
-            color: {
-              background: "112233",
-              border: "223344",
-              overview_ruler: "334455",
-            },
-            active_color: {
-              background: "445566",
-              border: "556677",
-              overview_ruler: "667788",
-            },
+            color: { background: "112233", border: "223344", overview_ruler: "334455" },
+            active_color: { background: "445566", border: "556677", overview_ruler: "667788" },
           },
         },
       }),
     } as ConfigService);
-    terminalSearchHandler.registerSearch(searchMock);
-    terminalMock = TerminalMockFactory.createTerminal();
-    terminalSearchHandler.registerTerminal(terminalMock);
+    renderer = new Renderer({}, "linux");
+    terminal = renderer.terminal;
+    terminal.resize(COLS, ROWS);
+    renderer.register(handler);
+    registerDecoration = vi.spyOn(terminal, "registerDecoration");
+    scrollLines = vi.spyOn(terminal, "scrollLines");
   });
 
-  it("restricts search results to the requested buffer line range", () => {
-    vi.mocked(terminalMock.buffer.active.getLine).mockImplementation((lineIndex: number) => {
-      if (lineIndex === 0) return TerminalMockFactory.createLine("alpha");
-      if (lineIndex === 1) return TerminalMockFactory.createLine("needle one");
-      if (lineIndex === 2) return TerminalMockFactory.createLine("needle two");
-      if (lineIndex === 3) return TerminalMockFactory.createLine("needle three");
-      return undefined;
-    });
-    (terminalMock.buffer.active as { length: number }).length = 4;
+  afterEach(() => {
+    handler.dispose();
+    renderer.dispose();
+    vi.useRealTimers();
+  });
 
-    terminalSearchHandler.search({
-      terminalId: "terminal-1",
-      query: "needle",
-      caseSensitive: false,
-      regularExpression: false,
-      beginBufferLine: 2,
-      endBufferLine: 3,
-    });
+  describe("what it finds", () => {
+    it("lists the matching lines from the newest to the oldest and counts every match", async () => {
+      await writeLines(["needle one", "plain", "a needle, needle", "NEEDLE"]);
 
-    expect(facts).toContainEqual({
-      type: "searchResult",
-      result: expect.objectContaining({
+      const result = search(" needle ");
+
+      expect(result).toEqual({
         terminalId: "terminal-1",
-        beginBufferLine: 2,
-        endBufferLine: 3,
+        query: "needle",
+        caseSensitive: false,
+        regularExpression: false,
+        beginBufferLine: undefined,
+        endBufferLine: undefined,
+        matchCount: 4,
         hasMore: false,
         lines: [
-          expect.objectContaining({ lineNumber: 2 }),
-          expect.objectContaining({ lineNumber: 3 }),
+          { lineNumber: 4, lineText: "NEEDLE", matches: [{ startIndex: 0, endIndex: 6 }] },
+          {
+            lineNumber: 3,
+            lineText: "a needle, needle",
+            matches: [
+              { startIndex: 2, endIndex: 8 },
+              { startIndex: 10, endIndex: 16 },
+            ],
+          },
+          { lineNumber: 1, lineText: "needle one", matches: [{ startIndex: 0, endIndex: 6 }] },
         ],
-      }),
-    });
-    expect(searchMock.clearDecorations).toHaveBeenCalledTimes(1);
-    expect(searchMock.findNext).not.toHaveBeenCalled();
-    expect(terminalMock.registerDecoration).toHaveBeenCalledTimes(2);
-  });
-
-  it("restores the global highlights when no block filter is active", () => {
-    vi.mocked(terminalMock.buffer.active.getLine).mockImplementation((lineIndex: number) => {
-      if (lineIndex === 0) return TerminalMockFactory.createLine("needle one");
-      if (lineIndex === 1) return TerminalMockFactory.createLine("needle two");
-      return undefined;
-    });
-    (terminalMock.buffer.active as { length: number }).length = 2;
-
-    terminalSearchHandler.search({
-      terminalId: "terminal-1",
-      query: "needle",
-      caseSensitive: false,
-      regularExpression: false,
+      });
     });
 
-    expect(searchMock.findNext).toHaveBeenCalledTimes(1);
-    expect(terminalMock.registerDecoration).not.toHaveBeenCalled();
-  });
+    it("lists only as many lines as asked for and still counts all matches", async () => {
+      await writeLines(["needle 1", "needle 2", "needle 3"]);
 
-  it("reuses cached block line text across repeated searches in the same range", () => {
-    const firstLine = TerminalMockFactory.createLine("needle one");
-    const secondLine = TerminalMockFactory.createLine("needle two");
+      const result = search("needle", { resultLineLimit: 2 });
 
-    vi.mocked(terminalMock.buffer.active.getLine).mockImplementation((lineIndex: number) => {
-      if (lineIndex === 0) return firstLine;
-      if (lineIndex === 1) return secondLine;
-      return undefined;
-    });
-    (terminalMock.buffer.active as { length: number }).length = 2;
-
-    terminalSearchHandler.search({
-      terminalId: "terminal-1",
-      query: "needle",
-      caseSensitive: false,
-      regularExpression: false,
-      beginBufferLine: 1,
-      endBufferLine: 2,
+      expect(result.lines.map((line) => line.lineNumber)).toEqual([3, 2]);
+      expect(result.matchCount).toBe(3);
+      expect(result.hasMore).toBe(true);
     });
 
-    terminalSearchHandler.search({
-      terminalId: "terminal-1",
-      query: "one",
-      caseSensitive: false,
-      regularExpression: false,
-      beginBufferLine: 1,
-      endBufferLine: 2,
+    it("respects case and regular expressions", async () => {
+      await writeLines(["Needle", "needle", "n..dle"]);
+
+      expect(search("needle", { caseSensitive: true }).matchCount).toBe(1);
+      expect(search("n..dle").matchCount).toBe(1);
+      expect(search("n..dle", { regularExpression: true }).matchCount).toBe(3);
     });
 
-    expect(firstLine.translateToString).toHaveBeenCalledTimes(1);
-    expect(secondLine.translateToString).toHaveBeenCalledTimes(1);
-  });
+    it("finds nothing for a broken expression or one that matches nothing", async () => {
+      await writeLines(["needle"]);
 
-  it("returns paged block search results with hasMore and next cursor", () => {
-    vi.mocked(terminalMock.buffer.active.getLine).mockImplementation((lineIndex: number) => {
-      if (lineIndex === 0) return TerminalMockFactory.createLine("needle one");
-      if (lineIndex === 1) return TerminalMockFactory.createLine("needle two");
-      if (lineIndex === 2) return TerminalMockFactory.createLine("needle three");
-      return undefined;
-    });
-    (terminalMock.buffer.active as { length: number }).length = 3;
-
-    terminalSearchHandler.search({
-      terminalId: "terminal-1",
-      query: "needle",
-      caseSensitive: false,
-      regularExpression: false,
-      beginBufferLine: 1,
-      endBufferLine: 3,
-      resultLineLimit: 2,
+      expect(search("(", { regularExpression: true }).matchCount).toBe(0);
+      expect(search("x*", { regularExpression: true }).matchCount).toBe(0);
     });
 
-    expect(facts).toContainEqual({
-      type: "searchResult",
-      result: expect.objectContaining({
-        hasMore: true,
-        nextCursorBufferLine: 3,
-        lines: [
-          expect.objectContaining({ lineNumber: 1 }),
-          expect.objectContaining({ lineNumber: 2 }),
-        ],
-      }),
+    it("searches only the block it is given", async () => {
+      await writeLines(["needle 1", "needle 2", "needle 3", "needle 4"]);
+
+      const result = search("needle", { beginBufferLine: 2, endBufferLine: 3 });
+
+      expect(result.lines.map((line) => line.lineNumber)).toEqual([3, 2]);
+      expect(result.beginBufferLine).toBe(2);
+      expect(result.endBufferLine).toBe(3);
+    });
+
+    it("finds a match across a wrap, as one line", async () => {
+      await writeLines([`${"x".repeat(COLS - 3)}needle tail`]);
+
+      const result = search("needle");
+
+      expect(result.lines).toEqual([
+        {
+          lineNumber: 1,
+          lineText: `${"x".repeat(COLS - 3)}needle tail`,
+          matches: [{ startIndex: COLS - 3, endIndex: COLS + 3 }],
+        },
+      ]);
+    });
+
+    it("answers an empty query with nothing, and a request for all terminals not at all", async () => {
+      await writeLines(["needle"]);
+      search("needle");
+
+      expect(search("  ")).toEqual(
+        expect.objectContaining({ query: "", matchCount: 0, lines: [] }),
+      );
+      expect(drawn(MATCH)).toEqual([]);
+
+      results.length = 0;
+      handler.search({ query: "", caseSensitive: false, regularExpression: false });
+      expect(results).toEqual([]);
     });
   });
 
-  it("keeps earlier block highlights when loading the next page", () => {
-    vi.mocked(terminalMock.buffer.active.getLine).mockImplementation((lineIndex: number) => {
-      if (lineIndex === 0) return TerminalMockFactory.createLine("needle one");
-      if (lineIndex === 1) return TerminalMockFactory.createLine("needle two");
-      if (lineIndex === 2) return TerminalMockFactory.createLine("needle three");
-      return undefined;
-    });
-    (terminalMock.buffer.active as { length: number }).length = 3;
+  describe("what it draws", () => {
+    it("highlights every match on the cells it covers", async () => {
+      await writeLines(["a needle, needle", "世界 needle"]);
 
-    terminalSearchHandler.search({
-      terminalId: "terminal-1",
-      query: "needle",
-      caseSensitive: false,
-      regularExpression: false,
-      beginBufferLine: 1,
-      endBufferLine: 3,
-      resultLineLimit: 2,
+      search("needle");
+
+      // A wide character is one character in two cells.
+      expect(drawn(MATCH)).toEqual(["0:10+6", "0:2+6", "1:5+6"]);
     });
 
-    terminalSearchHandler.search({
-      terminalId: "terminal-1",
-      query: "needle",
-      caseSensitive: false,
-      regularExpression: false,
-      beginBufferLine: 1,
-      endBufferLine: 3,
-      cursorBufferLine: 3,
-      resultLineLimit: 2,
+    it("highlights a match across a wrap on both rows", async () => {
+      await writeLines([`${"x".repeat(COLS - 3)}needle tail`]);
+
+      search("needle");
+
+      expect(drawn(MATCH)).toEqual([`0:${COLS - 3}+3`, "1:0+3"]);
     });
 
-    expect(terminalMock.registerDecoration).toHaveBeenCalledTimes(3);
+    it("highlights around the viewport only and marks the rest in the scrollbar", async () => {
+      await writeLines(Array.from({ length: 100 }, (_, index) => `needle ${index}`));
+
+      const result = search("needle");
+
+      expect(result.matchCount).toBe(100);
+      // Two screens above the visible one; below it there is nothing.
+      const firstVisibleRow = terminal.buffer.active.viewportY;
+      const highlightedRows = drawn(MATCH).map((cells) => Number(cells.split(":")[0]));
+      expect(Math.min(...highlightedRows)).toBe(firstVisibleRow - 2 * ROWS);
+      expect(highlightedRows).toHaveLength(2 * ROWS + ROWS - 1);
+      expect(scrollbarMarks()).toBe(100);
+    });
+
+    it("follows the viewport when it is scrolled out of the highlighted part", async () => {
+      await writeLines(Array.from({ length: 100 }, (_, index) => `needle ${index}`));
+      search("needle");
+
+      terminal.scrollLines(-50);
+
+      const firstVisibleRow = terminal.buffer.active.viewportY;
+      const highlightedRows = drawn(MATCH).map((cells) => Number(cells.split(":")[0]));
+      expect(Math.min(...highlightedRows)).toBe(firstVisibleRow - 2 * ROWS);
+      expect(Math.max(...highlightedRows)).toBe(firstVisibleRow + ROWS - 1 + 2 * ROWS);
+    });
+
+    it("thins the scrollbar marks out in a long scrollback", async () => {
+      await writeLines(Array.from({ length: 900 }, (_, index) => `needle ${index}`));
+
+      search("needle");
+
+      expect(scrollbarMarks()).toBeLessThanOrEqual(300 + 3 * ROWS);
+    });
+  });
+
+  describe("the active match", () => {
+    it("draws it in its own colour, on top, without scrolling when it is on screen", async () => {
+      await writeLines(["a needle, needle"]);
+      search("needle");
+
+      reveal(1, 10);
+
+      expect(drawn(ACTIVE_MATCH)).toEqual(["0:10+6"]);
+      expect(registerDecoration).toHaveBeenLastCalledWith(
+        expect.objectContaining({ layer: "top" }),
+      );
+      expect(scrollLines).not.toHaveBeenCalled();
+    });
+
+    it("has only one active match at a time", async () => {
+      await writeLines(["a needle, needle"]);
+      search("needle");
+
+      reveal(1, 10);
+      reveal(1, 2);
+
+      expect(drawn(ACTIVE_MATCH)).toEqual(["0:2+6"]);
+    });
+
+    it("scrolls a match that is not on screen to the middle", async () => {
+      await writeLines(["needle", ...Array.from({ length: 50 }, (_, index) => `line ${index}`)]);
+      search("needle");
+      const firstVisibleRow = terminal.buffer.active.viewportY;
+
+      reveal(1, 0);
+
+      expect(scrollLines).toHaveBeenCalledTimes(1);
+      expect(scrollLines).toHaveBeenCalledWith(0 - firstVisibleRow - Math.floor(ROWS / 2));
+      expect(drawn(ACTIVE_MATCH)).toEqual(["0:0+6"]);
+    });
+
+    it("marks a match that is not on screen without scrolling when not asked to", async () => {
+      await writeLines(["needle", ...Array.from({ length: 50 }, (_, index) => `line ${index}`)]);
+      search("needle");
+
+      reveal(1, 0, false);
+
+      expect(scrollLines).not.toHaveBeenCalled();
+      expect(drawn(ACTIVE_MATCH)).toEqual(["0:0+6"]);
+    });
+
+    it("ignores a match that is not there any more", async () => {
+      await writeLines(["needle"]);
+      search("needle");
+
+      reveal(1, 3);
+      reveal(40, 0);
+
+      expect(drawn(ACTIVE_MATCH)).toEqual([]);
+      expect(scrollLines).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("new output", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    it("searches again once the output pauses", async () => {
+      await writeLines(["needle 1"]);
+      search("needle");
+      results.length = 0;
+
+      await writeLines(["needle 2"]);
+      vi.advanceTimersByTime(SEARCH_REFRESH_DELAY_MS - 1);
+      expect(results).toEqual([]);
+
+      await writeLines(["needle 3"]);
+      vi.advanceTimersByTime(SEARCH_REFRESH_DELAY_MS - 1);
+      expect(results).toEqual([]);
+
+      vi.advanceTimersByTime(1);
+      expect(results).toHaveLength(1);
+      expect(results[0].lines.map((line) => line.lineNumber)).toEqual([3, 2, 1]);
+      expect(drawn(MATCH)).toEqual(["0:0+6", "1:0+6", "2:0+6"]);
+    });
+
+    it("does not search again without a search, or after it was cleared", async () => {
+      await writeLines(["needle 1"]);
+      vi.advanceTimersByTime(SEARCH_REFRESH_DELAY_MS);
+      search("needle");
+      search("");
+      results.length = 0;
+
+      await writeLines(["needle 2"]);
+      vi.advanceTimersByTime(SEARCH_REFRESH_DELAY_MS);
+
+      expect(results).toEqual([]);
+    });
+  });
+
+  it("takes the decorations away before their markers", async () => {
+    // xterm finds a decoration by its marker's line; with the marker gone first it keeps it.
+    await writeLines(["a needle, needle", "needle"]);
+    const registerMarker = vi.spyOn(terminal, "registerMarker");
+    search("needle");
+    const disposed: string[] = [];
+    for (const { value } of registerMarker.mock.results) {
+      value.onDispose(() => disposed.push("marker"));
+    }
+    for (const { value } of registerDecoration.mock.results) {
+      value?.onDispose(() => disposed.push("decoration"));
+    }
+
+    search("");
+
+    expect(disposed).toEqual([...Array(3).fill("decoration"), ...Array(3).fill("marker")]);
+  });
+
+  it("takes its highlights away when it is disposed", async () => {
+    await writeLines(["needle"]);
+    search("needle");
+    reveal(1, 0);
+
+    handler.dispose();
+
+    expect(drawn(MATCH)).toEqual([]);
+    expect(drawn(ACTIVE_MATCH)).toEqual([]);
   });
 });

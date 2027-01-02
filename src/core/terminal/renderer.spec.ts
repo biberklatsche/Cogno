@@ -24,7 +24,6 @@ vi.mock("@xterm/xterm", () => {
 });
 
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: vi.fn() }));
-vi.mock("@xterm/addon-search", () => ({ SearchAddon: vi.fn() }));
 vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: vi.fn() }));
 let webglUnavailable = false;
 
@@ -98,7 +97,7 @@ describe("Renderer", () => {
 
   it("should load default addons", () => {
     const terminalInstance = vi.mocked(Terminal).mock.results[0].value;
-    expect(terminalInstance.loadAddon).toHaveBeenCalledTimes(3); // Fit, Search, Unicode
+    expect(terminalInstance.loadAddon).toHaveBeenCalledTimes(2); // Fit, Unicode
   });
 
   it("should register terminal handler", () => {
@@ -192,7 +191,7 @@ describe("Renderer", () => {
     webglContextLossListener?.();
     vi.runOnlyPendingTimers();
 
-    expect(terminalInstance.loadAddon).toHaveBeenCalledTimes(5);
+    expect(terminalInstance.loadAddon).toHaveBeenCalledTimes(4);
   });
 
   it("should expose WebGL context loss state during restore", () => {
@@ -385,7 +384,7 @@ describe("Renderer", () => {
       await vi.dynamicImportSettled();
 
       expect(imageAddonOptions).toEqual({ storageLimit: 32 });
-      expect(terminalInstance.loadAddon).toHaveBeenCalledTimes(4); // Fit, Search, Unicode, Image
+      expect(terminalInstance.loadAddon).toHaveBeenCalledTimes(3); // Fit, Unicode, Image
     });
 
     it("drops the image addon when images are switched off", async () => {

@@ -2,42 +2,51 @@ import { computed, DestroyRef, Injectable, Signal, signal } from "@angular/core"
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { TerminalSearchApi } from "@cogno/core/api/terminal-search-api";
 import {
+  TerminalSearchLineMatchContract,
   TerminalSearchLineResultContract,
+  TerminalSearchMatchColorsContract,
   TerminalSearchResultContract,
 } from "@cogno/shared/domain";
 import {
-  buildRevealRequest,
-  createSearchResultId,
+  createSearchMatchId,
   initialTerminalSearchState,
   isAnswerToCurrentSearch,
+  matchesOf,
+  RESULT_PAGE_LINE_LIMIT,
+  SearchMatch,
   TerminalSearchState,
 } from "./terminal-search-state";
 
 @Injectable({ providedIn: "root" })
 export class TerminalSearchService {
   private readonly searchInputDebounceMilliseconds = 120;
-  private readonly resultPageLineLimit = 200;
-  private readonly defaultMatchBackgroundColor =
-    "color-mix(in srgb, var(--highlight-color) var(--menu-opacity-ct2), transparent)";
-  private readonly defaultMatchBorderColor = "var(--highlight-color)";
   private readonly searchStateSignal = signal<TerminalSearchState>(initialTerminalSearchState);
-  private readonly explicitlySelectedSearchResultIdSignal = signal<string | undefined>(undefined);
-  private readonly matchBackgroundColorSignal = signal<string>(this.defaultMatchBackgroundColor);
-  private readonly matchBorderColorSignal = signal<string>(this.defaultMatchBorderColor);
+  private readonly explicitlySelectedMatchIdSignal = signal<string | undefined>(undefined);
+  private readonly colorsSignal = signal<SearchColors>(DEFAULT_COLORS);
+  private readonly matches: Signal<SearchMatch[]> = computed(() => matchesOf(this.state().results));
   private pendingSearchTimeoutHandle?: ReturnType<typeof setTimeout>;
+  /**
+   * Whether the terminal scrolls to the selected match with the next answer.
+   * It does for a search the user asked for, and not when the terminal
+   * answers again because it got new output.
+   */
+  private scrollsWithNextAnswer = false;
 
   readonly state: Signal<TerminalSearchState> = this.searchStateSignal.asReadonly();
-  /** The explicitly selected result while the list still has it, else the last one. */
-  readonly selectedSearchResultId: Signal<string | undefined> = computed(() => {
-    const searchResultIds = this.state().results.map(createSearchResultId);
-    const explicitlySelectedSearchResultId = this.explicitlySelectedSearchResultIdSignal();
-    return explicitlySelectedSearchResultId !== undefined &&
-      searchResultIds.includes(explicitlySelectedSearchResultId)
-      ? explicitlySelectedSearchResultId
-      : searchResultIds.at(-1);
+  /** The explicitly selected match while the list still has it, else the newest one. */
+  readonly selectedMatch: Signal<SearchMatch | undefined> = computed(() => {
+    const matches = this.matches();
+    const explicitlySelectedMatchId = this.explicitlySelectedMatchIdSignal();
+    return matches.find((match) => match.id === explicitlySelectedMatchId) ?? matches.at(0);
   });
-  readonly matchBackgroundColor: Signal<string> = this.matchBackgroundColorSignal.asReadonly();
-  readonly matchBorderColor: Signal<string> = this.matchBorderColorSignal.asReadonly();
+  /** Which match is selected, counted from the oldest: the 3 in "3 of 17". */
+  readonly selectedMatchNumber: Signal<number | undefined> = computed(() => {
+    const selectedMatch = this.selectedMatch();
+    return selectedMatch
+      ? this.state().matchCount - this.matches().indexOf(selectedMatch)
+      : undefined;
+  });
+  readonly colors: Signal<SearchColors> = this.colorsSignal.asReadonly();
   /** Whether the search is limited to one command's output. */
   readonly isBlockSearchActive: Signal<boolean> = computed(() => {
     const searchState = this.state();
@@ -54,11 +63,11 @@ export class TerminalSearchService {
 
     this.terminalSearchApi.terminalSearchColorConfig$
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((terminalSearchColorConfig) => {
-        this.updateSearchColors(
-          terminalSearchColorConfig.matchBackgroundColor,
-          terminalSearchColorConfig.matchBorderColor,
-        );
+      .subscribe((colorConfig) => {
+        this.colorsSignal.set({
+          match: cssColorsOf(colorConfig.match, DEFAULT_COLORS.match),
+          activeMatch: cssColorsOf(colorConfig.activeMatch, DEFAULT_COLORS.activeMatch),
+        });
       });
 
     this.terminalSearchApi.terminalSearchPanelRequest$
@@ -69,28 +78,35 @@ export class TerminalSearchService {
           beginBufferLine: terminalSearchPanelPayload.beginBufferLine,
           endBufferLine: terminalSearchPanelPayload.endBufferLine,
         });
-        this.showSearchResults([], false, undefined);
+        this.showSearchResults();
       });
   }
 
   submitSearchQuery(query: string): void {
-    this.patchSearchState({ query });
-    this.scheduleSearch();
+    this.patchSearchState({ query, resultLineLimit: RESULT_PAGE_LINE_LIMIT });
+    this.cancelPendingSearch();
+    this.pendingSearchTimeoutHandle = setTimeout(() => {
+      this.pendingSearchTimeoutHandle = undefined;
+      this.searchInActiveTerminal(true);
+    }, this.searchInputDebounceMilliseconds);
   }
 
   repeatSearch(): void {
     this.cancelPendingSearch();
-    this.searchInActiveTerminal(undefined);
+    this.searchInActiveTerminal(true);
   }
 
+  /** Lists older matching lines as well. The selection and the terminal stay where they are. */
   loadMoreSearchResults(): void {
-    const nextCursorBufferLine = this.searchStateSignal().nextCursorBufferLine;
-    if (nextCursorBufferLine === undefined) {
+    if (!this.state().hasMoreResults) {
       return;
     }
 
+    this.patchSearchState({
+      resultLineLimit: this.state().resultLineLimit + RESULT_PAGE_LINE_LIMIT,
+    });
     this.cancelPendingSearch();
-    this.searchInActiveTerminal(nextCursorBufferLine);
+    this.searchInActiveTerminal(false);
   }
 
   toggleCaseSensitive(): void {
@@ -112,49 +128,52 @@ export class TerminalSearchService {
     this.repeatSearch();
   }
 
-  revealSearchResult(searchLine: TerminalSearchLineResultContract): void {
-    this.explicitlySelectedSearchResultIdSignal.set(createSearchResultId(searchLine));
-    const revealPayload = buildRevealRequest(this.searchStateSignal(), searchLine);
-    if (!revealPayload) {
+  /** Selects one match and shows it in the terminal. Without a match it is the line's first. */
+  selectMatch(
+    searchLine: TerminalSearchLineResultContract,
+    match: TerminalSearchLineMatchContract | undefined = searchLine.matches.at(0),
+  ): void {
+    if (!match) {
       return;
     }
 
-    this.terminalSearchApi.requestReveal(revealPayload);
-  }
-
-  revealSelectedSearchResult(): boolean {
-    const selectedSearchResultId = this.selectedSearchResultId();
-    const selectedSearchResult = this.state().results.find(
-      (searchLine) => createSearchResultId(searchLine) === selectedSearchResultId,
-    );
-    if (!selectedSearchResult) {
-      return false;
-    }
-
-    this.revealSearchResult(selectedSearchResult);
-    return true;
+    this.explicitlySelectedMatchIdSignal.set(createSearchMatchId(searchLine, match));
+    this.revealSelectedMatch(true);
   }
 
   /**
-   * Moves the selection one row down (1) or up (-1), wrapping around at both
-   * ends. The panel lists the results last-first, so a row down is a result back.
+   * Goes one match on and shows it in the terminal: to the next older one (1)
+   * or the next newer one (-1). Past the oldest listed match it loads more if
+   * there are more, else it starts over at the other end.
    */
   move(delta: 1 | -1): void {
-    const searchResultIds = this.state().results.map(createSearchResultId);
-    const selectedSearchResultId = this.selectedSearchResultId();
-    if (selectedSearchResultId === undefined) {
+    const matches = this.matches();
+    const selectedMatch = this.selectedMatch();
+    if (!selectedMatch) {
       return;
     }
 
-    const selectedIndex = searchResultIds.indexOf(selectedSearchResultId);
-    const nextIndex = (selectedIndex - delta + searchResultIds.length) % searchResultIds.length;
-    this.explicitlySelectedSearchResultIdSignal.set(searchResultIds[nextIndex]);
+    const nextMatch = matches[matches.indexOf(selectedMatch) + delta];
+    if (!nextMatch && this.state().hasMoreResults) {
+      if (delta === 1) {
+        this.loadMoreSearchResults();
+      }
+      return;
+    }
+
+    this.explicitlySelectedMatchIdSignal.set((nextMatch ?? matches.at(delta === 1 ? 0 : -1))?.id);
+    this.revealSelectedMatch(true);
+  }
+
+  /** Scrolls the terminal to the selected match. */
+  showSelectedMatch(): void {
+    this.revealSelectedMatch(true);
   }
 
   handleSideMenuOpen(): void {
     const currentQuery = this.searchStateSignal().query;
     if (currentQuery.length > 0) {
-      this.searchInActiveTerminal(undefined);
+      this.searchInActiveTerminal(true);
     }
   }
 
@@ -162,15 +181,7 @@ export class TerminalSearchService {
     this.cancelPendingSearch();
     this.terminalSearchApi.requestSearchDecorationClear();
     this.searchStateSignal.set(initialTerminalSearchState);
-    this.explicitlySelectedSearchResultIdSignal.set(undefined);
-  }
-
-  private scheduleSearch(): void {
-    this.cancelPendingSearch();
-    this.pendingSearchTimeoutHandle = setTimeout(() => {
-      this.pendingSearchTimeoutHandle = undefined;
-      this.searchInActiveTerminal(undefined);
-    }, this.searchInputDebounceMilliseconds);
+    this.explicitlySelectedMatchIdSignal.set(undefined);
   }
 
   private cancelPendingSearch(): void {
@@ -182,15 +193,16 @@ export class TerminalSearchService {
     this.pendingSearchTimeoutHandle = undefined;
   }
 
-  private searchInActiveTerminal(cursorBufferLine: number | undefined): void {
+  private searchInActiveTerminal(scrollsWithAnswer: boolean): void {
     const activeTerminalId =
       this.searchStateSignal().activeTerminalId ?? this.terminalSearchApi.getFocusedTerminalId();
     this.patchSearchState({ activeTerminalId });
     if (!activeTerminalId) {
-      this.showSearchResults([], false, undefined);
+      this.showSearchResults();
       return;
     }
 
+    this.scrollsWithNextAnswer = scrollsWithAnswer;
     const searchState = this.searchStateSignal();
     this.terminalSearchApi.requestSearch({
       terminalId: activeTerminalId,
@@ -199,8 +211,7 @@ export class TerminalSearchService {
       regularExpression: searchState.regularExpression,
       beginBufferLine: searchState.beginBufferLine,
       endBufferLine: searchState.endBufferLine,
-      cursorBufferLine,
-      resultLineLimit: this.resultPageLineLimit,
+      resultLineLimit: searchState.resultLineLimit,
     });
   }
 
@@ -209,34 +220,38 @@ export class TerminalSearchService {
       return;
     }
 
-    // An answer to a cursor request is the next page; any other one is a new list.
-    const isNextPage = terminalSearchResult.cursorBufferLine !== undefined;
-    this.showSearchResults(
-      isNextPage
-        ? [...this.state().results, ...terminalSearchResult.lines]
-        : terminalSearchResult.lines,
-      terminalSearchResult.hasMore,
-      terminalSearchResult.nextCursorBufferLine,
-    );
+    this.showSearchResults(terminalSearchResult);
+    // The terminal drew its highlights anew, so it has to be told the selected match again.
+    this.revealSelectedMatch(this.scrollsWithNextAnswer);
+    this.scrollsWithNextAnswer = false;
   }
 
-  private updateSearchColors(matchBackgroundColor?: string, matchBorderColor?: string): void {
-    this.matchBackgroundColorSignal.set(
-      cssHexColor(matchBackgroundColor) ?? this.defaultMatchBackgroundColor,
-    );
-    this.matchBorderColorSignal.set(cssHexColor(matchBorderColor) ?? this.defaultMatchBorderColor);
+  private revealSelectedMatch(scroll: boolean): void {
+    const activeTerminalId = this.state().activeTerminalId;
+    const selectedMatch = this.selectedMatch();
+    if (!activeTerminalId || !selectedMatch) {
+      return;
+    }
+
+    this.terminalSearchApi.requestReveal({
+      terminalId: activeTerminalId,
+      lineNumber: selectedMatch.line.lineNumber,
+      matchStartIndex: selectedMatch.match.startIndex,
+      scroll,
+    });
   }
 
+  /** Shows an answer; without one the list is empty. */
   private showSearchResults(
-    results: ReadonlyArray<TerminalSearchLineResultContract>,
-    hasMoreResults: boolean,
-    nextCursorBufferLine: number | undefined,
+    answer: Pick<TerminalSearchResultContract, "lines" | "matchCount" | "hasMore"> = NO_MATCHES,
   ): void {
-    // Pin the current selection first: it stays while the new list still has it. That
-    // includes the default selection, which would otherwise jump to the end of an
-    // appended page.
-    this.explicitlySelectedSearchResultIdSignal.set(this.selectedSearchResultId());
-    this.patchSearchState({ results, hasMoreResults, nextCursorBufferLine });
+    // Pin the current selection first: it stays while the new list still has it.
+    this.explicitlySelectedMatchIdSignal.set(this.selectedMatch()?.id);
+    this.patchSearchState({
+      results: answer.lines,
+      matchCount: answer.matchCount,
+      hasMoreResults: answer.hasMore,
+    });
   }
 
   private patchSearchState(change: Partial<TerminalSearchState>): void {
@@ -244,7 +259,36 @@ export class TerminalSearchService {
   }
 }
 
-/** The configured hex digits (the config mapper strips a `#`) as a CSS color; none for blank. */
-function cssHexColor(hexDigits?: string): string | undefined {
-  return hexDigits?.trim() ? `#${hexDigits}` : undefined;
+/** The colours of a match as CSS values. */
+interface MatchColors {
+  readonly background: string;
+  readonly border: string;
+}
+
+interface SearchColors {
+  readonly match: MatchColors;
+  readonly activeMatch: MatchColors;
+}
+
+/** What a theme gives when the settings name no colour. */
+const DEFAULT_COLORS: SearchColors = {
+  match: {
+    background: "color-mix(in srgb, var(--highlight-color) var(--menu-opacity-ct2), transparent)",
+    border: "var(--highlight-color)",
+  },
+  activeMatch: { background: "var(--highlight-color)", border: "var(--highlight-color)" },
+};
+
+const NO_MATCHES = { lines: [], matchCount: 0, hasMore: false };
+
+/** The configured hex digits (the config mapper strips a `#`) as CSS colours; the default for a blank one. */
+function cssColorsOf(
+  configured: TerminalSearchMatchColorsContract | undefined,
+  defaults: MatchColors,
+): MatchColors {
+  const cssHexColor = (hexDigits?: string) => (hexDigits?.trim() ? `#${hexDigits}` : undefined);
+  return {
+    background: cssHexColor(configured?.background) ?? defaults.background,
+    border: cssHexColor(configured?.border) ?? defaults.border,
+  };
 }

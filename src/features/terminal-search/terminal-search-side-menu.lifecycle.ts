@@ -22,13 +22,13 @@ export class TerminalSearchSideMenuLifecycle {
         sideMenuFeatureHandle.registerKeybindListener(
           ["Enter", "ArrowDown", "ArrowUp"],
           (keyboardEvent: KeyboardEvent) => {
-            if (keyboardEvent.key === "Enter") {
-              if (!this.terminalSearchService.revealSelectedSearchResult()) {
-                this.terminalSearchService.repeatSearch();
-              }
-              return;
+            if (keyboardEvent.key !== "Enter") {
+              this.terminalSearchService.move(keyboardEvent.key === "ArrowDown" ? 1 : -1);
+            } else if (this.terminalSearchService.selectedMatch()) {
+              this.terminalSearchService.showSelectedMatch();
+            } else {
+              this.terminalSearchService.repeatSearch();
             }
-            this.terminalSearchService.move(keyboardEvent.key === "ArrowDown" ? 1 : -1);
           },
         );
       },

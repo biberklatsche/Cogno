@@ -1,7 +1,6 @@
-import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cellSizeOf, findNextInPlace, fitAlternateBuffer } from "./xterm-internals";
+import { afterEach, describe, expect, it } from "vitest";
+import { cellSizeOf, fitAlternateBuffer } from "./xterm-internals";
 
 const ROWS = 10;
 
@@ -74,37 +73,5 @@ describe("the cell size, in a real terminal", () => {
     expect(cellSizeOf(terminal)).toEqual(
       expect.objectContaining({ width: expect.any(Number), height: expect.any(Number) }),
     );
-  });
-});
-
-describe("the search, in a real terminal", () => {
-  async function searchable() {
-    const terminal = terminalOf();
-    const search = new SearchAddon();
-    terminal.loadAddon(search);
-    // The addon selects its match, and a terminal has a selection only once opened.
-    open(terminal);
-    const lines = Array.from({ length: ROWS * 3 }, (_, row) => `line ${row + 1}`);
-    await write(terminal, `needle\r\n${lines.join("\r\n")}`);
-    return { terminal, search, scrollLines: vi.spyOn(terminal, "scrollLines") };
-  }
-
-  it("selects a match above the viewport and stays where it is", async () => {
-    const { terminal, search, scrollLines } = await searchable();
-    expect(terminal.buffer.active.viewportY).toBeGreaterThan(0);
-
-    expect(findNextInPlace(search, "needle")).toBe(true);
-
-    expect(terminal.getSelection()).toBe("needle");
-    // Fails when the addon drops `noScroll`: revealing a match would scroll once per match.
-    expect(scrollLines).not.toHaveBeenCalled();
-  });
-
-  it("scrolls to the match otherwise", async () => {
-    const { search, scrollLines } = await searchable();
-
-    expect(search.findNext("needle")).toBe(true);
-
-    expect(scrollLines).toHaveBeenCalledTimes(1);
   });
 });

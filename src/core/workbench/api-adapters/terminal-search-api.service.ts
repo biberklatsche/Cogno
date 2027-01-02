@@ -43,8 +43,8 @@ export class TerminalSearchApiService extends TerminalSearchApi {
 
     this.terminalSearchColorConfig$ = this.configService.config$.pipe(
       map((configuration) => ({
-        matchBackgroundColor: configuration.terminal?.decoration?.color?.background,
-        matchBorderColor: configuration.terminal?.decoration?.color?.border,
+        match: configuration.terminal?.decoration?.color,
+        activeMatch: configuration.terminal?.decoration?.active_color,
       })),
     );
 

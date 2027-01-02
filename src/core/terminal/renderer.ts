@@ -3,20 +3,12 @@ import { IDisposable } from "@cogno/shared/support";
 import { FitAddon } from "@xterm/addon-fit";
 import type { ImageAddon } from "@xterm/addon-image";
 import type { LigaturesAddon } from "@xterm/addon-ligatures";
-import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITerminalOptions, Terminal } from "@xterm/xterm";
 import { BehaviorSubject, Observable, Subject } from "rxjs";
 import type { MachineTerminal } from "./machine-terminal";
-import {
-  IFitHandler,
-  ISearchHandler,
-  ITerminalHandler,
-  isFitHandler,
-  isSearchHandler,
-  isTerminalHandler,
-} from "./terminal-handler";
+import { IFitHandler, ITerminalHandler, isFitHandler, isTerminalHandler } from "./terminal-handler";
 import { TerminalMachineOptions } from "./terminal-machine.options";
 import { fitAlternateBuffer } from "./xterm-internals";
 
@@ -31,7 +23,7 @@ export interface IRenderer {
 
   dispose(): void;
 
-  register(handler: ITerminalHandler | IFitHandler | ISearchHandler): IDisposable;
+  register(handler: ITerminalHandler | IFitHandler): IDisposable;
 
   setVisible(visible: boolean): void;
 }
@@ -117,7 +109,6 @@ export class Renderer implements IRenderer, IDisposable, WebglPoolMember {
   private _disposed = false;
 
   private _fitAddon = new FitAddon();
-  private _searchAddon = new SearchAddon();
   private _unicodeAddon = new Unicode11Addon();
   private _ligaturesAddon: LigaturesAddon | undefined = undefined;
   private _webglAddon: WebglAddon | undefined = undefined;
@@ -182,18 +173,14 @@ export class Renderer implements IRenderer, IDisposable, WebglPoolMember {
 
     fitAlternateBuffer(this._terminal);
     this._terminal.loadAddon(this._fitAddon);
-    this._terminal.loadAddon(this._searchAddon);
     this._terminal.loadAddon(this._unicodeAddon);
     this._terminal.unicode.activeVersion = "11";
     this.applyImages(options);
   }
 
-  register(handler: ITerminalHandler | IFitHandler | ISearchHandler): IDisposable {
+  register(handler: ITerminalHandler | IFitHandler): IDisposable {
     if (isFitHandler(handler)) {
       handler.registerFitAddon(this._fitAddon);
-    }
-    if (isSearchHandler(handler)) {
-      handler.registerSearch(this._searchAddon);
     }
     if (isTerminalHandler(handler)) {
       return handler.registerTerminal(this._terminal);

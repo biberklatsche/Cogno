@@ -1,12 +1,8 @@
+import { ChangeDetectionStrategy, Component, ElementRef, effect, viewChild } from "@angular/core";
 import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  ElementRef,
-  effect,
-  viewChild,
-} from "@angular/core";
-import { TerminalSearchLineResultContract } from "@cogno/shared/domain";
+  TerminalSearchLineMatchContract,
+  TerminalSearchLineResultContract,
+} from "@cogno/shared/domain";
 import { SideMenuSearchInputComponent, TooltipDirective } from "@cogno/shared/ui";
 import { scrollSelectedListItemIntoView } from "@cogno/shared/ui/common/navigation/scroll-selected-list-item";
 import { TerminalSearchService } from "./terminal-search.service";
@@ -14,7 +10,8 @@ import { createSearchResultId } from "./terminal-search-state";
 
 type SearchTextSegment = {
   text: string;
-  isMatch: boolean;
+  /** The match this text is, if it is one. */
+  match?: TerminalSearchLineMatchContract;
 };
 
 @Component({
@@ -34,8 +31,8 @@ type SearchTextSegment = {
                 type="button"
                 class="button"
                 [class.active]="state().caseSensitive"
-                [style.background-color]="state().caseSensitive ? matchBackgroundColor() : null"
-                [style.border-color]="state().caseSensitive ? matchBorderColor() : null"
+                [style.background-color]="state().caseSensitive ? colors().match.background : null"
+                [style.border-color]="state().caseSensitive ? colors().match.border : null"
                 [appTooltip]="'Case sensitive'"
                 (click)="$event.stopPropagation(); terminalSearchService.toggleCaseSensitive()"
             >
@@ -45,8 +42,8 @@ type SearchTextSegment = {
                 type="button"
                 class="button"
                 [class.active]="state().regularExpression"
-                [style.background-color]="state().regularExpression ? matchBackgroundColor() : null"
-                [style.border-color]="state().regularExpression ? matchBorderColor() : null"
+                [style.background-color]="state().regularExpression ? colors().match.background : null"
+                [style.border-color]="state().regularExpression ? colors().match.border : null"
                 [appTooltip]="'Regular expression'"
                 (click)="$event.stopPropagation(); terminalSearchService.toggleRegularExpression()"
             >
@@ -65,23 +62,27 @@ type SearchTextSegment = {
         @if (state().query.trim().length === 0) {
             <div class="helper-text">Type to search in the active terminal pane.</div>
         } @else {
-            <div class="result-header">
-                <span>{{ state().results.length }} matching lines</span>
-                @if (state().hasMoreResults) {
-                    <span>more available</span>
-                }
-            </div>
             @if (state().results.length > 0) {
+                <div class="result-header">{{ selectedMatchNumber() }} of {{ state().matchCount }}</div>
                 <ul #resultListElement class="result-list">
-                    @for (searchLine of reversedSearchResults(); track trackSearchLine(searchLine)) {
+                    @for (searchLine of state().results; track trackSearchLine(searchLine)) {
                         <li
                             class="result-line"
-                            [class.selected]="isSelectedSearchResult(searchLine)"
-                            (click)="terminalSearchService.revealSearchResult(searchLine)"
+                            [class.selected]="selectedMatch()?.line === searchLine"
+                            (click)="terminalSearchService.selectMatch(searchLine)"
                         >
                             <span class="line-content">
                                 @for (segment of buildSegments(searchLine); track trackSegment(segment, $index)) {
-                                    <span [class.match]="segment.isMatch" [style.background-color]="segment.isMatch ? matchBackgroundColor() : null" [style.border]="segment.isMatch ? '1px solid ' + matchBorderColor() : null">{{ segment.text }}</span>
+                                    @if (segment.match; as match) {
+                                        <span
+                                            class="match"
+                                            [style.background-color]="colorsOf(match).background"
+                                            [style.border]="'1px solid ' + colorsOf(match).border"
+                                            (click)="$event.stopPropagation(); terminalSearchService.selectMatch(searchLine, match)"
+                                        >{{ segment.text }}</span>
+                                    } @else {
+                                        <span>{{ segment.text }}</span>
+                                    }
                                 }
                             </span>
                         </li>
@@ -121,12 +122,6 @@ type SearchTextSegment = {
             .helper-text {
                 font-size: 0.85rem;
                 opacity: 0.7;
-            }
-
-            .result-header {
-                display: flex;
-                justify-content: space-between;
-                gap: 0.5rem;
             }
 
             .block-search-banner {
@@ -177,31 +172,29 @@ type SearchTextSegment = {
 export class TerminalSearchSideComponent {
   readonly state = this.terminalSearchService.state;
   readonly isBlockSearchActive = this.terminalSearchService.isBlockSearchActive;
-  readonly selectedSearchResultId = this.terminalSearchService.selectedSearchResultId;
-  readonly matchBackgroundColor = this.terminalSearchService.matchBackgroundColor;
-  readonly matchBorderColor = this.terminalSearchService.matchBorderColor;
-  /** The panel lists the results last-first: the newest line at the top. */
-  readonly reversedSearchResults = computed(() => [...this.state().results].reverse());
+  readonly selectedMatchNumber = this.terminalSearchService.selectedMatchNumber;
+  readonly selectedMatch = this.terminalSearchService.selectedMatch;
+  readonly colors = this.terminalSearchService.colors;
   private readonly resultListElement = viewChild<ElementRef<HTMLUListElement>>("resultListElement");
 
   constructor(readonly terminalSearchService: TerminalSearchService) {
     effect(() => {
-      const searchResults = this.reversedSearchResults();
-      const selectedSearchResultId = this.selectedSearchResultId();
+      const selectedSearchLine = this.selectedMatch()?.line;
       const resultListElement = this.resultListElement()?.nativeElement;
-      if (!selectedSearchResultId || searchResults.length === 0 || !resultListElement) {
+      if (!selectedSearchLine || !resultListElement) {
         return;
       }
 
-      const selectedIndex = searchResults.findIndex(
-        (searchLine) => this.trackSearchLine(searchLine) === selectedSearchResultId,
+      scrollSelectedListItemIntoView(
+        resultListElement,
+        this.state().results.indexOf(selectedSearchLine),
       );
-      scrollSelectedListItemIntoView(resultListElement, selectedIndex);
     });
   }
 
-  isSelectedSearchResult(searchLine: TerminalSearchLineResultContract): boolean {
-    return this.selectedSearchResultId() === this.trackSearchLine(searchLine);
+  /** The colours of a match in the list: its own for the selected one. */
+  colorsOf(match: TerminalSearchLineMatchContract): { background: string; border: string } {
+    return this.selectedMatch()?.match === match ? this.colors().activeMatch : this.colors().match;
   }
 
   trackSearchLine(searchLine: TerminalSearchLineResultContract): string {
@@ -209,7 +202,7 @@ export class TerminalSearchSideComponent {
   }
 
   trackSegment(segment: SearchTextSegment, index: number): string {
-    return `${index}:${segment.text}:${segment.isMatch}`;
+    return `${index}:${segment.text}:${segment.match !== undefined}`;
   }
 
   /** The line text cut at its matches, so each match is its own highlighted span. */
@@ -219,13 +212,13 @@ export class TerminalSearchSideComponent {
     let index = 0;
     for (const match of searchLine.matches) {
       if (match.startIndex > index) {
-        segments.push({ text: text.slice(index, match.startIndex), isMatch: false });
+        segments.push({ text: text.slice(index, match.startIndex) });
       }
-      segments.push({ text: text.slice(match.startIndex, match.endIndex), isMatch: true });
+      segments.push({ text: text.slice(match.startIndex, match.endIndex), match });
       index = match.endIndex;
     }
     if (index < text.length || segments.length === 0) {
-      segments.push({ text: text.slice(index), isMatch: false });
+      segments.push({ text: text.slice(index) });
     }
     return segments;
   }
