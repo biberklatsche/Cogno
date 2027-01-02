@@ -11,7 +11,7 @@ import {
   SettingDescriptor,
 } from "./config-schema-walker";
 import { composeDefaultSettings } from "./default-settings";
-import { featureManifestsFixture } from "./feature-manifests.fixture";
+import { featureManifestsFixture, withFixtureFeatures } from "./feature-manifests.fixture";
 import { platformSettingOverrides } from "./models/default-config-values";
 import { notificationSourcesFixture } from "./notification-sources.fixture";
 
@@ -42,9 +42,8 @@ describe("describeSettings", () => {
   });
 
   it("describes every setting the shipped defaults name", () => {
-    const defaults = readFileSync(
-      join(process.cwd(), "src-tauri", "src", "default_windows.config"),
-      "utf-8",
+    const defaults = withFixtureFeatures(
+      readFileSync(join(process.cwd(), "src-tauri", "src", "default_windows.config"), "utf-8"),
     );
     const keys = defaults
       .split("\n")
@@ -96,7 +95,7 @@ describe("describeSettings", () => {
       "Operating system",
     ]);
     expect(groups[1]?.description).toBe("Where notifications are delivered.");
-    expect(setting("feature.git.mode").groups.at(-1)?.title).toBe("Git");
+    expect(setting("feature.two_words.mode").groups.at(-1)?.title).toBe("Two words");
   });
 
   it("resolves the default per platform", () => {

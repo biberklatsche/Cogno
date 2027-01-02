@@ -5,6 +5,7 @@ import {
 } from "@cogno/core/api/contributions/feature-manifest";
 import { defineAction } from "@cogno/shared/domain";
 import { z } from "zod";
+import { composeFeatureDefaults } from "./models/feature-config";
 
 /** A manifest with a panel, as most features are; only the settings matter to the config. */
 function manifest(
@@ -26,31 +27,42 @@ function manifest(
 }
 
 /**
- * Representative feature manifests for the config tests. They mirror what
- * features declare at runtime, but are owned by the core test surface so the
- * config's tests stay independent of the feature layer - the config must not
- * know the real feature set.
+ * Invented feature manifests for the config tests: two plain ones, one whose
+ * key has two words, one with a limit, one with a choice and an address. The
+ * config must not know the real feature set, so none of these is a real one.
  */
 export const featureManifestsFixture: ReadonlyArray<FeatureManifestContract> = [
-  manifest("workspace", 10),
-  manifest("notification_overview", 70, {
+  manifest("plain", 10),
+  manifest("two_words", 20),
+  manifest("third", 30),
+  manifest("counting", 70, {
     max_items: {
-      schema: limitSchema.describe("How many notifications the overview keeps, or `unlimited`."),
+      schema: limitSchema.describe("How many items it keeps, or `unlimited`."),
       default: "30",
     },
   }),
-  manifest("command_palette", 60),
-  manifest("search", 40),
-  manifest("git", 30),
-  manifest("process_info", 50),
-  manifest("remote", 90, {
+  manifest("reaching", 90, {
     new_shells: { schema: z.enum(["on", "off"]).describe("New shells."), default: "off" },
     relay: {
       schema: z.union([z.literal("off"), z.url({ protocol: /^https?$/ })]).describe("The relay."),
-      default: "https://relay.cogno.rocks",
+      default: "https://relay.example",
     },
   }),
-  manifest("coding_agents", 20, {
-    share: { schema: z.enum(["on", "off"]).describe("Share the agents."), default: "off" },
-  }),
 ];
+
+/**
+ * The shipped defaults as the config tests read them: what the file says about
+ * the real features is replaced by the defaults of the invented ones. The real
+ * ones are checked where the app is composed (`bootstrap/default-config.spec.ts`).
+ */
+export function withFixtureFeatures(shippedDefaults: string): string {
+  const own = Object.entries(
+    composeFeatureDefaults(featureManifestsFixture)["feature"] ?? {},
+  ).flatMap(([key, settings]) =>
+    Object.entries(settings).map(([name, value]) => `feature.${key}.${name} = ${value}`),
+  );
+  return [
+    ...shippedDefaults.split("\n").filter((line) => !line.startsWith("feature.")),
+    ...own,
+  ].join("\n");
+}

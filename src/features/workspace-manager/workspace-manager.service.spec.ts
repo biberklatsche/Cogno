@@ -92,11 +92,6 @@ describe("WorkspaceManagerService", () => {
     expect(port.show).toHaveBeenCalledWith("WS-1");
   });
 
-  it("knows the workspace that stays where it is", () => {
-    expect(service.isFixed("WS-DEFAULT")).toBe(true);
-    expect(service.isFixed("WS-1")).toBe(false);
-  });
-
   it("opens the dialog empty to create a workspace", () => {
     service.openCreateWorkspaceDialog();
 

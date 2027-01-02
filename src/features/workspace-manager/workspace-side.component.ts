@@ -10,6 +10,8 @@ import {
 } from "@cogno/shared/ui";
 import { WorkspaceEntryViewModel, WorkspaceManagerService } from "./workspace-manager.service";
 
+type DraggableWorkspace = Pick<WorkspaceEntryViewModel, "id" | "isFixed">;
+
 @Component({
   selector: "app-workspace-side",
   standalone: true,
@@ -37,8 +39,8 @@ import { WorkspaceEntryViewModel, WorkspaceManagerService } from "./workspace-ma
             [appTooltip]="workspaceEntry.name"
             [appTooltipSecondary]="workspaceEntry.shortcutLabel"
             (click)="onWorkspaceClick(workspaceEntry.id, $event)"
-            (mousedown)="startWorkspaceReorderInteraction($event, workspaceEntry.id)"
-            (mouseenter)="reorderWhileDragging(workspaceEntry.id, $event)"
+            (mousedown)="startWorkspaceReorderInteraction($event, workspaceEntry)"
+            (mouseenter)="reorderWhileDragging(workspaceEntry, $event)"
           >
             <div class="workspace-tile__content">
               <app-letter-badge
@@ -315,8 +317,9 @@ export class WorkspaceSideComponent implements OnDestroy {
     await this.workspaces.save(workspaceId);
   }
 
-  startWorkspaceReorderInteraction(event: MouseEvent, workspaceId: string): void {
-    if (event.button !== 0 || this.workspaceService.isFixed(workspaceId)) {
+  /** A fixed workspace stays where it is: it is not dragged and nothing is dropped on it. */
+  startWorkspaceReorderInteraction(event: MouseEvent, workspace: DraggableWorkspace): void {
+    if (event.button !== 0 || workspace.isFixed) {
       return;
     }
     if (this.isInsideNonDraggableWorkspaceControl(event.target)) {
@@ -330,7 +333,7 @@ export class WorkspaceSideComponent implements OnDestroy {
     this.stopPointerDrag = trackPointerDrag(event, this.dragPreviewService, {
       onDragStart: () => {
         this.isDraggingWorkspace = true;
-        this.draggedWorkspaceIdentifier = workspaceId;
+        this.draggedWorkspaceIdentifier = workspace.id;
       },
       onRelease: (_event, dragged) => {
         this.endWorkspaceDrag();
@@ -361,18 +364,15 @@ export class WorkspaceSideComponent implements OnDestroy {
     return () => this.workspaces.delete(workspaceId);
   }
 
-  reorderWhileDragging(targetWorkspaceIdentifier: string, event: MouseEvent): void {
+  reorderWhileDragging(target: DraggableWorkspace, event: MouseEvent): void {
     if (!this.isDraggingWorkspace || event.buttons === 0 || !this.draggedWorkspaceIdentifier) {
       return;
     }
-    if (
-      this.draggedWorkspaceIdentifier === targetWorkspaceIdentifier ||
-      this.workspaceService.isFixed(targetWorkspaceIdentifier)
-    ) {
+    if (this.draggedWorkspaceIdentifier === target.id || target.isFixed) {
       return;
     }
 
-    void this.workspaces.reorder(this.draggedWorkspaceIdentifier, targetWorkspaceIdentifier);
+    void this.workspaces.reorder(this.draggedWorkspaceIdentifier, target.id);
   }
 
   private suppressWorkspaceClickOnce(): void {

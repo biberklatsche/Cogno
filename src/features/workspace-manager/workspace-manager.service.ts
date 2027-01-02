@@ -61,11 +61,6 @@ export class WorkspaceManagerService {
     }
   }
 
-  /** Whether the workspace stays where it is: it is not dragged and nothing is dropped on it. */
-  isFixed(workspaceId: string): boolean {
-    return this.workspaces.workspaces().some((entry) => entry.id === workspaceId && entry.isFixed);
-  }
-
   openCreateWorkspaceDialog(): void {
     this.dialogService.open<WorkspaceDialogData>(WorkspaceEditDialogComponent, {
       title: "Create workspace",

@@ -83,13 +83,15 @@ function windowMouse(type: "mousemove" | "mouseup", clientX: number, clientY: nu
  * Pins the press / threshold / drag / drop behaviour of the workspace tiles
  * before the drag state machine is shared with the tab strip and the pane header.
  */
+/** A tile as the template hands it over. */
+const tile = (id: string) => ({ id, isFixed: id === fixedWorkspaceId });
+
 describe("WorkspaceSideComponent drag interaction", () => {
   let component: WorkspaceSideComponent;
   let workspaceService: {
     workspaceEntries: ReturnType<typeof signal>;
     registerColumnCount: ReturnType<typeof vi.fn>;
     unregisterColumnCount: ReturnType<typeof vi.fn>;
-    isFixed: (workspaceId: string) => boolean;
   };
   let workspaces: {
     reorder: ReturnType<typeof vi.fn>;
@@ -107,7 +109,6 @@ describe("WorkspaceSideComponent drag interaction", () => {
       workspaceEntries: signal([]),
       registerColumnCount: vi.fn(),
       unregisterColumnCount: vi.fn(),
-      isFixed: (workspaceId) => workspaceId === fixedWorkspaceId,
     };
     workspaces = {
       reorder: vi.fn().mockResolvedValue(undefined),
@@ -138,13 +139,13 @@ describe("WorkspaceSideComponent drag interaction", () => {
   it("prevents the default on press", () => {
     const event = mouseDown();
 
-    component.startWorkspaceReorderInteraction(event, "ws-1");
+    component.startWorkspaceReorderInteraction(event, tile("ws-1"));
 
     expect(event.preventDefault).toHaveBeenCalled();
   });
 
   it("does not start a drag below the 4px threshold, and a plain release persists nothing", () => {
-    component.startWorkspaceReorderInteraction(mouseDown(), "ws-1");
+    component.startWorkspaceReorderInteraction(mouseDown(), tile("ws-1"));
     windowMouse("mousemove", 103, 97);
     windowMouse("mouseup", 103, 97);
 
@@ -157,7 +158,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
     ["horizontally", 104, 100],
     ["vertically", 100, 96],
   ])("starts the drag once the pointer moved 4px %s", (_axis, clientX, clientY) => {
-    component.startWorkspaceReorderInteraction(mouseDown(), "ws-1");
+    component.startWorkspaceReorderInteraction(mouseDown(), tile("ws-1"));
     windowMouse("mousemove", clientX, clientY);
 
     expect(component.isDraggingWorkspace).toBe(true);
@@ -171,7 +172,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
   });
 
   it("only moves the preview on further pointer moves", () => {
-    component.startWorkspaceReorderInteraction(mouseDown(), "ws-1");
+    component.startWorkspaceReorderInteraction(mouseDown(), tile("ws-1"));
     windowMouse("mousemove", 110, 100);
     windowMouse("mousemove", 150, 120);
 
@@ -180,7 +181,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
   });
 
   it("persists the order on drop and ends the drag", () => {
-    component.startWorkspaceReorderInteraction(mouseDown(), "ws-1");
+    component.startWorkspaceReorderInteraction(mouseDown(), tile("ws-1"));
     windowMouse("mousemove", 110, 100);
     windowMouse("mouseup", 110, 100);
 
@@ -191,7 +192,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
   });
 
   it("swallows the click that follows a drop, once", () => {
-    component.startWorkspaceReorderInteraction(mouseDown(), "ws-1");
+    component.startWorkspaceReorderInteraction(mouseDown(), tile("ws-1"));
     windowMouse("mousemove", 110, 100);
     windowMouse("mouseup", 110, 100);
 
@@ -206,7 +207,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
   });
 
   it("does not swallow a click after a press without a drag", () => {
-    component.startWorkspaceReorderInteraction(mouseDown(), "ws-1");
+    component.startWorkspaceReorderInteraction(mouseDown(), tile("ws-1"));
     windowMouse("mouseup", 100, 100);
 
     component.onWorkspaceClick("ws-1", click());
@@ -215,7 +216,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
   });
 
   it("stops listening after the release", () => {
-    component.startWorkspaceReorderInteraction(mouseDown(), "ws-1");
+    component.startWorkspaceReorderInteraction(mouseDown(), tile("ws-1"));
     windowMouse("mouseup", 100, 100);
 
     windowMouse("mousemove", 200, 200);
@@ -225,7 +226,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
   });
 
   it("neither persists nor keeps listening when another button is released", () => {
-    component.startWorkspaceReorderInteraction(mouseDown(), "ws-1");
+    component.startWorkspaceReorderInteraction(mouseDown(), tile("ws-1"));
     windowMouse("mouseup", 100, 100, 2);
 
     expect(workspaces.keepOrder).not.toHaveBeenCalled();
@@ -238,7 +239,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
   it("ignores a press with another button", () => {
     const event = mouseDown({ button: 2 });
 
-    component.startWorkspaceReorderInteraction(event, "ws-1");
+    component.startWorkspaceReorderInteraction(event, tile("ws-1"));
     windowMouse("mousemove", 200, 200);
 
     expect(event.preventDefault).not.toHaveBeenCalled();
@@ -248,7 +249,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
   it("never drags the default workspace", () => {
     const event = mouseDown();
 
-    component.startWorkspaceReorderInteraction(event, fixedWorkspaceId);
+    component.startWorkspaceReorderInteraction(event, tile(fixedWorkspaceId));
     windowMouse("mousemove", 200, 200);
 
     expect(event.preventDefault).not.toHaveBeenCalled();
@@ -266,7 +267,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
     control.appendChild(inner);
     const event = mouseDown({ target: inner });
 
-    component.startWorkspaceReorderInteraction(event, "ws-1");
+    component.startWorkspaceReorderInteraction(event, tile("ws-1"));
     windowMouse("mousemove", 200, 200);
 
     expect(event.preventDefault).not.toHaveBeenCalled();
@@ -277,29 +278,29 @@ describe("WorkspaceSideComponent drag interaction", () => {
     const entering = (buttons: number) => ({ buttons }) as MouseEvent;
 
     it("reorders when the dragged workspace enters another one", () => {
-      component.startWorkspaceReorderInteraction(mouseDown(), "ws-1");
+      component.startWorkspaceReorderInteraction(mouseDown(), tile("ws-1"));
       windowMouse("mousemove", 110, 100);
 
-      component.reorderWhileDragging("ws-2", entering(1));
+      component.reorderWhileDragging(tile("ws-2"), entering(1));
 
       expect(workspaces.reorder).toHaveBeenCalledExactlyOnceWith("ws-1", "ws-2");
     });
 
     it("does nothing without a drag, without a pressed button, over itself or over the default workspace", () => {
-      component.reorderWhileDragging("ws-2", entering(1));
+      component.reorderWhileDragging(tile("ws-2"), entering(1));
 
-      component.startWorkspaceReorderInteraction(mouseDown(), "ws-1");
+      component.startWorkspaceReorderInteraction(mouseDown(), tile("ws-1"));
       windowMouse("mousemove", 110, 100);
-      component.reorderWhileDragging("ws-2", entering(0));
-      component.reorderWhileDragging("ws-1", entering(1));
-      component.reorderWhileDragging(fixedWorkspaceId, entering(1));
+      component.reorderWhileDragging(tile("ws-2"), entering(0));
+      component.reorderWhileDragging(tile("ws-1"), entering(1));
+      component.reorderWhileDragging(tile(fixedWorkspaceId), entering(1));
 
       expect(workspaces.reorder).not.toHaveBeenCalled();
     });
   });
 
   it("removes its listeners and the preview when destroyed mid-drag", () => {
-    component.startWorkspaceReorderInteraction(mouseDown(), "ws-1");
+    component.startWorkspaceReorderInteraction(mouseDown(), tile("ws-1"));
     windowMouse("mousemove", 110, 100);
     dragPreview.updateDragPreviewPosition.mockClear();
 
@@ -312,12 +313,12 @@ describe("WorkspaceSideComponent drag interaction", () => {
   it("leaves no window listener behind after a release or a destroy", () => {
     const activeWindowListeners = trackWindowListeners();
 
-    component.startWorkspaceReorderInteraction(mouseDown(), "ws-1");
+    component.startWorkspaceReorderInteraction(mouseDown(), tile("ws-1"));
     expect(activeWindowListeners()).toBe(2);
     window.dispatchEvent(new MouseEvent("mouseup", { button: 0 }));
     expect(activeWindowListeners()).toBe(0);
 
-    component.startWorkspaceReorderInteraction(mouseDown(), "ws-1");
+    component.startWorkspaceReorderInteraction(mouseDown(), tile("ws-1"));
     component.ngOnDestroy();
     expect(activeWindowListeners()).toBe(0);
   });

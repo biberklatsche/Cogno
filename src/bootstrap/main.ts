@@ -2,6 +2,7 @@ import { bootstrapApplication } from "@angular/platform-browser";
 import { Environment } from "@cogno/core/infrastructure/environment/environment";
 import { FEATURES } from "@cogno/core/workbench/feature-host/feature-definitions.token";
 import { AppComponent } from "@cogno/core/workbench/shell/app.component";
+import { Logger } from "@cogno/platform/logger";
 import { Paths } from "@cogno/platform/path";
 import { appConfig } from "./app.config";
 import { features } from "./features";
@@ -12,8 +13,16 @@ const paths = new Paths();
 const environment = new Environment(paths);
 
 // What each feature does is loaded here, once, so the feature-host starts
-// with features that are complete.
-const loadingFeatures = Promise.all(features.map((feature) => feature.code()));
+// with features that are complete. One whose code does not load is left out:
+// Cogno starts without it.
+const loadingFeatures = Promise.all(
+  features.map((feature) =>
+    feature.code().catch((error: unknown) => {
+      Logger.error(`Feature ${feature.manifest.id} could not be loaded: ${error}`);
+      return undefined;
+    }),
+  ),
+).then((loaded) => loaded.filter((feature) => feature !== undefined));
 
 Promise.all([loadingFeatures, environment.init()])
   .then(([loadedFeatures]) =>

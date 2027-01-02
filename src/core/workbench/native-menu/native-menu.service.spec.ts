@@ -6,7 +6,7 @@ import { KeybindService } from "@cogno/core/workbench/keybindings/keybind.servic
 import type { TauriMenu } from "@cogno/platform/native-menu";
 import { OsPlatform } from "@cogno/platform/os";
 import type { AppWindow } from "@cogno/platform/window";
-import { Subject } from "rxjs";
+import { NEVER, Subject } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NativeMenuService } from "./native-menu.service";
 
@@ -39,6 +39,7 @@ describe("NativeMenuService", () => {
   let destroyRef: DestroyRef;
   let appWiringService: {
     getSideMenuFeatureDefinitions: ReturnType<typeof vi.fn>;
+    reconciled$: typeof NEVER;
   };
   let nativeMenuService: NativeMenuService;
 
@@ -60,10 +61,7 @@ describe("NativeMenuService", () => {
         return {} as never;
       },
       get config$() {
-        return {
-          pipe: vi.fn().mockReturnThis(),
-          subscribe: vi.fn(),
-        } as never;
+        return NEVER as never;
       },
       get diagnostics$(): never {
         throw new Error("not implemented");
@@ -90,6 +88,7 @@ describe("NativeMenuService", () => {
       onDestroy: vi.fn(),
     } as unknown as DestroyRef;
     appWiringService = {
+      reconciled$: NEVER,
       getSideMenuFeatureDefinitions: vi.fn().mockReturnValue([
         {
           id: "ai",
@@ -125,18 +124,13 @@ describe("NativeMenuService", () => {
       appBus,
       keybindService,
       appWiringService as never,
+      { handles: (actionName: string) => actionName !== "open_ai" } as never,
       configService,
       destroyRef,
     );
-    (nativeMenuService as unknown as { latestConfig?: Record<string, unknown> }).latestConfig = {
-      feature: {
-        workspace: { mode: "on" },
-        ai: { mode: "off" },
-      },
-    };
   });
 
-  it("builds a native menu with feature enablement derived from config", async () => {
+  it("builds a native menu that greys out a panel whose action has no handler", async () => {
     await (nativeMenuService as unknown as { buildMenu: () => Promise<void> }).buildMenu();
 
     const newItemCalls = vi.mocked(tauriMenuStub.newItem).mock.calls;
@@ -144,7 +138,6 @@ describe("NativeMenuService", () => {
     const aiCall = newItemCalls.find((call) => call[0].id === "open_ai");
     const gitCall = newItemCalls.find((call) => call[0].id === "open_git");
 
-    // A feature the config says nothing about is on.
     expect(gitCall?.[0]).toEqual(expect.objectContaining({ text: "Git", enabled: true }));
     expect(workspaceCall?.[0]).toEqual(
       expect.objectContaining({
@@ -200,6 +193,7 @@ describe("NativeMenuService", () => {
         appBus,
         keybindService,
         appWiringService as never,
+        { handles: () => true } as never,
         configService,
         destroyRef,
       );
@@ -246,6 +240,7 @@ describe("NativeMenuService", () => {
       appBus,
       keybindService,
       appWiringService as never,
+      { handles: () => true } as never,
       { config$ } as unknown as ConfigService,
       destroyRef,
     );

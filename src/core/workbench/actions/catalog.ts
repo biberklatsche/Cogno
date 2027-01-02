@@ -194,6 +194,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+Shift+Q", always: true }],
       macos: [{ combo: "Command+Shift+Q", always: true }],
+      terminal: "Ctrl+Alt+Shift+Q",
     },
   }),
   defineAction({
@@ -223,6 +224,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+Shift+Alt+W", always: true }],
       macos: [{ combo: "Command+Shift+Option+W", always: true }],
+      terminal: "Alt+F4",
     },
   }),
   defineAction({
@@ -372,13 +374,21 @@ export const coreActionCatalog = [
     name: "select_text_to_end_of_line",
     label: "Select Text To End Of Line",
     description: "Extend the selection to the end of the line",
-    defaultKeys: { default: [{ combo: "Ctrl+Shift+M" }], macos: [{ combo: "Command+Shift+M" }] },
+    defaultKeys: {
+      default: [{ combo: "Ctrl+Shift+M" }],
+      macos: [{ combo: "Command+Shift+M" }],
+      terminal: "Shift+End",
+    },
   }),
   defineAction({
     name: "select_text_to_start_of_line",
     label: "Select Text To Start Of Line",
     description: "Extend the selection to the start of the line",
-    defaultKeys: { default: [{ combo: "Ctrl+Shift+N" }], macos: [{ combo: "Command+Shift+N" }] },
+    defaultKeys: {
+      default: [{ combo: "Ctrl+Shift+N" }],
+      macos: [{ combo: "Command+Shift+N" }],
+      terminal: "Shift+Home",
+    },
   }),
   ...SLOTS.map((slot) =>
     defineAction({

@@ -1,8 +1,7 @@
 import { DestroyRef, Injectable } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { readFeatureConfig } from "@cogno/core/api/contributions";
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
-import { Config } from "@cogno/core/infrastructure/config/models/config";
+import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
 import { actionLabel } from "@cogno/core/workbench/actions/catalog";
 import { ActionFired, ActionName } from "@cogno/core/workbench/bus/action.models";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
@@ -12,13 +11,12 @@ import { Logger } from "@cogno/platform/logger";
 import { TauriMenu, TauriMenuItemHandle } from "@cogno/platform/native-menu";
 import { OsPlatform } from "@cogno/platform/os";
 import { AppWindow } from "@cogno/platform/window";
-import { fromEvent } from "rxjs";
+import { fromEvent, merge } from "rxjs";
 
 @Injectable({
   providedIn: "root",
 })
 export class NativeMenuService {
-  private latestConfig?: Config;
   private menuBuilds: Promise<void> = Promise.resolve();
 
   constructor(
@@ -28,14 +26,15 @@ export class NativeMenuService {
     private bus: AppBus,
     private keybindService: KeybindService,
     private readonly featureHost: FeatureHost,
+    private readonly actions: ActionHandlers,
     configService: ConfigService,
     ref: DestroyRef,
   ) {
     if (this.os.platform() === "macos") {
-      configService.config$.pipe(takeUntilDestroyed(ref)).subscribe((config) => {
-        this.latestConfig = config;
-        this.rebuildMenu();
-      });
+      // The config names the keys, the feature-host says which panels are there now.
+      merge(configService.config$, this.featureHost.reconciled$)
+        .pipe(takeUntilDestroyed(ref))
+        .subscribe(() => this.rebuildMenu());
       this.appWindow.onFocusChanged$.pipe(takeUntilDestroyed(ref)).subscribe((focus) => {
         if (focus) this.rebuildMenu();
       });
@@ -106,20 +105,13 @@ export class NativeMenuService {
       ),
     });
 
-    const sideMenuFeatureDefinitions = this.featureHost.getSideMenuFeatureDefinitions();
-    const sortedSideMenuFeatureDefinitions = [...sideMenuFeatureDefinitions].sort(
-      (firstFeatureDefinition, secondFeatureDefinition) =>
-        firstFeatureDefinition.order - secondFeatureDefinition.order,
-    );
-
+    // A panel that is not there - switched off, or it did not come up - is greyed out.
     const viewMenuItems = await Promise.all(
-      sortedSideMenuFeatureDefinitions.map((sideMenuFeatureDefinition) =>
-        this.buildMenuItem(
-          sideMenuFeatureDefinition.actionName,
-          sideMenuFeatureDefinition.title,
-          this.isFeatureEnabled(sideMenuFeatureDefinition.settingsKey),
+      this.featureHost
+        .getSideMenuFeatureDefinitions()
+        .map((panel) =>
+          this.buildMenuItem(panel.actionName, panel.title, this.actions.handles(panel.actionName)),
         ),
-      ),
     );
 
     const viewSubmenu = await this.tauriMenu.newSubmenu({
@@ -156,10 +148,5 @@ export class NativeMenuService {
   private fire(actionName: ActionName): void {
     const actionDef = this.keybindService.getActionDefinition(actionName);
     this.bus.publish(ActionFired.create(actionName, actionDef?.trigger, actionDef?.args));
-  }
-
-  /** A feature's entry is enabled unless its config says "off". */
-  private isFeatureEnabled(settingsKey: string): boolean {
-    return readFeatureConfig(this.latestConfig, settingsKey)?.["mode"] !== "off";
   }
 }

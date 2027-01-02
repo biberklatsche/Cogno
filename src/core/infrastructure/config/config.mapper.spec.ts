@@ -3,14 +3,14 @@ import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ConfigMapper } from "./config.mapper";
 import { createConfigSchema } from "./config-schema";
-import { featureManifestsFixture } from "./feature-manifests.fixture";
+import { featureManifestsFixture, withFixtureFeatures } from "./feature-manifests.fixture";
 import { notificationSourcesFixture } from "./notification-sources.fixture";
 
 type FeatureSettings = {
-  git?: { mode?: string };
-  coding_agents?: { mode?: string };
-  workspace?: { mode?: string };
-  notification_overview?: { max_items?: number };
+  plain?: { mode?: string };
+  two_words?: { mode?: string };
+  third?: { mode?: string };
+  counting?: { max_items?: number };
 };
 
 const schema = createConfigSchema(featureManifestsFixture, notificationSourcesFixture);
@@ -21,7 +21,7 @@ let DEFAULTS: any;
 
 beforeAll(() => {
   const p = path.join(process.cwd(), "src-tauri", "src", "default_windows.config");
-  defaultText = fs.readFileSync(p, "utf-8");
+  defaultText = withFixtureFeatures(fs.readFileSync(p, "utf-8"));
   DEFAULTS = read("").config;
 });
 
@@ -122,16 +122,14 @@ describe("ConfigMapper", () => {
   it("reads `unlimited` and plain numbers for a limit setting", () => {
     const text = `
       notification.channel.app.duration_seconds=unlimited
-      feature.notification_overview.max_items=0
+      feature.counting.max_items=0
       terminal.history.max_entries=200
     `;
     const result = read(text);
 
     expect(result.diagnostics).toEqual([]);
     expect(result.config.notification?.channel?.app?.duration_seconds).toBe("unlimited");
-    expect(
-      (result.config["feature"] as FeatureSettings | undefined)?.notification_overview?.max_items,
-    ).toBe(0);
+    expect((result.config["feature"] as FeatureSettings | undefined)?.counting?.max_items).toBe(0);
     expect(result.config.terminal?.history?.max_entries).toBe(200);
     expect(DEFAULTS.terminal?.history?.max_entries).toBe("unlimited");
   });
@@ -254,7 +252,7 @@ describe("ConfigMapper", () => {
       notification.channel.badge.enabled=false
       notification.source.terminal.long_running_command.enabled=true
       notification.source.terminal.long_running_command.minimum_duration_seconds=15
-      feature.notification_overview.max_items=42
+      feature.counting.max_items=42
     `;
     const result = read(text);
 
@@ -267,9 +265,7 @@ describe("ConfigMapper", () => {
       enabled: true,
       minimum_duration_seconds: 15,
     });
-    expect(
-      (result.config["feature"] as FeatureSettings | undefined)?.notification_overview?.max_items,
-    ).toBe(42);
+    expect((result.config["feature"] as FeatureSettings | undefined)?.counting?.max_items).toBe(42);
   });
 
   it("parses terminal decoration color settings", () => {
@@ -357,24 +353,22 @@ describe("ConfigMapper", () => {
 
     expect(result.diagnostics.some((d) => d.level === "warning")).toBe(true);
     // Stale keys are stripped, not applied — the bundled feature.*/notification.* defaults win instead.
-    expect((result.config["feature"] as FeatureSettings | undefined)?.git?.mode).toBe("on");
+    expect((result.config["feature"] as FeatureSettings | undefined)?.plain?.mode).toBe("on");
     expect(result.config.notification?.source?.["errors"]?.["handled"]?.enabled).toBe(false);
     expect(result.config.notification?.channel?.app?.enabled).toBe(true);
   });
 
   it("reads the legacy feature modes as on", () => {
     const text = `
-      feature.git.mode=visible
-      feature.coding_agents.mode=hidden
-      feature.workspace.mode=off
+      feature.plain.mode=visible
+      feature.two_words.mode=hidden
+      feature.third.mode=off
     `;
     const result = read(text);
 
-    expect((result.config["feature"] as FeatureSettings | undefined)?.git?.mode).toBe("on");
-    expect((result.config["feature"] as FeatureSettings | undefined)?.coding_agents?.mode).toBe(
-      "on",
-    );
-    expect((result.config["feature"] as FeatureSettings | undefined)?.workspace?.mode).toBe("off");
+    expect((result.config["feature"] as FeatureSettings | undefined)?.plain?.mode).toBe("on");
+    expect((result.config["feature"] as FeatureSettings | undefined)?.two_words?.mode).toBe("on");
+    expect((result.config["feature"] as FeatureSettings | undefined)?.third?.mode).toBe("off");
     expect(result.diagnostics.filter((d) => d.level === "error")).toHaveLength(0);
   });
 });
