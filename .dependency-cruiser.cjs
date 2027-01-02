@@ -154,6 +154,14 @@ module.exports = {
       },
     },
     {
+      name: "t19-core-names-no-feature",
+      severity: "error",
+      comment:
+        "Core knows features only as what the feature-host is handed: it imports no manifest and has none of its own.",
+      from: { path: "^src/(core|shared|platform)/" },
+      to: { path: "\\.manifest\\.ts$" },
+    },
+    {
       name: "t13-nothing-imports-bootstrap",
       severity: "error",
       comment: "bootstrap is the composition root; nothing depends on it.",

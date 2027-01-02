@@ -14,6 +14,7 @@ describe("GitSideMenuLifecycle", () => {
       registerKeybindListener: (keys: string[], handler: () => void) => {
         if (keys.includes("Escape")) onEscape = handler;
       },
+      open: vi.fn(),
       dismiss: vi.fn(),
       showBeside: vi.fn(),
     } as unknown as SideMenuFeatureHandleContract;

@@ -4,7 +4,7 @@ import {
   SideMenuFeatureLifecycleContract,
 } from "@cogno/core/api/contributions";
 import { SelectionDirection } from "./grid-navigation";
-import { WorkspaceService } from "./workspace.service";
+import { WorkspaceManagerService } from "./workspace-manager.service";
 
 const ARROW_DIRECTIONS: Record<string, SelectionDirection> = {
   ArrowDown: "down",
@@ -15,7 +15,7 @@ const ARROW_DIRECTIONS: Record<string, SelectionDirection> = {
 
 @Injectable({ providedIn: "root" })
 export class WorkspaceSideMenuLifecycle {
-  constructor(private readonly workspaceService: WorkspaceService) {}
+  constructor(private readonly workspaceService: WorkspaceManagerService) {}
 
   create(sideMenuFeatureHandle: SideMenuFeatureHandleContract): SideMenuFeatureLifecycleContract {
     return {

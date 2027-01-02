@@ -1,4 +1,5 @@
 import { Injectable } from "@angular/core";
+import { ActionCatalogEntryContract } from "@cogno/shared/domain";
 
 /**
  * The actions features declare, for the action catalogue. The feature-host
@@ -8,25 +9,30 @@ import { Injectable } from "@angular/core";
  */
 @Injectable({ providedIn: "root" })
 export class ActionNameRegistry {
-  private readonly labels = new Map<string, string>();
+  private readonly actions = new Map<string, ActionCatalogEntryContract>();
 
-  register(actions: ReadonlyArray<{ readonly name: string; readonly label: string }>): void {
+  register(actions: ReadonlyArray<ActionCatalogEntryContract>): void {
     for (const action of actions) {
-      this.labels.set(action.name, action.label);
+      this.actions.set(action.name, action);
     }
   }
 
   getActionNames(): ReadonlyArray<string> {
-    return [...this.labels.keys()];
+    return [...this.actions.keys()];
+  }
+
+  /** The actions as the features declare them. */
+  getActions(): ReadonlyArray<ActionCatalogEntryContract> {
+    return [...this.actions.values()];
   }
 
   /** What a feature calls its action; undefined for any other action. */
   labelOf(actionName: string): string | undefined {
-    return this.labels.get(actionName);
+    return this.actions.get(actionName)?.label;
   }
 
   /** True when a feature declared this action name (known, regardless of mode). */
   has(actionName: string): boolean {
-    return this.labels.has(actionName);
+    return this.actions.has(actionName);
   }
 }

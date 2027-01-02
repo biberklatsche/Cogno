@@ -104,6 +104,10 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
     this.keybinds.registerListener(this.config.configPath, keys, handler, takes);
   }
 
+  open(): void {
+    this.sideMenuService.open(this.config.title);
+  }
+
   dismiss(): void {
     this.sideMenuService.dismiss(this.config.title);
   }

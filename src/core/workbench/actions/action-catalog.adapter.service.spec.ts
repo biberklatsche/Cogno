@@ -9,7 +9,9 @@ import { ActionNameRegistry } from "./action-name-registry";
 
 function entries(): ReadonlyArray<ActionEntryContract> {
   const featureActionNames = new ActionNameRegistry();
-  featureActionNames.register([{ name: "open_git", label: "Open Git" }]);
+  featureActionNames.register([
+    { name: "open_git", label: "Open Git", description: "Open the Git panel" },
+  ]);
   const adapter = new ActionCatalogAdapterService(
     new AppBus(),
     { config$: of({}) } as unknown as ConfigService,

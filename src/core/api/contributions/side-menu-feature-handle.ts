@@ -15,6 +15,8 @@ export interface SideMenuFeatureHandleContract {
     handler: (keyboardEvent: KeyboardEvent) => void,
     takes?: (keyboardEvent: KeyboardEvent) => boolean,
   ): void;
+  /** Brings the panel up and gives it the keyboard, for a feature that is asked to show itself. */
+  open(): void;
   /** Done with the panel for now; the host decides whether it closes or only gives the keyboard back. */
   dismiss(): void;
   /**

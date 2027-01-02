@@ -66,24 +66,23 @@ describe("terminal search behaviour", () => {
     requestRevealMock = vi.fn();
     requestSearchDecorationClearMock = vi.fn();
 
-    service = new TerminalSearchService(
-      {
-        terminalSearchResult$: terminalSearchResultSubject.asObservable(),
-        terminalSearchColorConfig$: terminalSearchColorConfigSubject.asObservable(),
-        terminalSearchPanelRequest$: terminalSearchPanelRequestSubject.asObservable(),
-        getFocusedTerminalId: getFocusedTerminalIdMock,
-        requestSearch: requestSearchMock,
-        requestSearchDecorationClear: requestSearchDecorationClearMock,
-        requestReveal: requestRevealMock,
-      } as unknown as TerminalSearchApi,
-      getDestroyRef(),
-    );
+    const terminalSearchApi = {
+      terminalSearchResult$: terminalSearchResultSubject.asObservable(),
+      terminalSearchColorConfig$: terminalSearchColorConfigSubject.asObservable(),
+      terminalSearchPanelRequest$: terminalSearchPanelRequestSubject.asObservable(),
+      getFocusedTerminalId: getFocusedTerminalIdMock,
+      requestSearch: requestSearchMock,
+      requestSearchDecorationClear: requestSearchDecorationClearMock,
+      requestReveal: requestRevealMock,
+    } as unknown as TerminalSearchApi;
+    service = new TerminalSearchService(terminalSearchApi, getDestroyRef());
 
-    const lifecycle = new TerminalSearchSideMenuLifecycle(service);
+    const lifecycle = new TerminalSearchSideMenuLifecycle(service, terminalSearchApi);
     const registerKeybindListenerMock = vi.fn();
     // Closing the side menu runs the lifecycle's onClose, like the app does.
     dismissMock = vi.fn(() => sideMenuLifecycle.onClose?.());
     const sideMenuLifecycle = lifecycle.create({
+      open: vi.fn(),
       dismiss: dismissMock,
       showBeside: vi.fn(),
       registerKeybindListener: registerKeybindListenerMock,

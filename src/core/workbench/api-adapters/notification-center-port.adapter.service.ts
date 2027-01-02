@@ -3,11 +3,12 @@ import { NotificationCenterPort } from "@cogno/core/api/notification-center-port
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { NotificationDispatchService } from "@cogno/core/workbench/notification/+state/notification-dispatch.service";
 import { NotificationEventPayloadContract, NotificationTargetContract } from "@cogno/shared/domain";
-import { Observable } from "rxjs";
+import { map, Observable } from "rxjs";
 
 @Injectable({ providedIn: "root" })
 export class NotificationCenterPortAdapterService implements NotificationCenterPort {
   readonly notificationEvents$: Observable<NotificationEventPayloadContract>;
+  readonly overviewRequested$: Observable<void>;
 
   constructor(
     private readonly appBus: AppBus,
@@ -15,6 +16,9 @@ export class NotificationCenterPortAdapterService implements NotificationCenterP
   ) {
     // What passed the gate, not the bus: a switched-off event never shows up.
     this.notificationEvents$ = dispatch.delivered$;
+    this.overviewRequested$ = appBus
+      .on$("NotificationOverviewRequested")
+      .pipe(map(() => undefined));
   }
 
   openTarget(target: NotificationTargetContract): void {

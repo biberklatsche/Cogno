@@ -723,6 +723,8 @@ importieren):
 { name: "feature-list-names-manifests", from: { path: "^bootstrap/features\\.ts$" },
   to: { pathNot: "\\.manifest\\.ts$|^core/api/contributions/feature-code\\.ts$",
         dependencyTypesNot: ["dynamic-import"] } },
+{ name: "core-names-no-feature", from: { path: "^(core|shared|platform)/" },
+  to: { path: "\\.manifest\\.ts$" } },
 
 // Bootstrap
 { name: "nothing-imports-bootstrap", from: { pathNot: "^bootstrap/" },
@@ -2474,7 +2476,7 @@ Features importieren, und besteht **nur aus Verträgen**:
   `ApplicationConfigurationPort`,
   `ProgramStatusPort`, `TerminalAnimationPort`, `TerminalSearchApi`, `NotificationCenterPort`,
   `TerminalNavigator`, `TerminalPlacementPort`, `TerminalStatusPort`,
-  `RemoteShellsPort`,
+  `RemoteShellsPort`, `WorkspacesPort`,
   `ActionCatalog`/`ActionDispatcher`, `CommandRunner`.
 - **Contributions** (Feature → Core, `core/api/contributions/`):
   Feature-Manifest und Feature-Code (Abschnitt 6), Side-Menu-Lifecycle,
@@ -3052,7 +3054,34 @@ als Text.
 **Ein Feature ist abgeschlossen.** Ein neues Feature kostet außerhalb seines
 Ordners genau einen Eintrag: in `bootstrap/features.ts`, der das Manifest
 nennt und sagt, wie der Code geladen wird. Core nennt kein Feature: keinen
-Aktionsnamen, keinen Settings-Schlüssel, keinen Default.
+Aktionsnamen, keinen Settings-Schlüssel, keinen Default. Zwei Prüfungen
+halten das: Core importiert kein Manifest (`lint:architecture`), und kein
+Name aus einem Manifest — Aktionsname oder `feature.<key>` — steht als Text
+in `src/core`, `src/shared` oder `src/platform` (`lint:feature-names`,
+`scripts/check-core-names-no-feature.ts`).
+
+Braucht Core etwas, das ein Feature zeigt, sagt er den Wunsch und nennt
+niemanden: Der Blockfilter eines Terminals meldet die Suche an
+(`TerminalSearchApi.terminalSearchPanelRequest$`), die Glocke eines Terminals
+die Meldungen (`NotificationCenterPort.overviewRequested$`). Das Feature, das
+darauf hört, holt sein eigenes Panel nach vorn
+(`SideMenuFeatureHandleContract.open`). Ist es aus, geschieht nichts. Ebenso
+der Willkommens-Dialog: Welche Taste eine Aktion bekommt, wenn der Nutzer
+„wie ein Terminal" arbeitet, sagt die Aktion selbst
+(`defaultKeys.terminal`); der Dialog baut seine Tabelle aus allen Aktionen,
+die eine nennen.
+
+**Workspaces sind Core, ihre Verwaltung ist ein Feature.** Ein Workspace ist
+wie Pane und Tab Teil des Layouts: Es gibt ihn, er wird gewählt
+(`select_workspace_*`), gespeichert und wiederhergestellt, auch wenn kein
+Feature an ist (`core/workbench/workspace/`). Das Panel, das Workspaces
+anlegt, umbenennt, ordnet, schließt und löscht, ist das Feature
+`features/workspace-manager/`. Es sieht die Workspaces nur über
+`WorkspacesPort` (`core/api/`); der Adapter in `api-adapters/` liefert je
+Workspace, was ein Verwalter zeigt (Badge, Tastenkürzel, ob er fest steht,
+ob er zu speichern ist), und fragt selbst nach, bevor er einen Workspace mit
+beschäftigten Terminals schließt oder löscht. Sein Config-Schlüssel bleibt
+`feature.workspace`.
 
 **Kein Feature ist Pro.** Der Client kennt keine Bezahlung: kein Feld, kein
 Abzeichen, keine Prüfung. Kosten soll nur, was auf dem eigenen Server Kosten

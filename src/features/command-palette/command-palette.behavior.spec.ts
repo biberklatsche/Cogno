@@ -41,6 +41,7 @@ describe("command palette behaviour", () => {
     // Closing the side menu runs the lifecycle's onClose, like the app does.
     dismissMock = vi.fn(() => sideMenuLifecycle.onClose?.());
     const sideMenuLifecycle = lifecycle.create({
+      open: vi.fn(),
       dismiss: dismissMock,
       showBeside: vi.fn(),
       registerKeybindListener: registerKeybindListenerMock,

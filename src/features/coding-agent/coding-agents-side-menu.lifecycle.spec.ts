@@ -26,6 +26,7 @@ describe("CodingAgentsSideMenuLifecycle", () => {
     statusService = { attention, start: vi.fn(), stop: vi.fn() };
     sharing = { start: vi.fn(), stop: vi.fn() };
     handle = {
+      open: vi.fn(),
       dismiss: vi.fn(),
       showBeside: vi.fn(),
       registerKeybindListener: vi.fn(),

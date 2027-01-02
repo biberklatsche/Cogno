@@ -352,16 +352,6 @@
         "count": 1
       }
     },
-    "src/core/workbench/workspace/grid-navigation.ts": {
-      "complexity_high": {
-        "count": 1
-      }
-    },
-    "src/core/workbench/workspace/workspace-side.component.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
     "src/features/coding-agent/coding-agents-side.component.ts": {
       "complexity_critical": {
         "count": 1
@@ -502,6 +492,16 @@
     },
     "src/features/terminal-search/terminal-search-side.component.ts": {
       "complexity_high": {
+        "count": 1
+      }
+    },
+    "src/features/workspace-manager/grid-navigation.ts": {
+      "complexity_high": {
+        "count": 1
+      }
+    },
+    "src/features/workspace-manager/workspace-side.component.ts": {
+      "complexity_moderate": {
         "count": 1
       }
     },

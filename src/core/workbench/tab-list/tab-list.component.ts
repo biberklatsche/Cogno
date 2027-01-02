@@ -18,7 +18,6 @@ import { ActionKeybindingPipe } from "@cogno/core/infrastructure/keybindings/pip
 import { AppMenuButtonComponent } from "@cogno/core/workbench/app-menu/app-menu-button.component";
 import { BusyIndicatorComponent } from "@cogno/core/workbench/busy-indicator/busy-indicator.component";
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
-import { ColorSelectComponent } from "@cogno/core/workbench/color/color-select.component";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
 import { DropTarget, TabBarItem, TabBarPlace } from "@cogno/core/workbench/drag-drop/drop-target";
 import { StackId, TabId } from "@cogno/core/workbench/grid-layout";
@@ -42,6 +41,7 @@ import {
 } from "@cogno/core/workbench/tab-list/+state/tab-list.service";
 import { ColorName } from "@cogno/shared/support";
 import {
+  ColorSelectComponent,
   ContextMenuItem,
   ContextMenuOverlayService,
   IconComponent,

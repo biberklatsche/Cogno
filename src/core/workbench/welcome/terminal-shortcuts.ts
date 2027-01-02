@@ -1,5 +1,7 @@
+import { ActionCatalogEntryContract } from "@cogno/shared/domain";
+
 /** One shortcut the welcome screen compares, with its key in both ways of working. */
-interface ShortcutChoice {
+export interface ShortcutChoice {
   readonly what: string;
   readonly app: string;
   readonly terminal: string;
@@ -8,24 +10,21 @@ interface ShortcutChoice {
 
 /**
  * The keys "Like a terminal" moves to Ctrl+Shift, so the shell keeps the Ctrl
- * keys. Linux and Windows only: macOS uses Command and has no conflict. The
- * `app` keys are the defaults (`terminal-shortcuts.spec.ts` checks them).
+ * keys. Linux and Windows only: macOS uses Command and has no conflict. Every
+ * action says itself where it moves to (`defaultKeys.terminal`), core's and
+ * the features' alike.
  */
-export const TERMINAL_SHORTCUTS: ReadonlyArray<ShortcutChoice> = [
-  { what: "New tab", app: "Ctrl+T", terminal: "Ctrl+Shift+T", action: "new_tab" },
-  { what: "Close terminal", app: "Ctrl+W", terminal: "Ctrl+Shift+W", action: "close_terminal" },
-  { what: "Close tab", app: "Ctrl+Shift+W", terminal: "Ctrl+Alt+Shift+W", action: "close_tab" },
-  { what: "Search", app: "Ctrl+F", terminal: "Ctrl+Shift+F", action: "open_terminal_search" },
-  {
-    what: "Command palette",
-    app: "Ctrl+P",
-    terminal: "Ctrl+Shift+P",
-    action: "open_command_palette",
-  },
-  { what: "Paste", app: "Ctrl+V", terminal: "Ctrl+Shift+V", action: "paste" },
-  { what: "New window", app: "Ctrl+N", terminal: "Ctrl+Shift+N", action: "new_window" },
-  { what: "Quit", app: "Ctrl+Q", terminal: "Ctrl+Shift+Q", action: "quit" },
-];
+export function terminalShortcuts(
+  actions: ReadonlyArray<ActionCatalogEntryContract>,
+): ReadonlyArray<ShortcutChoice> {
+  return actions.flatMap((action) => {
+    const keys = action.defaultKeys;
+    const app = keys?.default[0]?.combo;
+    return keys?.terminal && app
+      ? [{ what: action.label, app, terminal: keys.terminal, action: action.name }]
+      : [];
+  });
+}
 
 /** Moved along, because the keys above take theirs. */
 const MOVED_ALONG = [
@@ -36,9 +35,13 @@ const MOVED_ALONG = [
 ];
 
 /** The `keybind` values "Like a terminal" writes: each one moves its action off its default key. */
-export function terminalShortcutLines(): string[] {
+export function terminalShortcutLines(
+  actions: ReadonlyArray<ActionCatalogEntryContract>,
+): string[] {
   return [
-    ...TERMINAL_SHORTCUTS.map((shortcut) => `always:${shortcut.terminal}=${shortcut.action}`),
+    ...terminalShortcuts(actions).map(
+      (shortcut) => `always:${shortcut.terminal}=${shortcut.action}`,
+    ),
     ...MOVED_ALONG,
   ];
 }

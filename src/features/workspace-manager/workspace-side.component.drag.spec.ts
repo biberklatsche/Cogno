@@ -1,20 +1,17 @@
 import { provideZonelessChangeDetection, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
-import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview.service";
+import { DragPreviewService } from "@cogno/shared/ui";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import {
-  getActionKeybindingPortMock,
-  getConfigService,
-  getDestroyRef,
-} from "../../../__test__/test-factory";
-import { WorkspaceService } from "./workspace.service";
-import { defaultWorkspaceIdContract } from "./workspace-entry";
+import { getDestroyRef } from "../../__test__/destroy-ref";
+import { WorkspaceManagerService } from "./workspace-manager.service";
 import { WorkspaceSideComponent } from "./workspace-side.component";
 
 TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 
 const tileRectangle = { width: 200, height: 60 } as DOMRect;
+/** The workspace that stays where it is: the default one. */
+const fixedWorkspaceId = "ws-fixed";
 
 function mouseDown(
   overrides: Partial<{
@@ -94,6 +91,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
     reorderWorkspaces: ReturnType<typeof vi.fn>;
     persistWorkspaceOrder: ReturnType<typeof vi.fn>;
     restoreWorkspace: ReturnType<typeof vi.fn>;
+    isFixed: (workspaceId: string) => boolean;
   };
   let dragPreview: {
     startDragPreview: ReturnType<typeof vi.fn>;
@@ -109,6 +107,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
       reorderWorkspaces: vi.fn().mockResolvedValue(undefined),
       persistWorkspaceOrder: vi.fn().mockResolvedValue(undefined),
       restoreWorkspace: vi.fn().mockResolvedValue(undefined),
+      isFixed: (workspaceId) => workspaceId === fixedWorkspaceId,
     };
     dragPreview = {
       startDragPreview: vi.fn(),
@@ -119,10 +118,8 @@ describe("WorkspaceSideComponent drag interaction", () => {
     component = TestBed.runInInjectionContext(
       () =>
         new WorkspaceSideComponent(
-          workspaceService as unknown as WorkspaceService,
+          workspaceService as unknown as WorkspaceManagerService,
           dragPreview as unknown as DragPreviewService,
-          getActionKeybindingPortMock(),
-          getConfigService(),
           getDestroyRef(),
         ),
     );
@@ -245,7 +242,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
   it("never drags the default workspace", () => {
     const event = mouseDown();
 
-    component.startWorkspaceReorderInteraction(event, defaultWorkspaceIdContract);
+    component.startWorkspaceReorderInteraction(event, fixedWorkspaceId);
     windowMouse("mousemove", 200, 200);
 
     expect(event.preventDefault).not.toHaveBeenCalled();
@@ -289,7 +286,7 @@ describe("WorkspaceSideComponent drag interaction", () => {
       windowMouse("mousemove", 110, 100);
       component.reorderWhileDragging("ws-2", entering(0));
       component.reorderWhileDragging("ws-1", entering(1));
-      component.reorderWhileDragging(defaultWorkspaceIdContract, entering(1));
+      component.reorderWhileDragging(fixedWorkspaceId, entering(1));
 
       expect(workspaceService.reorderWorkspaces).not.toHaveBeenCalled();
     });

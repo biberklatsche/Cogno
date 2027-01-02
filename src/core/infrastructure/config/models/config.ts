@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AutocompleteConfigSchema } from "./autocomplete-config";
 import { ClipboardConfigSchema } from "./clipboard-config";
-import { Color, ColorSchema } from "./color-config";
+import { ColorSchema } from "./color-config";
 import { CursorSchema } from "./cursor-config";
 import { FontSchema } from "./font-config";
 import { GeneralConfigSchema } from "./general-config";
@@ -16,7 +16,7 @@ import { SelectionSchema } from "./selection-config";
 import { ShellConfigSchema, ShellType } from "./shell-config";
 import { TerminalConfigSchema } from "./terminal-config";
 
-export { Color, ShellType };
+export { ShellType };
 
 /**
  * The top-level keys in the order the settings panel and the reference show

@@ -51,5 +51,3 @@ export const ColorSchema = z.strictObject({
   bright_cyan: hexColorSchema.optional().describe("ANSI color 14 (bright cyan)."),
   bright_white: hexColorSchema.optional().describe("ANSI color 15 (bright white)."),
 });
-
-export type Color = z.infer<typeof ColorSchema>;

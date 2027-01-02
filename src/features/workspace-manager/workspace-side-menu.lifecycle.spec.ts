@@ -1,13 +1,14 @@
 import type { SideMenuFeatureHandleContract } from "@cogno/core/api/contributions";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { WorkspaceService } from "./workspace.service";
+import { WorkspaceManagerService } from "./workspace-manager.service";
 import { WorkspaceSideMenuLifecycle } from "./workspace-side-menu.lifecycle";
 
 type SideMenuFeatureHandle = SideMenuFeatureHandleContract;
 
 describe("WorkspaceSideMenuLifecycle", () => {
-  let workspaceService: Pick<WorkspaceService, "restoreSelectedWorkspace" | "selectNext">;
+  let workspaceService: Pick<WorkspaceManagerService, "restoreSelectedWorkspace" | "selectNext">;
   let handle: {
+    open: ReturnType<typeof vi.fn<SideMenuFeatureHandle["open"]>>;
     dismiss: ReturnType<typeof vi.fn<SideMenuFeatureHandle["dismiss"]>>;
     showBeside: ReturnType<typeof vi.fn<SideMenuFeatureHandle["showBeside"]>>;
     registerKeybindListener: ReturnType<
@@ -23,13 +24,16 @@ describe("WorkspaceSideMenuLifecycle", () => {
       selectNext: vi.fn(),
     };
     handle = {
+      open: vi.fn(),
       dismiss: vi.fn<SideMenuFeatureHandle["dismiss"]>(),
       showBeside: vi.fn(),
       registerKeybindListener: vi.fn<SideMenuFeatureHandle["registerKeybindListener"]>(),
       updateBadgeColor: vi.fn<SideMenuFeatureHandle["updateBadgeColor"]>(),
     };
 
-    lifecycle = new WorkspaceSideMenuLifecycle(workspaceService as WorkspaceService).create(handle);
+    lifecycle = new WorkspaceSideMenuLifecycle(workspaceService as WorkspaceManagerService).create(
+      handle,
+    );
   });
 
   it("registers keyboard handling for navigation and restore, Escape stays with the host", async () => {

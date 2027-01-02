@@ -11,7 +11,7 @@ describe("ActionRunner", () => {
 
   beforeEach(() => {
     registry = new ActionNameRegistry();
-    registry.register([{ name: "open_git", label: "Open Git" }]);
+    registry.register([{ name: "open_git", label: "Open Git", description: "Open the Git panel" }]);
     isActionActive = vi.fn().mockReturnValue(false);
     dispatchAction = vi.fn();
     runner = new ActionRunner(

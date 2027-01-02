@@ -16,6 +16,7 @@ export const commandPaletteManifest = defineManifest({
       defaultKeys: {
         default: [{ combo: "Ctrl+P", always: true }],
         macos: [{ combo: "Command+P", always: true }],
+        terminal: "Ctrl+Shift+P",
       },
     }),
   },

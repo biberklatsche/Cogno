@@ -27,6 +27,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+V", always: true }],
       macos: [{ combo: "Command+V", always: true }],
+      terminal: "Ctrl+Shift+V",
     },
   }),
   defineAction({
@@ -45,6 +46,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+T", always: true }],
       macos: [{ combo: "Command+T", always: true }],
+      terminal: "Ctrl+Shift+T",
     },
   }),
   defineAction({
@@ -54,6 +56,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+Shift+W", always: true }],
       macos: [{ combo: "Control+Shift+W", always: true }],
+      terminal: "Ctrl+Alt+Shift+W",
     },
   }),
   defineAction({
@@ -153,6 +156,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+W", always: true }],
       macos: [{ combo: "Command+W", always: true }],
+      terminal: "Ctrl+Shift+W",
     },
   }),
   defineAction({
@@ -199,6 +203,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+Q", always: true }],
       macos: [{ combo: "Command+Q", always: true }],
+      terminal: "Ctrl+Shift+Q",
     },
   }),
   defineAction({
@@ -208,6 +213,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+N", always: true }],
       macos: [{ combo: "Command+N", always: true }],
+      terminal: "Ctrl+Shift+N",
     },
   }),
   defineAction({

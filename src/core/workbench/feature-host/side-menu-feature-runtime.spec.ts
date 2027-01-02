@@ -23,6 +23,7 @@ describe("SideMenuFeatureRuntime", () => {
     removeMenuItem: ReturnType<typeof vi.fn>;
     toggle: ReturnType<typeof vi.fn>;
     close: ReturnType<typeof vi.fn>;
+    open: ReturnType<typeof vi.fn>;
     dismiss: ReturnType<typeof vi.fn>;
     showBeside: ReturnType<typeof vi.fn>;
     updateBadgeColor: ReturnType<typeof vi.fn>;
@@ -75,6 +76,7 @@ describe("SideMenuFeatureRuntime", () => {
       removeMenuItem: vi.fn(),
       toggle: vi.fn(),
       close: vi.fn(),
+      open: vi.fn(),
       dismiss: vi.fn(),
       showBeside: vi.fn(),
       updateBadgeColor: vi.fn(),
@@ -130,6 +132,15 @@ describe("SideMenuFeatureRuntime", () => {
     expect(sideMenuService.addMenuItem).toHaveBeenLastCalledWith(
       expect.objectContaining({ order: 1 }),
     );
+  });
+
+  it("brings the panel up when the feature asks for it", () => {
+    const runtime = createRuntime();
+    runtime.activate();
+
+    runtime.open();
+
+    expect(sideMenuService.open).toHaveBeenCalledWith("Workspace");
   });
 
   it("routes view events to the lifecycle and the action to toggle", () => {

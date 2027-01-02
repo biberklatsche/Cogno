@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, model } from "@angular/core";
-import { TERMINAL_SHORTCUTS } from "./terminal-shortcuts";
+import { ShortcutChoice } from "./terminal-shortcuts";
+import { WelcomeService } from "./welcome.service";
 
 /**
  * The welcome screen's shortcuts step: like an app or like a terminal, and a
@@ -121,5 +122,9 @@ export class WelcomeShortcutsComponent {
   /** Whether the user chose "Like a terminal". */
   readonly terminal = model.required<boolean>();
 
-  protected readonly shortcuts = TERMINAL_SHORTCUTS;
+  protected readonly shortcuts: ReadonlyArray<ShortcutChoice>;
+
+  constructor(welcome: WelcomeService) {
+    this.shortcuts = welcome.terminalShortcuts();
+  }
 }

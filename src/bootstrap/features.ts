@@ -1,5 +1,4 @@
 import type { FeatureEntryContract } from "@cogno/core/api/contributions/feature-code";
-import { workspaceManifest } from "@cogno/core/workbench/workspace/workspace.manifest";
 import { codingAgentsManifest } from "@cogno/features/coding-agent/coding-agents.manifest";
 import { commandPaletteManifest } from "@cogno/features/command-palette/command-palette.manifest";
 import { gitManifest } from "@cogno/features/git/git.manifest";
@@ -7,6 +6,7 @@ import { notificationManifest } from "@cogno/features/notification-overview/noti
 import { processInfoManifest } from "@cogno/features/process-info/process-info.manifest";
 import { remoteManifest } from "@cogno/features/remote/remote.manifest";
 import { terminalSearchManifest } from "@cogno/features/terminal-search/terminal-search.manifest";
+import { workspaceManagerManifest } from "@cogno/features/workspace-manager/workspace-manager.manifest";
 
 /**
  * Every feature of the application: its manifest, and how its code is loaded.
@@ -16,9 +16,11 @@ import { terminalSearchManifest } from "@cogno/features/terminal-search/terminal
  */
 export const features: ReadonlyArray<FeatureEntryContract> = [
   {
-    manifest: workspaceManifest,
+    manifest: workspaceManagerManifest,
     code: () =>
-      import("@cogno/core/workbench/workspace/workspace.feature").then((m) => m.workspaceFeature),
+      import("@cogno/features/workspace-manager/workspace-manager.feature").then(
+        (m) => m.workspaceManagerFeature,
+      ),
   },
   {
     manifest: notificationManifest,

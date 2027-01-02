@@ -1,8 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
+import { actionsOf } from "@cogno/core/api/contributions/feature-manifest";
 import { KeybindInterpreter } from "@cogno/core/infrastructure/keybindings/keybind-action.interpreter";
+import { coreActionCatalog } from "@cogno/core/workbench/actions/catalog";
 import { describe, expect, it } from "vitest";
-import { TERMINAL_SHORTCUTS, terminalShortcutLines } from "./terminal-shortcuts";
+import { featureManifests } from "../../../bootstrap/features";
+import { terminalShortcutLines, terminalShortcuts } from "./terminal-shortcuts";
+
+/** Every action of the app, as the welcome screen gets them. */
+const actions = [...coreActionCatalog, ...featureManifests.flatMap(actionsOf)];
+const TERMINAL_SHORTCUTS = terminalShortcuts(actions);
 
 /** A line as Cogno reads it: `[key, action]`, the key in Cogno's own spelling. */
 function binding(line: string): [string, string] {
@@ -36,13 +43,13 @@ describe.each(["linux", "windows"])("terminal shortcuts on %s", (platform) => {
   });
 
   it("moves only actions that exist", () => {
-    for (const line of terminalShortcutLines()) {
+    for (const line of terminalShortcutLines(actions)) {
       expect(defaultKeys.has(binding(line)[1])).toBe(true);
     }
   });
 
   it("leaves no key with two actions and gives the Ctrl keys back to the shell", () => {
-    const keys = keysOf([...defaults, ...terminalShortcutLines()]);
+    const keys = keysOf([...defaults, ...terminalShortcutLines(actions)]);
     const actionsByKey = new Map<string, string[]>();
     for (const [action, key] of keys) {
       actionsByKey.set(key, [...(actionsByKey.get(key) ?? []), action]);

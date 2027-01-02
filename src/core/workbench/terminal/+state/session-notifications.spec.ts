@@ -278,12 +278,10 @@ describe("SessionNotifications", () => {
       }
     });
 
-    it("sends the bell to the notifications", () => {
+    it("asks for the notifications on the bell, and names no feature", () => {
       menus.openNotifications();
 
-      expect(bus.publish).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "ActionFired", payload: "open_notification" }),
-      );
+      expect(bus.publish).toHaveBeenCalledWith({ type: "NotificationOverviewRequested" });
     });
 
     it("offers the command menu for the command out of view", () => {

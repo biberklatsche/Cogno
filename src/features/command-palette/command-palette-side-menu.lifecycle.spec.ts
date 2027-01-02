@@ -24,6 +24,7 @@ describe("CommandPaletteSideMenuLifecycle", () => {
     };
 
     sideMenuFeatureHandle = {
+      open: vi.fn(),
       dismiss: dismissMock,
       showBeside: vi.fn(),
       registerKeybindListener: registerKeybindListenerMock,

@@ -16,6 +16,7 @@ export const terminalSearchManifest = defineManifest({
       defaultKeys: {
         default: [{ combo: "Ctrl+F", always: true }],
         macos: [{ combo: "Command+F", always: true }],
+        terminal: "Ctrl+Shift+F",
       },
     }),
   },

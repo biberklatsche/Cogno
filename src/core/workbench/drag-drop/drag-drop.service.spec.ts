@@ -1,6 +1,6 @@
+import { DragPreviewService } from "@cogno/shared/ui";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { DragDropService } from "./drag-drop.service";
-import { DragPreviewService } from "./drag-preview.service";
 import type { DropService } from "./drop.service";
 
 function press(): MouseEvent {

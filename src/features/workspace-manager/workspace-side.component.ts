@@ -1,27 +1,13 @@
-import {
-  Component,
-  DestroyRef,
-  ElementRef,
-  OnDestroy,
-  Signal,
-  signal,
-  viewChildren,
-} from "@angular/core";
-import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
-import { ActionKeybindingPort } from "@cogno/core/infrastructure/keybindings/action-keybinding-port";
-import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview.service";
-import { trackPointerDrag } from "@cogno/core/workbench/drag-drop/pointer-drag";
+import { Component, DestroyRef, ElementRef, OnDestroy, Signal, viewChildren } from "@angular/core";
 import {
   DeleteButtonComponent,
+  DragPreviewService,
   IconComponent,
   LetterBadgeComponent,
   TooltipDirective,
+  trackPointerDrag,
 } from "@cogno/shared/ui";
-import { WorkspaceEntryViewModel, WorkspaceService } from "./workspace.service";
-import { workspaceBadge } from "./workspace-badge";
-import { defaultWorkspaceIdContract } from "./workspace-entry";
-import { workspaceShortcutAction } from "./workspace-shortcut-action.service";
+import { WorkspaceEntryViewModel, WorkspaceManagerService } from "./workspace-manager.service";
 
 @Component({
   selector: "app-workspace-side",
@@ -43,12 +29,12 @@ import { workspaceShortcutAction } from "./workspace-shortcut-action.service";
             [class.selected]="workspaceEntry.isSelected"
             [class.active]="workspaceEntry.isActive"
             [class.open]="workspaceEntry.isOpen"
-            [class.is-fixed]="workspaceEntry.id === defaultWorkspaceId"
+            [class.is-fixed]="workspaceEntry.isFixed"
             [class.is-dragging]="isDraggingWorkspace && draggedWorkspaceIdentifier === workspaceEntry.id"
             [style.background-color]="workspaceEntry.isActive && workspaceEntry.color ? 'color-mix(in srgb, var(--color-' + workspaceEntry.color + ') var(--menu-opacity-ct2), transparent)' : undefined"
             [style.border-color]="workspaceEntry.isOpen && workspaceEntry.color ? 'var(--color-' + workspaceEntry.color + ')' : undefined"
             [appTooltip]="workspaceEntry.name"
-            [appTooltipSecondary]="getWorkspaceShortcutLabel($index)"
+            [appTooltipSecondary]="workspaceEntry.shortcutLabel"
             (click)="onWorkspaceClick(workspaceEntry.id, $event)"
             (mousedown)="startWorkspaceReorderInteraction($event, workspaceEntry.id)"
             (mouseenter)="reorderWhileDragging(workspaceEntry.id, $event)"
@@ -56,13 +42,13 @@ import { workspaceShortcutAction } from "./workspace-shortcut-action.service";
             <div class="workspace-tile__content">
               <app-letter-badge
                 class="workspace-badge"
-                [badge]="workspaceBadge(workspaceEntry, restoreEnabled())"
+                [badge]="workspaceEntry.badge"
               ></app-letter-badge>
               <div class="workspace-text">
                 <div class="workspace-name">{{ workspaceEntry.name }}</div>
               </div>
 
-              @if (workspaceEntry.id !== defaultWorkspaceId) {
+              @if (!workspaceEntry.isFixed) {
                 @if (workspaceEntry.isOpen) {
                   <button
                     class="button icon-button workspace-close-button"
@@ -76,7 +62,7 @@ import { workspaceShortcutAction } from "./workspace-shortcut-action.service";
                 }
                 <div class="space"></div>
                 <div class="workspace-actions">
-                  @if (!restoreEnabled() && workspaceEntry.isDirty) {
+                  @if (workspaceEntry.canSave) {
                     <button
                       class="button icon-button workspace-save-button visible"
                       type="button"
@@ -265,11 +251,6 @@ import { workspaceShortcutAction } from "./workspace-shortcut-action.service";
 })
 export class WorkspaceSideComponent implements OnDestroy {
   readonly workspaceEntries: Signal<WorkspaceEntryViewModel[]>;
-  readonly defaultWorkspaceId = defaultWorkspaceIdContract;
-  /** When session restore is on, workspaces auto-save. */
-  private readonly restoreEnabledSignal = signal(true);
-  readonly restoreEnabled = this.restoreEnabledSignal.asReadonly();
-  protected readonly workspaceBadge = workspaceBadge;
   isDraggingWorkspace = false;
   draggedWorkspaceIdentifier: string | undefined;
 
@@ -286,17 +267,10 @@ export class WorkspaceSideComponent implements OnDestroy {
   };
 
   constructor(
-    private readonly workspaceService: WorkspaceService,
+    private readonly workspaceService: WorkspaceManagerService,
     private readonly dragPreviewService: DragPreviewService,
-    private readonly actionKeybinding: ActionKeybindingPort,
-    configService: ConfigService,
     destroyRef: DestroyRef,
   ) {
-    configService.config$
-      .pipe(takeUntilDestroyed(destroyRef))
-      .subscribe((config) =>
-        this.restoreEnabledSignal.set(config.general?.session_restore?.enabled ?? true),
-      );
     this.workspaceEntries = this.workspaceService.workspaceEntries;
     this.workspaceService.registerColumnCount(this.columnCount);
     destroyRef.onDestroy(() => {
@@ -340,7 +314,7 @@ export class WorkspaceSideComponent implements OnDestroy {
   }
 
   startWorkspaceReorderInteraction(event: MouseEvent, workspaceId: string): void {
-    if (event.button !== 0 || workspaceId === this.defaultWorkspaceId) {
+    if (event.button !== 0 || this.workspaceService.isFixed(workspaceId)) {
       return;
     }
     if (this.isInsideNonDraggableWorkspaceControl(event.target)) {
@@ -385,18 +359,13 @@ export class WorkspaceSideComponent implements OnDestroy {
     return () => this.workspaceService.deleteWorkspace(workspaceId);
   }
 
-  getWorkspaceShortcutLabel(index: number): string {
-    const action = workspaceShortcutAction(index);
-    return action ? this.actionKeybinding.getKeybindingLabel(action) : "";
-  }
-
   reorderWhileDragging(targetWorkspaceIdentifier: string, event: MouseEvent): void {
     if (!this.isDraggingWorkspace || event.buttons === 0 || !this.draggedWorkspaceIdentifier) {
       return;
     }
     if (
       this.draggedWorkspaceIdentifier === targetWorkspaceIdentifier ||
-      targetWorkspaceIdentifier === this.defaultWorkspaceId
+      this.workspaceService.isFixed(targetWorkspaceIdentifier)
     ) {
       return;
     }

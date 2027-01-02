@@ -1,10 +1,15 @@
 import { Component, Inject, signal } from "@angular/core";
-import { ColorSelectComponent } from "@cogno/core/workbench/color/color-select.component";
-import { AutofocusDirective } from "@cogno/core/workbench/workspace/autofocus.directive";
+import { WorkspacesPort } from "@cogno/core/api/workspaces-port";
 import { ColorName } from "@cogno/shared/support";
-import { DIALOG_DATA, DialogRef } from "@cogno/shared/ui";
-import { WorkspaceState } from "./workspace.model";
-import { WorkspaceHostApplicationService } from "./workspace-host-application.service";
+import { ColorSelectComponent, DIALOG_DATA, DialogRef } from "@cogno/shared/ui";
+import { AutofocusDirective } from "./autofocus.directive";
+
+/** The workspace the dialog edits; without an id it creates one. */
+export interface WorkspaceDialogData {
+  readonly id?: string;
+  readonly name: string;
+  readonly color?: string;
+}
 
 @Component({
   selector: "app-workspace-edit-dialog",
@@ -49,13 +54,13 @@ import { WorkspaceHostApplicationService } from "./workspace-host-application.se
 })
 export class WorkspaceEditDialogComponent {
   constructor(
-    private readonly workspaceHostApplicationService: WorkspaceHostApplicationService,
+    private readonly workspaces: WorkspacesPort,
     private readonly dialogRef: DialogRef<void>,
-    @Inject(DIALOG_DATA) readonly workspace: WorkspaceState,
+    @Inject(DIALOG_DATA) readonly workspace: WorkspaceDialogData,
   ) {}
 
-  readonly name = signal<string>(this.workspace?.name ?? "");
-  readonly color = signal<ColorName | undefined>(this.workspace?.color as ColorName | undefined);
+  readonly name = signal<string>(this.workspace.name);
+  readonly color = signal<ColorName | undefined>(this.workspace.color as ColorName | undefined);
 
   onNameInput(event: Event): void {
     const value = (event.target as HTMLInputElement).value ?? "";
@@ -63,14 +68,13 @@ export class WorkspaceEditDialogComponent {
   }
 
   onSave(): void {
-    const newName = this.name().trim();
-    if (!this.workspace || newName.length === 0) {
-      this.dialogRef.close();
-      return;
+    const name = this.name().trim();
+    if (name.length > 0) {
+      const details = { name, color: this.color() };
+      void (this.workspace.id
+        ? this.workspaces.edit(this.workspace.id, details)
+        : this.workspaces.create(details));
     }
-    this.workspace.name = newName;
-    this.workspace.color = this.color();
-    void this.workspaceHostApplicationService.save(this.workspace);
     this.dialogRef.close();
   }
 

@@ -1,7 +1,6 @@
 import { Injectable } from "@angular/core";
 import { TerminalSearchApi } from "@cogno/core/api/terminal-search-api";
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
-import { ActionFired } from "@cogno/core/workbench/bus/action.models";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
@@ -48,11 +47,8 @@ export class TerminalSearchApiService extends TerminalSearchApi {
       })),
     );
 
-    // A block filter both opens the search panel and carries the block range.
-    sessionRegistry.facts$
-      .pipe(filter(({ fact }) => fact.type === "filterBlockRequested"))
-      .subscribe(() => this.appBus.publish(ActionFired.create("open_terminal_search")));
-
+    // A block filter asks for the search panel and carries the block range;
+    // the search feature brings its panel up itself.
     this.terminalSearchPanelRequest$ = sessionRegistry.facts$.pipe(
       filter(({ fact }) => fact.type === "filterBlockRequested"),
       map(({ terminalId, fact }) => {

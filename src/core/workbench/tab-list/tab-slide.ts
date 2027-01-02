@@ -1,4 +1,4 @@
-import { DragFollower } from "@cogno/core/workbench/drag-drop/pointer-drag";
+import { DragFollower } from "@cogno/shared/ui";
 
 /** How long a tab takes to slide to its new place while a tab is dragged. */
 export const TAB_SLIDE_MS = 80;

@@ -49,7 +49,9 @@ function setup() {
   bus.on$("ConfigLoaded").subscribe((message) => configLoadedEvents.push(message));
 
   const featureActionNames = new ActionNameRegistry();
-  featureActionNames.register([{ name: "open_git", label: "Open Git" }]);
+  featureActionNames.register([
+    { name: "open_git", label: "Open Git", description: "Open the Git panel" },
+  ]);
   const welcome = { ask: vi.fn(async () => {}) } as unknown as WelcomeService;
 
   new ConfigBootstrapAdapter(

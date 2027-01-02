@@ -1,6 +1,6 @@
 /**
  * A feature's settings block, read from the parsed config by the feature's
- * dotted `configPath` ("feature.git"); undefined when nothing is set there.
+ * dotted `configPath` (`feature.<key>`); undefined when nothing is set there.
  */
 export function readFeatureConfig(
   config: Readonly<Record<string, unknown>> | undefined,

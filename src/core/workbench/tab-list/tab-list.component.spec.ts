@@ -4,10 +4,9 @@ import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-
 import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
-import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview.service";
 import { flatTabs } from "@cogno/core/workbench/tab-list/+model/tab";
 import { TabListService } from "@cogno/core/workbench/tab-list/+state/tab-list.service";
-import { ContextMenuOverlayService } from "@cogno/shared/ui";
+import { ContextMenuOverlayService, DragPreviewService } from "@cogno/shared/ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clear,

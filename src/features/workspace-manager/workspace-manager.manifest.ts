@@ -1,7 +1,7 @@
 import { defineManifest } from "@cogno/core/api/contributions/feature-manifest";
 import { defineAction } from "@cogno/shared/domain";
 
-export const workspaceManifest = defineManifest({
+export const workspaceManagerManifest = defineManifest({
   id: "workspace",
   mode: "on",
   settings: { key: "workspace" },
