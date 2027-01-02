@@ -1,7 +1,7 @@
 import type { FitAddon } from "@xterm/addon-fit";
-import type { Terminal } from "@xterm/xterm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalMockFactory } from "../../../__test__/mocks/terminal-mock.factory";
+import type { MachineTerminal } from "../machine-terminal";
 import type { IPty } from "../pty";
 import type {
   TerminalCursorPosition,
@@ -38,7 +38,7 @@ function createMachineState() {
 
 describe("ResizeHandler", () => {
   let handler: ResizeHandler;
-  let mockTerminal: Terminal;
+  let mockTerminal: MachineTerminal;
   let mockPty: IPty;
   let mockFitAddon: FitAddon;
   let container: HTMLDivElement;

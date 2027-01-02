@@ -1,5 +1,5 @@
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import type { IPty } from "@cogno/core/terminal/pty";
-import type { Terminal } from "@xterm/xterm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalMockFactory } from "../../../__test__/mocks/terminal-mock.factory";
 import { SessionModel } from "../model/session-model";
@@ -7,7 +7,7 @@ import { InputHandler } from "./input.handler";
 
 describe("InputHandler", () => {
   let handler: InputHandler;
-  let mockTerminal: Terminal;
+  let mockTerminal: MachineTerminal;
   let model: Pick<SessionModel, "clearUnreadNotification" | "discardExpectedCursor">;
   let mockPty: Pick<IPty, "write">;
 

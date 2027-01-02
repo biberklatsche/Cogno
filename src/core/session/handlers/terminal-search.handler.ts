@@ -1,4 +1,10 @@
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
+import type {
+  MachineTerminal,
+  TerminalDecoration,
+  TerminalSearch,
+  TerminalSearchOptions,
+} from "@cogno/core/terminal/machine-terminal";
 import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
 import {
   TerminalSearchLineMatchContract as TerminalSearchLineMatch,
@@ -7,8 +13,6 @@ import {
   TerminalSearchRevealRequestContract,
 } from "@cogno/shared/domain";
 import { IDisposable } from "@cogno/shared/support";
-import { ISearchOptions, SearchAddon } from "@xterm/addon-search";
-import { IDecoration, Terminal } from "@xterm/xterm";
 import { Subscription } from "rxjs";
 import { SessionModel } from "../model/session-model";
 
@@ -20,10 +24,10 @@ import { SessionModel } from "../model/session-model";
 export class TerminalSearchHandler implements ITerminalHandler {
   private readonly subscription: Subscription = new Subscription();
   private readonly blockSearchDecorations: IDisposable[] = [];
-  private terminal?: Terminal;
-  private searchAddon?: SearchAddon;
+  private terminal?: MachineTerminal;
+  private searchAddon?: TerminalSearch;
 
-  private searchDecorationOptions: ISearchOptions["decorations"];
+  private searchDecorationOptions: TerminalSearchOptions["decorations"];
   private blockSearchLineCache?: BlockSearchLineCache;
   private currentSearchRange?: TerminalSearchRange;
 
@@ -36,11 +40,11 @@ export class TerminalSearchHandler implements ITerminalHandler {
     return this.model.terminalId;
   }
 
-  registerSearchAddon(searchAddon: SearchAddon): void {
+  registerSearch(searchAddon: TerminalSearch): void {
     this.searchAddon = searchAddon;
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this.terminal = terminal;
     const terminalWriteParsedDisposable = terminal.onWriteParsed(() => {
       this.clearBlockSearchLineCache();
@@ -322,7 +326,10 @@ export class TerminalSearchHandler implements ITerminalHandler {
     }
   }
 
-  private createSearchOptions(caseSensitive: boolean, regularExpression: boolean): ISearchOptions {
+  private createSearchOptions(
+    caseSensitive: boolean,
+    regularExpression: boolean,
+  ): TerminalSearchOptions {
     return {
       caseSensitive,
       regex: regularExpression,
@@ -333,7 +340,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
   private createSearchNavigationOptions(
     caseSensitive: boolean,
     regularExpression: boolean,
-  ): ISearchOptions {
+  ): TerminalSearchOptions {
     return {
       caseSensitive,
       regex: regularExpression,
@@ -480,7 +487,10 @@ export class TerminalSearchHandler implements ITerminalHandler {
     }
   }
 
-  private applyBlockSearchDecorationStyles(decoration: IDecoration, borderColor?: string): void {
+  private applyBlockSearchDecorationStyles(
+    decoration: TerminalDecoration,
+    borderColor?: string,
+  ): void {
     const decorationDisposables: IDisposable[] = [];
     decorationDisposables.push(
       decoration.onRender((element) => {
@@ -640,10 +650,10 @@ type TerminalSelectionRange = {
   end: TerminalSelectionPoint;
 };
 
-type SearchAddonWithInternalOptions = SearchAddon & {
+type SearchAddonWithInternalOptions = TerminalSearch & {
   findNext(
     term: string,
-    searchOptions?: ISearchOptions,
+    searchOptions?: TerminalSearchOptions,
     internalSearchOptions?: {
       noScroll?: boolean;
     },

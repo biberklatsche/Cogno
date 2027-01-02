@@ -1,9 +1,9 @@
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
+import type { MachineTerminal } from "../machine-terminal";
 import { ITerminalHandler } from "../terminal-handler";
 import type { TerminalMachineState } from "../terminal-machine.state";
 
-type TerminalBufferWithViewport = Terminal["buffer"]["active"] & {
+type TerminalBufferWithViewport = MachineTerminal["buffer"]["active"] & {
   viewportY?: number;
 };
 
@@ -12,7 +12,7 @@ type TerminalBufferWithViewport = Terminal["buffer"]["active"] & {
  * under the mouse while moving over the terminal container.
  */
 export class MouseHandler implements ITerminalHandler {
-  private _terminal?: Terminal;
+  private _terminal?: MachineTerminal;
   private readonly _screenElement?: HTMLElement;
   private _listener?: (e: MouseEvent) => void;
   private _lastCol?: number;
@@ -32,7 +32,7 @@ export class MouseHandler implements ITerminalHandler {
     }
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this._terminal = terminal;
     this._lastCol = undefined;
     this._lastRow = undefined;

@@ -1,4 +1,4 @@
-import type { IBufferCell } from "@xterm/xterm";
+import type { TerminalBufferCell } from "@cogno/core/terminal/machine-terminal";
 import { describe, expect, it } from "vitest";
 import {
   type SerializableBuffer,
@@ -19,7 +19,7 @@ interface CellOptions {
   bgRgb?: boolean;
 }
 
-function cell(char: string, o: CellOptions = {}): IBufferCell {
+function cell(char: string, o: CellOptions = {}): TerminalBufferCell {
   return {
     getChars: () => char,
     getWidth: () => o.width ?? (char.length > 0 ? 1 : 0),
@@ -38,14 +38,14 @@ function cell(char: string, o: CellOptions = {}): IBufferCell {
     isBgRGB: () => o.bgRgb === true,
     getFgColor: () => o.fg ?? -1,
     getBgColor: () => o.bg ?? -1,
-  } as unknown as IBufferCell;
+  } as unknown as TerminalBufferCell;
 }
 
-function line(cells: IBufferCell[]): SerializableLine {
+function line(cells: TerminalBufferCell[]): SerializableLine {
   return { length: cells.length, getCell: (index) => cells[index] };
 }
 
-function cellsOf(text: string, o: CellOptions = {}): IBufferCell[] {
+function cellsOf(text: string, o: CellOptions = {}): TerminalBufferCell[] {
   return [...text].map((char) => cell(char, o));
 }
 

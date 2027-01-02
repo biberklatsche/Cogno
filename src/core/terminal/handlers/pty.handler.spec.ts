@@ -4,10 +4,10 @@ import {
   type PtyShellProfileContract,
   type TerminalExitContract,
 } from "@cogno/platform";
-import type { Terminal } from "@xterm/xterm";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { TauriMockFactory } from "../../../__test__/mocks/tauri-mock.factory";
 import { TerminalMockFactory } from "../../../__test__/mocks/terminal-mock.factory";
+import type { MachineTerminal } from "../machine-terminal";
 import { HIDDEN_UNPARSED_BUDGET_BYTES, PtyHandler } from "./pty.handler";
 
 function chunk(seq: number, payload: string | number): { seq: number; data: Uint8Array } {
@@ -24,7 +24,7 @@ async function flushMicrotasks() {
 
 describe("PtyHandler", () => {
   let handler: PtyHandler;
-  let mockTerminal: Terminal;
+  let mockTerminal: MachineTerminal;
   let listener: {
     onExited: Mock<(reason: TerminalExitContract) => void>;
     onOutput: Mock<() => void>;

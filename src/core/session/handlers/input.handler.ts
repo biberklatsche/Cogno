@@ -1,7 +1,7 @@
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import { IPty } from "@cogno/core/terminal/pty";
 import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
 import { IDisposable } from "@cogno/shared/support";
-import { IDisposable as IXtermDisposable, Terminal } from "@xterm/xterm";
 import { SessionModel } from "../model/session-model";
 
 /**
@@ -9,8 +9,8 @@ import { SessionModel } from "../model/session-model";
  * business.
  */
 export class InputHandler implements ITerminalHandler {
-  private _terminal?: Terminal;
-  private terminalInputDisposable?: IXtermDisposable;
+  private _terminal?: MachineTerminal;
+  private terminalInputDisposable?: IDisposable;
 
   constructor(
     private readonly model: SessionModel,
@@ -25,7 +25,7 @@ export class InputHandler implements ITerminalHandler {
     this._terminal = undefined;
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this._terminal = terminal;
     this.terminalInputDisposable = terminal.onData(() => {
       this.model.clearUnreadNotification();

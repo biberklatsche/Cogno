@@ -1,6 +1,6 @@
-import type { Terminal } from "@xterm/xterm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalMockFactory } from "../../../__test__/mocks/terminal-mock.factory";
+import type { MachineTerminal } from "../machine-terminal";
 import type {
   TerminalCursorPosition,
   TerminalMousePosition,
@@ -36,7 +36,7 @@ function createMachineState() {
 
 describe("MouseHandler", () => {
   let handler: MouseHandler;
-  let mockTerminal: Terminal;
+  let mockTerminal: MachineTerminal;
   let container: HTMLDivElement;
   let screenElement: HTMLDivElement;
   let stateManager: ReturnType<typeof createMachineState>;

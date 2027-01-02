@@ -10,8 +10,8 @@
 // ST (ESC \), PowerShell with BEL — both must parse.
 
 import { MachineState } from "@cogno/core/terminal/machine-state";
+import { Renderer } from "@cogno/core/terminal/renderer";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
-import { Terminal } from "@xterm/xterm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PromptMarkerRegistry } from "./decoration/prompt-marker.registry";
 import { TerminalNotificationHandler } from "./handlers/terminal-notification.handler";
@@ -73,11 +73,11 @@ const STREAMS: ReadonlyArray<{
 
 // A terminal left alive outlives its test file: an opened one goes on working
 // on timers, after the test environment and its window are gone.
-const created: Array<{ observer: CommandLineObserver; terminal: Terminal }> = [];
+const created: Array<{ observer: CommandLineObserver; renderer: Renderer }> = [];
 afterEach(() => {
-  for (const { observer, terminal } of created.splice(0)) {
+  for (const { observer, renderer } of created.splice(0)) {
     observer.dispose();
-    terminal.dispose();
+    renderer.dispose();
   }
 });
 
@@ -99,7 +99,9 @@ function createHeadlessSession(
   model.setSessionToken(TOKEN);
 
   // The machine, never opened: no element, no renderer, no DOM.
-  const terminal = new Terminal({ cols, rows: 24, allowProposedApi: true });
+  const renderer = new Renderer({ scrollbackLines: 1000 }, backendOs);
+  const terminal = renderer.terminal;
+  terminal.resize(cols, 24);
   const registry = new PromptMarkerRegistry();
   const buffer = new CommandLineBuffer(registry);
   const observer = new CommandLineObserver(
@@ -111,10 +113,10 @@ function createHeadlessSession(
     buffer,
   );
   observer.registerTerminal(terminal);
-  created.push({ observer, terminal });
+  created.push({ observer, renderer });
 
   const write = (data: string) => new Promise<void>((resolve) => terminal.write(data, resolve));
-  return { model, terminal, registry, buffer, observer, write, recorder };
+  return { model, terminal, renderer, registry, buffer, observer, write, recorder };
 }
 
 describe.each(STREAMS)("headless session ($name)", ({ shellType, backendOs, stream }) => {
@@ -420,7 +422,7 @@ describe("headless session (size and reflow)", () => {
 
     const host = document.createElement("div");
     document.body.appendChild(host);
-    session.terminal.open(host);
+    session.renderer.open(host, false);
 
     expect(session.model.input.text).toBe("echo hi");
     expect(session.model.commands).toHaveLength(1);

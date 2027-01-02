@@ -1,4 +1,4 @@
-import { Terminal } from "@xterm/xterm";
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import { CommandBlockMenuActions, CommandMenuBlockRange } from "./command-menu-items";
 import { promptMarkerIdOf } from "./prompt-marker.registry";
 
@@ -12,7 +12,7 @@ type CommandBlockDetails = {
 const EMPTY_BLOCK_RANGE: CommandMenuBlockRange = { beginBufferLine: 1, endBufferLine: 0 };
 
 export class CommandBlockResolver {
-  constructor(private readonly getTerminal: () => Terminal | undefined) {}
+  constructor(private readonly getTerminal: () => MachineTerminal | undefined) {}
 
   /**
    * The command menu's block-bound actions for the marker line `markerLine`
@@ -87,7 +87,7 @@ export class CommandBlockResolver {
     };
   }
 
-  private findNextMarkerLineIndex(markerLineIndex: number, terminal: Terminal): number {
+  private findNextMarkerLineIndex(markerLineIndex: number, terminal: MachineTerminal): number {
     for (
       let currentLineIndex = markerLineIndex + 1;
       currentLineIndex < terminal.buffer.active.length;

@@ -1,7 +1,7 @@
 import type { ShellType } from "@cogno/core/infrastructure/config/models/config";
 import { MachineState } from "@cogno/core/terminal/machine-state";
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import type { OsType } from "@cogno/platform/os";
-import type { Terminal } from "@xterm/xterm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalMockFactory } from "../../../__test__/mocks/terminal-mock.factory";
 import { TerminalCommandHistoryStore } from "../model/command-history.store";
@@ -28,7 +28,7 @@ import { TerminalNotificationHandler } from "./terminal-notification.handler";
 
 describe("TerminalNotificationHandler", () => {
   let handler: TerminalNotificationHandler;
-  let mockTerminal: Terminal;
+  let mockTerminal: MachineTerminal;
   let machine: MachineState;
   let facts: SessionFact[];
 

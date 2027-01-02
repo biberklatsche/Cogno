@@ -1,8 +1,8 @@
 import { isHostError, PtyChunkContract, TerminalSizeContract } from "@cogno/platform";
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
 import { CoalescedAcks } from "./coalesced-acks";
 import { HIDDEN_UNPARSED_BUDGET_BYTES } from "./handlers/pty.handler";
+import type { MachineTerminal } from "./machine-terminal";
 import { IPty, RACED_AN_END } from "./pty";
 import { IRenderer } from "./renderer";
 import { TerminalMachineOptions } from "./terminal-machine.options";
@@ -49,7 +49,7 @@ export class ReadAlong implements IDisposable {
     });
   }
 
-  private get terminal(): Terminal {
+  private get terminal(): MachineTerminal {
     return this._renderer.terminal;
   }
 

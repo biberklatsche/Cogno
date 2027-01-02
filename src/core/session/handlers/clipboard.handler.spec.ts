@@ -5,9 +5,9 @@ import type {
   ShellSessionCapabilitiesContract,
 } from "@cogno/core/session/shells/shell-definition";
 import { SelectionHandler } from "@cogno/core/terminal/handlers/selection.handler";
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import type { IPty } from "@cogno/core/terminal/pty";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
-import type { Terminal } from "@xterm/xterm";
 import { Subject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withExpectedCursor } from "../../../__test__/mocks/expected-cursor.mock";
@@ -64,7 +64,7 @@ const clipboardStub = {
 
 describe("ClipboardHandler", () => {
   let handler: ClipboardHandler;
-  let mockTerminal: Terminal;
+  let mockTerminal: MachineTerminal;
   let mockStateManager: {
     isCommandRunning: boolean;
     input: TerminalInput;

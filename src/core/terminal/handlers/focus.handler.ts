@@ -1,5 +1,5 @@
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
+import type { MachineTerminal } from "../machine-terminal";
 import { ITerminalHandler } from "../terminal-handler";
 
 /** Told whenever the terminal gains or loses the keyboard. */
@@ -14,7 +14,7 @@ type FocusListener = (focused: boolean) => void;
  * workbench work (ARCHITECTURE.md 2.1).
  */
 export class FocusHandler implements ITerminalHandler {
-  private _terminal?: Terminal;
+  private _terminal?: MachineTerminal;
   private _focused = false;
   private _watchedTextarea?: HTMLTextAreaElement;
   private readonly _onTextareaFocus = () => this.report(true);
@@ -36,7 +36,7 @@ export class FocusHandler implements ITerminalHandler {
     this._terminal = undefined;
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this._terminal = terminal;
     this.watchTextarea();
     return this;

@@ -2,10 +2,10 @@ import {
   ShellLineEditorActionContract,
   ShellLineEditorDefinitionContract,
 } from "@cogno/core/session/shells/shell-definition";
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
 import { CommandLineBuffer } from "../model/command-line.buffer";
 import { SessionModel } from "../model/session-model";
 import { TerminalInputWriter } from "./input-writer";
@@ -17,7 +17,7 @@ import { TerminalInputWriter } from "./input-writer";
  * is not its business (ARCHITECTURE.md 2.1).
  */
 export class CommandLineEditor implements ITerminalHandler {
-  private _terminal?: Terminal;
+  private _terminal?: MachineTerminal;
   private _onSelectionChange?: IDisposable;
   private readonly WORD_SEPARATORS = "()[]{}'\"\\,;:/&<>*+=$^!~` ";
   private _selectionStart: number | null = null;
@@ -35,7 +35,7 @@ export class CommandLineEditor implements ITerminalHandler {
     this._onSelectionChange = undefined;
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this._terminal = terminal;
     this.commandLineBuffer.setTerminal(terminal);
 

@@ -1,7 +1,7 @@
 import type { ShellType } from "@cogno/core/infrastructure/config/models/config";
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import type { IRenderer } from "@cogno/core/terminal/renderer";
 import type { OsType } from "@cogno/platform/os";
-import type { Terminal } from "@xterm/xterm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigServiceMock } from "../../../__test__/mocks/config-service.mock";
 import { TerminalMockFactory } from "../../../__test__/mocks/terminal-mock.factory";
@@ -32,7 +32,7 @@ describe("TerminalPaddingHandler", () => {
   let model: SessionModel;
   let facts: SessionFact[];
   let rendererStub: IRenderer;
-  let mockTerminal: Terminal;
+  let mockTerminal: MachineTerminal;
   let mockConfig: ConfigServiceMock;
   let container: HTMLDivElement;
 

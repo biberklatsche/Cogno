@@ -9,6 +9,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { BehaviorSubject, Observable, Subject } from "rxjs";
 import { fitAlternateBuffer } from "./alternate-buffer";
+import type { MachineTerminal } from "./machine-terminal";
 import {
   IFitHandler,
   ISearchHandler,
@@ -23,7 +24,7 @@ export interface IRenderer {
   open(terminalContainer: HTMLDivElement, enableLigatures: boolean): void;
   setOptions(options: TerminalMachineOptions): void;
   restoreCursorColor(): void;
-  readonly terminal: Terminal;
+  readonly terminal: MachineTerminal;
   readonly isWebglContextLost$: Observable<boolean>;
   /** WebGL given up on for good (not available, or lost and not restorable); the DOM renderer draws from here on. */
   readonly webglGivenUp$: Observable<WebglGivenUp>;
@@ -182,7 +183,7 @@ export class Renderer implements IRenderer, IDisposable, WebglPoolMember {
       handler.registerFitAddon(this._fitAddon);
     }
     if (isSearchHandler(handler)) {
-      handler.registerSearchAddon(this._searchAddon);
+      handler.registerSearch(this._searchAddon);
     }
     if (isTerminalHandler(handler)) {
       return handler.registerTerminal(this._terminal);
@@ -309,7 +310,7 @@ export class Renderer implements IRenderer, IDisposable, WebglPoolMember {
     this._webglGivenUpSubject.complete();
   }
 
-  public get terminal(): Terminal {
+  public get terminal(): MachineTerminal {
     return this._terminal;
   }
 

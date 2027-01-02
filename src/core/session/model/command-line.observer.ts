@@ -1,9 +1,9 @@
 import { PromptSegment } from "@cogno/core/infrastructure/config/models/prompt-config";
 import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
 import { debounceTime, Subject } from "rxjs";
 import { MarkerManager } from "../decoration/marker-manager";
 import { PromptMarkerRegistry } from "../decoration/prompt-marker.registry";
@@ -20,7 +20,7 @@ import { SessionModel } from "./session-model";
  */
 export class CommandLineObserver implements ITerminalHandler {
   private _disposables: IDisposable[] = [];
-  private _terminal?: Terminal;
+  private _terminal?: MachineTerminal;
   private _markerManager: MarkerManager;
   private _refreshMarkerSubject = new Subject<void>();
 
@@ -50,7 +50,7 @@ export class CommandLineObserver implements ITerminalHandler {
     });
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this._terminal = terminal;
     this._commandLineBuffer.setTerminal(terminal);
     this._markerManager.setTerminal(terminal);

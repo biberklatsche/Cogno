@@ -56,6 +56,14 @@ module.exports = {
       to: { path: "^@tauri-apps/" },
     },
     {
+      name: "t4b-only-the-machine-talks-to-xterm",
+      severity: "error",
+      comment:
+        "Only core/terminal imports @xterm/*; everything else gets the machine's own types (machine-terminal.ts).",
+      from: { path: "^src/", pathNot: `${corePattern}terminal/` },
+      to: { path: "/node_modules/@xterm/" },
+    },
+    {
       name: "t5-infrastructure-knows-no-product-layer",
       severity: "error",
       comment: "infrastructure knows neither a session nor the layout; it may implement api contracts.",

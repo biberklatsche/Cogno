@@ -129,7 +129,7 @@ describe("Renderer", () => {
     expect(() => renderer.setVisible(true)).not.toThrow();
 
     expect(givenUp).toEqual([expect.objectContaining({ reason: "unavailable" })]);
-    expect(renderer.terminal.loadAddon).not.toHaveBeenCalledWith(
+    expect((renderer.terminal as unknown as Terminal).loadAddon).not.toHaveBeenCalledWith(
       expect.objectContaining({ onContextLoss: expect.anything() }),
     );
     // Showing it again does not try again.

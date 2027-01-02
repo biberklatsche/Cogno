@@ -1,4 +1,9 @@
-import type { IBuffer, IBufferCell, IBufferLine, Terminal } from "@xterm/xterm";
+import type {
+  MachineTerminal,
+  TerminalBuffer,
+  TerminalBufferCell,
+  TerminalBufferLine,
+} from "@cogno/core/terminal/machine-terminal";
 import { vi } from "vitest";
 
 interface TerminalMockOptions {
@@ -34,7 +39,7 @@ interface CellMockOptions {
 }
 
 export class TerminalMockFactory {
-  static createTerminal(options: TerminalMockOptions = {}): Terminal {
+  static createTerminal(options: TerminalMockOptions = {}): MachineTerminal {
     const {
       cursorX = 0,
       cursorY = 0,
@@ -126,10 +131,10 @@ export class TerminalMockFactory {
         focus: vi.fn(),
         blur: vi.fn(),
       } as unknown as HTMLTextAreaElement,
-    } as unknown as Terminal;
+    } as unknown as MachineTerminal;
   }
 
-  static createBuffer(options: BufferMockOptions = {}): IBuffer {
+  static createBuffer(options: BufferMockOptions = {}): TerminalBuffer {
     const { cursorX = 0, cursorY = 0, viewportY = 0, baseY = 0, length = 100 } = options;
 
     return {
@@ -141,10 +146,10 @@ export class TerminalMockFactory {
       length,
       getLine: vi.fn(),
       getNullCell: vi.fn(() => TerminalMockFactory.createCell("")),
-    } as unknown as IBuffer;
+    } as unknown as TerminalBuffer;
   }
 
-  static createLine(content: string | IBufferCell[]): IBufferLine {
+  static createLine(content: string | TerminalBufferCell[]): TerminalBufferLine {
     const cells =
       typeof content === "string"
         ? content.split("").map((char) => TerminalMockFactory.createCell(char))
@@ -164,10 +169,10 @@ export class TerminalMockFactory {
         return str;
       }),
       isWrapped: false,
-    } as unknown as IBufferLine;
+    } as unknown as TerminalBufferLine;
   }
 
-  static createCell(char: string, options: CellMockOptions = {}): IBufferCell {
+  static createCell(char: string, options: CellMockOptions = {}): TerminalBufferCell {
     const { width = char.length > 0 ? 1 : 0, isCombined = false } = options;
 
     return {
@@ -195,6 +200,6 @@ export class TerminalMockFactory {
       isFgDefault: () => true,
       isBgDefault: () => true,
       isAttributeDefault: () => true,
-    } as unknown as IBufferCell;
+    } as unknown as TerminalBufferCell;
   }
 }

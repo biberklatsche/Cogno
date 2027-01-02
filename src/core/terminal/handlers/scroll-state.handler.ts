@@ -1,15 +1,15 @@
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
+import type { MachineTerminal } from "../machine-terminal";
 import { ITerminalHandler } from "../terminal-handler";
 import type { TerminalMachineState } from "../terminal-machine.state";
 
 export class ScrollStateHandler implements ITerminalHandler {
-  private terminal?: Terminal;
+  private terminal?: MachineTerminal;
   private scrollDisposable?: IDisposable;
 
   constructor(private readonly terminalStateManager: TerminalMachineState) {}
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this.terminal = terminal;
     this.updateScrolledLinesFromBottom();
     this.scrollDisposable = terminal.onScroll(() => {

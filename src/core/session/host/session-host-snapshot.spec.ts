@@ -1,10 +1,10 @@
 import type { ConfigService } from "@cogno/core/infrastructure/config/config.service";
 import type { ShellProfile } from "@cogno/core/infrastructure/config/models/shell-config";
 import { PtyHandler } from "@cogno/core/terminal/handlers/pty.handler";
+import type { TerminalBufferCell } from "@cogno/core/terminal/machine-terminal";
 import { Renderer } from "@cogno/core/terminal/renderer";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import { OsPlatform } from "@cogno/platform/os";
-import type { IBufferCell } from "@xterm/xterm";
 import { BehaviorSubject, Subject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigServiceMock } from "../../../__test__/mocks/config-service.mock";
@@ -19,7 +19,7 @@ interface CellOptions {
   fg?: number;
 }
 
-function makeCell(char: string, o: CellOptions = {}): IBufferCell {
+function makeCell(char: string, o: CellOptions = {}): TerminalBufferCell {
   return {
     getChars: () => char,
     getWidth: () => (char.length > 0 ? 1 : 0),
@@ -38,7 +38,7 @@ function makeCell(char: string, o: CellOptions = {}): IBufferCell {
     isBgRGB: () => false,
     getFgColor: () => o.fg ?? -1,
     getBgColor: () => -1,
-  } as unknown as IBufferCell;
+  } as unknown as TerminalBufferCell;
 }
 
 function makeLine(text: string, o: CellOptions = {}) {

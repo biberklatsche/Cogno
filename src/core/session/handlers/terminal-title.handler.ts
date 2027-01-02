@@ -1,6 +1,6 @@
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
 import { SessionModel } from "../model/session-model";
 
 /** Programs set the title with OSC 2, or OSC 0 (icon name and title in one). */
@@ -28,7 +28,7 @@ export class TerminalTitleHandler implements ITerminalHandler {
 
   constructor(private readonly model: SessionModel) {}
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this._disposables = TITLE_OSC_CODES.map((code) =>
       terminal.parser.registerOscHandler(code, (title: string) => {
         if (this.model.isCommandRunning) {

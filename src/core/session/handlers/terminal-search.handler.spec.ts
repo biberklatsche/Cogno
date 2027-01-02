@@ -54,7 +54,7 @@ describe("TerminalSearchHandler", () => {
         },
       }),
     } as ConfigService);
-    terminalSearchHandler.registerSearchAddon(searchAddonMock as never);
+    terminalSearchHandler.registerSearch(searchAddonMock as never);
     terminalMock = TerminalMockFactory.createTerminal();
     terminalSearchHandler.registerTerminal(terminalMock);
   });

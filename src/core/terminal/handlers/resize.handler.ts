@@ -1,6 +1,6 @@
 import { IDisposable } from "@cogno/shared/support";
 import { FitAddon } from "@xterm/addon-fit";
-import { Terminal } from "@xterm/xterm";
+import type { MachineTerminal } from "../machine-terminal";
 import { IPty } from "../pty";
 import { IFitHandler, ITerminalHandler } from "../terminal-handler";
 import { isValidTerminalDimensions, TerminalDimensions } from "../terminal-machine.events";
@@ -27,7 +27,7 @@ type TerminalCoreWithCharSize = {
 
 export class ResizeHandler implements ITerminalHandler, IFitHandler {
   private _resizeObserver?: ResizeObserver;
-  private _terminal?: Terminal;
+  private _terminal?: MachineTerminal;
   private _fitAddon?: FitAddon;
   private _resizeRaf?: number;
   private _ptyResizeTimer?: ReturnType<typeof setTimeout>;
@@ -64,7 +64,7 @@ export class ResizeHandler implements ITerminalHandler, IFitHandler {
     this._terminal = undefined;
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this._terminal = terminal;
     this._resizeObserver = new ResizeObserver(() => {
       // leichtes Throttling gegen Resize-Spam
@@ -106,7 +106,7 @@ export class ResizeHandler implements ITerminalHandler, IFitHandler {
     };
     const newRendererDimensions = this._fitAddon.proposeDimensions();
     if (!newRendererDimensions) return undefined;
-    const terminalCore = this._terminal as Terminal & TerminalCoreWithCharSize;
+    const terminalCore = this._terminal as MachineTerminal & TerminalCoreWithCharSize;
     const coreBeforeFit = terminalCore._core;
     const cellHeightBeforeFit = coreBeforeFit?._renderService?._charSizeService?.height;
     const cellWidthBeforeFit = coreBeforeFit?._renderService?._charSizeService?.width;
