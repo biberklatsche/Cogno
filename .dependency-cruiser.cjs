@@ -53,7 +53,7 @@ module.exports = {
       severity: "error",
       comment: "Only platform imports @tauri-apps/*; everything else goes through its services.",
       from: { path: "^src/", pathNot: `${platformPattern}|${testSupportPattern}` },
-      to: { path: "^@tauri-apps/" },
+      to: { path: "/node_modules/@tauri-apps/" },
     },
     {
       name: "t4b-only-the-machine-talks-to-xterm",
