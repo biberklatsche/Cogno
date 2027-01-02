@@ -31,7 +31,7 @@ describe("terminal search behaviour", () => {
   let requestRevealMock: Mock<TerminalSearchApi["requestReveal"]>;
   let requestSearchDecorationClearMock: Mock<() => void>;
   let dismissMock: Mock<() => void>;
-  let press: (key: string) => void;
+  let press: (key: string, shiftKey?: boolean) => void;
 
   /** Types a query, lets the debounce pass and answers like the terminal would. */
   const search = (query: string, lines: TerminalSearchLineResultContract[]) => {
@@ -51,6 +51,7 @@ describe("terminal search behaviour", () => {
       endBufferLine: service.state().endBufferLine,
       hasMore: false,
       lines: [],
+      matchCount: (overrides.lines ?? []).reduce((count, l) => count + l.matches.length, 0),
       ...overrides,
     });
   };
@@ -90,7 +91,8 @@ describe("terminal search behaviour", () => {
     });
     sideMenuLifecycle.onOpen?.();
     sideMenuLifecycle.onFocus?.();
-    press = (key) => registerKeybindListenerMock.mock.calls[0][1]({ key } as KeyboardEvent);
+    press = (key, shiftKey = false) =>
+      registerKeybindListenerMock.mock.calls[0][1]({ key, shiftKey } as KeyboardEvent);
   });
 
   afterEach(() => {
@@ -117,7 +119,6 @@ describe("terminal search behaviour", () => {
         regularExpression: false,
         beginBufferLine: undefined,
         endBufferLine: undefined,
-        cursorBufferLine: undefined,
         resultLineLimit: 200,
       });
     });
@@ -157,7 +158,7 @@ describe("terminal search behaviour", () => {
 
       expect(requestSearchMock).not.toHaveBeenCalled();
       expect(service.state().results).toEqual([]);
-      expect(service.selectedSearchResultId()).toBeUndefined();
+      expect(service.selectedMatchId()).toBeUndefined();
     });
 
     it("toggles case sensitivity and searches again right away", () => {
@@ -215,7 +216,7 @@ describe("terminal search behaviour", () => {
       search("needle", [lineOne, lineTwo]);
       expect(service.state().results).toEqual([lineOne, lineTwo]);
 
-      answer({ lines: [lineThree], hasMore: true, nextCursorBufferLine: 40 });
+      answer({ lines: [lineThree], hasMore: true });
 
       expect(service.state().results).toEqual([lineThree]);
       expect(service.state().hasMoreResults).toBe(true);
@@ -249,13 +250,13 @@ describe("terminal search behaviour", () => {
     ])("ignores an answer for %s", (_name, staleFields) => {
       service.submitSearchQuery("needle ");
       vi.runAllTimers();
-      answer({ lines: [lineOne], hasMore: true, nextCursorBufferLine: 40 });
+      answer({ lines: [lineOne], hasMore: true });
 
       answer({ lines: [lineTwo, lineThree], hasMore: false, ...staleFields });
 
       expect(service.state().results).toEqual([lineOne]);
       expect(service.state().hasMoreResults).toBe(true);
-      expect(service.selectedSearchResultId()).toBe(idOf(lineOne));
+      expect(service.selectedMatchId()).toBe(idOf(lineOne));
     });
 
     it("ignores the answer to the previous query while the next one is still debounced", () => {
@@ -284,204 +285,305 @@ describe("terminal search behaviour", () => {
   });
 
   describe("load more", () => {
-    it("requests the next page from the cursor and appends it", () => {
+    it("asks for a longer list and shows it", () => {
       search("needle", []);
-      answer({ lines: [lineOne, lineTwo], hasMore: true, nextCursorBufferLine: 40 });
+      answer({ lines: [lineFour, lineThree], hasMore: true });
       requestSearchMock.mockClear();
 
       service.loadMoreSearchResults();
 
       expect(requestSearchMock).toHaveBeenCalledTimes(1);
       expect(requestSearchMock).toHaveBeenCalledWith(
-        expect.objectContaining({ query: "needle", cursorBufferLine: 40, resultLineLimit: 200 }),
+        expect.objectContaining({ query: "needle", resultLineLimit: 400 }),
       );
 
-      answer({ cursorBufferLine: 40, lines: [lineThree], hasMore: false });
+      answer({ lines: [lineFour, lineThree, lineTwo], hasMore: false });
 
-      expect(service.state().results).toEqual([lineOne, lineTwo, lineThree]);
+      expect(service.state().results).toEqual([lineFour, lineThree, lineTwo]);
       expect(service.state().hasMoreResults).toBe(false);
 
-      // Without a cursor there is nothing more to ask for.
+      // Without more there is nothing to ask for.
       requestSearchMock.mockClear();
       service.loadMoreSearchResults();
       expect(requestSearchMock).not.toHaveBeenCalled();
     });
 
-    it("keeps the selection where it is when a page is appended", () => {
+    it("keeps the selection and leaves the terminal where it is", () => {
       search("needle", []);
-      answer({ lines: [lineOne, lineTwo], hasMore: true, nextCursorBufferLine: 40 });
-      expect(service.selectedSearchResultId()).toBe(idOf(lineTwo));
+      answer({ lines: [lineFour, lineThree], hasMore: true });
+      press("ArrowDown");
+      requestRevealMock.mockClear();
 
       service.loadMoreSearchResults();
-      answer({ cursorBufferLine: 40, lines: [lineThree] });
+      answer({ lines: [lineFour, lineThree, lineTwo] });
 
-      expect(service.selectedSearchResultId()).toBe(idOf(lineTwo));
+      expect(service.selectedMatchId()).toBe(idOf(lineThree));
+      expect(requestRevealMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ lineNumber: 12, scroll: false }),
+      );
+    });
+
+    it("starts a new query with the short list again", () => {
+      search("needle", []);
+      answer({ lines: [lineFour], hasMore: true });
+      service.loadMoreSearchResults();
+
+      service.submitSearchQuery("needles");
+      vi.runAllTimers();
+
+      expect(requestSearchMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ query: "needles", resultLineLimit: 200 }),
+      );
     });
   });
 
   describe("selection", () => {
-    it("selects the last result, which the panel shows on top", () => {
-      search("needle", [lineOne, lineTwo, lineThree]);
+    it("selects the newest match, which the panel shows on top", () => {
+      search("needle", [lineThree, lineTwo, lineOne]);
 
-      expect(service.selectedSearchResultId()).toBe("12:needle three");
+      expect(service.selectedMatchId()).toBe(idOf(lineThree));
     });
 
-    it("moves down the reversed list with ArrowDown and back with ArrowUp", () => {
-      search("needle", [lineOne, lineTwo, lineThree]);
+    it("goes to older matches with ArrowDown and back with ArrowUp", () => {
+      search("needle", [lineThree, lineTwo, lineOne]);
 
       press("ArrowDown");
-      expect(service.selectedSearchResultId()).toBe(idOf(lineTwo));
+      expect(service.selectedMatchId()).toBe(idOf(lineTwo));
 
       press("ArrowDown");
-      expect(service.selectedSearchResultId()).toBe(idOf(lineOne));
+      expect(service.selectedMatchId()).toBe(idOf(lineOne));
 
       press("ArrowUp");
-      expect(service.selectedSearchResultId()).toBe(idOf(lineTwo));
+      expect(service.selectedMatchId()).toBe(idOf(lineTwo));
+    });
+
+    it("goes to the next older match with Enter and back with Shift+Enter", () => {
+      search("needle", [lineThree, lineTwo, lineOne]);
+
+      press("Enter");
+      expect(service.selectedMatchId()).toBe(idOf(lineTwo));
+
+      press("Enter", true);
+      expect(service.selectedMatchId()).toBe(idOf(lineThree));
+      expect(requestSearchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("steps through the matches of one line from right to left", () => {
+      const twoMatches = {
+        lineNumber: 12,
+        lineText: "a needle, needle",
+        matches: [match(2, 8), match(10, 16)],
+      };
+      search("needle", [twoMatches, lineTwo]);
+      expect(service.selectedMatchId()).toBe(idOf(twoMatches, 10));
+
+      press("ArrowDown");
+      expect(service.selectedMatchId()).toBe(idOf(twoMatches, 2));
+
+      press("ArrowDown");
+      expect(service.selectedMatchId()).toBe(idOf(lineTwo));
     });
 
     it("wraps around at both ends", () => {
-      search("needle", [lineOne, lineTwo, lineThree]);
+      search("needle", [lineThree, lineTwo, lineOne]);
 
       press("ArrowUp");
-      expect(service.selectedSearchResultId()).toBe(idOf(lineOne));
+      expect(service.selectedMatchId()).toBe(idOf(lineOne));
 
       press("ArrowDown");
-      expect(service.selectedSearchResultId()).toBe(idOf(lineThree));
+      expect(service.selectedMatchId()).toBe(idOf(lineThree));
     });
 
-    it("stays on a single result and ignores the arrow keys without results", () => {
+    it("loads older matches instead of wrapping around while there are more", () => {
+      search("needle", []);
+      answer({ lines: [lineThree, lineTwo], hasMore: true });
+      requestSearchMock.mockClear();
+
+      press("ArrowUp");
+      expect(service.selectedMatchId()).toBe(idOf(lineThree));
+      expect(requestSearchMock).not.toHaveBeenCalled();
+
+      press("ArrowDown");
+      press("ArrowDown");
+      expect(service.selectedMatchId()).toBe(idOf(lineTwo));
+      expect(requestSearchMock).toHaveBeenCalledWith(
+        expect.objectContaining({ resultLineLimit: 400 }),
+      );
+
+      answer({ lines: [lineThree, lineTwo, lineOne] });
+      press("ArrowDown");
+      expect(service.selectedMatchId()).toBe(idOf(lineOne));
+    });
+
+    it("stays on a single match and ignores the keys without matches", () => {
       search("needle", []);
       press("ArrowDown");
-      expect(service.selectedSearchResultId()).toBeUndefined();
+      expect(service.selectedMatchId()).toBeUndefined();
 
       answer({ lines: [lineOne] });
       press("ArrowDown");
       press("ArrowUp");
-      expect(service.selectedSearchResultId()).toBe(idOf(lineOne));
+      expect(service.selectedMatchId()).toBe(idOf(lineOne));
     });
 
-    it("keeps the selected line when the list is refreshed and still has it", () => {
-      search("needle", [lineOne, lineTwo, lineThree]);
+    it("keeps the selected match when the list is refreshed and still has it", () => {
+      search("needle", [lineThree, lineTwo, lineOne]);
       press("ArrowDown");
 
-      answer({ lines: [lineTwo, lineThree, lineFour] });
+      answer({ lines: [lineFour, lineThree, lineTwo] });
 
-      expect(service.selectedSearchResultId()).toBe(idOf(lineTwo));
+      expect(service.selectedMatchId()).toBe(idOf(lineTwo));
     });
 
-    it("falls back to the last result when the selected line is gone", () => {
-      search("needle", [lineOne, lineTwo, lineThree]);
+    it("falls back to the newest match when the selected one is gone", () => {
+      search("needle", [lineThree, lineTwo, lineOne]);
       press("ArrowDown");
       press("ArrowDown");
-      expect(service.selectedSearchResultId()).toBe(idOf(lineOne));
+      expect(service.selectedMatchId()).toBe(idOf(lineOne));
 
-      answer({ lines: [lineTwo, lineThree] });
+      answer({ lines: [lineThree, lineTwo] });
 
-      expect(service.selectedSearchResultId()).toBe(idOf(lineThree));
+      expect(service.selectedMatchId()).toBe(idOf(lineThree));
     });
 
-    it("does not return to a line that was gone in between", () => {
-      search("needle", [lineOne, lineTwo, lineThree]);
+    it("does not return to a match that was gone in between", () => {
+      search("needle", [lineThree, lineTwo, lineOne]);
       press("ArrowDown");
       press("ArrowDown");
 
-      answer({ lines: [lineTwo, lineThree] });
-      answer({ lines: [lineOne, lineTwo, lineThree, lineFour] });
+      answer({ lines: [lineThree, lineTwo] });
+      answer({ lines: [lineFour, lineThree, lineTwo, lineOne] });
 
-      expect(service.selectedSearchResultId()).toBe(idOf(lineThree));
+      expect(service.selectedMatchId()).toBe(idOf(lineThree));
     });
 
-    it("has no selection without results and starts over at the last result", () => {
-      search("needle", [lineOne, lineTwo, lineThree]);
+    it("has no selection without matches and starts over at the newest one", () => {
+      search("needle", [lineThree, lineTwo, lineOne]);
       press("ArrowDown");
 
       answer({ lines: [] });
-      expect(service.selectedSearchResultId()).toBeUndefined();
+      expect(service.selectedMatchId()).toBeUndefined();
 
-      answer({ lines: [lineOne, lineTwo, lineThree] });
-      expect(service.selectedSearchResultId()).toBe(idOf(lineThree));
+      answer({ lines: [lineThree, lineTwo, lineOne] });
+      expect(service.selectedMatchId()).toBe(idOf(lineThree));
     });
   });
 
-  describe("reveal", () => {
-    it("reveals the first match of the selected line on Enter", () => {
-      service.submitSearchQuery(" needle ");
-      vi.runAllTimers();
-      answer({
-        lines: [
-          { lineNumber: 3, lineText: "a needle, needle", matches: [match(2, 8), match(10, 16)] },
-          lineTwo,
-        ],
-      });
-      press("ArrowDown");
-      requestSearchMock.mockClear();
+  describe("the counter", () => {
+    it("counts the selected match from the oldest", () => {
+      search("needle", [lineThree, lineTwo, lineOne]);
+      expect(service.selectedMatchNumber()).toBe(3);
 
-      press("Enter");
+      press("ArrowDown");
+      expect(service.selectedMatchNumber()).toBe(2);
+    });
+
+    it("counts the matches that are not listed as well", () => {
+      search("needle", []);
+      answer({ lines: [lineThree, lineTwo], matchCount: 17, hasMore: true });
+
+      expect(service.state().matchCount).toBe(17);
+      expect(service.selectedMatchNumber()).toBe(17);
+
+      press("ArrowDown");
+      expect(service.selectedMatchNumber()).toBe(16);
+    });
+
+    it("has no number without matches", () => {
+      search("needle", []);
+
+      expect(service.selectedMatchNumber()).toBeUndefined();
+    });
+  });
+
+  describe("the terminal follows", () => {
+    it("shows the newest match when a search is answered, and scrolls to it", () => {
+      search("needle", [lineThree, lineTwo]);
 
       expect(requestRevealMock).toHaveBeenCalledTimes(1);
       expect(requestRevealMock).toHaveBeenCalledWith({
         terminalId: "terminal-1",
-        query: "needle",
-        caseSensitive: false,
-        regularExpression: false,
-        lineNumber: 3,
-        matchStartIndex: 2,
-        matchLength: 6,
+        lineNumber: 12,
+        matchStartIndex: 0,
+        scroll: true,
       });
-      expect(requestSearchMock).not.toHaveBeenCalled();
+    });
+
+    it("marks the selected match again without scrolling when the terminal answers on its own", () => {
+      search("needle", [lineThree, lineTwo]);
+      requestRevealMock.mockClear();
+
+      // New output: the terminal searched again.
+      answer({ lines: [lineFour, lineThree, lineTwo] });
+
+      expect(requestRevealMock).toHaveBeenCalledTimes(1);
+      expect(requestRevealMock).toHaveBeenCalledWith(
+        expect.objectContaining({ lineNumber: 12, scroll: false }),
+      );
+    });
+
+    it("shows every match the keys go to", () => {
+      search("needle", [lineThree, lineTwo]);
+      requestRevealMock.mockClear();
+
+      press("ArrowDown");
+
+      expect(requestRevealMock).toHaveBeenCalledTimes(1);
+      expect(requestRevealMock).toHaveBeenCalledWith(
+        expect.objectContaining({ lineNumber: 8, scroll: true }),
+      );
       expect(dismissMock).not.toHaveBeenCalled();
     });
 
-    it("reveals the default selection on Enter", () => {
-      search("needle", [lineOne, lineTwo]);
+    it("selects and shows the first match of a clicked line", () => {
+      const twoMatches = {
+        lineNumber: 3,
+        lineText: "a needle, needle",
+        matches: [match(2, 8), match(10, 16)],
+      };
+      search("needle", [lineThree, lineTwo, twoMatches]);
 
-      press("Enter");
+      service.selectMatch(twoMatches);
 
-      expect(requestRevealMock).toHaveBeenCalledWith(expect.objectContaining({ lineNumber: 8 }));
+      expect(service.selectedMatchId()).toBe(idOf(twoMatches, 2));
+      expect(requestRevealMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ lineNumber: 3, matchStartIndex: 2, scroll: true }),
+      );
     });
 
-    it("selects and reveals a clicked line", () => {
-      search("needle", [lineOne, lineTwo, lineThree]);
+    it("selects and shows a clicked match", () => {
+      const twoMatches = {
+        lineNumber: 3,
+        lineText: "a needle, needle",
+        matches: [match(2, 8), match(10, 16)],
+      };
+      search("needle", [lineThree, twoMatches]);
 
-      service.revealSearchResult(lineOne);
+      service.selectMatch(twoMatches, twoMatches.matches[1]);
 
-      expect(service.selectedSearchResultId()).toBe(idOf(lineOne));
-      expect(requestRevealMock).toHaveBeenCalledWith(expect.objectContaining({ lineNumber: 3 }));
-
-      press("ArrowUp");
-      expect(service.selectedSearchResultId()).toBe(idOf(lineTwo));
+      expect(service.selectedMatchId()).toBe(idOf(twoMatches, 10));
+      expect(requestRevealMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ lineNumber: 3, matchStartIndex: 10 }),
+      );
     });
 
-    it("selects a line without matches but has nothing to reveal", () => {
-      const lineWithoutMatches = { lineNumber: 5, lineText: "plain", matches: [] };
-      search("needle", [lineWithoutMatches, lineTwo]);
-
-      service.revealSearchResult(lineWithoutMatches);
-
-      expect(service.selectedSearchResultId()).toBe("5:plain");
-      expect(requestRevealMock).not.toHaveBeenCalled();
-    });
-
-    it("repeats the search on Enter when there is nothing to reveal", () => {
+    it("repeats the search on Enter when there are no matches", () => {
       search("needle", []);
       service.submitSearchQuery("needles");
       requestSearchMock.mockClear();
 
       press("Enter");
-      vi.runAllTimers();
 
-      expect(requestRevealMock).not.toHaveBeenCalled();
       expect(requestSearchMock).toHaveBeenCalledTimes(1);
-      expect(requestSearchMock).toHaveBeenCalledWith(
-        expect.objectContaining({ query: "needles", cursorBufferLine: undefined }),
-      );
+      expect(requestSearchMock).toHaveBeenCalledWith(expect.objectContaining({ query: "needles" }));
+      expect(requestRevealMock).not.toHaveBeenCalled();
     });
   });
 
   describe("block search", () => {
     it("takes terminal and block from a panel request and empties the list", () => {
       search("needle", []);
-      answer({ lines: [lineOne, lineTwo], hasMore: true, nextCursorBufferLine: 40 });
+      answer({ lines: [lineOne, lineTwo], hasMore: true });
       requestSearchMock.mockClear();
 
       terminalSearchPanelRequestSubject.next({
@@ -496,7 +598,7 @@ describe("terminal search behaviour", () => {
       expect(service.state().query).toBe("needle");
       expect(service.state().results).toEqual([]);
       expect(service.state().hasMoreResults).toBe(false);
-      expect(service.selectedSearchResultId()).toBeUndefined();
+      expect(service.selectedMatchId()).toBeUndefined();
       // The request itself does not search; opening the panel does.
       expect(requestSearchMock).not.toHaveBeenCalled();
 
@@ -579,7 +681,7 @@ describe("terminal search behaviour", () => {
       vi.runAllTimers();
       service.toggleCaseSensitive();
       service.toggleRegularExpression();
-      answer({ lines: [lineOne, lineTwo], hasMore: true, nextCursorBufferLine: 40 });
+      answer({ lines: [lineOne, lineTwo], hasMore: true });
       press("ArrowDown");
       service.submitSearchQuery("needles");
       requestSearchMock.mockClear();
@@ -591,7 +693,7 @@ describe("terminal search behaviour", () => {
       expect(requestSearchDecorationClearMock).toHaveBeenCalledTimes(1);
       expect(service.state().query).toBe("");
       expect(service.state().results).toEqual([]);
-      expect(service.selectedSearchResultId()).toBeUndefined();
+      expect(service.selectedMatchId()).toBeUndefined();
       expect(service.state().caseSensitive).toBe(false);
       expect(service.state().regularExpression).toBe(false);
       expect(service.isBlockSearchActive()).toBe(false);
@@ -639,7 +741,7 @@ function line(lineNumber: number, lineText: string): TerminalSearchLineResultCon
   return { lineNumber, lineText, matches: [match(0, 6)] };
 }
 
-/** The id the panel tracks a result line by. */
-function idOf(searchLine: TerminalSearchLineResultContract): string {
-  return `${searchLine.lineNumber}:${searchLine.lineText}`;
+/** The id the panel selects a match by; the line's first match unless told otherwise. */
+function idOf(searchLine: TerminalSearchLineResultContract, startIndex = 0): string {
+  return `${startIndex}:${searchLine.lineNumber}:${searchLine.lineText}`;
 }

@@ -148,7 +148,7 @@ ließe sich ein Terminal ohne Cogno bauen. Schnittstelle nach oben — rein:
 `write`, `resize`, `focus`, `attach(element)`/`detach()`, `setOptions`,
 `dispose`; raus: Ausgabe-Bytes, OSC/CSI-Hooks, Cursor-/Größen-/Fokus-/
 Selektions-/Scroll-/Alt-Screen-Änderungen, PTY-Exit; Zugriff: Buffer lesen,
-Marker, Search-Addon. **Das Basis-Terminal ohne Zauber.** Dateien in
+Marker, Decorations. **Das Basis-Terminal ohne Zauber.** Dateien in
 `core/terminal/`: `pty.ts`, `renderer.ts`, die Handler `pty`, `resize`, `cursor`,
 `mouse`, `selection`, `scroll-state` und `focus` (nur fokussieren und melden —
 das Löschen des Ungelesen-Abzeichens nicht), und `machine-state.ts`, der
@@ -157,15 +157,15 @@ Maschinenzustand (Cursor, Maße, Fokus, Selektion, Scroll, Progress).
 Die Schnittstelle des Terminals ist die öffentliche xterm-API. Nur
 `core/terminal/` importiert `@xterm/*`; nach oben gibt die Maschine eigene
 Typen heraus (`machine-terminal.ts`: `MachineTerminal`, Buffer, Marker,
-Decoration, Link-Provider, Parser-Hooks, Suche, Theme) — Member für Member der
+Decoration, Link-Provider, Parser-Hooks, Theme) — Member für Member der
 Ausschnitt dieser API, den Cogno benutzt. xterms `Terminal` erfüllt sie, wie es
 ist, und jede andere Implementierung der xterm-API ebenso; eine eigene
 Abstraktion darüber gibt es nicht. Ein Member kommt mit seinem ersten Nutzer
 dazu, nicht vorher.
 
 Was Cogno im Code von xterm nimmt und nicht in dessen öffentlicher API steht,
-liegt in `xterm-internals.ts` und nur dort: die Zellgröße, die Höhe des leeren
-Alternate-Buffers und die Suche ohne Scrollen (`findNextInPlace`). Eine andere
+liegt in `xterm-internals.ts` und nur dort: die Zellgröße und die Höhe des leeren
+Alternate-Buffers. Eine andere
 xterm-Version oder eine andere Implementierung der API ist gegen diese Datei
 zu prüfen; `xterm-internals.spec.ts` schlägt fehl, wenn eines davon wegfällt.
 Nicht erfasst sind xterms CSS-Klassen (`.xterm`, `.xterm-screen`,

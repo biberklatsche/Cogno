@@ -1,13 +1,6 @@
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
-import type {
-  MachineTerminal,
-  TerminalBufferRange,
-  TerminalDecoration,
-  TerminalSearch,
-  TerminalSearchOptions,
-} from "@cogno/core/terminal/machine-terminal";
+import type { MachineTerminal, TerminalBufferLine } from "@cogno/core/terminal/machine-terminal";
 import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
-import { findNextInPlace } from "@cogno/core/terminal/xterm-internals";
 import {
   TerminalSearchLineMatchContract as TerminalSearchLineMatch,
   TerminalSearchLineResultContract as TerminalSearchLineResult,
@@ -18,20 +11,33 @@ import { IDisposable } from "@cogno/shared/support";
 import { Subscription } from "rxjs";
 import { SessionModel } from "../model/session-model";
 
+/** Output has to pause this long before the search runs again over it. */
+export const SEARCH_REFRESH_DELAY_MS = 200;
+/** Matches are highlighted this many screens above and below the visible one. */
+const HIGHLIGHTED_SCREENS = 2;
+/** The scrollbar gets at most this many marks for matches outside the highlighted part. */
+const SCROLLBAR_MARKS = 300;
+
 /**
- * Searches this session's scrollback, whole or within one command block,
- * and highlights what it finds. `search()` and `reveal()` are asked for;
- * the result is stated as a fact.
+ * Searches this session's scrollback, whole or within one command block, and
+ * highlights what it finds. `search()` and `reveal()` are asked for; the result
+ * is stated as a fact.
+ *
+ * The matches are found in the text of the buffer and mapped to its cells, so
+ * a match across a wrap or behind wide characters lands where it is. Only the
+ * matches around the viewport are highlighted; the scrollbar shows marks for
+ * the rest. New output runs the search again once it pauses.
  */
 export class TerminalSearchHandler implements ITerminalHandler {
   private readonly subscription: Subscription = new Subscription();
-  private readonly blockSearchDecorations: IDisposable[] = [];
+  private readonly matchDecorations: IDisposable[] = [];
+  private readonly activeMatchDecorations: IDisposable[] = [];
   private terminal?: MachineTerminal;
-  private terminalSearch?: TerminalSearch;
-
-  private searchDecorationOptions: TerminalSearchOptions["decorations"];
-  private blockSearchLineCache?: BlockSearchLineCache;
-  private currentSearchRange?: TerminalSearchRange;
+  private colors?: SearchColors;
+  private current?: CurrentSearch;
+  /** The rows the highlights were made for; scrolling out of them makes new ones. */
+  private highlightedRows?: RowRange;
+  private refreshTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
     private readonly model: SessionModel,
@@ -42,29 +48,21 @@ export class TerminalSearchHandler implements ITerminalHandler {
     return this.model.terminalId;
   }
 
-  registerSearch(terminalSearch: TerminalSearch): void {
-    this.terminalSearch = terminalSearch;
-  }
-
   registerTerminal(terminal: MachineTerminal): IDisposable {
     this.terminal = terminal;
-    const terminalWriteParsedDisposable = terminal.onWriteParsed(() => {
-      this.clearBlockSearchLineCache();
-    });
+    const disposables = [
+      terminal.onWriteParsed(() => this.scheduleRefresh()),
+      terminal.onResize(() => this.scheduleRefresh()),
+      terminal.onScroll(() => this.highlightAfterScroll()),
+    ];
     this.subscription.add(() => {
-      terminalWriteParsedDisposable.dispose();
+      for (const disposable of disposables) disposable.dispose();
     });
 
     this.subscription.add(
       this.configService.config$.subscribe((config) => {
-        this.updateSearchDecorationOptions(
-          config.terminal?.decoration?.color?.background,
-          config.terminal?.decoration?.color?.border,
-          config.terminal?.decoration?.color?.overview_ruler,
-          config.terminal?.decoration?.active_color?.background,
-          config.terminal?.decoration?.active_color?.border,
-          config.terminal?.decoration?.active_color?.overview_ruler,
-        );
+        const decoration = config.terminal?.decoration;
+        this.colors = searchColorsOf(decoration?.color, decoration?.active_color);
       }),
     );
 
@@ -72,580 +70,489 @@ export class TerminalSearchHandler implements ITerminalHandler {
   }
 
   dispose(): void {
-    this.clearBlockSearchDecorations();
-    this.clearBlockSearchLineCache();
+    this.cancelRefresh();
+    this.clearDecorations();
+    this.current = undefined;
     this.subscription.unsubscribe();
   }
 
   /** Runs a search; an empty query clears the highlights. */
-  search(payload: TerminalSearchRequestContract): void {
-    const query = payload.query.trim();
-    const caseSensitive = payload.caseSensitive;
-    const regularExpression = payload.regularExpression;
-    const searchRange = this.normalizeSearchRange(payload.beginBufferLine, payload.endBufferLine);
-    const cursorBufferLine = payload.cursorBufferLine;
-    const resultLineLimit = payload.resultLineLimit;
-    this.currentSearchRange = searchRange;
-    if (query.length === 0) {
-      this.clearBlockSearchDecorations();
-      this.terminalSearch?.clearDecorations();
-      if (payload.terminalId === this.terminalId) {
-        this.publishSearchResult(
-          "",
-          [],
-          caseSensitive,
-          regularExpression,
-          searchRange,
-          cursorBufferLine,
-          false,
-          undefined,
-        );
+  search(request: TerminalSearchRequestContract): void {
+    this.cancelRefresh();
+    this.clearDecorations();
+    const query = request.query.trim();
+    const expression =
+      query.length > 0
+        ? createSearchExpression(query, request.caseSensitive, request.regularExpression)
+        : undefined;
+    const terminal = this.terminal;
+    const rows = this.searchedRows(request);
+
+    if (!expression || !terminal || !rows) {
+      this.current = undefined;
+      // A request without a terminal clears every session and is not answered.
+      if (request.terminalId === this.terminalId) {
+        this.publish(request, query, { lines: [], matchCount: 0, hasMore: false });
       }
       return;
     }
 
-    const searchOptions = this.createSearchOptions(caseSensitive, regularExpression);
-    const searchExpression = this.createSearchExpression(query, caseSensitive, regularExpression);
-    if (!searchExpression) {
-      this.clearBlockSearchDecorations();
-      this.terminalSearch?.clearDecorations();
-      this.publishSearchResult(
-        query,
-        [],
-        caseSensitive,
-        regularExpression,
-        searchRange,
-        cursorBufferLine,
-        false,
-        undefined,
-      );
-      return;
-    }
-
-    if (searchRange) {
-      this.terminalSearch?.clearDecorations();
-    } else {
-      this.clearBlockSearchDecorations();
-      this.terminalSearch?.findNext(query, searchOptions);
-    }
-
-    const pagedSearchResult = this.collectMatchingLines(
-      searchExpression,
-      searchRange,
-      cursorBufferLine,
-      resultLineLimit,
-    );
-    if (searchRange) {
-      this.renderBlockSearchDecorations(pagedSearchResult.lines, cursorBufferLine === undefined);
-    }
-    this.publishSearchResult(
-      query,
-      pagedSearchResult.lines,
-      caseSensitive,
-      regularExpression,
-      searchRange,
-      cursorBufferLine,
-      pagedSearchResult.hasMore,
-      pagedSearchResult.nextCursorBufferLine,
-    );
+    const found = this.findMatches(terminal, expression, rows, request.resultLineLimit);
+    this.current = { request, expression, rows, scrollbarRows: found.scrollbarRows };
+    this.highlight();
+    this.publish(request, query, found);
   }
 
-  /** Scrolls to and selects one match of the current search. */
-  reveal(revealPayload: TerminalSearchRevealRequestContract): void {
-    if (revealPayload.query.trim().length === 0) {
+  /** Marks one match of the current search as the active one and scrolls to it if asked. */
+  reveal(request: TerminalSearchRevealRequestContract): void {
+    clear(this.activeMatchDecorations);
+    const terminal = this.terminal;
+    const current = this.current;
+    if (!terminal || !current) {
       return;
     }
 
-    const bufferLineIndex = revealPayload.lineNumber - 1;
-    if (bufferLineIndex < 0) {
-      return;
-    }
-
-    const revealSucceeded = this.activateSearchMatch(
-      revealPayload.query,
-      revealPayload.caseSensitive,
-      revealPayload.regularExpression,
-      bufferLineIndex,
-      revealPayload.matchStartIndex,
-      this.currentSearchRange,
+    const firstRow = request.lineNumber - 1;
+    const lineText = lineTextOf(
+      terminal,
+      firstRow,
+      lastRowOfLine(terminal, firstRow, current.rows),
     );
-    if (!revealSucceeded) {
-      const safeMatchLength = Math.max(1, revealPayload.matchLength);
-      this.terminal?.select(revealPayload.matchStartIndex, bufferLineIndex, safeMatchLength);
+    const match = findLineMatches(lineText, current.expression).find(
+      (lineMatch) => lineMatch.startIndex === request.matchStartIndex,
+    );
+    if (!match) {
+      return;
     }
 
-    this.scrollToBufferLine(bufferLineIndex);
+    const cells = cellsOfMatch(terminal, firstRow, match);
+    const colors = this.colors;
+    if (colors) {
+      for (const cellRange of cells) {
+        this.decorate(this.activeMatchDecorations, cellRange, {
+          background: colors.activeMatchBackground,
+          border: colors.activeMatchBorder,
+          scrollbar: colors.activeMatchScrollbar,
+          onTop: true,
+        });
+      }
+    }
+    if (request.scroll && cells.length > 0) {
+      this.scrollIntoView(terminal, cells[0].row);
+    }
   }
 
-  private publishSearchResult(
+  private publish(
+    request: TerminalSearchRequestContract,
     query: string,
-    lines: TerminalSearchLineResult[],
-    caseSensitive: boolean,
-    regularExpression: boolean,
-    searchRange: TerminalSearchRange | undefined,
-    cursorBufferLine: number | undefined,
-    hasMore: boolean,
-    nextCursorBufferLine: number | undefined,
+    found: Pick<FoundMatches, "lines" | "matchCount" | "hasMore">,
   ): void {
     this.model.report({
       type: "searchResult",
       result: {
         terminalId: this.terminalId,
         query,
-        caseSensitive,
-        regularExpression,
-        beginBufferLine: searchRange?.beginBufferLine,
-        endBufferLine: searchRange?.endBufferLine,
-        cursorBufferLine,
-        hasMore,
-        nextCursorBufferLine,
-        lines,
+        caseSensitive: request.caseSensitive,
+        regularExpression: request.regularExpression,
+        beginBufferLine: request.beginBufferLine,
+        endBufferLine: request.endBufferLine,
+        matchCount: found.matchCount,
+        hasMore: found.hasMore,
+        lines: found.lines,
       },
     });
   }
 
-  private collectMatchingLines(
-    searchExpression: RegExp,
-    searchRange?: TerminalSearchRange,
-    cursorBufferLine?: number,
-    resultLineLimit?: number,
-  ): PagedTerminalSearchResult {
-    const activeBuffer = this.terminal?.buffer.active;
-    if (!activeBuffer) {
-      return {
-        lines: [],
-        hasMore: false,
-        nextCursorBufferLine: undefined,
-      };
+  /** The rows a request searches: its block, or the whole buffer. */
+  private searchedRows(request: TerminalSearchRequestContract): RowRange | undefined {
+    const buffer = this.terminal?.buffer.active;
+    if (!buffer) {
+      return undefined;
     }
+    return {
+      first: Math.max(1, request.beginBufferLine ?? 1) - 1,
+      last: Math.min(buffer.length, request.endBufferLine ?? buffer.length) - 1,
+    };
+  }
 
-    const matchingLines: TerminalSearchLineResult[] = [];
-    const normalizedBeginBufferLine = Math.max(
-      searchRange?.beginBufferLine ?? 1,
-      cursorBufferLine ?? 1,
+  /** Goes through the rows from the newest to the oldest, line by line. */
+  private findMatches(
+    terminal: MachineTerminal,
+    expression: RegExp,
+    rows: RowRange,
+    resultLineLimit: number | undefined,
+  ): FoundMatches {
+    const lineLimit = Math.max(1, resultLineLimit ?? Number.MAX_SAFE_INTEGER);
+    const rowsPerScrollbarMark = Math.max(
+      1,
+      Math.ceil(terminal.buffer.active.length / SCROLLBAR_MARKS),
     );
-    const normalizedEndBufferLine = searchRange?.endBufferLine ?? activeBuffer.length;
-    const normalizedResultLineLimit = Math.max(1, resultLineLimit ?? Number.MAX_SAFE_INTEGER);
-    if (normalizedBeginBufferLine > normalizedEndBufferLine) {
-      return {
-        lines: [],
-        hasMore: false,
-        nextCursorBufferLine: undefined,
-      };
-    }
+    const found: FoundMatches = { lines: [], matchCount: 0, hasMore: false, scrollbarRows: [] };
+    let lastScrollbarMark: number | undefined;
 
-    for (
-      let lineNumber = normalizedBeginBufferLine - 1;
-      lineNumber < normalizedEndBufferLine;
-      lineNumber++
-    ) {
-      const lineText = this.resolveLineText(lineNumber, searchRange);
-      if (lineText.length === 0) {
-        continue;
-      }
-
-      const matches = this.findLineMatches(lineText, searchExpression);
+    forEachLineUpwards(terminal, rows, rows, (firstRow, lineText) => {
+      const matches = findLineMatches(lineText, expression);
       if (matches.length === 0) {
-        continue;
+        return;
       }
 
-      matchingLines.push({
-        lineNumber: lineNumber + 1,
-        lineText,
-        matches,
-      });
-
-      if (matchingLines.length >= normalizedResultLineLimit) {
-        return {
-          lines: matchingLines,
-          hasMore: this.hasRemainingMatches(
-            searchExpression,
-            lineNumber + 1,
-            normalizedEndBufferLine,
-            searchRange,
-          ),
-          nextCursorBufferLine: lineNumber + 2,
-        };
-      }
-    }
-
-    return {
-      lines: matchingLines,
-      hasMore: false,
-      nextCursorBufferLine: undefined,
-    };
-  }
-
-  private resolveLineText(lineNumber: number, searchRange?: TerminalSearchRange): string {
-    const activeBuffer = this.terminal?.buffer.active;
-    if (!activeBuffer) {
-      return "";
-    }
-
-    if (!searchRange) {
-      return activeBuffer.getLine(lineNumber)?.translateToString(true) ?? "";
-    }
-
-    const blockSearchLineCache = this.getOrCreateBlockSearchLineCache(searchRange);
-    const cachedLineText = blockSearchLineCache.lineTexts.get(lineNumber);
-    if (cachedLineText !== undefined) {
-      return cachedLineText;
-    }
-
-    const lineText = activeBuffer.getLine(lineNumber)?.translateToString(true) ?? "";
-    blockSearchLineCache.lineTexts.set(lineNumber, lineText);
-    return lineText;
-  }
-
-  private findLineMatches(lineText: string, searchRegex: RegExp): TerminalSearchLineMatch[] {
-    const matches: TerminalSearchLineMatch[] = [];
-    searchRegex.lastIndex = 0;
-
-    let regexMatch: RegExpExecArray | null = searchRegex.exec(lineText);
-    while (regexMatch) {
-      matches.push({
-        startIndex: regexMatch.index,
-        endIndex: regexMatch.index + regexMatch[0].length,
-      });
-      regexMatch = searchRegex.exec(lineText);
-    }
-
-    return matches;
-  }
-
-  private createSearchExpression(
-    query: string,
-    caseSensitive: boolean,
-    regularExpression: boolean,
-  ): RegExp | undefined {
-    const flags = caseSensitive ? "g" : "gi";
-    const sourcePattern = regularExpression ? query : this.escapeRegExp(query);
-
-    try {
-      return new RegExp(sourcePattern, flags);
-    } catch {
-      return undefined;
-    }
-  }
-
-  private createSearchOptions(
-    caseSensitive: boolean,
-    regularExpression: boolean,
-  ): TerminalSearchOptions {
-    return {
-      caseSensitive,
-      regex: regularExpression,
-      decorations: this.searchDecorationOptions,
-    };
-  }
-
-  private createSearchNavigationOptions(
-    caseSensitive: boolean,
-    regularExpression: boolean,
-  ): TerminalSearchOptions {
-    return {
-      caseSensitive,
-      regex: regularExpression,
-    };
-  }
-
-  private activateSearchMatch(
-    query: string,
-    caseSensitive: boolean,
-    regularExpression: boolean,
-    targetBufferLineIndex: number,
-    targetMatchStartIndex: number,
-    searchRange?: TerminalSearchRange,
-  ): boolean {
-    if (!this.terminalSearch || !this.terminal) {
-      return false;
-    }
-
-    const searchExpression = this.createSearchExpression(query, caseSensitive, regularExpression);
-    if (!searchExpression) {
-      return false;
-    }
-
-    const searchOptions = searchRange
-      ? this.createSearchNavigationOptions(caseSensitive, regularExpression)
-      : this.createSearchOptions(caseSensitive, regularExpression);
-    this.terminal.clearSelection();
-    const firstFindSucceeded = findNextInPlace(this.terminalSearch, query, searchOptions);
-    if (!firstFindSucceeded) {
-      return false;
-    }
-
-    const maxIterations = this.terminal.buffer.active.length + this.terminal.rows;
-    let firstSelectionKey: string | undefined;
-
-    for (let iteration = 0; iteration < maxIterations; iteration++) {
-      const currentSelection = this.terminal.getSelectionPosition();
-      if (
-        searchRange &&
-        currentSelection &&
-        !this.selectionFallsWithinRange(currentSelection, searchRange)
-      ) {
-        const movedToNextMatch = findNextInPlace(this.terminalSearch, query, searchOptions);
-        if (!movedToNextMatch) {
-          return false;
-        }
-        continue;
+      found.matchCount += matches.length;
+      if (found.lines.length < lineLimit) {
+        found.lines.push({ lineNumber: firstRow + 1, lineText, matches });
+      } else {
+        found.hasMore = true;
       }
 
-      if (
-        this.matchesTargetSelection(currentSelection, targetBufferLineIndex, targetMatchStartIndex)
-      ) {
-        return true;
+      const scrollbarMark = Math.floor(firstRow / rowsPerScrollbarMark);
+      if (scrollbarMark !== lastScrollbarMark) {
+        found.scrollbarRows.push(firstRow);
+        lastScrollbarMark = scrollbarMark;
       }
+    });
 
-      const currentSelectionKey = this.selectionKey(currentSelection);
-      if (!currentSelectionKey) {
-        return false;
-      }
-
-      if (!firstSelectionKey) {
-        firstSelectionKey = currentSelectionKey;
-      } else if (currentSelectionKey === firstSelectionKey) {
-        return false;
-      }
-
-      const movedToNextMatch = findNextInPlace(this.terminalSearch, query, searchOptions);
-      if (!movedToNextMatch) {
-        return false;
-      }
-    }
-
-    return false;
+    return found;
   }
 
-  private normalizeSearchRange(
-    beginBufferLine?: number,
-    endBufferLine?: number,
-  ): TerminalSearchRange | undefined {
-    const activeBuffer = this.terminal?.buffer.active;
-    if (!activeBuffer) {
-      return undefined;
-    }
-
-    if (beginBufferLine === undefined && endBufferLine === undefined) {
-      return undefined;
-    }
-
-    return {
-      beginBufferLine: Math.max(1, beginBufferLine ?? 1),
-      endBufferLine: Math.min(activeBuffer.length, endBufferLine ?? activeBuffer.length),
-    };
-  }
-
-  private renderBlockSearchDecorations(
-    matchingLines: ReadonlyArray<TerminalSearchLineResult>,
-    clearExistingDecorations: boolean,
-  ): void {
-    if (clearExistingDecorations) {
-      this.clearBlockSearchDecorations();
-    }
-
+  /** Highlights the matches around the viewport and marks the others in the scrollbar. */
+  private highlight(): void {
+    clear(this.matchDecorations);
     const terminal = this.terminal;
-    const searchDecorationOptions = this.searchDecorationOptions;
-    if (!terminal || !searchDecorationOptions) {
+    const current = this.current;
+    const colors = this.colors;
+    if (!terminal || !current || !colors) {
+      this.highlightedRows = undefined;
       return;
     }
 
-    for (const matchingLine of matchingLines) {
-      for (const match of matchingLine.matches) {
-        const marker = terminal.registerMarker(
-          -terminal.buffer.active.baseY -
-            terminal.buffer.active.cursorY +
-            (matchingLine.lineNumber - 1),
+    const viewportRow = terminal.buffer.active.viewportY;
+    const margin = terminal.rows * HIGHLIGHTED_SCREENS;
+    const highlightedRows = {
+      first: viewportRow - margin,
+      last: viewportRow + terminal.rows - 1 + margin,
+    };
+    this.highlightedRows = highlightedRows;
+
+    const within = {
+      first: Math.max(current.rows.first, highlightedRows.first),
+      last: Math.min(current.rows.last, highlightedRows.last),
+    };
+    let lastMarkedRow: number | undefined;
+    forEachLineUpwards(terminal, within, current.rows, (firstRow, lineText) => {
+      for (const match of findLineMatches(lineText, current.expression)) {
+        for (const cellRange of cellsOfMatch(terminal, firstRow, match)) {
+          this.decorate(this.matchDecorations, cellRange, {
+            background: colors.matchBackground,
+            border: colors.matchBorder,
+            // One mark per row is enough.
+            scrollbar: cellRange.row === lastMarkedRow ? undefined : colors.matchScrollbar,
+          });
+          lastMarkedRow = cellRange.row;
+        }
+      }
+    });
+
+    for (const row of current.scrollbarRows) {
+      if (row < within.first || row > within.last) {
+        this.decorate(
+          this.matchDecorations,
+          { row, column: 0, width: 1 },
+          { scrollbar: colors.matchScrollbar },
         );
-        const decoration = terminal.registerDecoration({
-          marker,
-          x: match.startIndex,
-          width: Math.max(1, match.endIndex - match.startIndex),
-          backgroundColor: searchDecorationOptions.matchBackground,
-          overviewRulerOptions: {
-            color: searchDecorationOptions.matchOverviewRuler,
-            position: "center",
-          },
-        });
-        if (!decoration) {
-          marker.dispose();
-          continue;
-        }
-
-        this.applyBlockSearchDecorationStyles(decoration, searchDecorationOptions.matchBorder);
-        this.blockSearchDecorations.push(decoration);
-        this.blockSearchDecorations.push(marker);
       }
     }
   }
 
-  private applyBlockSearchDecorationStyles(
-    decoration: TerminalDecoration,
-    borderColor?: string,
-  ): void {
-    const decorationDisposables: IDisposable[] = [];
-    decorationDisposables.push(
-      decoration.onRender((element) => {
-        element.classList.add("xterm-find-result-decoration");
-        if (borderColor) {
-          element.style.outline = `1px solid ${borderColor}`;
-        }
-      }),
-    );
-    decorationDisposables.push(
-      decoration.onDispose(() => {
-        for (const decorationDisposable of decorationDisposables) {
-          decorationDisposable.dispose();
-        }
-      }),
-    );
-    this.blockSearchDecorations.push(...decorationDisposables);
-  }
-
-  private clearBlockSearchDecorations(): void {
-    while (this.blockSearchDecorations.length > 0) {
-      this.blockSearchDecorations.pop()?.dispose();
+  private highlightAfterScroll(): void {
+    const terminal = this.terminal;
+    const highlightedRows = this.highlightedRows;
+    // While output runs the search is about to run again, and highlights with it.
+    if (!terminal || !highlightedRows || this.refreshTimer !== undefined) {
+      return;
     }
-  }
 
-  private getOrCreateBlockSearchLineCache(searchRange: TerminalSearchRange): BlockSearchLineCache {
+    const viewportRow = terminal.buffer.active.viewportY;
     if (
-      this.blockSearchLineCache &&
-      this.blockSearchLineCache.beginBufferLine === searchRange.beginBufferLine &&
-      this.blockSearchLineCache.endBufferLine === searchRange.endBufferLine
+      viewportRow < highlightedRows.first ||
+      viewportRow + terminal.rows - 1 > highlightedRows.last
     ) {
-      return this.blockSearchLineCache;
+      this.highlight();
     }
-
-    this.blockSearchLineCache = {
-      beginBufferLine: searchRange.beginBufferLine,
-      endBufferLine: searchRange.endBufferLine,
-      lineTexts: new Map<number, string>(),
-    };
-    return this.blockSearchLineCache;
   }
 
-  private clearBlockSearchLineCache(): void {
-    this.blockSearchLineCache = undefined;
-  }
-
-  private hasRemainingMatches(
-    searchExpression: RegExp,
-    startLineIndex: number,
-    endBufferLine: number,
-    searchRange?: TerminalSearchRange,
-  ): boolean {
-    for (let lineNumber = startLineIndex; lineNumber < endBufferLine; lineNumber++) {
-      const lineText = this.resolveLineText(lineNumber, searchRange);
-      if (lineText.length === 0) {
-        continue;
-      }
-
-      searchExpression.lastIndex = 0;
-      if (searchExpression.test(lineText)) {
-        return true;
-      }
-    }
-
-    return false;
-  }
-
-  private updateSearchDecorationOptions(
-    matchBackgroundColor?: string,
-    matchBorderColor?: string,
-    matchOverviewRulerColor?: string,
-    activeMatchBackgroundColor?: string,
-    activeMatchBorderColor?: string,
-    activeMatchOverviewRulerColor?: string,
+  private decorate(
+    decorations: IDisposable[],
+    cellRange: CellRange,
+    look: { background?: string; border?: string; scrollbar?: string; onTop?: boolean },
   ): void {
-    const matchOverviewRuler = this.toCssColor(matchOverviewRulerColor);
-    const activeMatchColorOverviewRuler = this.toCssColor(activeMatchOverviewRulerColor);
-    if (!matchOverviewRuler || !activeMatchColorOverviewRuler) {
-      this.searchDecorationOptions = undefined;
+    const terminal = this.terminal;
+    if (!terminal) {
       return;
     }
 
-    this.searchDecorationOptions = {
-      matchBackground: this.toCssColor(matchBackgroundColor),
-      matchBorder: this.toCssColor(matchBorderColor),
-      matchOverviewRuler,
-      activeMatchBackground: this.toCssColor(activeMatchBackgroundColor),
-      activeMatchBorder: this.toCssColor(activeMatchBorderColor),
-      activeMatchColorOverviewRuler,
-    };
-  }
-
-  private escapeRegExp(value: string): string {
-    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  }
-
-  private toCssColor(hexColor?: string): string | undefined {
-    if (!hexColor) {
-      return undefined;
-    }
-    return `#${hexColor}`;
-  }
-
-  private matchesTargetSelection(
-    selection: TerminalBufferRange | undefined,
-    targetBufferLineIndex: number,
-    targetMatchStartIndex: number,
-  ): boolean {
-    if (!selection) {
-      return false;
-    }
-
-    return (
-      selection.start.y === targetBufferLineIndex && selection.start.x === targetMatchStartIndex
-    );
-  }
-
-  private selectionFallsWithinRange(
-    selection: TerminalBufferRange,
-    searchRange: TerminalSearchRange,
-  ): boolean {
-    const startBufferLine = selection.start.y + 1;
-    const endBufferLine = selection.end.y + 1;
-    return (
-      startBufferLine >= searchRange.beginBufferLine && endBufferLine <= searchRange.endBufferLine
-    );
-  }
-
-  private selectionKey(selection: TerminalBufferRange | undefined): string | undefined {
-    if (!selection) {
-      return undefined;
-    }
-
-    return `${selection.start.y}:${selection.start.x}:${selection.end.y}:${selection.end.x}`;
-  }
-
-  private scrollToBufferLine(bufferLineIndex: number): void {
-    const activeBuffer = this.terminal?.buffer.active;
-    if (!activeBuffer || !this.terminal) {
+    const buffer = terminal.buffer.active;
+    const marker = terminal.registerMarker(cellRange.row - buffer.baseY - buffer.cursorY);
+    const decoration = terminal.registerDecoration({
+      marker,
+      x: cellRange.column,
+      width: cellRange.width,
+      backgroundColor: look.background,
+      layer: look.onTop ? "top" : undefined,
+      overviewRulerOptions: look.scrollbar
+        ? { color: look.scrollbar, position: "center" }
+        : undefined,
+    });
+    if (!decoration) {
+      marker.dispose();
       return;
     }
 
-    const viewportLineIndex = activeBuffer.viewportY;
-    const halfVisibleRows = Math.floor(this.terminal.rows / 2);
-    const desiredScrollDistance = bufferLineIndex - viewportLineIndex - halfVisibleRows;
-    this.terminal.scrollLines(desiredScrollDistance);
+    const border = look.border;
+    if (border) {
+      decorations.push(
+        decoration.onRender((element) => {
+          element.style.outline = `1px solid ${border}`;
+        }),
+      );
+    }
+    decorations.push(decoration, marker);
+  }
+
+  private clearDecorations(): void {
+    clear(this.matchDecorations);
+    clear(this.activeMatchDecorations);
+    this.highlightedRows = undefined;
+  }
+
+  /** Centers the row when it is not on screen; leaves the viewport alone when it is. */
+  private scrollIntoView(terminal: MachineTerminal, row: number): void {
+    const viewportRow = terminal.buffer.active.viewportY;
+    if (row >= viewportRow && row < viewportRow + terminal.rows) {
+      return;
+    }
+    terminal.scrollLines(row - viewportRow - Math.floor(terminal.rows / 2));
+  }
+
+  private scheduleRefresh(): void {
+    if (!this.current) {
+      return;
+    }
+
+    this.cancelRefresh();
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = undefined;
+      if (this.current) {
+        this.search(this.current.request);
+      }
+    }, SEARCH_REFRESH_DELAY_MS);
+  }
+
+  private cancelRefresh(): void {
+    if (this.refreshTimer === undefined) {
+      return;
+    }
+    clearTimeout(this.refreshTimer);
+    this.refreshTimer = undefined;
   }
 }
 
-type TerminalSearchRange = {
-  beginBufferLine: number;
-  endBufferLine: number;
+type RowRange = {
+  /** Buffer rows, counted from 0, both included. */
+  first: number;
+  last: number;
 };
 
-type BlockSearchLineCache = {
-  beginBufferLine: number;
-  endBufferLine: number;
-  lineTexts: Map<number, string>;
+type CellRange = {
+  row: number;
+  column: number;
+  width: number;
 };
 
-type PagedTerminalSearchResult = {
+type CurrentSearch = {
+  request: TerminalSearchRequestContract;
+  expression: RegExp;
+  rows: RowRange;
+  /** Rows with a match, thinned out to what a scrollbar can show. */
+  scrollbarRows: number[];
+};
+
+type FoundMatches = {
   lines: TerminalSearchLineResult[];
+  matchCount: number;
   hasMore: boolean;
-  nextCursorBufferLine?: number;
+  scrollbarRows: number[];
 };
+
+type SearchColors = {
+  matchBackground?: string;
+  matchBorder?: string;
+  matchScrollbar: string;
+  activeMatchBackground?: string;
+  activeMatchBorder?: string;
+  activeMatchScrollbar: string;
+};
+
+type ConfiguredColors = { background?: string; border?: string; overview_ruler?: string };
+
+/** The configured colours; none without the two for the scrollbar, then nothing is highlighted. */
+function searchColorsOf(
+  match: ConfiguredColors | undefined,
+  activeMatch: ConfiguredColors | undefined,
+): SearchColors | undefined {
+  const matchScrollbar = cssColor(match?.overview_ruler);
+  const activeMatchScrollbar = cssColor(activeMatch?.overview_ruler);
+  if (!matchScrollbar || !activeMatchScrollbar) {
+    return undefined;
+  }
+
+  return {
+    matchBackground: cssColor(match?.background),
+    matchBorder: cssColor(match?.border),
+    matchScrollbar,
+    activeMatchBackground: cssColor(activeMatch?.background),
+    activeMatchBorder: cssColor(activeMatch?.border),
+    activeMatchScrollbar,
+  };
+}
+
+function cssColor(hexColor?: string): string | undefined {
+  return hexColor ? `#${hexColor}` : undefined;
+}
+
+function clear(decorations: IDisposable[]): void {
+  while (decorations.length > 0) {
+    decorations.pop()?.dispose();
+  }
+}
+
+function createSearchExpression(
+  query: string,
+  caseSensitive: boolean,
+  regularExpression: boolean,
+): RegExp | undefined {
+  const pattern = regularExpression ? query : query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  try {
+    return new RegExp(pattern, caseSensitive ? "g" : "gi");
+  } catch {
+    return undefined;
+  }
+}
+
+function findLineMatches(lineText: string, expression: RegExp): TerminalSearchLineMatch[] {
+  const matches: TerminalSearchLineMatch[] = [];
+  expression.lastIndex = 0;
+  let match = expression.exec(lineText);
+  while (match) {
+    if (match[0].length === 0) {
+      // An expression that matches nothing, like `a*`, would stay where it is.
+      expression.lastIndex++;
+    } else {
+      matches.push({ startIndex: match.index, endIndex: match.index + match[0].length });
+    }
+    match = expression.exec(lineText);
+  }
+  return matches;
+}
+
+/**
+ * Calls back for every non-empty line that ends within `rows`, the lowest one
+ * first. A line is what the program wrote as one: rows the terminal wrapped
+ * belong together, as far as `bounds` reaches.
+ */
+function forEachLineUpwards(
+  terminal: MachineTerminal,
+  rows: RowRange,
+  bounds: RowRange,
+  visit: (firstRow: number, lineText: string) => void,
+): void {
+  let lastRow = lastRowOfLine(terminal, rows.last, bounds);
+  while (lastRow >= rows.first) {
+    const firstRow = firstRowOfLine(terminal, lastRow, bounds);
+    const lineText = lineTextOf(terminal, firstRow, lastRow);
+    if (lineText.length > 0) {
+      visit(firstRow, lineText);
+    }
+    lastRow = firstRow - 1;
+  }
+}
+
+function firstRowOfLine(terminal: MachineTerminal, row: number, bounds: RowRange): number {
+  const buffer = terminal.buffer.active;
+  let firstRow = row;
+  while (firstRow > bounds.first && buffer.getLine(firstRow)?.isWrapped) {
+    firstRow--;
+  }
+  return firstRow;
+}
+
+function lastRowOfLine(terminal: MachineTerminal, row: number, bounds: RowRange): number {
+  const buffer = terminal.buffer.active;
+  let lastRow = row;
+  while (lastRow < bounds.last && buffer.getLine(lastRow + 1)?.isWrapped) {
+    lastRow++;
+  }
+  return lastRow;
+}
+
+/** The rows of one line as one text; only its end is trimmed. */
+function lineTextOf(terminal: MachineTerminal, firstRow: number, lastRow: number): string {
+  const buffer = terminal.buffer.active;
+  let lineText = "";
+  for (let row = firstRow; row <= lastRow; row++) {
+    lineText += buffer.getLine(row)?.translateToString(row === lastRow) ?? "";
+  }
+  return lineText;
+}
+
+/** The cells a match covers, one range per row it touches. */
+function cellsOfMatch(
+  terminal: MachineTerminal,
+  firstRow: number,
+  match: TerminalSearchLineMatch,
+): CellRange[] {
+  const buffer = terminal.buffer.active;
+  const cellRanges: CellRange[] = [];
+  let rowStartIndex = 0;
+  for (let row = firstRow; rowStartIndex < match.endIndex; row++) {
+    const line = buffer.getLine(row);
+    if (!line || (row > firstRow && !line.isWrapped)) {
+      break;
+    }
+
+    const rowEndIndex = rowStartIndex + line.translateToString(false).length;
+    const startIndex = Math.max(match.startIndex, rowStartIndex);
+    const endIndex = Math.min(match.endIndex, rowEndIndex);
+    if (startIndex < endIndex) {
+      const column = columnOf(line, startIndex - rowStartIndex);
+      const endColumn = columnOf(line, endIndex - rowStartIndex);
+      cellRanges.push({ row, column, width: Math.max(1, endColumn - column) });
+    }
+    rowStartIndex = rowEndIndex;
+  }
+  return cellRanges;
+}
+
+/**
+ * The column of the cell that holds the character at `index` of the row's
+ * text. They differ: a wide character is one character in two cells, and a
+ * cell can hold several characters.
+ */
+function columnOf(line: TerminalBufferLine, index: number): number {
+  let column = 0;
+  let textLength = 0;
+  for (; column < line.length; column++) {
+    const cell = line.getCell(column);
+    if (!cell) {
+      break;
+    }
+    // The second cell of a wide character has no text of its own.
+    if (cell.getWidth() === 0) {
+      continue;
+    }
+    if (textLength >= index) {
+      break;
+    }
+    // An empty cell reads as one blank.
+    textLength += cell.getChars().length || 1;
+  }
+  return column;
+}

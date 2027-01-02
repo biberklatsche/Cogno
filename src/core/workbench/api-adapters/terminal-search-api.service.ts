@@ -42,9 +42,11 @@ export class TerminalSearchApiService extends TerminalSearchApi {
     );
 
     this.terminalSearchColorConfig$ = this.configService.config$.pipe(
-      map((configuration) => ({
-        matchBackgroundColor: configuration.terminal?.decoration?.color?.background,
-        matchBorderColor: configuration.terminal?.decoration?.color?.border,
+      map((configuration) => configuration.terminal?.decoration),
+      map((decoration) => ({
+        ...matchColorsOf(decoration?.color),
+        activeMatchBackgroundColor: decoration?.active_color?.background,
+        activeMatchBorderColor: decoration?.active_color?.border,
       })),
     );
 
@@ -99,4 +101,8 @@ export class TerminalSearchApiService extends TerminalSearchApi {
       payload: terminalSearchRevealRequest,
     });
   }
+}
+
+function matchColorsOf(color: { background?: string; border?: string } | undefined) {
+  return { matchBackgroundColor: color?.background, matchBorderColor: color?.border };
 }

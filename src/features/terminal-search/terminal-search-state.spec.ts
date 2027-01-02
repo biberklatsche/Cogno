@@ -1,9 +1,9 @@
 import type { TerminalSearchResultContract } from "@cogno/shared/domain";
 import { describe, expect, it } from "vitest";
 import {
-  buildRevealRequest,
   initialTerminalSearchState,
   isAnswerToCurrentSearch,
+  matchesOf,
   type TerminalSearchState,
 } from "./terminal-search-state";
 
@@ -23,6 +23,7 @@ const answer: TerminalSearchResultContract = {
   regularExpression: false,
   beginBufferLine: 10,
   endBufferLine: 20,
+  matchCount: 0,
   hasMore: false,
   lines: [],
 };
@@ -30,7 +31,6 @@ const answer: TerminalSearchResultContract = {
 describe("isAnswerToCurrentSearch", () => {
   it("accepts an answer that echoes the terminal, the trimmed query, the options and the block", () => {
     expect(isAnswerToCurrentSearch(state, answer)).toBe(true);
-    expect(isAnswerToCurrentSearch(state, { ...answer, cursorBufferLine: 40 })).toBe(true);
   });
 
   it.each<[string, Partial<TerminalSearchResultContract>]>([
@@ -52,38 +52,24 @@ describe("isAnswerToCurrentSearch", () => {
   });
 });
 
-describe("buildRevealRequest", () => {
-  it("points at the first match of the line, with the trimmed query", () => {
-    expect(
-      buildRevealRequest(state, {
+describe("matchesOf", () => {
+  it("lists the matches from the newest to the oldest, within a line from right to left", () => {
+    const matches = matchesOf([
+      {
         lineNumber: 42,
         lineText: "a needle, needle",
         matches: [
           { startIndex: 2, endIndex: 8 },
           { startIndex: 10, endIndex: 16 },
         ],
-      }),
-    ).toEqual({
-      terminalId: "terminal-1",
-      query: "needle",
-      caseSensitive: true,
-      regularExpression: false,
-      lineNumber: 42,
-      matchStartIndex: 2,
-      matchLength: 6,
-    });
-  });
+      },
+      { lineNumber: 7, lineText: "needle", matches: [{ startIndex: 0, endIndex: 6 }] },
+    ]);
 
-  it("has nothing to reveal for a line without matches or without a terminal", () => {
-    expect(buildRevealRequest(state, { lineNumber: 42, lineText: "plain", matches: [] })).toBe(
-      undefined,
-    );
-    expect(
-      buildRevealRequest(initialTerminalSearchState, {
-        lineNumber: 42,
-        lineText: "needle",
-        matches: [{ startIndex: 0, endIndex: 6 }],
-      }),
-    ).toBe(undefined);
+    expect(matches).toEqual([
+      { id: "10:42:a needle, needle", lineNumber: 42, matchStartIndex: 10 },
+      { id: "2:42:a needle, needle", lineNumber: 42, matchStartIndex: 2 },
+      { id: "0:7:needle", lineNumber: 7, matchStartIndex: 0 },
+    ]);
   });
 });

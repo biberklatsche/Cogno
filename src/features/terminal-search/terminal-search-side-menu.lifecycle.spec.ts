@@ -6,11 +6,7 @@ import { TerminalSearchSideMenuLifecycle } from "./terminal-search-side-menu.lif
 describe("TerminalSearchSideMenuLifecycle", () => {
   let terminalSearchService: Pick<
     TerminalSearchService,
-    | "handleSideMenuOpen"
-    | "handleSideMenuClose"
-    | "move"
-    | "repeatSearch"
-    | "revealSelectedSearchResult"
+    "handleSideMenuOpen" | "handleSideMenuClose" | "move" | "repeatSearch" | "hasMatches"
   >;
   let sideMenuFeatureHandle: SideMenuFeatureHandleContract;
   let registerKeybindListenerMock: Mock<SideMenuFeatureHandleContract["registerKeybindListener"]>;
@@ -25,7 +21,7 @@ describe("TerminalSearchSideMenuLifecycle", () => {
       handleSideMenuClose: vi.fn(),
       move: vi.fn(),
       repeatSearch: vi.fn(),
-      revealSelectedSearchResult: vi.fn().mockReturnValue(false),
+      hasMatches: vi.fn().mockReturnValue(false),
     };
 
     sideMenuFeatureHandle = {
@@ -49,8 +45,8 @@ describe("TerminalSearchSideMenuLifecycle", () => {
     expect(terminalSearchService.handleSideMenuClose).toHaveBeenCalledTimes(2);
   });
 
-  it("reveals the selected search result on Enter when one is selected", () => {
-    vi.mocked(terminalSearchService.revealSelectedSearchResult).mockReturnValue(true);
+  it("goes to the next older match on Enter and back on Shift+Enter when there are matches", () => {
+    vi.mocked(terminalSearchService.hasMatches).mockReturnValue(true);
 
     const lifecycle = new TerminalSearchSideMenuLifecycle(
       terminalSearchService as TerminalSearchService,
@@ -61,8 +57,10 @@ describe("TerminalSearchSideMenuLifecycle", () => {
       event: KeyboardEvent,
     ) => void;
     keybindHandler({ key: "Enter" } as KeyboardEvent);
+    keybindHandler({ key: "Enter", shiftKey: true } as KeyboardEvent);
 
-    expect(terminalSearchService.revealSelectedSearchResult).toHaveBeenCalledTimes(1);
+    expect(terminalSearchService.move).toHaveBeenNthCalledWith(1, 1);
+    expect(terminalSearchService.move).toHaveBeenNthCalledWith(2, -1);
     expect(terminalSearchService.repeatSearch).not.toHaveBeenCalled();
   });
 
@@ -82,7 +80,7 @@ describe("TerminalSearchSideMenuLifecycle", () => {
     expect(terminalSearchService.move).toHaveBeenNthCalledWith(2, -1);
   });
 
-  it("repeats the search on Enter when nothing is selected and leaves Escape to the host", () => {
+  it("repeats the search on Enter when there are no matches and leaves Escape to the host", () => {
     const lifecycle = new TerminalSearchSideMenuLifecycle(
       terminalSearchService as TerminalSearchService,
     );

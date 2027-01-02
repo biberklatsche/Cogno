@@ -92,7 +92,7 @@ export interface TerminalBufferCell {
   isOverline(): number;
 }
 
-export interface TerminalBufferRange {
+interface TerminalBufferRange {
   start: { x: number; y: number };
   end: { x: number; y: number };
 }
@@ -120,6 +120,7 @@ interface TerminalDecorationOptions {
   readonly width?: number;
   readonly anchor?: "left" | "right";
   readonly backgroundColor?: string;
+  readonly layer?: "bottom" | "top";
   readonly overviewRulerOptions?: {
     color: string;
     position?: "left" | "center" | "right" | "full";
@@ -154,27 +155,6 @@ interface TerminalLink {
   activate(event: MouseEvent, text: string): void;
   hover?(event: MouseEvent, text: string): void;
   leave?(event: MouseEvent, text: string): void;
-}
-
-/** The search of the terminal: the part of xterm's search addon Cogno uses. */
-export interface TerminalSearch {
-  findNext(term: string, options?: TerminalSearchOptions): boolean;
-  clearDecorations(): void;
-}
-
-export interface TerminalSearchOptions {
-  regex?: boolean;
-  caseSensitive?: boolean;
-  decorations?: TerminalSearchDecorations;
-}
-
-interface TerminalSearchDecorations {
-  matchBackground?: string;
-  matchBorder?: string;
-  matchOverviewRuler: string;
-  activeMatchBackground?: string;
-  activeMatchBorder?: string;
-  activeMatchColorOverviewRuler: string;
 }
 
 /** The palette the terminal draws with. */
