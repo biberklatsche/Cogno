@@ -2,7 +2,6 @@ import {
   FeatureDefinition,
   SideMenuFeatureDefinitionContract,
 } from "@cogno/core/api/contributions";
-import { workspaceDatabaseMigrations } from "./workspace.migrations";
 import { WorkspaceSideMenuLifecycle } from "./workspace-side-menu.lifecycle";
 
 const workspaceFeatureId = "workspace";
@@ -21,8 +20,6 @@ const workspaceSideMenuFeatureDefinition = {
 
 export const workspaceFeature: FeatureDefinition = {
   mode: "on",
-  target: "workbench",
   id: workspaceSideMenuFeatureDefinition.id,
-  migrations: workspaceDatabaseMigrations,
   sideMenu: [workspaceSideMenuFeatureDefinition],
 };

@@ -11,9 +11,7 @@ function harness(
   fakes: ReadonlyArray<FakeFeature>,
   failRegister: (id: string) => boolean = () => false,
 ) {
-  const features = fakes.map(
-    (fake): FeatureDefinition<ActionName> => ({ mode: "on", target: "workbench", ...fake }),
-  );
+  const features = fakes.map((fake): FeatureDefinition<ActionName> => ({ mode: "on", ...fake }));
   const desired = new Map<string, FeatureModeContract>(
     features.map((feature) => [feature.id, feature.mode]),
   );
@@ -67,7 +65,7 @@ describe("FeatureReconciler", () => {
     let desiredMode: FeatureModeContract = "on";
     const reportError = vi.fn();
     const reconciler = new FeatureReconciler(
-      [{ id: "a", mode: "on", target: "workbench" }],
+      [{ id: "a", mode: "on" }],
       {
         register: () => {},
         unregister: () => {
@@ -86,32 +84,16 @@ describe("FeatureReconciler", () => {
     expect(reportError).toHaveBeenCalledWith("a", expect.any(Error));
   });
 
-  it("keeps a dependent inactive when its requirement is off (rule 3)", () => {
-    const { reconciler } = harness([
-      { id: "a", mode: "off" },
-      { id: "b", requires: ["a"] },
-    ]);
+  it("switches each feature on its own", () => {
+    const { reconciler, desired, calls } = harness([{ id: "a" }, { id: "b" }]);
 
     reconciler.reconcile();
-
-    expect(reconciler.statusOf("a")).toBe("inactive");
-    expect(reconciler.statusOf("b")).toBe("inactive");
-  });
-
-  it("activates in dependency order and deactivates dependents first (rule 3)", () => {
-    const { reconciler, desired, calls } = harness([{ id: "a" }, { id: "b", requires: ["a"] }]);
-
-    reconciler.reconcile();
-    expect(calls).toEqual(["register:a", "register:b"]);
-    expect(reconciler.statusOf("b")).toBe("active");
-
     calls.length = 0;
     desired.set("a", "off");
     reconciler.reconcile();
 
-    expect(calls).toEqual(["unregister:b", "unregister:a"]);
-    expect(reconciler.statusOf("a")).toBe("inactive");
-    expect(reconciler.statusOf("b")).toBe("inactive");
+    expect(calls).toEqual(["unregister:a"]);
+    expect(reconciler.statusOf("b")).toBe("active");
   });
 
   it("stays failed: a later reconcile does not retry it", () => {

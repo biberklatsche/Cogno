@@ -21,7 +21,6 @@ const notificationSideMenuFeatureDefinition = {
 
 export const notificationFeature: FeatureDefinition = {
   mode: "on",
-  target: "workbench",
   id: notificationSideMenuFeatureDefinition.id,
   sideMenu: [notificationSideMenuFeatureDefinition],
 };

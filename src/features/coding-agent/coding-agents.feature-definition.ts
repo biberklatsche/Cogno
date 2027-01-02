@@ -23,7 +23,6 @@ const codingAgentsSideMenuFeatureDefinition = {
 
 export const codingAgentsFeature: FeatureDefinition = {
   mode: "on",
-  target: "session",
   id: codingAgentsSideMenuFeatureDefinition.id,
   sideMenu: [codingAgentsSideMenuFeatureDefinition],
   settingsBlocks: [AgentMcpSettingsComponent],

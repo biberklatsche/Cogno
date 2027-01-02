@@ -21,7 +21,6 @@ const gitSideMenuFeatureDefinition = {
 
 export const gitFeature: FeatureDefinition = {
   mode: "on",
-  target: "session",
   id: gitSideMenuFeatureDefinition.id,
   sideMenu: [gitSideMenuFeatureDefinition],
   settingsBlocks: [GitSignInSettingsComponent],

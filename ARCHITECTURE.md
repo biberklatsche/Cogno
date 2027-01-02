@@ -80,7 +80,7 @@ shared/              allgemeine, frameworkfreie Bausteine und Domänenmodelle; k
 platform/            Tauri-Grenze; kein Produktwissen
 core/                das Produkt, immer an
   api/               das Protokoll zwischen Core und Features, in beide Richtungen — nur Verträge (Abschnitt 3)
-    contributions/   was Features beitragen (FeatureDefinition, Side-Menu, Settings, Migrationen, Notification-Kanäle)
+    contributions/   was Features beitragen (FeatureDefinition, Side-Menu, Settings, Notification-Quellen)
   infrastructure/    Config, Theming, DB-Bridge, Migrations-Runner, Fehler, Logging, Pfade, Bus, Keybind-Parser
   terminal/          die Maschine: pty, renderer, byte-I/O, resize
   command-log/       Kommandodaten: Schema, Migrationen, Schreib- und Abfrage-API
@@ -675,7 +675,7 @@ importieren):
 | `core/command-log` | ✔ | ✔ | ✔ | ✔ | | – | | | |
 | `core/session` | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | – | | |
 | `core/workbench` | ✔ | ✔ | ✔ | ✔ | | ✔ | ✔ | – | |
-| `features` | ✔ | ✔ | ✔ | | | | | | nur über `index.ts` |
+| `features` | ✔ | ✔ | ✔ | | | | | | nur sich selbst |
 | `bootstrap` | alles | | | | | | | | |
 
 **Die Matrix als Dependency-Cruiser-Regeln** (`.dependency-cruiser.cjs`,
@@ -715,9 +715,9 @@ importieren):
 // Features
 { name: "features-see-only-the-api", from: { path: "^features/" },
   to: { path: "^core/(?!api/)|^bootstrap/" } },
-{ name: "features-import-each-other-via-index",
+{ name: "no-feature-imports-another",
   from: { path: "^features/([^/]+)/" },
-  to: { path: "^features/([^/]+)/.+", pathNot: "^features/([^/]+)/index\.ts$|^features/$1/" } },
+  to: { path: "^features/", pathNot: "^features/$1/" } },
 
 // Bootstrap
 { name: "nothing-imports-bootstrap", from: { pathNot: "^bootstrap/" },
@@ -845,11 +845,10 @@ sterben mit der Session. Ein eigenständiger Session-Host besitzt ihre
 Component-Provider; Pane-, Tab- und Workspace-Views hängen diesen Host nur ein
 oder aus; das ist `core/session/host/session-host.ts`.
 Sitzungsgebundene *Features* leben dagegen app-weit in einem Panel und sind
-an eine Sitzung **gebunden**. Deshalb heißt das Feld `target`, nicht `scope`: es sagt, *worauf* ein Feature zeigt
-(`"session"` oder `"workbench"`), nicht, wie lange es lebt. Die Lebensdauer
+an eine Sitzung **gebunden**. Die Lebensdauer
 eines Features ist immer die der Anwendung (pro Fenster, 2.6); was mit
-einer Sitzung lebt und stirbt, ist per Definition Core. Ein zweites Feld
-`lifetime` hätte nur einen Wert und gibt es deshalb nicht.
+einer Sitzung lebt und stirbt, ist per Definition Core. Worauf ein Feature
+zeigt, steht in keinem Feld: niemand liest es, also gibt es keines.
 
 Diese Unterscheidung erklärt drei Dinge, die sonst wie Probleme aussehen: warum
 History/Autocomplete/Composer Component-Provider sind (korrekt, nicht kaputt),
@@ -2474,7 +2473,7 @@ Features importieren, und besteht **nur aus Verträgen**:
   `ActionCatalog`/`ActionDispatcher`, `CommandRunner`.
 - **Contributions** (Feature → Core, `core/api/contributions/`):
   `FeatureDefinition`, Side-Menu-Features, Feature-Settings,
-  Datenbank-Migrationen, Notification-Kanäle.
+  Notification-Quellen.
 
 Weil `core/api/` nichts aus `core/` importiert, liegt es unter den übrigen
 Core-Schichten (Diagramm in 2.1): Core-intern darf jede Schicht außer der
@@ -2552,7 +2551,7 @@ und ein `decorate(range, style)`, das die Prompt-Dekoration ohnehin nie hätte
 tragen können.
 
 Die **Gegenrichtung** sind die Contributions: Features tragen Panels,
-Settings, Notification-Kanäle und Migrationen bei, indem sie
+Settings und Notification-Quellen bei, indem sie
 Verträge aus `core/api/contributions/` erfüllen; der Feature-Host in
 `core/workbench/feature-host/` liest sie. Was dem Protokoll noch fehlt:
 Block-Adressierung über `commandId` statt Puffer-Zeilennummern und
@@ -2746,7 +2745,7 @@ selbst in `try/catch` rufen.
 | `core/workbench/` | Layoutbaum und Serializer als reine Logik; Feature-Host mit Fake-Features (aktivieren, deaktivieren, fehlschlagen); Terminal-Aktionen Ende-zu-Ende (`ActionFired` → Wirkung, durch den echten Bus, `ActionHandlers` und `GridListService`); Drag-Verhalten von Tabs, Workspaces und Panes über echte `window`-Events |
 | `core/api/` | Bindungszustände und Schreibschutz: verspätete Antwort nach Fokuswechsel darf nicht schreiben |
 | `features/` | gegen eine gestubbte API und Stub-Plattformdienste; ein Deaktivierungstest je Feature |
-| `bootstrap/` | ein Start-Test: Deklarationsphase über das Manifest — keine doppelten Feature- oder Aktions-IDs, keine Zyklen in `requires`, keine kollidierenden Settings-Pfade, keine Aktion ohne Handler |
+| `bootstrap/` | ein Start-Test: Deklarationsphase über das Manifest — keine doppelten Feature- oder Aktions-IDs, keine kollidierenden Settings-Pfade, keine Aktion ohne Handler |
 
 Konstruktor-Injektion überall außer `bootstrap/`, damit Tests ohne
 Angular-`TestBed` auskommen, wo es geht. `vi.mock` auf eine Quelle ist ein Geruch — sie gehört injiziert (3.1);
@@ -3021,12 +3020,10 @@ und Totes ist dort auffindbar, wo es entsteht:
 ```
 Feature = {
   id
-  requires?                              // Abhängigkeiten, transitiv aufgelöst
-  target: "session" | "workbench"        // Achse 1: worauf es zeigt; Lebensdauer ist immer Anwendung
   actions?                               // Deklaration known, Handler erst bei Aktivierung (5)
-  settings?, migrations?                 // Deklaration: immer registriert (6.1)
+  settings?                              // Deklaration: immer registriert (6.1)
   notificationSources?                   // Deklaration: Quellen und Ereignisse für notification.source.<id>
-  sideMenu?, notificationChannels?, suggestors? // Aktivierung: nur bei mode: on
+  sideMenu?                              // Aktivierung: nur bei mode: on
   settingsBlocks?                         // im Settings-Panel unter den eigenen Settings, nur solange aktiv
   mode: "on" | "off"                      // jedes Feature; Default "on"
 }
@@ -3055,8 +3052,11 @@ Aktivierung ausgeblendet werden soll, ist das eine Darstellungsoption des
 Features und kein weiterer Modus.
 
 Ein Feature besitzt seine Einstellungen (eigenes Zod-Schema — kein zentraler
-Sammelpunkt, keine Kopie im statischen `Config`-Typ), seine Tabellen
-und Migrationen, seine Contributions und seine UI. Die `settings`-Contribution
+Sammelpunkt, keine Kopie im statischen `Config`-Typ), seine Contributions
+und seine UI. Tabellen und Migrationen hat heute kein Feature: die Datenbank
+nutzt nur Core, der seine Migrationen beim Öffnen selbst übergibt
+(`app.component.ts`). Braucht ein Feature eine, gilt: Migrationen laufen
+unabhängig vom Modus, denn Daten werden nicht abgeschaltet. Die `settings`-Contribution
 ist genau dieses Schema (`schemaShape`) und nichts weiter: **Default-Werte
 gehören nicht dazu.** Sie stehen in `default-config-values.ts`, aus der die
 Default-Konfiguration generiert wird (5.1); ein zweiter Satz Defaults am
@@ -3079,9 +3079,14 @@ Ereignis als Daten (`event: { source, id }`), der Dispatch prüft dessen
 Schalter und gibt nur Durchgelassenes an Kanäle und Übersicht weiter. Kein
 Sender liest Schalter; eine Meldung ohne Ereignis erscheint immer.
 
-`requires` gibt es, weil ausdrücklich gewünscht — mit der ehrlichen Anmerkung,
-dass der reale Baum null Kanten hat. Der Feature-Host löst es trotzdem auf (6.1), damit die erste echte
-Kante keine Sonderbehandlung braucht.
+**Ein Feature steht für sich.** Es hängt von keinem anderen ab: kein
+`requires`, kein Import eines anderen Features (`lint:architecture`). Was zwei
+Features gemeinsam brauchen, gehört in Core und wird über `core/api/`
+angeboten. So hat das Ausschalten eines Features nie eine Folge für ein
+anderes.
+
+Es gibt nur Erweiterungspunkte, die ein Feature nutzt. Notification-Kanäle
+trägt keines bei: die drei Kanäle (App, Betriebssystem, Badge) gehören Core.
 
 ### 6.1 Der Feature-Host (`core/workbench/feature-host/`)
 
@@ -3094,17 +3099,15 @@ Drei Aufgaben:
 
 1. **Deklaration (statisch, immer).** Bekommt beim Start die Liste aus
    `bootstrap/` und registriert *vor* dem ersten Config-Lesen alles, was
-   unabhängig vom Modus bekannt sein muss: IDs, `requires`,
+   unabhängig vom Modus bekannt sein muss: IDs,
    **Settings-Schemas** (sonst kann die Config, in der `mode` steht, nicht
-   validiert werden — das wäre ein Zirkel), **Migrationen** (laufen einmal,
-   Daten werden nicht abgeschaltet) und **Aktionsdefinitionen** (damit CLI
+   validiert werden — das wäre ein Zirkel) und **Aktionsdefinitionen** (damit CLI
    und Palette den Namen kennen). Erst danach liest er `mode` und führt
    je Feature den Runtime-Status: `inactive ⇄ active`, dazu
    `inactive → failed`.
-2. **Aktivierung (dynamisch, nur bei `mode: on`).** Löst `requires`
-   transitiv auf, aktiviert in Abhängigkeitsreihenfolge, deaktiviert
-   umgekehrt. Aktivieren = die *aktiven* Contributions anmelden —
-   Side-Menu-Panel, **Aktions-Handler**, Notification-Kanäle;
+2. **Aktivierung (dynamisch, nur bei `mode: on`).** Jedes Feature für
+   sich, in Listenreihenfolge. Aktivieren = die *aktiven* Contributions anmelden —
+   Side-Menu-Panel, **Aktions-Handler**;
    Deaktivieren = abmelden, Subscriptions freigeben. Beides idempotent. Was
    ein Feature im Hintergrund tut, startet und stoppt es im `onModeChange`
    seines Side-Menu-Lifecycles, das beim Anmelden `on` und beim Abmelden
@@ -3123,7 +3126,7 @@ Drei Aufgaben:
 Feature den *gewünschten* Modus, der Host führt den *tatsächlichen* Status
 und gleicht an. Der Abgleich ist synchron: Anmelden und Abmelden sind
 synchron, also kann keine neue Config dazwischenkommen, und es gibt keine
-Zwischenzustände. Dafür gelten fünf Regeln:
+Zwischenzustände. Dafür gelten vier Regeln:
 
 1. **Aktivierung ist ganz oder gar nicht.** Der Host meldet die
    Contributions an. Das kann werfen, weil ein Side-Menu-Lifecycle dabei den
@@ -3135,31 +3138,26 @@ Zwischenzustände. Dafür gelten fünf Regeln:
    Contributions ab und gibt die Subscriptions frei. Wirft dabei der Code
    des Features (`onModeChange("off")`), meldet er den Fehler; der Status
    ist danach trotzdem `inactive`, nie `failed`.
-3. **`requires` ist eine Bedingung, keine Kaskade in die Config.** Ist ein
-   benötigtes Feature `off` oder `failed`, bleibt das abhängige Feature
-   `inactive`; der Host schreibt nie in die Config. Wird *x* aktiv, aktiviert der nächste
-   Abgleich die Abhängigen; wird *x* deaktiviert, deaktiviert der Host
-   vorher die Abhängigen in umgekehrter Reihenfolge.
-4. **`failed` ist ein Endzustand bis zum Neustart.** Kein automatischer
+3. **`failed` ist ein Endzustand bis zum Neustart.** Kein automatischer
    Wiederholungsversuch, kein Retry; `mode` bleibt `on`, die Config wird
    nicht angefasst. Bewusst einfach: ein Feature, dessen Aktivierung wirft,
    ist ein Fehler, den man behebt, nicht einer, den die App verwaltet.
-5. **Der Status wird nicht persistiert.** Nach einem Neustart beginnt jedes
+4. **Der Status wird nicht persistiert.** Nach einem Neustart beginnt jedes
    Feature bei `inactive` und der Abgleich läuft neu. Persistiert ist nur
    `mode`, und der gehört dem Nutzer.
 
 Damit ist jeder Übergang bestimmt:
 
 ```
-inactive  --on, requires erfüllt, angemeldet-->  active
+inactive  --on, angemeldet------------------->  active
 inactive  --on, Anmelden wirft--------------->  failed    (Contributions zurückgerollt)
-active    --off oder requires---------------->  inactive  (immer, auch wenn Abmelden wirft)
+active    --off------------------------------>  inactive  (immer, auch wenn Abmelden wirft)
 failed    --Neustart------------------------->  inactive  (Status wird nicht persistiert)
 ```
 
 **Deklarationsfehler sind Startfehler.** „Kann nicht fehlschlagen" gilt
 für die einzelne Deklaration, nicht für die Menge: doppelte Feature-IDs,
-zyklische oder unbekannte `requires`, kollidierende Settings-Pfade
+kollidierende Settings-Pfade
 (`feature.git.*` zweimal), doppelte Aktions-IDs. Der Host prüft das in
 Phase 1 vollständig, *bevor* er `mode` liest, und bricht bei einem Befund
 den Start kontrolliert ab: die App startet mit leerem Feature-Satz, ohne

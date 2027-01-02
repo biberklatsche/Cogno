@@ -21,7 +21,6 @@ const commandPaletteSideMenuFeatureDefinition = {
 
 export const commandPaletteFeature: FeatureDefinition = {
   mode: "on",
-  target: "workbench",
   id: commandPaletteSideMenuFeatureDefinition.id,
   sideMenu: [commandPaletteSideMenuFeatureDefinition],
 };

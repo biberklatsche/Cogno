@@ -125,14 +125,12 @@ module.exports = {
       to: { path: `${coreExcept("api")}|${bootstrapPattern}` },
     },
     {
-      name: "t12-features-import-each-other-through-index",
+      name: "t12-no-feature-imports-another",
       severity: "error",
-      comment: "A feature imports another feature only through that feature's index.ts.",
+      comment:
+        "A feature stands alone. What two features need lives in core and is offered through core/api.",
       from: { path: "^src/features/([^/]+)/" },
-      to: {
-        path: "^src/features/([^/]+)/.+",
-        pathNot: "^src/features/([^/]+)/index\\.ts$|^src/features/$1/",
-      },
+      to: { path: "^src/features/", pathNot: "^src/features/$1/" },
     },
     {
       name: "t13-nothing-imports-bootstrap",

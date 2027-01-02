@@ -6,7 +6,6 @@ import {
   FeatureDefinition,
   NotificationSourceContract,
 } from "@cogno/core/api/contributions";
-import { DatabaseMigrationService } from "@cogno/core/infrastructure/database/database-migration.service";
 import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
 import { shellDefinitions } from "@cogno/core/session/shells/shell-definitions";
 import { ShellSupportDefinitionContract } from "@cogno/core/session/shells/shell-support";
@@ -17,17 +16,16 @@ import { FeatureModeContract } from "@cogno/shared/domain";
 import { BehaviorSubject, Observable } from "rxjs";
 import { readFeatureConfig } from "./feature-config";
 import { FEATURE_DEFINITIONS } from "./feature-definitions.token";
-import { FeatureContributionRegistrar, FeatureReconciler } from "./feature-reconciler";
-import { NotificationChannelFeatureRegistrar } from "./notification-channel-feature-registrar";
+import { FeatureReconciler } from "./feature-reconciler";
 import { SideMenuFeatureRegistrar } from "./side-menu-feature-registrar";
 
 /**
  * The one service that handles features (ARCHITECTURE.md 6.1). Its declaration
  * phase runs first: before the config that holds `mode` is read, it checks the
  * whole feature set for the errors a single declaration cannot catch -
- * duplicate ids, unknown or cyclic `requires`, colliding settings paths,
- * duplicate action names - and only then registers what must be known
- * independent of mode (schema migrations, shell path adapters). A conflict is a
+ * duplicate ids, colliding settings paths, duplicate action names - and only
+ * then registers what must be known independent of mode (the action names). A
+ * conflict is a
  * programming error: the host registers nothing, the app starts with an empty
  * feature set, and the reasons are kept for the start-up message.
  *
@@ -46,10 +44,8 @@ export class FeatureHost {
   constructor(
     @Inject(FEATURE_DEFINITIONS)
     private readonly features: ReadonlyArray<FeatureDefinition<ActionName>>,
-    private readonly databaseMigrationService: DatabaseMigrationService,
     private readonly actionNameRegistry: ActionNameRegistry,
     private readonly sideMenuRegistrar: SideMenuFeatureRegistrar,
-    private readonly notificationChannelRegistrar: NotificationChannelFeatureRegistrar,
     private readonly applicationConfigurationPort: ApplicationConfigurationPort,
     private readonly destroyRef: DestroyRef,
   ) {
@@ -61,24 +57,11 @@ export class FeatureHost {
     this.declare();
     this.reconciler = new FeatureReconciler(
       this.features,
-      this.contributionRegistrar(),
+      this.sideMenuRegistrar,
       (feature) => this.desiredModeOf(feature),
       (featureId, error) => reportActivationError(featureId, error),
     );
     this.startActivation();
-  }
-
-  /** Fans a feature's activation out to every contribution consumer. */
-  private contributionRegistrar(): FeatureContributionRegistrar {
-    const registrars = [this.sideMenuRegistrar, this.notificationChannelRegistrar];
-    return {
-      register: (feature) => {
-        for (const registrar of registrars) registrar.register(feature);
-      },
-      unregister: (feature) => {
-        for (const registrar of [...registrars].reverse()) registrar.unregister(feature);
-      },
-    };
   }
 
   /**
@@ -158,9 +141,6 @@ export class FeatureHost {
   }
 
   private declare(): void {
-    this.databaseMigrationService.registerFeatureMigrations(
-      this.features.flatMap((feature) => feature.migrations ?? []),
-    );
     this.actionNameRegistry.register(
       this.features.flatMap((feature) => [
         ...(feature.sideMenu ?? []).map((definition) => definition.actionName),
@@ -239,8 +219,6 @@ function findDeclarationConflicts(
       features.map((feature) => feature.id),
       (id) => `Feature declared twice: ${id}`,
     ),
-    ...findUnknownRequires(features),
-    ...findRequiresCycles(features),
     ...findDuplicates(
       features.flatMap((feature) => Object.keys(feature.settings?.schemaShape ?? {})),
       (path) => `Settings path declared by two features: ${path}`,
@@ -262,52 +240,4 @@ function findDuplicates(ids: ReadonlyArray<string>, message: (id: string) => str
     seen.add(id);
   }
   return [...duplicated].map(message);
-}
-
-function findUnknownRequires(features: ReadonlyArray<FeatureDefinition<ActionName>>): string[] {
-  const ids = new Set(features.map((feature) => feature.id));
-  const conflicts: string[] = [];
-  for (const feature of features) {
-    for (const required of feature.requires ?? []) {
-      if (!ids.has(required)) {
-        conflicts.push(`Feature "${feature.id}" requires unknown feature: ${required}`);
-      }
-    }
-  }
-  return conflicts;
-}
-
-function findRequiresCycles(features: ReadonlyArray<FeatureDefinition<ActionName>>): string[] {
-  const requiresById = new Map(
-    features.map((feature) => [feature.id, feature.requires ?? []] as const),
-  );
-  const visiting = new Set<string>();
-  const settled = new Set<string>();
-  const cycles: string[] = [];
-
-  const walk = (id: string, path: ReadonlyArray<string>): void => {
-    if (settled.has(id)) {
-      return;
-    }
-    if (visiting.has(id)) {
-      const cycleStart = path.indexOf(id);
-      cycles.push(`Cyclic requires: ${[...path.slice(cycleStart), id].join(" -> ")}`);
-      return;
-    }
-    visiting.add(id);
-    for (const required of requiresById.get(id) ?? []) {
-      // Unknown requires are reported separately; ignore them here.
-      if (requiresById.has(required)) {
-        walk(required, [...path, id]);
-      }
-    }
-    visiting.delete(id);
-    settled.add(id);
-  };
-
-  for (const feature of features) {
-    walk(feature.id, []);
-  }
-  // The same cycle can be found from several entry points; report each once.
-  return [...new Set(cycles)];
 }

@@ -19,7 +19,6 @@ const remoteSideMenuFeatureDefinition = {
 
 export const remoteFeature: FeatureDefinition = {
   mode: "on",
-  target: "workbench",
   id: remoteSideMenuFeatureDefinition.id,
   sideMenu: [remoteSideMenuFeatureDefinition],
 };

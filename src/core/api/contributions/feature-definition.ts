@@ -1,7 +1,6 @@
 import { Type } from "@angular/core";
-import { FeatureModeContract, NotificationChannelContract } from "@cogno/shared/domain";
+import { FeatureModeContract } from "@cogno/shared/domain";
 import { ApplicationSettingsExtensionContract } from "./application-settings-extension";
-import { DatabaseMigrationContract } from "./database-migration";
 import { NotificationSourceContract } from "./notification-source";
 import { SideMenuFeatureDefinitionContract } from "./side-menu-feature-definition";
 
@@ -27,19 +26,6 @@ export interface FeatureDefinition<TActionName = string> {
    * decision 4).
    */
   readonly mode: FeatureModeContract;
-  /**
-   * What the feature points at (ARCHITECTURE.md 6, axis 1). Its lifetime is
-   * always the application; `target` only says whether it acts on a session or
-   * on the workbench.
-   */
-  readonly target: "session" | "workbench";
-  /**
-   * Other features this one needs; resolved transitively by the feature-host
-   * before activation. Unknown or cyclic requires abort the start.
-   */
-  readonly requires?: ReadonlyArray<string>;
-  /** Schema steps, applied on startup in list order. */
-  readonly migrations?: ReadonlyArray<DatabaseMigrationContract>;
   /** Action names the feature owns; known from declaration, handled on activation. */
   readonly actions?: ReadonlyArray<FeatureActionContract<TActionName>>;
   /** Side-menu entries with panel component and lifecycle. */
@@ -55,8 +41,6 @@ export interface FeatureDefinition<TActionName = string> {
    * settings are out of view (another section, a search).
    */
   readonly settingsBlocks?: ReadonlyArray<Type<unknown>>;
-  /** Additional notification channels. */
-  readonly notificationChannels?: ReadonlyArray<NotificationChannelContract>;
   /** What the feature notifies about; core composes `notification.source.<id>` from it. */
   readonly notificationSources?: ReadonlyArray<NotificationSourceContract>;
 }

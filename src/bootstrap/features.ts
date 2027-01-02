@@ -1,6 +1,5 @@
 import { FeatureDefinition } from "@cogno/core/api/contributions";
 import { ActionName } from "@cogno/core/workbench/bus/action.models";
-import { sideMenuUiStateFeature } from "@cogno/core/workbench/side-menu/ui-state/ui-state.feature";
 import { workspaceFeature } from "@cogno/core/workbench/workspace/workspace.feature-definition";
 import { codingAgentsFeature } from "@cogno/features/coding-agent";
 import { commandPaletteFeature } from "@cogno/features/command-palette";
@@ -19,7 +18,6 @@ import { terminalSearchFeature } from "@cogno/features/terminal-search";
 export const features = [
   featureSettingsFeature,
   workspaceFeature,
-  sideMenuUiStateFeature,
   commandPaletteFeature,
   notificationFeature,
   terminalSearchFeature,

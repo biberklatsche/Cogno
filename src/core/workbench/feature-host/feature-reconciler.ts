@@ -9,10 +9,10 @@ import { FeatureModeContract } from "@cogno/shared/domain";
 type FeatureRuntimeStatus = "inactive" | "active" | "failed";
 
 /**
- * Where a feature's contributions are announced and withdrawn. The consumers
- * (side-menu, notification channels) live behind this so the reconciler stays
- * pure. Registering can throw: a side-menu lifecycle runs the feature's own
- * code when it is told the feature is on.
+ * Where a feature's contributions are announced and withdrawn. The consumer
+ * (the side menu) lives behind this so the reconciler stays pure. Registering
+ * can throw: a side-menu lifecycle runs the feature's own code when it is told
+ * the feature is on.
  */
 export interface FeatureContributionRegistrar {
   register(feature: FeatureDefinition<ActionName>): void;
@@ -23,12 +23,11 @@ export interface FeatureContributionRegistrar {
  * Reconciles each feature's actual status against the mode the config wants,
  * following the transition rules of ARCHITECTURE.md 6.1: all-or-nothing
  * activation with rollback, deactivation that always ends in `inactive`,
- * `requires` as a condition (dependents down before their dependency), `failed`
- * as an end-state, and a status that is never persisted. It runs synchronously:
- * registering is synchronous, so no change can come in between.
+ * `failed` as an end-state, and a status that is never persisted. A feature
+ * stands alone: none waits for another. It runs synchronously: registering is
+ * synchronous, so no change can come in between.
  */
 export class FeatureReconciler {
-  private readonly byId: Map<string, FeatureDefinition<ActionName>>;
   private readonly status = new Map<string, FeatureRuntimeStatus>();
 
   constructor(
@@ -37,7 +36,6 @@ export class FeatureReconciler {
     private readonly desiredModeOf: (feature: FeatureDefinition<ActionName>) => FeatureModeContract,
     private readonly reportError: (featureId: string, error: unknown) => void = () => {},
   ) {
-    this.byId = new Map(features.map((feature) => [feature.id, feature]));
     for (const feature of features) {
       this.status.set(feature.id, "inactive");
     }
@@ -49,19 +47,13 @@ export class FeatureReconciler {
 
   /** Brings every feature in line with the wanted modes. */
   reconcile(): void {
-    let progressed = true;
-    while (progressed) {
-      progressed = false;
-      for (const feature of this.features) {
-        const status = this.statusOf(feature.id);
-        const wanted = this.effectiveDesired(feature.id, new Set());
-        if (wanted === "on" && status === "inactive" && this.requiresActive(feature)) {
-          this.activate(feature);
-          progressed = true;
-        } else if (status === "active" && wanted === "off" && this.dependentsInactive(feature)) {
-          this.deactivate(feature);
-          progressed = true;
-        }
+    for (const feature of this.features) {
+      const status = this.statusOf(feature.id);
+      const wanted = this.desiredModeOf(feature);
+      if (wanted === "on" && status === "inactive") {
+        this.activate(feature);
+      } else if (wanted === "off" && status === "active") {
+        this.deactivate(feature);
       }
     }
   }
@@ -89,42 +81,5 @@ export class FeatureReconciler {
       this.reportError(feature.id, error);
     }
     this.status.set(feature.id, "inactive");
-  }
-
-  /**
-   * The mode a feature effectively wants: off if its own mode is off, or if any
-   * feature it requires (transitively) is off or failed (rule 3).
-   */
-  private effectiveDesired(featureId: string, seen: Set<string>): FeatureModeContract {
-    const feature = this.byId.get(featureId);
-    if (!feature || seen.has(featureId)) {
-      return "off";
-    }
-    if (this.desiredModeOf(feature) === "off") {
-      return "off";
-    }
-    seen.add(featureId);
-    for (const requiredId of feature.requires ?? []) {
-      if (!this.byId.has(requiredId) || this.status.get(requiredId) === "failed") {
-        return "off";
-      }
-      if (this.effectiveDesired(requiredId, seen) === "off") {
-        return "off";
-      }
-    }
-    return "on";
-  }
-
-  private requiresActive(feature: FeatureDefinition<ActionName>): boolean {
-    return (feature.requires ?? []).every((requiredId) => this.status.get(requiredId) === "active");
-  }
-
-  private dependentsInactive(feature: FeatureDefinition<ActionName>): boolean {
-    return this.features
-      .filter((candidate) => (candidate.requires ?? []).includes(feature.id))
-      .every((dependent) => {
-        const status = this.status.get(dependent.id);
-        return status === "inactive" || status === "failed";
-      });
   }
 }

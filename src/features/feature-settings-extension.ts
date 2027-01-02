@@ -39,7 +39,6 @@ export const defaultFeatureSettingsExtension = {
  */
 export const featureSettingsFeature: FeatureDefinition = {
   mode: "on",
-  target: "workbench",
   id: "feature-settings",
   settings: defaultFeatureSettingsExtension,
 };

@@ -21,7 +21,6 @@ const terminalSearchSideMenuFeatureDefinition = {
 
 export const terminalSearchFeature: FeatureDefinition = {
   mode: "on",
-  target: "session",
   id: terminalSearchSideMenuFeatureDefinition.id,
   sideMenu: [terminalSearchSideMenuFeatureDefinition],
 };

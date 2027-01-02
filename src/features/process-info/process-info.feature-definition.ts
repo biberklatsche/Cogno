@@ -20,7 +20,6 @@ const processInfoSideMenuFeatureDefinition = {
 
 export const processInfoFeature: FeatureDefinition = {
   mode: "on",
-  target: "session",
   id: processInfoSideMenuFeatureDefinition.id,
   sideMenu: [processInfoSideMenuFeatureDefinition],
 };

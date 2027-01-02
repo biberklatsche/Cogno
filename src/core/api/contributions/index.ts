@@ -1,5 +1,4 @@
 export * from "./application-settings-extension";
-export * from "./database-migration";
 export * from "./feature-definition";
 export * from "./feature-settings";
 export * from "./limit-setting";
