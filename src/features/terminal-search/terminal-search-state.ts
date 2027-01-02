@@ -12,7 +12,7 @@ export interface TerminalSearchState {
   readonly query: string;
   /** The matching lines, the newest first. */
   readonly results: ReadonlyArray<TerminalSearchLineResultContract>;
-  /** All matches in the terminal, also those of lines that are not listed. */
+  /** All matches in what was searched, also those of lines that are not listed. */
   readonly matchCount: number;
   readonly caseSensitive: boolean;
   readonly regularExpression: boolean;
@@ -36,8 +36,8 @@ export const initialTerminalSearchState: TerminalSearchState = {
 /** One match as the panel steps through them. */
 export interface SearchMatch {
   readonly id: string;
-  readonly lineNumber: number;
-  readonly matchStartIndex: number;
+  readonly line: TerminalSearchLineResultContract;
+  readonly match: TerminalSearchLineMatchContract;
 }
 
 /** The id a result line is tracked by. */
@@ -62,11 +62,7 @@ export function matchesOf(results: ReadonlyArray<TerminalSearchLineResultContrac
   for (const searchLine of results) {
     for (let index = searchLine.matches.length - 1; index >= 0; index--) {
       const match = searchLine.matches[index];
-      matches.push({
-        id: createSearchMatchId(searchLine, match),
-        lineNumber: searchLine.lineNumber,
-        matchStartIndex: match.startIndex,
-      });
+      matches.push({ id: createSearchMatchId(searchLine, match), line: searchLine, match });
     }
   }
   return matches;

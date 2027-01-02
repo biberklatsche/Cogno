@@ -1,11 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  ElementRef,
-  effect,
-  viewChild,
-} from "@angular/core";
+import { ChangeDetectionStrategy, Component, ElementRef, effect, viewChild } from "@angular/core";
 import {
   TerminalSearchLineMatchContract,
   TerminalSearchLineResultContract,
@@ -13,7 +6,7 @@ import {
 import { SideMenuSearchInputComponent, TooltipDirective } from "@cogno/shared/ui";
 import { scrollSelectedListItemIntoView } from "@cogno/shared/ui/common/navigation/scroll-selected-list-item";
 import { TerminalSearchService } from "./terminal-search.service";
-import { createSearchMatchId, createSearchResultId } from "./terminal-search-state";
+import { createSearchResultId } from "./terminal-search-state";
 
 type SearchTextSegment = {
   text: string;
@@ -38,8 +31,8 @@ type SearchTextSegment = {
                 type="button"
                 class="button"
                 [class.active]="state().caseSensitive"
-                [style.background-color]="state().caseSensitive ? matchBackgroundColor() : null"
-                [style.border-color]="state().caseSensitive ? matchBorderColor() : null"
+                [style.background-color]="state().caseSensitive ? colors().match.background : null"
+                [style.border-color]="state().caseSensitive ? colors().match.border : null"
                 [appTooltip]="'Case sensitive'"
                 (click)="$event.stopPropagation(); terminalSearchService.toggleCaseSensitive()"
             >
@@ -49,8 +42,8 @@ type SearchTextSegment = {
                 type="button"
                 class="button"
                 [class.active]="state().regularExpression"
-                [style.background-color]="state().regularExpression ? matchBackgroundColor() : null"
-                [style.border-color]="state().regularExpression ? matchBorderColor() : null"
+                [style.background-color]="state().regularExpression ? colors().match.background : null"
+                [style.border-color]="state().regularExpression ? colors().match.border : null"
                 [appTooltip]="'Regular expression'"
                 (click)="$event.stopPropagation(); terminalSearchService.toggleRegularExpression()"
             >
@@ -75,7 +68,7 @@ type SearchTextSegment = {
                     @for (searchLine of state().results; track trackSearchLine(searchLine)) {
                         <li
                             class="result-line"
-                            [class.selected]="selectedSearchLine() === searchLine"
+                            [class.selected]="selectedMatch()?.line === searchLine"
                             (click)="terminalSearchService.selectMatch(searchLine)"
                         >
                             <span class="line-content">
@@ -83,8 +76,8 @@ type SearchTextSegment = {
                                     @if (segment.match; as match) {
                                         <span
                                             class="match"
-                                            [style.background-color]="isSelectedMatch(searchLine, match) ? activeMatchBackgroundColor() : matchBackgroundColor()"
-                                            [style.border]="'1px solid ' + (isSelectedMatch(searchLine, match) ? activeMatchBorderColor() : matchBorderColor())"
+                                            [style.background-color]="colorsOf(match).background"
+                                            [style.border]="'1px solid ' + colorsOf(match).border"
                                             (click)="$event.stopPropagation(); terminalSearchService.selectMatch(searchLine, match)"
                                         >{{ segment.text }}</span>
                                     } @else {
@@ -180,24 +173,13 @@ export class TerminalSearchSideComponent {
   readonly state = this.terminalSearchService.state;
   readonly isBlockSearchActive = this.terminalSearchService.isBlockSearchActive;
   readonly selectedMatchNumber = this.terminalSearchService.selectedMatchNumber;
-  readonly matchBackgroundColor = this.terminalSearchService.matchBackgroundColor;
-  readonly matchBorderColor = this.terminalSearchService.matchBorderColor;
-  readonly activeMatchBackgroundColor = this.terminalSearchService.activeMatchBackgroundColor;
-  readonly activeMatchBorderColor = this.terminalSearchService.activeMatchBorderColor;
-  /** The line the selected match is in. */
-  readonly selectedSearchLine = computed(() => {
-    const selectedMatchId = this.terminalSearchService.selectedMatchId();
-    return this.state().results.find((searchLine) =>
-      searchLine.matches.some(
-        (match) => createSearchMatchId(searchLine, match) === selectedMatchId,
-      ),
-    );
-  });
+  readonly selectedMatch = this.terminalSearchService.selectedMatch;
+  readonly colors = this.terminalSearchService.colors;
   private readonly resultListElement = viewChild<ElementRef<HTMLUListElement>>("resultListElement");
 
   constructor(readonly terminalSearchService: TerminalSearchService) {
     effect(() => {
-      const selectedSearchLine = this.selectedSearchLine();
+      const selectedSearchLine = this.selectedMatch()?.line;
       const resultListElement = this.resultListElement()?.nativeElement;
       if (!selectedSearchLine || !resultListElement) {
         return;
@@ -210,11 +192,9 @@ export class TerminalSearchSideComponent {
     });
   }
 
-  isSelectedMatch(
-    searchLine: TerminalSearchLineResultContract,
-    match: TerminalSearchLineMatchContract,
-  ): boolean {
-    return this.terminalSearchService.selectedMatchId() === createSearchMatchId(searchLine, match);
+  /** The colours of a match in the list: its own for the selected one. */
+  colorsOf(match: TerminalSearchLineMatchContract): { background: string; border: string } {
+    return this.selectedMatch()?.match === match ? this.colors().activeMatch : this.colors().match;
   }
 
   trackSearchLine(searchLine: TerminalSearchLineResultContract): string {

@@ -339,6 +339,24 @@ describe("TerminalSearchHandler", () => {
     });
   });
 
+  it("takes the decorations away before their markers", async () => {
+    // xterm finds a decoration by its marker's line; with the marker gone first it keeps it.
+    await writeLines(["a needle, needle", "needle"]);
+    const registerMarker = vi.spyOn(terminal, "registerMarker");
+    search("needle");
+    const disposed: string[] = [];
+    for (const { value } of registerMarker.mock.results) {
+      value.onDispose(() => disposed.push("marker"));
+    }
+    for (const { value } of registerDecoration.mock.results) {
+      value?.onDispose(() => disposed.push("decoration"));
+    }
+
+    search("");
+
+    expect(disposed).toEqual([...Array(3).fill("decoration"), ...Array(3).fill("marker")]);
+  });
+
   it("takes its highlights away when it is disposed", async () => {
     await writeLines(["needle"]);
     search("needle");

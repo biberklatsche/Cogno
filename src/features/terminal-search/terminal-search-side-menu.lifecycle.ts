@@ -24,7 +24,7 @@ export class TerminalSearchSideMenuLifecycle {
           (keyboardEvent: KeyboardEvent) => {
             if (keyboardEvent.key !== "Enter") {
               this.terminalSearchService.move(keyboardEvent.key === "ArrowDown" ? 1 : -1);
-            } else if (this.terminalSearchService.hasMatches()) {
+            } else if (this.terminalSearchService.selectedMatch()) {
               // Enter goes to the next older match, Shift+Enter back to the newer one.
               this.terminalSearchService.move(keyboardEvent.shiftKey ? -1 : 1);
             } else {

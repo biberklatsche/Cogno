@@ -158,7 +158,7 @@ describe("terminal search behaviour", () => {
 
       expect(requestSearchMock).not.toHaveBeenCalled();
       expect(service.state().results).toEqual([]);
-      expect(service.selectedMatchId()).toBeUndefined();
+      expect(service.selectedMatch()?.id).toBeUndefined();
     });
 
     it("toggles case sensitivity and searches again right away", () => {
@@ -256,7 +256,7 @@ describe("terminal search behaviour", () => {
 
       expect(service.state().results).toEqual([lineOne]);
       expect(service.state().hasMoreResults).toBe(true);
-      expect(service.selectedMatchId()).toBe(idOf(lineOne));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineOne));
     });
 
     it("ignores the answer to the previous query while the next one is still debounced", () => {
@@ -317,7 +317,7 @@ describe("terminal search behaviour", () => {
       service.loadMoreSearchResults();
       answer({ lines: [lineFour, lineThree, lineTwo] });
 
-      expect(service.selectedMatchId()).toBe(idOf(lineThree));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineThree));
       expect(requestRevealMock).toHaveBeenLastCalledWith(
         expect.objectContaining({ lineNumber: 12, scroll: false }),
       );
@@ -341,30 +341,30 @@ describe("terminal search behaviour", () => {
     it("selects the newest match, which the panel shows on top", () => {
       search("needle", [lineThree, lineTwo, lineOne]);
 
-      expect(service.selectedMatchId()).toBe(idOf(lineThree));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineThree));
     });
 
     it("goes to older matches with ArrowDown and back with ArrowUp", () => {
       search("needle", [lineThree, lineTwo, lineOne]);
 
       press("ArrowDown");
-      expect(service.selectedMatchId()).toBe(idOf(lineTwo));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineTwo));
 
       press("ArrowDown");
-      expect(service.selectedMatchId()).toBe(idOf(lineOne));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineOne));
 
       press("ArrowUp");
-      expect(service.selectedMatchId()).toBe(idOf(lineTwo));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineTwo));
     });
 
     it("goes to the next older match with Enter and back with Shift+Enter", () => {
       search("needle", [lineThree, lineTwo, lineOne]);
 
       press("Enter");
-      expect(service.selectedMatchId()).toBe(idOf(lineTwo));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineTwo));
 
       press("Enter", true);
-      expect(service.selectedMatchId()).toBe(idOf(lineThree));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineThree));
       expect(requestSearchMock).toHaveBeenCalledTimes(1);
     });
 
@@ -375,23 +375,23 @@ describe("terminal search behaviour", () => {
         matches: [match(2, 8), match(10, 16)],
       };
       search("needle", [twoMatches, lineTwo]);
-      expect(service.selectedMatchId()).toBe(idOf(twoMatches, 10));
+      expect(service.selectedMatch()?.id).toBe(idOf(twoMatches, 10));
 
       press("ArrowDown");
-      expect(service.selectedMatchId()).toBe(idOf(twoMatches, 2));
+      expect(service.selectedMatch()?.id).toBe(idOf(twoMatches, 2));
 
       press("ArrowDown");
-      expect(service.selectedMatchId()).toBe(idOf(lineTwo));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineTwo));
     });
 
     it("wraps around at both ends", () => {
       search("needle", [lineThree, lineTwo, lineOne]);
 
       press("ArrowUp");
-      expect(service.selectedMatchId()).toBe(idOf(lineOne));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineOne));
 
       press("ArrowDown");
-      expect(service.selectedMatchId()).toBe(idOf(lineThree));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineThree));
     });
 
     it("loads older matches instead of wrapping around while there are more", () => {
@@ -400,30 +400,30 @@ describe("terminal search behaviour", () => {
       requestSearchMock.mockClear();
 
       press("ArrowUp");
-      expect(service.selectedMatchId()).toBe(idOf(lineThree));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineThree));
       expect(requestSearchMock).not.toHaveBeenCalled();
 
       press("ArrowDown");
       press("ArrowDown");
-      expect(service.selectedMatchId()).toBe(idOf(lineTwo));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineTwo));
       expect(requestSearchMock).toHaveBeenCalledWith(
         expect.objectContaining({ resultLineLimit: 400 }),
       );
 
       answer({ lines: [lineThree, lineTwo, lineOne] });
       press("ArrowDown");
-      expect(service.selectedMatchId()).toBe(idOf(lineOne));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineOne));
     });
 
     it("stays on a single match and ignores the keys without matches", () => {
       search("needle", []);
       press("ArrowDown");
-      expect(service.selectedMatchId()).toBeUndefined();
+      expect(service.selectedMatch()?.id).toBeUndefined();
 
       answer({ lines: [lineOne] });
       press("ArrowDown");
       press("ArrowUp");
-      expect(service.selectedMatchId()).toBe(idOf(lineOne));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineOne));
     });
 
     it("keeps the selected match when the list is refreshed and still has it", () => {
@@ -432,18 +432,18 @@ describe("terminal search behaviour", () => {
 
       answer({ lines: [lineFour, lineThree, lineTwo] });
 
-      expect(service.selectedMatchId()).toBe(idOf(lineTwo));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineTwo));
     });
 
     it("falls back to the newest match when the selected one is gone", () => {
       search("needle", [lineThree, lineTwo, lineOne]);
       press("ArrowDown");
       press("ArrowDown");
-      expect(service.selectedMatchId()).toBe(idOf(lineOne));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineOne));
 
       answer({ lines: [lineThree, lineTwo] });
 
-      expect(service.selectedMatchId()).toBe(idOf(lineThree));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineThree));
     });
 
     it("does not return to a match that was gone in between", () => {
@@ -454,7 +454,7 @@ describe("terminal search behaviour", () => {
       answer({ lines: [lineThree, lineTwo] });
       answer({ lines: [lineFour, lineThree, lineTwo, lineOne] });
 
-      expect(service.selectedMatchId()).toBe(idOf(lineThree));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineThree));
     });
 
     it("has no selection without matches and starts over at the newest one", () => {
@@ -462,10 +462,10 @@ describe("terminal search behaviour", () => {
       press("ArrowDown");
 
       answer({ lines: [] });
-      expect(service.selectedMatchId()).toBeUndefined();
+      expect(service.selectedMatch()?.id).toBeUndefined();
 
       answer({ lines: [lineThree, lineTwo, lineOne] });
-      expect(service.selectedMatchId()).toBe(idOf(lineThree));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineThree));
     });
   });
 
@@ -545,7 +545,7 @@ describe("terminal search behaviour", () => {
 
       service.selectMatch(twoMatches);
 
-      expect(service.selectedMatchId()).toBe(idOf(twoMatches, 2));
+      expect(service.selectedMatch()?.id).toBe(idOf(twoMatches, 2));
       expect(requestRevealMock).toHaveBeenLastCalledWith(
         expect.objectContaining({ lineNumber: 3, matchStartIndex: 2, scroll: true }),
       );
@@ -561,7 +561,7 @@ describe("terminal search behaviour", () => {
 
       service.selectMatch(twoMatches, twoMatches.matches[1]);
 
-      expect(service.selectedMatchId()).toBe(idOf(twoMatches, 10));
+      expect(service.selectedMatch()?.id).toBe(idOf(twoMatches, 10));
       expect(requestRevealMock).toHaveBeenLastCalledWith(
         expect.objectContaining({ lineNumber: 3, matchStartIndex: 10 }),
       );
@@ -598,7 +598,7 @@ describe("terminal search behaviour", () => {
       expect(service.state().query).toBe("needle");
       expect(service.state().results).toEqual([]);
       expect(service.state().hasMoreResults).toBe(false);
-      expect(service.selectedMatchId()).toBeUndefined();
+      expect(service.selectedMatch()?.id).toBeUndefined();
       // The request itself does not search; opening the panel does.
       expect(requestSearchMock).not.toHaveBeenCalled();
 
@@ -693,7 +693,7 @@ describe("terminal search behaviour", () => {
       expect(requestSearchDecorationClearMock).toHaveBeenCalledTimes(1);
       expect(service.state().query).toBe("");
       expect(service.state().results).toEqual([]);
-      expect(service.selectedMatchId()).toBeUndefined();
+      expect(service.selectedMatch()?.id).toBeUndefined();
       expect(service.state().caseSensitive).toBe(false);
       expect(service.state().regularExpression).toBe(false);
       expect(service.isBlockSearchActive()).toBe(false);
@@ -715,20 +715,20 @@ describe("terminal search behaviour", () => {
 
   describe("match colours", () => {
     it("uses the configured colours as CSS hex and falls back to the theme", () => {
-      const defaultBackgroundColor = service.matchBackgroundColor();
-      const defaultBorderColor = service.matchBorderColor();
-      expect(defaultBorderColor).toBe("var(--highlight-color)");
+      const defaultColors = service.colors();
+      expect(defaultColors.match.border).toBe("var(--highlight-color)");
 
       terminalSearchColorConfigSubject.next({
-        matchBackgroundColor: "ff0000",
-        matchBorderColor: "00ff00",
+        match: { background: "ff0000", border: "00ff00" },
+        activeMatch: { background: "0000ff", border: "ffff00" },
       });
-      expect(service.matchBackgroundColor()).toBe("#ff0000");
-      expect(service.matchBorderColor()).toBe("#00ff00");
+      expect(service.colors()).toEqual({
+        match: { background: "#ff0000", border: "#00ff00" },
+        activeMatch: { background: "#0000ff", border: "#ffff00" },
+      });
 
-      terminalSearchColorConfigSubject.next({ matchBackgroundColor: " ", matchBorderColor: "" });
-      expect(service.matchBackgroundColor()).toBe(defaultBackgroundColor);
-      expect(service.matchBorderColor()).toBe(defaultBorderColor);
+      terminalSearchColorConfigSubject.next({ match: { background: " ", border: "" } });
+      expect(service.colors()).toEqual(defaultColors);
     });
   });
 });

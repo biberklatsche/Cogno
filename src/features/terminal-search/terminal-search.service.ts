@@ -4,6 +4,7 @@ import { TerminalSearchApi } from "@cogno/core/api/terminal-search-api";
 import {
   TerminalSearchLineMatchContract,
   TerminalSearchLineResultContract,
+  TerminalSearchMatchColorsContract,
   TerminalSearchResultContract,
 } from "@cogno/shared/domain";
 import {
@@ -19,15 +20,9 @@ import {
 @Injectable({ providedIn: "root" })
 export class TerminalSearchService {
   private readonly searchInputDebounceMilliseconds = 120;
-  private readonly defaultMatchBackgroundColor =
-    "color-mix(in srgb, var(--highlight-color) var(--menu-opacity-ct2), transparent)";
-  private readonly defaultMatchBorderColor = "var(--highlight-color)";
   private readonly searchStateSignal = signal<TerminalSearchState>(initialTerminalSearchState);
   private readonly explicitlySelectedMatchIdSignal = signal<string | undefined>(undefined);
-  private readonly matchBackgroundColorSignal = signal<string>(this.defaultMatchBackgroundColor);
-  private readonly matchBorderColorSignal = signal<string>(this.defaultMatchBorderColor);
-  private readonly activeMatchBackgroundColorSignal = signal<string>(this.defaultMatchBorderColor);
-  private readonly activeMatchBorderColorSignal = signal<string>(this.defaultMatchBorderColor);
+  private readonly colorsSignal = signal<SearchColors>(DEFAULT_COLORS);
   private readonly matches: Signal<SearchMatch[]> = computed(() => matchesOf(this.state().results));
   private pendingSearchTimeoutHandle?: ReturnType<typeof setTimeout>;
   /**
@@ -39,24 +34,19 @@ export class TerminalSearchService {
 
   readonly state: Signal<TerminalSearchState> = this.searchStateSignal.asReadonly();
   /** The explicitly selected match while the list still has it, else the newest one. */
-  readonly selectedMatchId: Signal<string | undefined> = computed(() => {
+  readonly selectedMatch: Signal<SearchMatch | undefined> = computed(() => {
     const matches = this.matches();
     const explicitlySelectedMatchId = this.explicitlySelectedMatchIdSignal();
-    return explicitlySelectedMatchId !== undefined &&
-      matches.some((match) => match.id === explicitlySelectedMatchId)
-      ? explicitlySelectedMatchId
-      : matches.at(0)?.id;
+    return matches.find((match) => match.id === explicitlySelectedMatchId) ?? matches.at(0);
   });
   /** Which match is selected, counted from the oldest: the 3 in "3 of 17". */
   readonly selectedMatchNumber: Signal<number | undefined> = computed(() => {
-    const selectedIndex = this.selectedMatchIndex();
-    return selectedIndex < 0 ? undefined : this.state().matchCount - selectedIndex;
+    const selectedMatch = this.selectedMatch();
+    return selectedMatch
+      ? this.state().matchCount - this.matches().indexOf(selectedMatch)
+      : undefined;
   });
-  readonly matchBackgroundColor: Signal<string> = this.matchBackgroundColorSignal.asReadonly();
-  readonly matchBorderColor: Signal<string> = this.matchBorderColorSignal.asReadonly();
-  readonly activeMatchBackgroundColor: Signal<string> =
-    this.activeMatchBackgroundColorSignal.asReadonly();
-  readonly activeMatchBorderColor: Signal<string> = this.activeMatchBorderColorSignal.asReadonly();
+  readonly colors: Signal<SearchColors> = this.colorsSignal.asReadonly();
   /** Whether the search is limited to one command's output. */
   readonly isBlockSearchActive: Signal<boolean> = computed(() => {
     const searchState = this.state();
@@ -74,18 +64,10 @@ export class TerminalSearchService {
     this.terminalSearchApi.terminalSearchColorConfig$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((colorConfig) => {
-        this.matchBackgroundColorSignal.set(
-          cssHexColor(colorConfig.matchBackgroundColor) ?? this.defaultMatchBackgroundColor,
-        );
-        this.matchBorderColorSignal.set(
-          cssHexColor(colorConfig.matchBorderColor) ?? this.defaultMatchBorderColor,
-        );
-        this.activeMatchBackgroundColorSignal.set(
-          cssHexColor(colorConfig.activeMatchBackgroundColor) ?? this.defaultMatchBorderColor,
-        );
-        this.activeMatchBorderColorSignal.set(
-          cssHexColor(colorConfig.activeMatchBorderColor) ?? this.defaultMatchBorderColor,
-        );
+        this.colorsSignal.set({
+          match: cssColorsOf(colorConfig.match, DEFAULT_COLORS.match),
+          activeMatch: cssColorsOf(colorConfig.activeMatch, DEFAULT_COLORS.activeMatch),
+        });
       });
 
     this.terminalSearchApi.terminalSearchPanelRequest$
@@ -96,7 +78,7 @@ export class TerminalSearchService {
           beginBufferLine: terminalSearchPanelPayload.beginBufferLine,
           endBufferLine: terminalSearchPanelPayload.endBufferLine,
         });
-        this.showSearchResults([], 0, false);
+        this.showSearchResults();
       });
   }
 
@@ -166,27 +148,21 @@ export class TerminalSearchService {
    */
   move(delta: 1 | -1): void {
     const matches = this.matches();
-    const selectedIndex = this.selectedMatchIndex();
-    if (selectedIndex < 0) {
+    const selectedMatch = this.selectedMatch();
+    if (!selectedMatch) {
       return;
     }
 
-    const nextIndex = selectedIndex + delta;
-    if (nextIndex >= 0 && nextIndex < matches.length) {
-      this.explicitlySelectedMatchIdSignal.set(matches[nextIndex].id);
-    } else if (this.state().hasMoreResults) {
+    const nextMatch = matches[matches.indexOf(selectedMatch) + delta];
+    if (!nextMatch && this.state().hasMoreResults) {
       if (delta === 1) {
         this.loadMoreSearchResults();
       }
       return;
-    } else {
-      this.explicitlySelectedMatchIdSignal.set(matches.at(delta === 1 ? 0 : -1)?.id);
     }
-    this.revealSelectedMatch(true);
-  }
 
-  hasMatches(): boolean {
-    return this.matches().length > 0;
+    this.explicitlySelectedMatchIdSignal.set((nextMatch ?? matches.at(delta === 1 ? 0 : -1))?.id);
+    this.revealSelectedMatch(true);
   }
 
   handleSideMenuOpen(): void {
@@ -201,12 +177,6 @@ export class TerminalSearchService {
     this.terminalSearchApi.requestSearchDecorationClear();
     this.searchStateSignal.set(initialTerminalSearchState);
     this.explicitlySelectedMatchIdSignal.set(undefined);
-    this.scrollsWithNextAnswer = false;
-  }
-
-  private selectedMatchIndex(): number {
-    const selectedMatchId = this.selectedMatchId();
-    return this.matches().findIndex((match) => match.id === selectedMatchId);
   }
 
   private cancelPendingSearch(): void {
@@ -223,7 +193,7 @@ export class TerminalSearchService {
       this.searchStateSignal().activeTerminalId ?? this.terminalSearchApi.getFocusedTerminalId();
     this.patchSearchState({ activeTerminalId });
     if (!activeTerminalId) {
-      this.showSearchResults([], 0, false);
+      this.showSearchResults();
       return;
     }
 
@@ -245,11 +215,7 @@ export class TerminalSearchService {
       return;
     }
 
-    this.showSearchResults(
-      terminalSearchResult.lines,
-      terminalSearchResult.matchCount,
-      terminalSearchResult.hasMore,
-    );
+    this.showSearchResults(terminalSearchResult);
     // The terminal drew its highlights anew, so it has to be told the selected match again.
     this.revealSelectedMatch(this.scrollsWithNextAnswer);
     this.scrollsWithNextAnswer = false;
@@ -257,27 +223,30 @@ export class TerminalSearchService {
 
   private revealSelectedMatch(scroll: boolean): void {
     const activeTerminalId = this.state().activeTerminalId;
-    const selectedMatch = this.matches()[this.selectedMatchIndex()];
+    const selectedMatch = this.selectedMatch();
     if (!activeTerminalId || !selectedMatch) {
       return;
     }
 
     this.terminalSearchApi.requestReveal({
       terminalId: activeTerminalId,
-      lineNumber: selectedMatch.lineNumber,
-      matchStartIndex: selectedMatch.matchStartIndex,
+      lineNumber: selectedMatch.line.lineNumber,
+      matchStartIndex: selectedMatch.match.startIndex,
       scroll,
     });
   }
 
+  /** Shows an answer; without one the list is empty. */
   private showSearchResults(
-    results: ReadonlyArray<TerminalSearchLineResultContract>,
-    matchCount: number,
-    hasMoreResults: boolean,
+    answer: Pick<TerminalSearchResultContract, "lines" | "matchCount" | "hasMore"> = NO_MATCHES,
   ): void {
     // Pin the current selection first: it stays while the new list still has it.
-    this.explicitlySelectedMatchIdSignal.set(this.selectedMatchId());
-    this.patchSearchState({ results, matchCount, hasMoreResults });
+    this.explicitlySelectedMatchIdSignal.set(this.selectedMatch()?.id);
+    this.patchSearchState({
+      results: answer.lines,
+      matchCount: answer.matchCount,
+      hasMoreResults: answer.hasMore,
+    });
   }
 
   private patchSearchState(change: Partial<TerminalSearchState>): void {
@@ -285,7 +254,36 @@ export class TerminalSearchService {
   }
 }
 
-/** The configured hex digits (the config mapper strips a `#`) as a CSS color; none for blank. */
-function cssHexColor(hexDigits?: string): string | undefined {
-  return hexDigits?.trim() ? `#${hexDigits}` : undefined;
+/** The colours of a match as CSS values. */
+interface MatchColors {
+  readonly background: string;
+  readonly border: string;
+}
+
+interface SearchColors {
+  readonly match: MatchColors;
+  readonly activeMatch: MatchColors;
+}
+
+/** What a theme gives when the settings name no colour. */
+const DEFAULT_COLORS: SearchColors = {
+  match: {
+    background: "color-mix(in srgb, var(--highlight-color) var(--menu-opacity-ct2), transparent)",
+    border: "var(--highlight-color)",
+  },
+  activeMatch: { background: "var(--highlight-color)", border: "var(--highlight-color)" },
+};
+
+const NO_MATCHES = { lines: [], matchCount: 0, hasMore: false };
+
+/** The configured hex digits (the config mapper strips a `#`) as CSS colours; the default for a blank one. */
+function cssColorsOf(
+  configured: TerminalSearchMatchColorsContract | undefined,
+  defaults: MatchColors,
+): MatchColors {
+  const cssHexColor = (hexDigits?: string) => (hexDigits?.trim() ? `#${hexDigits}` : undefined);
+  return {
+    background: cssHexColor(configured?.background) ?? defaults.background,
+    border: cssHexColor(configured?.border) ?? defaults.border,
+  };
 }

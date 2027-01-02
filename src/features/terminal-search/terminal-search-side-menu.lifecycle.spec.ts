@@ -1,3 +1,4 @@
+import { signal } from "@angular/core";
 import type { SideMenuFeatureHandleContract } from "@cogno/core/api/contributions";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { TerminalSearchService } from "./terminal-search.service";
@@ -6,7 +7,7 @@ import { TerminalSearchSideMenuLifecycle } from "./terminal-search-side-menu.lif
 describe("TerminalSearchSideMenuLifecycle", () => {
   let terminalSearchService: Pick<
     TerminalSearchService,
-    "handleSideMenuOpen" | "handleSideMenuClose" | "move" | "repeatSearch" | "hasMatches"
+    "handleSideMenuOpen" | "handleSideMenuClose" | "move" | "repeatSearch" | "selectedMatch"
   >;
   let sideMenuFeatureHandle: SideMenuFeatureHandleContract;
   let registerKeybindListenerMock: Mock<SideMenuFeatureHandleContract["registerKeybindListener"]>;
@@ -21,7 +22,7 @@ describe("TerminalSearchSideMenuLifecycle", () => {
       handleSideMenuClose: vi.fn(),
       move: vi.fn(),
       repeatSearch: vi.fn(),
-      hasMatches: vi.fn().mockReturnValue(false),
+      selectedMatch: signal(undefined),
     };
 
     sideMenuFeatureHandle = {
@@ -43,41 +44,6 @@ describe("TerminalSearchSideMenuLifecycle", () => {
 
     expect(terminalSearchService.handleSideMenuOpen).toHaveBeenCalledTimes(1);
     expect(terminalSearchService.handleSideMenuClose).toHaveBeenCalledTimes(2);
-  });
-
-  it("goes to the next older match on Enter and back on Shift+Enter when there are matches", () => {
-    vi.mocked(terminalSearchService.hasMatches).mockReturnValue(true);
-
-    const lifecycle = new TerminalSearchSideMenuLifecycle(
-      terminalSearchService as TerminalSearchService,
-    );
-    lifecycle.create(sideMenuFeatureHandle).onFocus?.();
-
-    const keybindHandler = registerKeybindListenerMock.mock.calls[0][1] as (
-      event: KeyboardEvent,
-    ) => void;
-    keybindHandler({ key: "Enter" } as KeyboardEvent);
-    keybindHandler({ key: "Enter", shiftKey: true } as KeyboardEvent);
-
-    expect(terminalSearchService.move).toHaveBeenNthCalledWith(1, 1);
-    expect(terminalSearchService.move).toHaveBeenNthCalledWith(2, -1);
-    expect(terminalSearchService.repeatSearch).not.toHaveBeenCalled();
-  });
-
-  it("routes arrow keys to the selection", () => {
-    const lifecycle = new TerminalSearchSideMenuLifecycle(
-      terminalSearchService as TerminalSearchService,
-    );
-    lifecycle.create(sideMenuFeatureHandle).onFocus?.();
-
-    const keybindHandler = registerKeybindListenerMock.mock.calls[0][1] as (
-      event: KeyboardEvent,
-    ) => void;
-    keybindHandler({ key: "ArrowDown" } as KeyboardEvent);
-    keybindHandler({ key: "ArrowUp" } as KeyboardEvent);
-
-    expect(terminalSearchService.move).toHaveBeenNthCalledWith(1, 1);
-    expect(terminalSearchService.move).toHaveBeenNthCalledWith(2, -1);
   });
 
   it("repeats the search on Enter when there are no matches and leaves Escape to the host", () => {

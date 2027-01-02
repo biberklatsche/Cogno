@@ -26,11 +26,15 @@ export interface TerminalSearchResultContract {
   readonly lines: ReadonlyArray<TerminalSearchLineResultContract>;
 }
 
+/** The configured colours of a match, as hex digits without `#`. */
+export interface TerminalSearchMatchColorsContract {
+  readonly background?: string;
+  readonly border?: string;
+}
+
 export interface TerminalSearchColorConfigContract {
-  readonly matchBackgroundColor?: string;
-  readonly matchBorderColor?: string;
-  readonly activeMatchBackgroundColor?: string;
-  readonly activeMatchBorderColor?: string;
+  readonly match?: TerminalSearchMatchColorsContract;
+  readonly activeMatch?: TerminalSearchMatchColorsContract;
 }
 
 export interface TerminalSearchPanelRequestContract {

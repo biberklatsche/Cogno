@@ -30,13 +30,11 @@ const SCROLLBAR_MARKS = 300;
  */
 export class TerminalSearchHandler implements ITerminalHandler {
   private readonly subscription: Subscription = new Subscription();
-  private readonly matchDecorations: IDisposable[] = [];
-  private readonly activeMatchDecorations: IDisposable[] = [];
+  private readonly matchDecorations = new Decorations();
+  private readonly activeMatchDecorations = new Decorations();
   private terminal?: MachineTerminal;
   private colors?: SearchColors;
   private current?: CurrentSearch;
-  /** The rows the highlights were made for; scrolling out of them makes new ones. */
-  private highlightedRows?: RowRange;
   private refreshTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
@@ -105,7 +103,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
 
   /** Marks one match of the current search as the active one and scrolls to it if asked. */
   reveal(request: TerminalSearchRevealRequestContract): void {
-    clear(this.activeMatchDecorations);
+    this.activeMatchDecorations.clear();
     const terminal = this.terminal;
     const current = this.current;
     if (!terminal || !current) {
@@ -129,12 +127,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
     const colors = this.colors;
     if (colors) {
       for (const cellRange of cells) {
-        this.decorate(this.activeMatchDecorations, cellRange, {
-          background: colors.activeMatchBackground,
-          border: colors.activeMatchBorder,
-          scrollbar: colors.activeMatchScrollbar,
-          onTop: true,
-        });
+        this.decorate(this.activeMatchDecorations, cellRange, colors.activeMatch, true);
       }
     }
     if (request.scroll && cells.length > 0) {
@@ -190,7 +183,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
     const found: FoundMatches = { lines: [], matchCount: 0, hasMore: false, scrollbarRows: [] };
     let lastScrollbarMark: number | undefined;
 
-    forEachLineUpwards(terminal, rows, rows, (firstRow, lineText) => {
+    forEachLineUpwards(terminal, rows, (firstRow, lineText) => {
       const matches = findLineMatches(lineText, expression);
       if (matches.length === 0) {
         return;
@@ -215,12 +208,11 @@ export class TerminalSearchHandler implements ITerminalHandler {
 
   /** Highlights the matches around the viewport and marks the others in the scrollbar. */
   private highlight(): void {
-    clear(this.matchDecorations);
+    this.matchDecorations.clear();
     const terminal = this.terminal;
     const current = this.current;
     const colors = this.colors;
     if (!terminal || !current || !colors) {
-      this.highlightedRows = undefined;
       return;
     }
 
@@ -230,33 +222,37 @@ export class TerminalSearchHandler implements ITerminalHandler {
       first: viewportRow - margin,
       last: viewportRow + terminal.rows - 1 + margin,
     };
-    this.highlightedRows = highlightedRows;
+    current.highlightedRows = highlightedRows;
 
     const within = {
       first: Math.max(current.rows.first, highlightedRows.first),
       last: Math.min(current.rows.last, highlightedRows.last),
     };
     let lastMarkedRow: number | undefined;
-    forEachLineUpwards(terminal, within, current.rows, (firstRow, lineText) => {
-      for (const match of findLineMatches(lineText, current.expression)) {
-        for (const cellRange of cellsOfMatch(terminal, firstRow, match)) {
-          this.decorate(this.matchDecorations, cellRange, {
-            background: colors.matchBackground,
-            border: colors.matchBorder,
-            // One mark per row is enough.
-            scrollbar: cellRange.row === lastMarkedRow ? undefined : colors.matchScrollbar,
-          });
-          lastMarkedRow = cellRange.row;
+    forEachLineUpwards(
+      terminal,
+      current.rows,
+      (firstRow, lineText) => {
+        for (const match of findLineMatches(lineText, current.expression)) {
+          for (const cellRange of cellsOfMatch(terminal, firstRow, match)) {
+            this.decorate(this.matchDecorations, cellRange, {
+              ...colors.match,
+              // One mark per row is enough.
+              scrollbar: cellRange.row === lastMarkedRow ? undefined : colors.match.scrollbar,
+            });
+            lastMarkedRow = cellRange.row;
+          }
         }
-      }
-    });
+      },
+      within,
+    );
 
     for (const row of current.scrollbarRows) {
       if (row < within.first || row > within.last) {
         this.decorate(
           this.matchDecorations,
           { row, column: 0, width: 1 },
-          { scrollbar: colors.matchScrollbar },
+          { scrollbar: colors.match.scrollbar },
         );
       }
     }
@@ -264,7 +260,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
 
   private highlightAfterScroll(): void {
     const terminal = this.terminal;
-    const highlightedRows = this.highlightedRows;
+    const highlightedRows = this.current?.highlightedRows;
     // While output runs the search is about to run again, and highlights with it.
     if (!terminal || !highlightedRows || this.refreshTimer !== undefined) {
       return;
@@ -280,9 +276,10 @@ export class TerminalSearchHandler implements ITerminalHandler {
   }
 
   private decorate(
-    decorations: IDisposable[],
+    decorations: Decorations,
     cellRange: CellRange,
-    look: { background?: string; border?: string; scrollbar?: string; onTop?: boolean },
+    look: Partial<Look>,
+    onTop = false,
   ): void {
     const terminal = this.terminal;
     if (!terminal) {
@@ -296,7 +293,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
       x: cellRange.column,
       width: cellRange.width,
       backgroundColor: look.background,
-      layer: look.onTop ? "top" : undefined,
+      layer: onTop ? "top" : undefined,
       overviewRulerOptions: look.scrollbar
         ? { color: look.scrollbar, position: "center" }
         : undefined,
@@ -308,19 +305,16 @@ export class TerminalSearchHandler implements ITerminalHandler {
 
     const border = look.border;
     if (border) {
-      decorations.push(
-        decoration.onRender((element) => {
-          element.style.outline = `1px solid ${border}`;
-        }),
-      );
+      decoration.onRender((element) => {
+        element.style.outline = `1px solid ${border}`;
+      });
     }
-    decorations.push(decoration, marker);
+    decorations.add(decoration, marker);
   }
 
   private clearDecorations(): void {
-    clear(this.matchDecorations);
-    clear(this.activeMatchDecorations);
-    this.highlightedRows = undefined;
+    this.matchDecorations.clear();
+    this.activeMatchDecorations.clear();
   }
 
   /** Centers the row when it is not on screen; leaves the viewport alone when it is. */
@@ -373,6 +367,8 @@ type CurrentSearch = {
   rows: RowRange;
   /** Rows with a match, thinned out to what a scrollbar can show. */
   scrollbarRows: number[];
+  /** The rows the highlights were made for; scrolling out of them makes new ones. */
+  highlightedRows?: RowRange;
 };
 
 type FoundMatches = {
@@ -382,13 +378,16 @@ type FoundMatches = {
   scrollbarRows: number[];
 };
 
+/** How a match is drawn. */
+type Look = {
+  background?: string;
+  border?: string;
+  scrollbar: string;
+};
+
 type SearchColors = {
-  matchBackground?: string;
-  matchBorder?: string;
-  matchScrollbar: string;
-  activeMatchBackground?: string;
-  activeMatchBorder?: string;
-  activeMatchScrollbar: string;
+  match: Look;
+  activeMatch: Look;
 };
 
 type ConfiguredColors = { background?: string; border?: string; overview_ruler?: string };
@@ -398,29 +397,41 @@ function searchColorsOf(
   match: ConfiguredColors | undefined,
   activeMatch: ConfiguredColors | undefined,
 ): SearchColors | undefined {
-  const matchScrollbar = cssColor(match?.overview_ruler);
-  const activeMatchScrollbar = cssColor(activeMatch?.overview_ruler);
-  if (!matchScrollbar || !activeMatchScrollbar) {
-    return undefined;
-  }
+  const matchLook = lookOf(match);
+  const activeMatchLook = lookOf(activeMatch);
+  return matchLook && activeMatchLook
+    ? { match: matchLook, activeMatch: activeMatchLook }
+    : undefined;
+}
 
-  return {
-    matchBackground: cssColor(match?.background),
-    matchBorder: cssColor(match?.border),
-    matchScrollbar,
-    activeMatchBackground: cssColor(activeMatch?.background),
-    activeMatchBorder: cssColor(activeMatch?.border),
-    activeMatchScrollbar,
-  };
+function lookOf(colors: ConfiguredColors | undefined): Look | undefined {
+  const scrollbar = cssColor(colors?.overview_ruler);
+  return scrollbar
+    ? { background: cssColor(colors?.background), border: cssColor(colors?.border), scrollbar }
+    : undefined;
 }
 
 function cssColor(hexColor?: string): string | undefined {
   return hexColor ? `#${hexColor}` : undefined;
 }
 
-function clear(decorations: IDisposable[]): void {
-  while (decorations.length > 0) {
-    decorations.pop()?.dispose();
+/**
+ * Decorations and the markers they hang on. The decorations go first when they
+ * are taken away: xterm finds a decoration by the line of its marker, and one
+ * whose marker is gone already stays in xterm's list for good.
+ */
+class Decorations {
+  private readonly decorations: IDisposable[] = [];
+  private readonly markers: IDisposable[] = [];
+
+  add(decoration: IDisposable, marker: IDisposable): void {
+    this.decorations.push(decoration);
+    this.markers.push(marker);
+  }
+
+  clear(): void {
+    for (const decoration of this.decorations.splice(0)) decoration.dispose();
+    for (const marker of this.markers.splice(0)) marker.dispose();
   }
 }
 
@@ -454,18 +465,18 @@ function findLineMatches(lineText: string, expression: RegExp): TerminalSearchLi
 }
 
 /**
- * Calls back for every non-empty line that ends within `rows`, the lowest one
- * first. A line is what the program wrote as one: rows the terminal wrapped
- * belong together, as far as `bounds` reaches.
+ * Calls back for every non-empty line within `bounds`, the lowest one first,
+ * or only for those that reach into `within`. A line is what the program wrote
+ * as one: rows the terminal wrapped belong together, as far as `bounds` reaches.
  */
 function forEachLineUpwards(
   terminal: MachineTerminal,
-  rows: RowRange,
   bounds: RowRange,
   visit: (firstRow: number, lineText: string) => void,
+  within: RowRange = bounds,
 ): void {
-  let lastRow = lastRowOfLine(terminal, rows.last, bounds);
-  while (lastRow >= rows.first) {
+  let lastRow = lastRowOfLine(terminal, within.last, bounds);
+  while (lastRow >= within.first) {
     const firstRow = firstRowOfLine(terminal, lastRow, bounds);
     const lineText = lineTextOf(terminal, firstRow, lastRow);
     if (lineText.length > 0) {

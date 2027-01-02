@@ -54,22 +54,20 @@ describe("isAnswerToCurrentSearch", () => {
 
 describe("matchesOf", () => {
   it("lists the matches from the newest to the oldest, within a line from right to left", () => {
-    const matches = matchesOf([
-      {
-        lineNumber: 42,
-        lineText: "a needle, needle",
-        matches: [
-          { startIndex: 2, endIndex: 8 },
-          { startIndex: 10, endIndex: 16 },
-        ],
-      },
-      { lineNumber: 7, lineText: "needle", matches: [{ startIndex: 0, endIndex: 6 }] },
-    ]);
+    const newer = {
+      lineNumber: 42,
+      lineText: "a needle, needle",
+      matches: [
+        { startIndex: 2, endIndex: 8 },
+        { startIndex: 10, endIndex: 16 },
+      ],
+    };
+    const older = { lineNumber: 7, lineText: "needle", matches: [{ startIndex: 0, endIndex: 6 }] };
 
-    expect(matches).toEqual([
-      { id: "10:42:a needle, needle", lineNumber: 42, matchStartIndex: 10 },
-      { id: "2:42:a needle, needle", lineNumber: 42, matchStartIndex: 2 },
-      { id: "0:7:needle", lineNumber: 7, matchStartIndex: 0 },
+    expect(matchesOf([newer, older])).toEqual([
+      { id: "10:42:a needle, needle", line: newer, match: newer.matches[1] },
+      { id: "2:42:a needle, needle", line: newer, match: newer.matches[0] },
+      { id: "0:7:needle", line: older, match: older.matches[0] },
     ]);
   });
 });
