@@ -316,11 +316,6 @@
         "count": 1
       }
     },
-    "src/core/workbench/side-menu/side-menu-state-persistence.service.ts": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
     "src/core/workbench/side-menu/side-menu.component.ts": {
       "complexity_moderate": {
         "count": 1

@@ -265,10 +265,10 @@ describe("DropService", () => {
   });
 
   it("places a side panel beside the one it is dropped at, and nowhere else", () => {
-    drops.drop({ kind: "panel", label: "Git" }, { kind: "gap" });
+    drops.drop({ kind: "panel", id: "Git" }, { kind: "gap" });
     expect(placePanel).not.toHaveBeenCalled();
 
-    drops.drop({ kind: "panel", label: "Git" }, { kind: "panel", label: "Agents", side: "after" });
+    drops.drop({ kind: "panel", id: "Git" }, { kind: "panel", id: "Agents", side: "after" });
     expect(placePanel).toHaveBeenCalledExactlyOnceWith("Git", "Agents", "after");
   });
 });

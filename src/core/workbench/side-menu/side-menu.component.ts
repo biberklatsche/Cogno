@@ -67,7 +67,7 @@ export function besideRight(
 const BEFORE_FIRST_PANEL_PX = 24;
 
 /** A pinned panel in the row, as it stands when a drag starts. */
-type StandingPanel = { readonly label: string; readonly left: number; readonly width: number };
+type StandingPanel = { readonly id: string; readonly left: number; readonly width: number };
 
 /**
  * Where a dragged panel lands among the `panels`, given left to right: between
@@ -82,11 +82,11 @@ export function panelPlace(
   const first = panels[0];
   if (!first || clientX < first.left - BEFORE_FIRST_PANEL_PX) return undefined;
   const place = panels.filter((panel) => panel.left + panel.width / 2 < clientX).length;
-  const from = panels.findIndex((panel) => panel.label === dragged);
+  const from = panels.findIndex((panel) => panel.id === dragged);
   if (place === from || place === from + 1) return undefined;
   return place < panels.length
-    ? { kind: "panel", label: panels[place].label, side: "before" }
-    : { kind: "panel", label: panels[place - 1].label, side: "after" };
+    ? { kind: "panel", id: panels[place].id, side: "before" }
+    : { kind: "panel", id: panels[place - 1].id, side: "after" };
 }
 
 @Component({
@@ -104,60 +104,60 @@ export function panelPlace(
   },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-        @for (item of openItems(); track item.label) {
-            <ng-container *ngTemplateOutlet="panel; context: { $implicit: item, floating: item.label === floatingLabel() }"></ng-container>
+        @for (item of openItems(); track item.id) {
+            <ng-container *ngTemplateOutlet="panel; context: { $implicit: item, floating: item.id === floatingId() }"></ng-container>
         }
         @if (beside(); as component) {
-            <section class="beside base-overlay" [attr.data-label]="focusedLabel()" [style.right.px]="besideRight()" [style.opacity]="draggingPanel() ? 0 : null" tabindex="-1">
+            <section class="beside base-overlay" [attr.data-panel-id]="focusedId()" [style.right.px]="besideRight()" [style.opacity]="draggingPanel() ? 0 : null" tabindex="-1">
                 <ng-container *ngComponentOutlet="component"></ng-container>
             </section>
         }
         <menu #menuCol [style.order]="panelOrder().length" [class.hidden]="railItems().length === 0">
-            @for (menuItem of visibleItems(); track menuItem.id ?? menuItem.label) {
+            @for (menuItem of visibleItems(); track menuItem.id) {
                 <ng-container *ngTemplateOutlet="menuButton; context: { $implicit: menuItem }"></ng-container>
             }
             <span class="menu-spacer"></span>
-            @for (menuItem of bottomItems(); track menuItem.id ?? menuItem.label) {
+            @for (menuItem of bottomItems(); track menuItem.id) {
                 <ng-container *ngTemplateOutlet="menuButton; context: { $implicit: menuItem }"></ng-container>
             }
         </menu>
         <ng-template #panel let-item let-floating="floating">
-            @let expanded = isExpanded(item.label);
+            @let expanded = isExpanded(item.id);
             @let inRow = !floating && !expanded;
-            @let order = panelOrder().indexOf(item.label);
-            @let landing = dropSide(item.label);
+            @let order = panelOrder().indexOf(item.id);
+            @let landing = dropSide(item.id);
             @if (expanded && !floating) {
-                <div class="row-slot" [style.order]="order" [style.width.px]="panelWidthInPixels(item.label)"></div>
+                <div class="row-slot" [style.order]="order" [style.width.px]="panelWidthInPixels(item.id)"></div>
             }
-            <aside [attr.data-label]="item.label"
+            <aside [attr.data-panel-id]="item.id"
                    [class.base-overlay]="!inRow"
                    [class.in-row]="inRow"
                    [class.pane-frame]="inRow"
                    [class.floating]="floating"
-                   [class.without-keyboard]="!floating && focusedLabel() !== item.label"
+                   [class.without-keyboard]="!floating && focusedId() !== item.id"
                    [class.expanded]="expanded"
                    [class.covered]="inRow && coveredByTerminal()"
                    [class.drop-before]="landing === 'before'"
                    [class.drop-after]="landing === 'after'"
                    [style.order]="order"
-                   [style.width.px]="expanded ? null : panelWidthInPixels(item.label)"
+                   [style.width.px]="expanded ? null : panelWidthInPixels(item.id)"
                    tabindex="-1"
             >
                 @if (!expanded) {
-                    <div class="resize-handle" (pointerdown)="startResize($event, item.label)"></div>
+                    <div class="resize-handle" (pointerdown)="startResize($event, item.id)"></div>
                 }
-                <header (mousedown)="startDrag($event, item.label)">
+                <header (mousedown)="startDrag($event, item.id)">
                     <h3>{{ item.label }}</h3>
                     <div class="btn-list">
-                        <button class="button icon-button" (click)="togglePin(item.label)"
-                                [appTooltip]="isPinned(item.label) ? 'Unpin panel' : 'Pin panel'">
-                            <app-icon [name]="isPinned(item.label) ? 'mdiPin': 'mdiPinOff'"></app-icon>
+                        <button class="button icon-button" (click)="togglePin(item.id)"
+                                [appTooltip]="isPinned(item.id) ? 'Unpin panel' : 'Pin panel'">
+                            <app-icon [name]="isPinned(item.id) ? 'mdiPin': 'mdiPinOff'"></app-icon>
                         </button>
-                        <button class="button icon-button" (click)="toggleExpanding(item.label)"
-                                [appTooltip]="isExpanding(item.label) ? 'Restore panel' : 'Expand panel'">
-                            <app-icon [name]="isExpanding(item.label) ? 'mdiArrowCollapse' : 'mdiArrowExpand'"></app-icon>
+                        <button class="button icon-button" (click)="toggleExpanding(item.id)"
+                                [appTooltip]="isExpanding(item.id) ? 'Restore panel' : 'Expand panel'">
+                            <app-icon [name]="isExpanding(item.id) ? 'mdiArrowCollapse' : 'mdiArrowExpand'"></app-icon>
                         </button>
-                        <button class="button icon-button" (click)="close(item.label)" appTooltip="Close">
+                        <button class="button icon-button" (click)="close(item.id)" appTooltip="Close">
                             <app-icon [name]="'mdiClose'"></app-icon>
                         </button>
                     </div>
@@ -171,10 +171,10 @@ export function panelPlace(
         </ng-template>
         <ng-template #menuButton let-menuItem>
                 <button class="button icon-button" (click)="toggle(menuItem)"
-                        [class.floating]="floatingLabel() === menuItem.label"
-                        [class.standing]="isPinned(menuItem.label) && isOpen(menuItem.label)"
-                        [class.keyboard]="focusedLabel() === menuItem.label"
-                        [appTooltip]="isPinned(menuItem.label) ? menuItem.label + ' (pinned)' : menuItem.label"
+                        [class.floating]="floatingId() === menuItem.id"
+                        [class.standing]="isPinned(menuItem.id) && isOpen(menuItem.id)"
+                        [class.keyboard]="focusedId() === menuItem.id"
+                        [appTooltip]="isPinned(menuItem.id) ? menuItem.label + ' (pinned)' : menuItem.label"
                         [appTooltipSecondary]="menuItem.actionName | actionkeybinding">
                     <app-icon [name]="menuItem.icon || 'mdiAbTesting'"></app-icon>
                     @if (menuItem.badgeColor) {
@@ -471,8 +471,8 @@ export class SideMenuComponent implements OnDestroy {
   readonly visibleItems = computed(() => this.railItems().filter((item) => !item.bottom));
   /** The workbench's own entries, below the features. */
   readonly bottomItems = computed(() => this.railItems().filter((item) => item.bottom));
-  readonly floatingLabel = this.menuItemService.floatingLabel;
-  readonly focusedLabel = this.menuItemService.focusedLabel;
+  readonly floatingId = this.menuItemService.floatingId;
+  readonly focusedId = this.menuItemService.focusedId;
   readonly openItems = this.menuItemService.openItems;
   /**
    * Where the pinned panels stand, as the CSS order of the row's items: moving
@@ -484,11 +484,11 @@ export class SideMenuComponent implements OnDestroy {
   protected readonly draggingPanel = computed(() => this.dragDrop.dragged()?.kind === "panel");
   protected readonly besideRight = signal(0);
   /** The panel that shows something beside itself: the one with the keyboard. */
-  private readonly besideLabel = computed(() => (this.beside() ? this.focusedLabel() : undefined));
+  private readonly besideId = computed(() => (this.beside() ? this.focusedId() : undefined));
   /** The pinned panels, each standing in the row with the terminals or keeping its place there. */
   protected readonly openPinnedPanels = computed(() => {
-    const floating = this.floatingLabel();
-    return this.openItems().filter((item) => item.label !== floating).length;
+    const floating = this.floatingId();
+    return this.openItems().filter((item) => item.id !== floating).length;
   });
   /** Flips only when the first panel opens or the last one closes, whatever else changes. */
   private readonly anyPanelOpen = computed(() => this.openItems().length > 0);
@@ -497,7 +497,7 @@ export class SideMenuComponent implements OnDestroy {
 
   private outsideListenersEffect: EffectRef;
   private lastOpenTimestamp = 0;
-  private resizeLabel?: string;
+  private resizeId?: string;
   private resizeStartPointerClientX = 0;
   private resizeStartPanelWidthInPixels = 0;
   private resizeRoomInPixels = 0;
@@ -514,7 +514,7 @@ export class SideMenuComponent implements OnDestroy {
       if (dragged?.kind !== "panel") return;
       const panels = this.standingPanels();
       const aim = (event: MouseEvent) =>
-        this.dragDrop.aim(panelPlace(panels, dragged.label, event.clientX));
+        this.dragDrop.aim(panelPlace(panels, dragged.id, event.clientX));
       document.addEventListener("mousemove", aim);
       onCleanup(() => document.removeEventListener("mousemove", aim));
     });
@@ -533,31 +533,31 @@ export class SideMenuComponent implements OnDestroy {
     });
 
     effect(() => {
-      const label = this.focusedLabel();
-      if (label === undefined) return;
-      queueMicrotask(() => focusPanel(this.panelElement(label)));
+      const id = this.focusedId();
+      if (id === undefined) return;
+      queueMicrotask(() => focusPanel(this.panelElement(id)));
     });
 
     // Where the panel stands follows from the row's width and the open panels.
     afterRenderEffect({
       read: () => {
-        const label = this.besideLabel();
-        if (label === undefined) return;
+        const id = this.besideId();
+        if (id === undefined) return;
         this.openItems();
         this.menuItemService.panelWidths();
         this.panelOrder();
-        this.isExpanded(label);
-        this.placeBeside(label);
+        this.isExpanded(id);
+        this.placeBeside(id);
       },
     });
     afterRenderEffect({
       read: (onCleanup) => {
-        const label = this.besideLabel();
-        if (label === undefined) return;
-        const panel = this.panelElement(label);
+        const id = this.besideId();
+        if (id === undefined) return;
+        const panel = this.panelElement(id);
         const row = panel?.offsetParent;
         if (!panel || !row) return;
-        const observer = new ResizeObserver(() => this.placeBeside(label));
+        const observer = new ResizeObserver(() => this.placeBeside(id));
         observer.observe(row);
         observer.observe(panel);
         onCleanup(() => observer.disconnect());
@@ -578,7 +578,7 @@ export class SideMenuComponent implements OnDestroy {
     if (Math.abs(ev.timeStamp - this.lastOpenTimestamp) < 10) return;
 
     if (this.belongsToThePanels(ev.target)) return;
-    this.menuItemService.pointerDown(this.panelLabelOf(ev.target));
+    this.menuItemService.pointerDown(this.panelIdOf(ev.target));
   };
 
   /**
@@ -588,8 +588,8 @@ export class SideMenuComponent implements OnDestroy {
    */
   private onFocusIn = (ev: FocusEvent) => {
     if (this.belongsToThePanels(ev.target)) return;
-    const label = this.panelLabelOf(ev.target);
-    if (label !== this.focusedLabel()) this.menuItemService.keyboardMovedTo(label);
+    const id = this.panelIdOf(ev.target);
+    if (id !== this.focusedId()) this.menuItemService.keyboardMovedTo(id);
   };
 
   /** The rail, and the dialogs and context menus a panel opens outside its own DOM. */
@@ -600,90 +600,88 @@ export class SideMenuComponent implements OnDestroy {
   }
 
   /** The panel the element lies in or beside, if any. */
-  private panelLabelOf(target: EventTarget | null): string | undefined {
-    const panel = target instanceof Element ? target.closest<HTMLElement>("[data-label]") : null;
-    return panel && this.host.nativeElement.contains(panel) ? panel.dataset["label"] : undefined;
+  private panelIdOf(target: EventTarget | null): string | undefined {
+    const panel = target instanceof Element ? target.closest<HTMLElement>("[data-panel-id]") : null;
+    return panel && this.host.nativeElement.contains(panel) ? panel.dataset["panelId"] : undefined;
   }
 
   /** A click on a panel's icon does what its shortcut does. */
   toggle(menuItem: SideMenuItem) {
-    this.menuItemService.toggle(menuItem.label);
+    this.menuItemService.toggle(menuItem.id);
   }
 
-  isOpen(label: string): boolean {
-    return this.menuItemService.isOpen(label);
+  isOpen(id: string): boolean {
+    return this.menuItemService.isOpen(id);
   }
 
-  isPinned(label: string): boolean {
-    return this.menuItemService.isPinned(label);
+  isPinned(id: string): boolean {
+    return this.menuItemService.isPinned(id);
   }
 
-  isExpanding(label: string): boolean {
-    return this.menuItemService.isExpanding(label);
+  isExpanding(id: string): boolean {
+    return this.menuItemService.isExpanding(id);
   }
 
-  isExpanded(label: string): boolean {
-    return this.menuItemService.isExpanded(label);
+  isExpanded(id: string): boolean {
+    return this.menuItemService.isExpanded(id);
   }
 
-  panelWidthInPixels(label: string): number {
-    return this.menuItemService.panelWidthInPixels(label);
+  panelWidthInPixels(id: string): number {
+    return this.menuItemService.panelWidthInPixels(id);
   }
 
-  close(label: string) {
-    this.menuItemService.close(label);
+  close(id: string) {
+    this.menuItemService.close(id);
   }
 
-  togglePin(label: string) {
-    this.menuItemService.togglePin(label);
+  togglePin(id: string) {
+    this.menuItemService.togglePin(id);
   }
 
-  toggleExpanding(label: string) {
-    this.menuItemService.toggleExpanding(label);
+  toggleExpanding(id: string) {
+    this.menuItemService.toggleExpanding(id);
   }
 
   /**
    * A press on a pinned panel's header drags it to another place among the
    * pinned ones. The floating and the expanded panel stand in no row.
    */
-  startDrag(event: MouseEvent, label: string): void {
-    if (event.button !== 0 || this.floatingLabel() === label || this.isExpanded(label)) return;
+  startDrag(event: MouseEvent, id: string): void {
+    if (event.button !== 0 || this.floatingId() === id || this.isExpanded(id)) return;
     if (event.target instanceof Element && event.target.closest("button")) return;
     event.preventDefault();
     // The press itself focuses nothing now; the panel may have lost the focus to the page.
-    focusPanel(this.panelElement(label));
-    this.dragDrop.start(event, { kind: "panel", label }, () => {});
+    focusPanel(this.panelElement(id));
+    this.dragDrop.start(event, { kind: "panel", id }, () => {});
   }
 
   /** The side of the panel the dragged one lands on when released now. */
-  protected dropSide(label: string): "before" | "after" | undefined {
+  protected dropSide(id: string): "before" | "after" | undefined {
     const target = this.dragDrop.target();
-    return target?.kind === "panel" && target.label === label ? target.side : undefined;
+    return target?.kind === "panel" && target.id === id ? target.side : undefined;
   }
 
-  startResize(pointerEvent: PointerEvent, label: string): void {
+  startResize(pointerEvent: PointerEvent, id: string): void {
     pointerEvent.preventDefault();
     pointerEvent.stopPropagation();
-    this.resizeLabel = label;
+    this.resizeId = id;
     this.resizeStartPointerClientX = pointerEvent.clientX;
     // From the width it shows, which is less than the width it is set to while
     // the row is too narrow.
     const panel = (pointerEvent.currentTarget as HTMLElement).parentElement;
-    this.resizeStartPanelWidthInPixels = panel
-      ? contentWidth(panel)
-      : this.panelWidthInPixels(label);
+    this.resizeStartPanelWidthInPixels = panel ? contentWidth(panel) : this.panelWidthInPixels(id);
     // The floating panel lies over the terminals and takes no room from them.
     this.resizeRoomInPixels =
-      this.floatingLabel() === label ? Number.POSITIVE_INFINITY : this.roomBesideTerminals()();
+      this.floatingId() === id ? Number.POSITIVE_INFINITY : this.roomBesideTerminals()();
     window.addEventListener("pointermove", this.onWindowPointerMove, true);
     window.addEventListener("pointerup", this.onWindowPointerUp, true);
   }
 
   private onWindowPointerMove = (pointerEvent: PointerEvent): void => {
-    if (this.resizeLabel === undefined) return;
+    if (this.resizeId === undefined) return;
     const horizontalDeltaInPixels = this.resizeStartPointerClientX - pointerEvent.clientX;
     this.menuItemService.setPanelWidthInPixels(
-      this.resizeLabel,
+      this.resizeId,
       resizedPanelWidth(
         this.resizeStartPanelWidthInPixels,
         horizontalDeltaInPixels,
@@ -693,13 +691,13 @@ export class SideMenuComponent implements OnDestroy {
   };
 
   private onWindowPointerUp = (): void => {
-    this.resizeLabel = undefined;
+    this.resizeId = undefined;
     window.removeEventListener("pointermove", this.onWindowPointerMove, true);
     window.removeEventListener("pointerup", this.onWindowPointerUp, true);
   };
 
-  private placeBeside(label: string): void {
-    const panel = this.panelElement(label);
+  private placeBeside(id: string): void {
+    const panel = this.panelElement(id);
     const row = panel?.offsetParent;
     if (!panel || !row) return;
     this.besideRight.set(
@@ -712,14 +710,14 @@ export class SideMenuComponent implements OnDestroy {
     return [...this.host.nativeElement.querySelectorAll<HTMLElement>("aside.in-row")]
       .map((panel) => {
         const { left, width } = panel.getBoundingClientRect();
-        return { label: panel.dataset["label"] ?? "", left, width };
+        return { id: panel.dataset["panelId"] ?? "", left, width };
       })
       .sort((one, other) => one.left - other.left);
   }
 
-  private panelElement(label: string): HTMLElement | undefined {
-    return [...this.host.nativeElement.querySelectorAll<HTMLElement>("aside[data-label]")].find(
-      (panel) => panel.dataset["label"] === label,
+  private panelElement(id: string): HTMLElement | undefined {
+    return [...this.host.nativeElement.querySelectorAll<HTMLElement>("aside[data-panel-id]")].find(
+      (panel) => panel.dataset["panelId"] === id,
     );
   }
 }

@@ -53,7 +53,7 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
     void config.component().then(
       (component) => {
         this.menuItem = { ...this.menuItem, component };
-        sideMenuService.resolveComponent(config.title, component);
+        sideMenuService.resolveComponent(config.id, component);
       },
       (error) =>
         ErrorReporter.reportException({
@@ -75,7 +75,7 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
     // because it fails for an action that has a handler already, and then
     // nothing of the entry may have started.
     this.stopHandlingAction ??= this.actions.handleWhileActive(this.config.actionName, () =>
-      this.sideMenuService.toggle(this.config.title),
+      this.sideMenuService.toggle(this.config.id),
     );
     try {
       this.lifecycle.onModeChange?.("on");
@@ -93,7 +93,7 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.sideMenuService.close(this.menuItem.label);
+    this.sideMenuService.close(this.config.id);
     try {
       this.lifecycle.onModeChange?.("off");
     } finally {
@@ -101,7 +101,7 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
       this.stopHandlingAction?.();
       this.stopHandlingAction = undefined;
       this.keybinds.unregisterListener(this.config.id);
-      this.sideMenuService.removeMenuItem(this.menuItem.label);
+      this.sideMenuService.removeMenuItem(this.config.id);
       this.subscriptions.unsubscribe();
     }
   }
@@ -115,30 +115,30 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
   }
 
   open(): void {
-    this.sideMenuService.open(this.config.title);
+    this.sideMenuService.open(this.config.id);
   }
 
   dismiss(): void {
-    this.sideMenuService.dismiss(this.config.title);
+    this.sideMenuService.dismiss(this.config.id);
   }
 
   showBeside(component: Type<unknown> | null): void {
-    this.sideMenuService.showBeside(this.config.title, component);
+    this.sideMenuService.showBeside(this.config.id, component);
   }
 
   updateBadgeColor(color?: string): void {
-    this.sideMenuService.updateBadgeColor(this.config.title, color);
+    this.sideMenuService.updateBadgeColor(this.config.id, color);
   }
 
   private setupSideMenuListeners(): void {
     this.subscriptions.add(
       this.bus.on$("SideMenuViewOpened").subscribe((event) => {
-        if (event.payload?.label === this.config.title) this.lifecycle.onOpen?.();
+        if (event.payload?.id === this.config.id) this.lifecycle.onOpen?.();
       }),
     );
     this.subscriptions.add(
       this.bus.on$("SideMenuViewClosed").subscribe((event) => {
-        if (event.payload?.label === this.config.title) this.lifecycle.onClose?.();
+        if (event.payload?.id === this.config.id) this.lifecycle.onClose?.();
       }),
     );
     // The keys a lifecycle binds in onFocus hold while the panel has focus.
@@ -146,12 +146,12 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
     // that binds Escape lies on top of it.
     this.subscriptions.add(
       this.bus.on$("SideMenuViewFocused").subscribe((event) => {
-        if (event.payload?.label === this.config.title) this.lifecycle.onFocus?.();
+        if (event.payload?.id === this.config.id) this.lifecycle.onFocus?.();
       }),
     );
     this.subscriptions.add(
       this.bus.on$("SideMenuViewBlurred").subscribe((event) => {
-        if (event.payload?.label !== this.config.title) return;
+        if (event.payload?.id !== this.config.id) return;
         this.lifecycle.onBlur?.();
         this.keybinds.unregisterListener(this.config.id);
       }),

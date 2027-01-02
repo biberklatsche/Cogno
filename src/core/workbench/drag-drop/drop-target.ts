@@ -9,7 +9,7 @@ export type Dragged =
   | { readonly kind: "pane"; readonly terminalId: TerminalId; readonly title: string }
   | { readonly kind: "tab"; readonly tabId: TabId }
   | { readonly kind: "stack"; readonly stackId: StackId }
-  | { readonly kind: "panel"; readonly label: string };
+  | { readonly kind: "panel"; readonly id: string };
 
 /** The edge of a pane a dropped pane is split onto. */
 export type PaneSide = "left" | "right" | "top" | "bottom";
@@ -57,7 +57,7 @@ export type PaneDropTarget = {
 /** A place among the pinned side panels: before or after one of them. */
 export type PanelDropTarget = {
   readonly kind: "panel";
-  readonly label: string;
+  readonly id: string;
   readonly side: "before" | "after";
 };
 
