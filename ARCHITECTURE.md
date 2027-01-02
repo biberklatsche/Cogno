@@ -2274,9 +2274,11 @@ Host-Protokoll (2.7.1), mit Übernehmen und Zurückholen und Programm-Status.
 
 #### 2.7.4 Ein Rechner ohne App: `cogno-server`
 
-> Gebaut ist der Teil, der beim Koppeln schützt („Zugriff nur in eine
-> Richtung", in `cogno-pairing` und im Remote-Panel). Das Programm selbst ist
-> noch Entwurf (#284 bis #287).
+> Gebaut sind der Teil, der beim Koppeln schützt („Zugriff nur in eine
+> Richtung", in `cogno-pairing` und im Remote-Panel), und das Programm mit
+> `run`, `pair`, `machines` und `remove` (`src-tauri/crates/cogno-server`).
+> Noch Entwurf sind `install`, `update`, `uninstall`, die Version im
+> `HostHello` und die Auslieferung (#285 bis #287).
 
 Auf einem Server, einem Raspberry Pi oder einem NAS läuft keine App. Dort hält
 ein kleines Programm ohne Oberfläche den Host: **`cogno-server`**, nur für
@@ -2297,10 +2299,13 @@ dem Server ist `cogno-server` das, was am Desktop die App für ihren Host ist.
 
 Heute kann ein Profil nur ein Client dieses Rechners anbieten, und das Angebot
 endet mit seiner Verbindung (`OfferProfiles`). Die App bleibt dabei. Der Dienst
-hat keinen solchen Client und braucht deshalb den direkten Weg.
+hat keinen solchen Client und braucht deshalb den direkten Weg. Sein Angebot
+gilt, solange er läuft; bietet ein Client etwas an, gilt so lange dessen.
 
 `PairingEvents` bleibt die Grenze: Die App fragt damit in einem Fenster,
-`cogno-server` im Terminal.
+`cogno-server` im Terminal. Das Crate steht im Workspace, aber nicht in
+`default-members`: Der Bau der App baut es nicht mit, CI prüft den ganzen
+Workspace.
 
 **Ein Programm je Benutzer**, mit dessen Rechten und nie als root (es startet
 dann nicht). Was jemand auf dem Server darf, entscheiden damit die Rechte
@@ -2342,7 +2347,8 @@ nicht auf die Rechner kommen, die mit ihm gekoppelt sind.
   Desktops ändert sich nichts.
 - **Der Server wählt nie jemanden an**, auch nicht zum Entkoppeln: Entfernt man
   dort einen Rechner, trennt er ihn, und dieser hört beim nächsten Versuch
-  `notPaired` wie bisher.
+  `notPaired` wie bisher. Umgekehrt erfährt ein Server, der gerade nicht
+  erreichbar ist, nicht, dass ihn ein Laptop entfernt hat (#293).
 
 **Koppeln im Terminal.** `cogno-server pair` öffnet „Koppeln" für fünf Minuten
 und zeigt die Einladung. Der Handschlag ist der aus 2.7.3, der Server ist immer
@@ -2365,10 +2371,11 @@ der Angefragte:
 - **Nur solange der Befehl läuft.** Strg-C oder eine abgebrochene Verbindung
   schließt „Koppeln".
 - **Namen sind auf einem Server eindeutig:** Ein zweites „MacBook-Pro" bekommt
-  die nächste freie Nummer. Die Listen zeigen dazu den Anfang der ID.
+  die nächste freie Nummer („MacBook-Pro 2", `MachineList::keep_apart`). Die Listen zeigen dazu den Anfang der ID.
 
 | Befehl | Tut |
 |---|---|
+| `run` | ist der Dienst: läuft im Vordergrund, bis er beendet wird. `install` richtet genau das ein |
 | `install` | richtet den Dienst ein und startet ihn |
 | `pair` | koppelt einen Rechner |
 | `machines` | zeigt die gekoppelten und ob sie verbunden sind |
@@ -2381,9 +2388,13 @@ dem Dienst; kein Befehl schreibt die Datei selbst, sonst nähme der Dienst einen
 entfernten Rechner weiter an. Die Befehle sprechen mit ihm über einen Unix-Socket
 in seinem Home. Das Home gehört nur dem Benutzer (0700), sonst startet der Dienst
 nicht, und er prüft, wer sich am Socket meldet. Der Socket ist zugleich die
-Sperre gegen einen zweiten Dienst. Wer an den Host selbst will (`host.json`),
+Sperre gegen einen zweiten Dienst: Antwortet dort jemand, läuft einer. Ein
+liegen gebliebener wird ersetzt, und damit zwei gleichzeitige Starts sich
+dabei nicht überholen, sehen sie nacheinander nach (Dateisperre auf dem Home,
+nur für den Start). Der Dienst nimmt den Socket, bevor er etwas schreibt. Wer an den Host selbst will (`host.json`),
 muss sich in einer festen Frist ausweisen, und die Zahl der Wartenden ist
-begrenzt: Auf einem Server sitzen andere Benutzer auf demselben Rechner. Das Host-Protokoll bleibt davon frei: Koppeln
+begrenzt: Kommt einer mehr, fliegt der, der am längsten wartet, damit ein
+Fremder die App nie aussperrt (`MAX_UNPROVEN` in `local_host`, gilt auch in der App): Auf einem Server sitzen andere Benutzer auf demselben Rechner. Das Host-Protokoll bleibt davon frei: Koppeln
 ist keine Sache des Hosts. Wer auf dem Server eine Shell hat, kann damit auch
 koppeln und entfernen. Das ist so gewollt und nicht zu verhindern: Er ist dieser
 Benutzer.
@@ -2396,8 +2407,9 @@ Benutzer.
   nicht (`inject_cogno_cli: false`), er zeigte sonst auf `cogno-server`.
 - **Die Shell-Integration** bringt das Programm mit. Skripte und ihre Version
   haben weiter eine Quelle, `core/session/shells/`. Version und Pfade stehen
-  heute in TypeScript; sie ziehen in eine Datei neben den Skripten, die beide
-  Seiten lesen, und werden beim Bauen eingebettet. Der Laptop muss die Marker
+  in `integration.json` neben den Skripten. Beide Seiten lesen die Datei: die
+  App beim Bauen des Frontends (`shell-integration.manifest.ts`), das Programm
+  in seinem `build.rs`, das Bash und Zsh einbettet. Der Laptop muss die Marker
   älterer Skripte verstehen, denn ein Server wird seltener aktualisiert.
 - **Wer öffnet, beendet** (2.7.1), unverändert. Die Shells enden außerdem mit
   dem Dienst, also auch bei einem Update oder Neustart des Rechners.
@@ -2428,8 +2440,8 @@ ssh-Sitzung endet. Ohne systemd sagt es, wie man das Programm selbst startet. Di
 Unit schränkt die Shells nicht ein (`NoNewPrivileges` und Ähnliches bräche
 `sudo`). Der Endpunkt folgt derselben Regel wie in der App: Er läuft nur, solange
 ein Rechner gekoppelt oder „Koppeln" offen ist. Das Relay ist
-`relay.cogno.rocks`, ein anderes nennt `install --relay <url|off>`; beide Seiten
-müssen dasselbe benutzen.
+`relay.cogno.rocks`, ein anderes nennt `run --relay <url|off>` und später
+`install --relay <url|off>`; beide Seiten müssen dasselbe benutzen.
 
 **Update.** Nie von selbst, denn es beendet die Shells.
 

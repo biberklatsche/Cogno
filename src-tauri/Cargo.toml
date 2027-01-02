@@ -16,7 +16,9 @@ name = "cogno_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [workspace]
-members = [".", "crates/cogno-host", "crates/cogno-pairing"]
+members = [".", "crates/cogno-host", "crates/cogno-pairing", "crates/cogno-server"]
+# Without `cogno-server`: building the app does not build it. Name it, or
+# the whole workspace, to build and test it.
 default-members = [".", "crates/cogno-host", "crates/cogno-pairing"]
 
 [build-dependencies]

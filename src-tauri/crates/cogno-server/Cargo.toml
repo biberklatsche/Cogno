@@ -1,0 +1,30 @@
+[package]
+name = "cogno-server"
+version = "0.6.0"
+description = "Holds Cogno's shells on a machine without the app"
+authors = ["Lars Wolfram"]
+edition = "2021"
+license = "MPL-2.0"
+
+[dependencies]
+cogno-host = { path = "../cogno-host" }
+cogno-pairing = { path = "../cogno-pairing" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4.5", features = ["derive"] }
+log = "0.4"
+dirs = "6.0.0"
+which = "5"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "macros", "signal", "sync", "time"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[build-dependencies]
+serde_json = "1"
+
+[dev-dependencies]
+cogno-pairing = { path = "../cogno-pairing", features = ["test-support"] }
+# Speaks the host protocol over a paired machine's connection.
+tokio-util = { version = "0.7", features = ["io-util"] }
+uuid = { version = "1.11", features = ["v4"] }

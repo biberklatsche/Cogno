@@ -122,9 +122,12 @@ impl PairingEvents for WebviewPairingEvents {
         route(&self.app, PAIRING_REQUEST_EVENT, request);
     }
 
-    fn request_ended(&self, id: u64) {
+    fn request_ended(&self, id: u64, _paired: Option<&PairedMachine>) {
         let _ = self.app.emit(PAIRING_REQUEST_ENDED_EVENT, id);
     }
+
+    // Only a server declines for that, and the app is none.
+    fn too_old(&self, _name: &str) {}
 
     fn unpaired(&self, id: &str) {
         let (app, id) = (self.app.clone(), id.to_string());

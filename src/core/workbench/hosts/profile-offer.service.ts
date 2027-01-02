@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
 import { Config } from "@cogno/core/infrastructure/config/models/config";
 import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
-import { INTEGRATION_VERSION } from "@cogno/core/session/shells/shell-integration.writer";
+import { INTEGRATION_VERSION } from "@cogno/core/session/shells/shell-integration.manifest";
 import { OfferedProfileContract } from "@cogno/platform";
 import { Hosts } from "@cogno/platform/hosts";
 import { BehaviorSubject, combineLatest, concatMap, distinctUntilChanged, map } from "rxjs";
