@@ -154,6 +154,24 @@ Marker, Search-Addon. **Das Basis-Terminal ohne Zauber.** Dateien in
 das Löschen des Ungelesen-Abzeichens nicht), und `machine-state.ts`, der
 Maschinenzustand (Cursor, Maße, Fokus, Selektion, Scroll, Progress).
 
+Die Schnittstelle des Terminals ist die öffentliche xterm-API. Nur
+`core/terminal/` importiert `@xterm/*`; nach oben gibt die Maschine eigene
+Typen heraus (`machine-terminal.ts`: `MachineTerminal`, Buffer, Marker,
+Decoration, Link-Provider, Parser-Hooks, Suche, Theme) — Member für Member der
+Ausschnitt dieser API, den Cogno benutzt. xterms `Terminal` erfüllt sie, wie es
+ist, und jede andere Implementierung der xterm-API ebenso; eine eigene
+Abstraktion darüber gibt es nicht. Ein Member kommt mit seinem ersten Nutzer
+dazu, nicht vorher.
+
+Was Cogno im Code von xterm nimmt und nicht in dessen öffentlicher API steht,
+liegt in `xterm-internals.ts` und nur dort: die Zellgröße, die Höhe des leeren
+Alternate-Buffers und die Suche ohne Scrollen (`findNextInPlace`). Eine andere
+xterm-Version oder eine andere Implementierung der API ist gegen diese Datei
+zu prüfen; `xterm-internals.spec.ts` schlägt fehl, wenn eines davon wegfällt.
+Nicht erfasst sind xterms CSS-Klassen (`.xterm`, `.xterm-screen`,
+`.xterm-helper-textarea`), die Selektoren und Styles in `core/terminal/` und
+`core/workbench/` benutzen.
+
 `input.handler` gehört **nicht** hierher: er schreibt Text in das Terminal,
 als wäre er getippt, und leert es — Sitzungsarbeit. Vom Theme kennt die
 Maschine nur, was `setOptions`
@@ -666,11 +684,13 @@ importieren):
 ```js
 // Fundament
 { name: "tauri-only-in-platform", from: { pathNot: "^platform/" },
-  to: { path: "^@tauri-apps/" } },
+  to: { path: "(^|/)@tauri-apps/" } },
+{ name: "xterm-only-in-the-machine", from: { pathNot: "^core/terminal/" },
+  to: { path: "(^|/)@xterm/" } },
 { name: "shared-imports-nothing", from: { path: "^shared/" },
   to: { path: "^(platform|core|features|bootstrap)/" } },
 { name: "shared-domain-framework-free",
-  from: { path: "^shared/(domain|support)/" }, to: { path: "^(@angular/|rxjs)" } },
+  from: { path: "^shared/(domain|support)/" }, to: { path: "(^|/)(@angular/|rxjs(/|$))" } },
 { name: "shared-domain-knows-no-ui",
   from: { path: "^shared/(domain|support)/" }, to: { path: "^shared/ui/" } },
 { name: "platform-imports-only-shared", from: { path: "^platform/" },
@@ -722,12 +742,12 @@ eigenen Test:
   Typtest stellt sicher, dass `SessionFact` und `WorkbenchAction` disjunkt
   sind und `session/` nur `SessionFact` publiziert.
 - **Ein Fenster kennt kein anderes:** kein Modul außer `platform/` ruft
-  `emit_to`/Fenster-Labels — als `to: { path: "^@tauri-apps/api/event" }`
+  `emit_to`/Fenster-Labels — als `to: { path: "(^|/)@tauri-apps/api/event" }`
   ohnehin durch Regel 1 abgedeckt.
 
 Daraus folgen die Regeln, die man sich merken muss:
 
-- Nur `platform/` importiert Tauri. `shared/` importiert nichts Internes und
+- Nur `platform/` importiert Tauri, nur `core/terminal/` importiert xterm. `shared/` importiert nichts Internes und
   kennt keine Fremdtechnik; es enthält keine Verträge zwischen Core und
   Features.
 - `core/api/` enthält nur Verträge und importiert nichts aus `core/`. Jede

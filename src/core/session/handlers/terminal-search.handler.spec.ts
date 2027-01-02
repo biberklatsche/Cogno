@@ -1,6 +1,7 @@
 import type { ConfigService } from "@cogno/core/infrastructure/config/config.service";
+import type { TerminalSearch } from "@cogno/core/terminal/machine-terminal";
 import { of } from "rxjs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, type Mocked, vi } from "vitest";
 import { TerminalMockFactory } from "../../../__test__/mocks/terminal-mock.factory";
 import { TerminalCommandHistoryStore } from "../model/command-history.store";
 import { SessionModel } from "../model/session-model";
@@ -23,16 +24,13 @@ describe("TerminalSearchHandler", () => {
   let facts: SessionFact[];
   let terminalSearchHandler: TerminalSearchHandler;
   let terminalMock: ReturnType<typeof TerminalMockFactory.createTerminal>;
-  let searchAddonMock: {
-    clearDecorations: ReturnType<typeof vi.fn>;
-    findNext: ReturnType<typeof vi.fn>;
-  };
+  let searchMock: Mocked<TerminalSearch>;
 
   beforeEach(() => {
     const model = createModel("terminal-1");
     facts = [];
     model.facts$.subscribe((fact) => facts.push(fact));
-    searchAddonMock = {
+    searchMock = {
       clearDecorations: vi.fn(),
       findNext: vi.fn(),
     };
@@ -54,7 +52,7 @@ describe("TerminalSearchHandler", () => {
         },
       }),
     } as ConfigService);
-    terminalSearchHandler.registerSearchAddon(searchAddonMock as never);
+    terminalSearchHandler.registerSearch(searchMock);
     terminalMock = TerminalMockFactory.createTerminal();
     terminalSearchHandler.registerTerminal(terminalMock);
   });
@@ -91,12 +89,12 @@ describe("TerminalSearchHandler", () => {
         ],
       }),
     });
-    expect(searchAddonMock.clearDecorations).toHaveBeenCalledTimes(1);
-    expect(searchAddonMock.findNext).not.toHaveBeenCalled();
+    expect(searchMock.clearDecorations).toHaveBeenCalledTimes(1);
+    expect(searchMock.findNext).not.toHaveBeenCalled();
     expect(terminalMock.registerDecoration).toHaveBeenCalledTimes(2);
   });
 
-  it("restores global addon highlights when no block filter is active", () => {
+  it("restores the global highlights when no block filter is active", () => {
     vi.mocked(terminalMock.buffer.active.getLine).mockImplementation((lineIndex: number) => {
       if (lineIndex === 0) return TerminalMockFactory.createLine("needle one");
       if (lineIndex === 1) return TerminalMockFactory.createLine("needle two");
@@ -111,7 +109,7 @@ describe("TerminalSearchHandler", () => {
       regularExpression: false,
     });
 
-    expect(searchAddonMock.findNext).toHaveBeenCalledTimes(1);
+    expect(searchMock.findNext).toHaveBeenCalledTimes(1);
     expect(terminalMock.registerDecoration).not.toHaveBeenCalled();
   });
 

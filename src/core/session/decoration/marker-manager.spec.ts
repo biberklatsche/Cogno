@@ -1,6 +1,5 @@
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import type { ContextMenuOverlayService } from "@cogno/shared/ui";
-import type { IMarker } from "@xterm/xterm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalMockFactory } from "../../../__test__/mocks/terminal-mock.factory";
 import { TerminalCommandHistoryStore } from "../model/command-history.store";
@@ -24,7 +23,7 @@ import { PromptMarker, PromptMarkerRegistry } from "./prompt-marker.registry";
 function createRegistryMarker(commandId: string, line: number): PromptMarker {
   return {
     commandId,
-    marker: { line, isDisposed: false, dispose: vi.fn(), onDispose: vi.fn() } as unknown as IMarker,
+    marker: { line, isDisposed: false, dispose: vi.fn(), onDispose: vi.fn() },
   };
 }
 

@@ -1,7 +1,7 @@
-import type { IBufferCell } from "@xterm/xterm";
+import type { TerminalBufferCell } from "@cogno/core/terminal/machine-terminal";
 
 /**
- * Minimal buffer for the serializer: enough of xterm's IBuffer to read a range
+ * Minimal buffer for the serializer: enough of `TerminalBuffer` to read a range
  * of lines and their cells. Kept narrow so the serializer is a pure function
  * that can be unit-tested with plain fakes (no DOM, no addon).
  */
@@ -12,7 +12,7 @@ export interface SerializableBuffer {
 
 export interface SerializableLine {
   readonly length: number;
-  getCell(column: number): IBufferCell | undefined;
+  getCell(column: number): TerminalBufferCell | undefined;
 }
 
 const ESC = "\x1b[";
@@ -101,7 +101,7 @@ function lastSignificantColumn(line: SerializableLine): number {
 }
 
 /** The SGR parameter list (without the leading reset) for a cell's attributes. */
-function sgrParams(cell: IBufferCell): string {
+function sgrParams(cell: TerminalBufferCell): string {
   const params: string[] = [];
 
   if (cell.isBold()) params.push("1");
@@ -120,7 +120,7 @@ function sgrParams(cell: IBufferCell): string {
   return params.join(";");
 }
 
-function appendColor(params: string[], cell: IBufferCell, layer: "fg" | "bg"): void {
+function appendColor(params: string[], cell: TerminalBufferCell, layer: "fg" | "bg"): void {
   const isDefault = layer === "fg" ? cell.isFgDefault() : cell.isBgDefault();
   if (isDefault) return;
 

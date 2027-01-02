@@ -1,15 +1,15 @@
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import { IPty } from "@cogno/core/terminal/pty";
 import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import { OsPlatform } from "@cogno/platform/os";
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
 
 const RESUME_PATTERN =
   /\b([a-zA-Z][\w-]*)\s+(resume|--resume|-r)\s+([a-zA-Z0-9][a-zA-Z0-9_-]{7,})/gi;
 
 export class ResumeLinkHandler implements ITerminalHandler {
-  private _terminal?: Terminal;
+  private _terminal?: MachineTerminal;
   private _linkProviderDisposable?: IDisposable;
   private readonly _isMac: boolean;
 
@@ -21,7 +21,7 @@ export class ResumeLinkHandler implements ITerminalHandler {
     this._isMac = os.platform() === "macos";
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this._terminal = terminal;
     this._linkProviderDisposable = terminal.registerLinkProvider({
       provideLinks: (bufferLineNumber, callback) => {

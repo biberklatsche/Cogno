@@ -1,8 +1,8 @@
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import type { IRenderer } from "@cogno/core/terminal/renderer";
 import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
 import { Subscription } from "rxjs";
 import { SessionModel } from "../model/session-model";
 
@@ -26,7 +26,7 @@ export class TerminalPaddingHandler implements ITerminalHandler {
     this.subscription.unsubscribe();
   }
 
-  registerTerminal(_terminal: Terminal): IDisposable {
+  registerTerminal(_terminal: MachineTerminal): IDisposable {
     this.subscription.add(
       this.model.facts$.subscribe((fact) => {
         switch (fact.type) {

@@ -7,8 +7,8 @@ import {
 } from "@cogno/platform";
 import { TerminalId } from "@cogno/shared/domain";
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
 import { CoalescedAcks } from "../coalesced-acks";
+import type { MachineTerminal } from "../machine-terminal";
 import { IPty } from "../pty";
 import { ITerminalHandler } from "../terminal-handler";
 
@@ -63,7 +63,7 @@ type PtyHandlerOptions = {
 const NO_OUTPUT = new Uint8Array();
 
 export class PtyHandler implements ITerminalHandler {
-  private _terminal?: Terminal;
+  private _terminal?: MachineTerminal;
   private _disposed = false;
   private _unparsedBytes = 0;
   private readonly _acks: CoalescedAcks;
@@ -100,7 +100,7 @@ export class PtyHandler implements ITerminalHandler {
     for (const disposable of this._disposables) disposable.dispose();
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this._terminal = terminal;
     // Once, before the first start: what the shell does from its first
     // moment on - a takeover that crosses the attach included - is heard.
@@ -164,7 +164,7 @@ export class PtyHandler implements ITerminalHandler {
    * numbers would stand above the new stream's, which starts at 0 again, and
    * no chunk of the new shell would ever be acknowledged.
    */
-  private onPtyChunk(terminal: Terminal, chunk: PtyChunkContract, start: number): void {
+  private onPtyChunk(terminal: MachineTerminal, chunk: PtyChunkContract, start: number): void {
     if (this._disposed) return;
     this._listener.onOutput?.();
     const bytes = chunk.data.byteLength;
@@ -183,7 +183,7 @@ export class PtyHandler implements ITerminalHandler {
   }
 
   /** Gives the terminal the chunk's size once everything before it is parsed. */
-  private takeSize(terminal: Terminal, { size }: PtyReplayedContract, start: number): void {
+  private takeSize(terminal: MachineTerminal, { size }: PtyReplayedContract, start: number): void {
     terminal.write(NO_OUTPUT, () => {
       if (start !== this._starts || this._disposed) return;
       if (terminal.cols !== size.cols || terminal.rows !== size.rows) {

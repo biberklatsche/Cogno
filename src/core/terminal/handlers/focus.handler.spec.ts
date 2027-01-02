@@ -1,11 +1,11 @@
-import type { Terminal } from "@xterm/xterm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalMockFactory } from "../../../__test__/mocks/terminal-mock.factory";
+import type { MachineTerminal } from "../machine-terminal";
 import { FocusHandler } from "./focus.handler";
 
 describe("FocusHandler", () => {
   let handler: FocusHandler;
-  let mockTerminal: Terminal;
+  let mockTerminal: MachineTerminal;
   let focusChanges: boolean[];
 
   function getRegisteredListener(type: "focus" | "blur"): () => void {
@@ -36,7 +36,7 @@ describe("FocusHandler", () => {
   it("hears native focus and blur once the terminal opens after registration", () => {
     // xterm creates its textarea only in open(), after the handler is registered.
     const terminal = { textarea: undefined } as { textarea: HTMLTextAreaElement | undefined };
-    handler.registerTerminal(terminal as unknown as Terminal);
+    handler.registerTerminal(terminal as unknown as MachineTerminal);
 
     const textarea = document.createElement("textarea");
     terminal.textarea = textarea;
@@ -50,7 +50,7 @@ describe("FocusHandler", () => {
   it("takes a key in the focused textarea as focus when the focus event went missing", () => {
     const textarea = document.createElement("textarea");
     document.body.appendChild(textarea);
-    handler.registerTerminal({ textarea } as unknown as Terminal);
+    handler.registerTerminal({ textarea } as unknown as MachineTerminal);
     textarea.focus();
     textarea.dispatchEvent(new FocusEvent("blur"));
 
@@ -64,7 +64,7 @@ describe("FocusHandler", () => {
 
   it("ignores a key while the textarea does not have the keyboard", () => {
     const textarea = document.createElement("textarea");
-    handler.registerTerminal({ textarea } as unknown as Terminal);
+    handler.registerTerminal({ textarea } as unknown as MachineTerminal);
 
     textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
 
@@ -73,7 +73,7 @@ describe("FocusHandler", () => {
 
   it("stops listening when disposed", () => {
     const textarea = document.createElement("textarea");
-    handler.registerTerminal({ textarea } as unknown as Terminal);
+    handler.registerTerminal({ textarea } as unknown as MachineTerminal);
 
     handler.dispose();
     textarea.dispatchEvent(new FocusEvent("focus"));

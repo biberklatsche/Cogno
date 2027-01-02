@@ -1,10 +1,10 @@
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
 import { Opener } from "@cogno/platform";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import { OsPlatform } from "@cogno/platform/os";
 import { isRemoteShellContext } from "@cogno/shared/domain";
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
 import { SessionModel } from "../model/session-model";
 import { TerminalPathResolver } from "./terminal-path.resolver";
 
@@ -65,7 +65,7 @@ export class LinkHandler implements ITerminalHandler {
     ")",
   ]);
 
-  private _terminal?: Terminal;
+  private _terminal?: MachineTerminal;
   private _linkProviderDisposable?: IDisposable;
   private readonly _pathResolver = new TerminalPathResolver();
 
@@ -76,7 +76,7 @@ export class LinkHandler implements ITerminalHandler {
     private readonly _os: OsPlatform,
   ) {}
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this._linkProviderDisposable?.dispose();
     this._terminal = terminal;
     // OSC 8: the terminal finds the hyperlinks itself and asks what a click does.

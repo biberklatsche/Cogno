@@ -1,6 +1,6 @@
 import type { ShellType } from "@cogno/core/infrastructure/config/models/config";
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import type { OsType } from "@cogno/platform/os";
-import type { Terminal } from "@xterm/xterm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalMockFactory } from "../../../__test__/mocks/terminal-mock.factory";
 import { TerminalCommandHistoryStore } from "../model/command-history.store";
@@ -33,7 +33,7 @@ function handlerOf<T>(handler: T | undefined): T {
 
 describe("TerminalTitleHandler", () => {
   let handler: TerminalTitleHandler;
-  let mockTerminal: Terminal;
+  let mockTerminal: MachineTerminal;
   let facts: SessionFact[];
   let model: SessionModel;
 

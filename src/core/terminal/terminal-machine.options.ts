@@ -1,4 +1,4 @@
-import type { FontWeight, ITheme } from "@xterm/xterm";
+import type { TerminalFontWeight, TerminalTheme } from "./machine-terminal";
 import type { ICursorStyle } from "./terminal-machine.state";
 
 /**
@@ -20,8 +20,8 @@ export type TerminalMachineOptions = {
 
   readonly fontFamily?: string;
   readonly fontSize?: number;
-  readonly fontWeight?: FontWeight;
-  readonly fontWeightBold?: FontWeight;
+  readonly fontWeight?: TerminalFontWeight;
+  readonly fontWeightBold?: TerminalFontWeight;
   readonly customGlyphs?: boolean;
   readonly drawBoldTextInBrightColors?: boolean;
   readonly rescaleOverlappingGlyphs?: boolean;
@@ -47,5 +47,5 @@ export type TerminalMachineOptions = {
   readonly imageStorageLimitMb?: number;
 
   /** Colours, ready to use - the machine does not know a config key. */
-  readonly theme?: ITheme;
+  readonly theme?: TerminalTheme;
 };

@@ -1,5 +1,13 @@
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
+import type {
+  MachineTerminal,
+  TerminalBufferRange,
+  TerminalDecoration,
+  TerminalSearch,
+  TerminalSearchOptions,
+} from "@cogno/core/terminal/machine-terminal";
 import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
+import { findNextInPlace } from "@cogno/core/terminal/xterm-internals";
 import {
   TerminalSearchLineMatchContract as TerminalSearchLineMatch,
   TerminalSearchLineResultContract as TerminalSearchLineResult,
@@ -7,8 +15,6 @@ import {
   TerminalSearchRevealRequestContract,
 } from "@cogno/shared/domain";
 import { IDisposable } from "@cogno/shared/support";
-import { ISearchOptions, SearchAddon } from "@xterm/addon-search";
-import { IDecoration, Terminal } from "@xterm/xterm";
 import { Subscription } from "rxjs";
 import { SessionModel } from "../model/session-model";
 
@@ -20,10 +26,10 @@ import { SessionModel } from "../model/session-model";
 export class TerminalSearchHandler implements ITerminalHandler {
   private readonly subscription: Subscription = new Subscription();
   private readonly blockSearchDecorations: IDisposable[] = [];
-  private terminal?: Terminal;
-  private searchAddon?: SearchAddon;
+  private terminal?: MachineTerminal;
+  private terminalSearch?: TerminalSearch;
 
-  private searchDecorationOptions: ISearchOptions["decorations"];
+  private searchDecorationOptions: TerminalSearchOptions["decorations"];
   private blockSearchLineCache?: BlockSearchLineCache;
   private currentSearchRange?: TerminalSearchRange;
 
@@ -36,11 +42,11 @@ export class TerminalSearchHandler implements ITerminalHandler {
     return this.model.terminalId;
   }
 
-  registerSearchAddon(searchAddon: SearchAddon): void {
-    this.searchAddon = searchAddon;
+  registerSearch(terminalSearch: TerminalSearch): void {
+    this.terminalSearch = terminalSearch;
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this.terminal = terminal;
     const terminalWriteParsedDisposable = terminal.onWriteParsed(() => {
       this.clearBlockSearchLineCache();
@@ -82,7 +88,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
     this.currentSearchRange = searchRange;
     if (query.length === 0) {
       this.clearBlockSearchDecorations();
-      this.searchAddon?.clearDecorations();
+      this.terminalSearch?.clearDecorations();
       if (payload.terminalId === this.terminalId) {
         this.publishSearchResult(
           "",
@@ -102,7 +108,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
     const searchExpression = this.createSearchExpression(query, caseSensitive, regularExpression);
     if (!searchExpression) {
       this.clearBlockSearchDecorations();
-      this.searchAddon?.clearDecorations();
+      this.terminalSearch?.clearDecorations();
       this.publishSearchResult(
         query,
         [],
@@ -117,10 +123,10 @@ export class TerminalSearchHandler implements ITerminalHandler {
     }
 
     if (searchRange) {
-      this.searchAddon?.clearDecorations();
+      this.terminalSearch?.clearDecorations();
     } else {
       this.clearBlockSearchDecorations();
-      this.searchAddon?.findNext(query, searchOptions);
+      this.terminalSearch?.findNext(query, searchOptions);
     }
 
     const pagedSearchResult = this.collectMatchingLines(
@@ -322,7 +328,10 @@ export class TerminalSearchHandler implements ITerminalHandler {
     }
   }
 
-  private createSearchOptions(caseSensitive: boolean, regularExpression: boolean): ISearchOptions {
+  private createSearchOptions(
+    caseSensitive: boolean,
+    regularExpression: boolean,
+  ): TerminalSearchOptions {
     return {
       caseSensitive,
       regex: regularExpression,
@@ -333,7 +342,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
   private createSearchNavigationOptions(
     caseSensitive: boolean,
     regularExpression: boolean,
-  ): ISearchOptions {
+  ): TerminalSearchOptions {
     return {
       caseSensitive,
       regex: regularExpression,
@@ -348,7 +357,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
     targetMatchStartIndex: number,
     searchRange?: TerminalSearchRange,
   ): boolean {
-    if (!this.searchAddon || !this.terminal) {
+    if (!this.terminalSearch || !this.terminal) {
       return false;
     }
 
@@ -360,13 +369,8 @@ export class TerminalSearchHandler implements ITerminalHandler {
     const searchOptions = searchRange
       ? this.createSearchNavigationOptions(caseSensitive, regularExpression)
       : this.createSearchOptions(caseSensitive, regularExpression);
-    const searchAddonWithInternalOptions = this
-      .searchAddon as unknown as SearchAddonWithInternalOptions;
-
     this.terminal.clearSelection();
-    const firstFindSucceeded = searchAddonWithInternalOptions.findNext(query, searchOptions, {
-      noScroll: true,
-    });
+    const firstFindSucceeded = findNextInPlace(this.terminalSearch, query, searchOptions);
     if (!firstFindSucceeded) {
       return false;
     }
@@ -381,9 +385,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
         currentSelection &&
         !this.selectionFallsWithinRange(currentSelection, searchRange)
       ) {
-        const movedToNextMatch = searchAddonWithInternalOptions.findNext(query, searchOptions, {
-          noScroll: true,
-        });
+        const movedToNextMatch = findNextInPlace(this.terminalSearch, query, searchOptions);
         if (!movedToNextMatch) {
           return false;
         }
@@ -407,9 +409,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
         return false;
       }
 
-      const movedToNextMatch = searchAddonWithInternalOptions.findNext(query, searchOptions, {
-        noScroll: true,
-      });
+      const movedToNextMatch = findNextInPlace(this.terminalSearch, query, searchOptions);
       if (!movedToNextMatch) {
         return false;
       }
@@ -480,7 +480,10 @@ export class TerminalSearchHandler implements ITerminalHandler {
     }
   }
 
-  private applyBlockSearchDecorationStyles(decoration: IDecoration, borderColor?: string): void {
+  private applyBlockSearchDecorationStyles(
+    decoration: TerminalDecoration,
+    borderColor?: string,
+  ): void {
     const decorationDisposables: IDisposable[] = [];
     decorationDisposables.push(
       decoration.onRender((element) => {
@@ -585,7 +588,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
   }
 
   private matchesTargetSelection(
-    selection: TerminalSelectionRange | undefined,
+    selection: TerminalBufferRange | undefined,
     targetBufferLineIndex: number,
     targetMatchStartIndex: number,
   ): boolean {
@@ -599,7 +602,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
   }
 
   private selectionFallsWithinRange(
-    selection: TerminalSelectionRange,
+    selection: TerminalBufferRange,
     searchRange: TerminalSearchRange,
   ): boolean {
     const startBufferLine = selection.start.y + 1;
@@ -609,7 +612,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
     );
   }
 
-  private selectionKey(selection: TerminalSelectionRange | undefined): string | undefined {
+  private selectionKey(selection: TerminalBufferRange | undefined): string | undefined {
     if (!selection) {
       return undefined;
     }
@@ -629,26 +632,6 @@ export class TerminalSearchHandler implements ITerminalHandler {
     this.terminal.scrollLines(desiredScrollDistance);
   }
 }
-
-type TerminalSelectionPoint = {
-  x: number;
-  y: number;
-};
-
-type TerminalSelectionRange = {
-  start: TerminalSelectionPoint;
-  end: TerminalSelectionPoint;
-};
-
-type SearchAddonWithInternalOptions = SearchAddon & {
-  findNext(
-    term: string,
-    searchOptions?: ISearchOptions,
-    internalSearchOptions?: {
-      noScroll?: boolean;
-    },
-  ): boolean;
-};
 
 type TerminalSearchRange = {
   beginBufferLine: number;

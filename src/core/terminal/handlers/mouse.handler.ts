@@ -1,18 +1,14 @@
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
+import type { MachineTerminal } from "../machine-terminal";
 import { ITerminalHandler } from "../terminal-handler";
 import type { TerminalMachineState } from "../terminal-machine.state";
-
-type TerminalBufferWithViewport = Terminal["buffer"]["active"] & {
-  viewportY?: number;
-};
 
 /**
  * Tracks the current terminal cell (col,row)
  * under the mouse while moving over the terminal container.
  */
 export class MouseHandler implements ITerminalHandler {
-  private _terminal?: Terminal;
+  private _terminal?: MachineTerminal;
   private readonly _screenElement?: HTMLElement;
   private _listener?: (e: MouseEvent) => void;
   private _lastCol?: number;
@@ -32,7 +28,7 @@ export class MouseHandler implements ITerminalHandler {
     }
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this._terminal = terminal;
     this._lastCol = undefined;
     this._lastRow = undefined;
@@ -65,16 +61,16 @@ export class MouseHandler implements ITerminalHandler {
       this._lastCol = col;
       this._lastRow = row;
 
-      const buffer = this._terminal.buffer.active as TerminalBufferWithViewport;
-      const absRow = (buffer.viewportY ?? 0) + (row - 1);
+      const buffer = this._terminal.buffer.active;
+      const absRow = buffer.viewportY + (row - 1);
       // Try to read the character under the mouse from xterm's buffer
       let char = "";
       try {
-        // 0-based absolute row in buffer
-        const line = buffer.getLine?.(absRow);
-        const cell = line?.getCell?.(col - 1);
-        const ch = cell?.getChars?.();
-        char = typeof ch === "string" ? ch : "";
+        char =
+          buffer
+            .getLine(absRow)
+            ?.getCell(col - 1)
+            ?.getChars() ?? "";
       } catch {
         // ignore, keep empty char
       }

@@ -1,9 +1,9 @@
+import { IDisposable } from "@cogno/shared/support";
 import { FitAddon } from "@xterm/addon-fit";
-import { SearchAddon } from "@xterm/addon-search";
-import { IDisposable, Terminal } from "@xterm/xterm";
+import type { MachineTerminal, TerminalSearch } from "./machine-terminal";
 
 export interface ITerminalHandler extends IDisposable {
-  registerTerminal(terminal: Terminal): IDisposable;
+  registerTerminal(terminal: MachineTerminal): IDisposable;
 }
 
 export function isTerminalHandler(h: unknown): h is ITerminalHandler {
@@ -29,14 +29,14 @@ export function isFitHandler(h: unknown): h is IFitHandler {
 }
 
 export interface ISearchHandler {
-  registerSearchAddon(searchAddon: SearchAddon): void;
+  registerSearch(search: TerminalSearch): void;
 }
 
 export function isSearchHandler(handler: unknown): handler is ISearchHandler {
   return (
     typeof handler === "object" &&
     handler !== null &&
-    "registerSearchAddon" in handler &&
-    typeof (handler as ISearchHandler).registerSearchAddon === "function"
+    "registerSearch" in handler &&
+    typeof (handler as ISearchHandler).registerSearch === "function"
   );
 }

@@ -1,9 +1,13 @@
+import type {
+  MachineTerminal,
+  TerminalBuffer,
+  TerminalMarker,
+} from "@cogno/core/terminal/machine-terminal";
 import { IDisposable } from "@cogno/shared/support";
-import { IBuffer, IMarker, Terminal } from "@xterm/xterm";
 
 export type PromptMarker = {
   commandId: string;
-  marker: IMarker;
+  marker: TerminalMarker;
 };
 
 const PROMPT_MARKER_ID_REGEX = /^\^\^#(\d+)/;
@@ -50,8 +54,8 @@ const FALLBACK_SCAN_WINDOW_LINES = 500;
 const RESYNC_SCAN_WINDOW_LINES = 200;
 
 /**
- * Tracks the buffer line of every `^^#<id>` prompt marker through xterm
- * `IMarker`s so hot paths (each keystroke, each render tick) can look marker
+ * Tracks the buffer line of every `^^#<id>` prompt marker through the terminal's
+ * markers so hot paths (each keystroke, each render tick) can look marker
  * positions up in O(1)/O(markers) instead of scanning buffer text.
  *
  * Anchoring is driven by the OSC 733 prompt sequence: the shell emits it right
@@ -62,12 +66,12 @@ const RESYNC_SCAN_WINDOW_LINES = 200;
  * stale markers after a resize.
  */
 export class PromptMarkerRegistry implements IDisposable {
-  private _terminal?: Terminal;
+  private _terminal?: MachineTerminal;
   private _markers: PromptMarker[] = [];
   private readonly _registeredCommandIds = new Set<string>();
   private _pendingAnchorAttempts = 0;
 
-  setTerminal(terminal: Terminal): void {
+  setTerminal(terminal: MachineTerminal): void {
     this._terminal = terminal;
   }
 
@@ -220,7 +224,7 @@ export class PromptMarkerRegistry implements IDisposable {
     return true;
   }
 
-  private findLineNear(buffer: IBuffer, aroundLine: number, commandId: string): number {
+  private findLineNear(buffer: TerminalBuffer, aroundLine: number, commandId: string): number {
     const lowestLine = Math.max(0, aroundLine - RESYNC_SCAN_WINDOW_LINES);
     const highestLine = Math.min(buffer.length - 1, aroundLine + RESYNC_SCAN_WINDOW_LINES);
     for (let offset = 0; offset <= highestLine - lowestLine; offset++) {

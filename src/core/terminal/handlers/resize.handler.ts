@@ -1,10 +1,11 @@
 import { IDisposable } from "@cogno/shared/support";
 import { FitAddon } from "@xterm/addon-fit";
-import { Terminal } from "@xterm/xterm";
+import type { MachineTerminal } from "../machine-terminal";
 import { IPty } from "../pty";
 import { IFitHandler, ITerminalHandler } from "../terminal-handler";
 import { isValidTerminalDimensions, TerminalDimensions } from "../terminal-machine.events";
 import type { TerminalMachineState } from "../terminal-machine.state";
+import { cellSizeOf } from "../xterm-internals";
 
 /**
  * The least time between two sizes the pty is told. xterm refits on every
@@ -14,20 +15,9 @@ import type { TerminalMachineState } from "../terminal-machine.state";
  */
 export const PTY_RESIZE_SETTLE_MS = 80;
 
-type TerminalCoreWithCharSize = {
-  _core?: {
-    _renderService?: {
-      _charSizeService?: {
-        height?: number;
-        width?: number;
-      };
-    };
-  };
-};
-
 export class ResizeHandler implements ITerminalHandler, IFitHandler {
   private _resizeObserver?: ResizeObserver;
-  private _terminal?: Terminal;
+  private _terminal?: MachineTerminal;
   private _fitAddon?: FitAddon;
   private _resizeRaf?: number;
   private _ptyResizeTimer?: ReturnType<typeof setTimeout>;
@@ -64,7 +54,7 @@ export class ResizeHandler implements ITerminalHandler, IFitHandler {
     this._terminal = undefined;
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this._terminal = terminal;
     this._resizeObserver = new ResizeObserver(() => {
       // leichtes Throttling gegen Resize-Spam
@@ -106,10 +96,7 @@ export class ResizeHandler implements ITerminalHandler, IFitHandler {
     };
     const newRendererDimensions = this._fitAddon.proposeDimensions();
     if (!newRendererDimensions) return undefined;
-    const terminalCore = this._terminal as Terminal & TerminalCoreWithCharSize;
-    const coreBeforeFit = terminalCore._core;
-    const cellHeightBeforeFit = coreBeforeFit?._renderService?._charSizeService?.height;
-    const cellWidthBeforeFit = coreBeforeFit?._renderService?._charSizeService?.width;
+    const cellBeforeFit = cellSizeOf(this._terminal);
     const viewportWidth = this._terminalContainer.clientWidth;
     const viewportHeight = this._terminalContainer.clientHeight;
 
@@ -120,9 +107,9 @@ export class ResizeHandler implements ITerminalHandler, IFitHandler {
       this._fitAddon.fit();
       fitted = newRendererDimensions;
     }
-    const core = terminalCore._core;
-    const cellHeight = core?._renderService?._charSizeService?.height ?? cellHeightBeforeFit ?? 0;
-    const cellWidth = core?._renderService?._charSizeService?.width ?? cellWidthBeforeFit ?? 0;
+    const cell = cellSizeOf(this._terminal);
+    const cellHeight = cell?.height ?? cellBeforeFit?.height ?? 0;
+    const cellWidth = cell?.width ?? cellBeforeFit?.width ?? 0;
     this._stateManager.updateDimensions({
       cols: this._terminal.cols,
       rows: this._terminal.rows,

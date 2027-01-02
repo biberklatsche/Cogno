@@ -1,12 +1,12 @@
-import type { Terminal } from "@xterm/xterm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalMockFactory } from "../../../__test__/mocks/terminal-mock.factory";
 import { clear, getMachineState, getSelectionHandler } from "../../../__test__/test-factory";
+import type { MachineTerminal } from "../machine-terminal";
 import type { SelectionHandler } from "./selection.handler";
 
 describe("SelectionHandler", () => {
   let handler: SelectionHandler;
-  let mockTerminal: Terminal;
+  let mockTerminal: MachineTerminal;
   const terminalId = "test-terminal-id";
 
   beforeEach(() => {

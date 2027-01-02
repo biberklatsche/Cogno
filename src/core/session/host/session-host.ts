@@ -14,6 +14,7 @@ import { ResizeHandler } from "@cogno/core/terminal/handlers/resize.handler";
 import { ScrollStateHandler } from "@cogno/core/terminal/handlers/scroll-state.handler";
 import { SelectionHandler } from "@cogno/core/terminal/handlers/selection.handler";
 import { MachineState, MachineStateSnapshot } from "@cogno/core/terminal/machine-state";
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import { IPty, Pty } from "@cogno/core/terminal/pty";
 import { ReadAlong } from "@cogno/core/terminal/read-along";
 import { IRenderer, Renderer } from "@cogno/core/terminal/renderer";
@@ -36,7 +37,6 @@ import {
 } from "@cogno/shared/domain";
 import { IDisposable } from "@cogno/shared/support";
 import { ContextMenuItem } from "@cogno/shared/ui";
-import type { Terminal } from "@xterm/xterm";
 import {
   BehaviorSubject,
   combineLatest,
@@ -1081,7 +1081,7 @@ export class SessionHost {
    * ends. It is a decoration on the concealed sentinel line - no buffer text, so
    * it neither shows as characters nor gets re-captured.
    */
-  private renderRestoreBoundary(terminal: Terminal): void {
+  private renderRestoreBoundary(terminal: MachineTerminal): void {
     if (this.isEnding) return;
     const marker = terminal.registerMarker(0);
     if (!marker) {

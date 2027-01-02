@@ -1,10 +1,10 @@
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
 import { SelectionHandler } from "@cogno/core/terminal/handlers/selection.handler";
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import { IPty } from "@cogno/core/terminal/pty";
 import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
 import { bytesToBase64, ClipboardAccess } from "@cogno/platform/clipboard";
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
 import { Subscription } from "rxjs";
 import { TerminalInputWriter } from "../editor/input-writer";
 import { CommandLineBuffer } from "../model/command-line.buffer";
@@ -35,7 +35,7 @@ export const CLIPBOARD_ANSWER_WINDOW_MS = 10_000;
  * expires and nothing is written.
  */
 export class ClipboardHandler implements ITerminalHandler {
-  private _terminal?: Terminal;
+  private _terminal?: MachineTerminal;
   private osc52Disposable?: IDisposable;
   private pointerSelections?: Subscription;
   /** A read the user has been asked about and not answered yet. */
@@ -82,7 +82,7 @@ export class ClipboardHandler implements ITerminalHandler {
     }
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this._terminal = terminal;
     this.commandLineBuffer.setTerminal(terminal);
     this.osc52Disposable = terminal.parser.registerOscHandler(52, (data) => {

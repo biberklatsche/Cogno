@@ -1,11 +1,11 @@
 import { Config, hasBackgroundImage } from "@cogno/core/infrastructure/config/models/config";
-import type { ITheme } from "@xterm/xterm";
+import type { TerminalTheme } from "@cogno/core/terminal/machine-terminal";
 
 /**
  * Turns the configured colours into the palette the machine applies. The
  * machine knows colours, not config keys (ARCHITECTURE.md 2.1).
  */
-export function toTerminalTheme(config: Config): ITheme {
+export function toTerminalTheme(config: Config): TerminalTheme {
   const color = config.color;
   const scrollbar = config.scrollbar;
   return {

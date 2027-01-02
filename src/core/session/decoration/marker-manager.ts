@@ -1,7 +1,11 @@
 import { PromptSegment } from "@cogno/core/infrastructure/config/models/prompt-config";
+import type {
+  MachineTerminal,
+  TerminalDecoration,
+  TerminalMarker,
+} from "@cogno/core/terminal/machine-terminal";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import { IDisposable } from "@cogno/shared/support";
-import { IDecoration, IMarker, Terminal } from "@xterm/xterm";
 import { SessionModel } from "../model/session-model";
 import { CommandBlockResolver } from "./command-block-resolver";
 import { PromptMarkerRegistry } from "./prompt-marker.registry";
@@ -11,8 +15,8 @@ import { ContextMenuOverlayPort, PromptMarkerRenderer } from "./prompt-renderer"
 const DECORATION_WINDOW_LINES = 20;
 
 export class MarkerManager implements IDisposable {
-  private _decorations: Map<IMarker, IDecoration> = new Map();
-  private _terminal?: Terminal;
+  private _decorations: Map<TerminalMarker, TerminalDecoration> = new Map();
+  private _terminal?: MachineTerminal;
   private _renderer?: PromptMarkerRenderer;
   private readonly commandBlockResolver: CommandBlockResolver;
   private _lastVisibilitySignature?: string;
@@ -37,7 +41,7 @@ export class MarkerManager implements IDisposable {
     this.commandBlockResolver = new CommandBlockResolver(() => this._terminal);
   }
 
-  setTerminal(terminal: Terminal) {
+  setTerminal(terminal: MachineTerminal) {
     this._terminal = terminal;
   }
 
@@ -80,7 +84,7 @@ export class MarkerManager implements IDisposable {
 
     this.updateViewportVisibility(viewportStart, viewportEnd);
 
-    const markersInWindow = new Set<IMarker>();
+    const markersInWindow = new Set<TerminalMarker>();
     for (const { marker, commandId } of this.markerRegistry.markers) {
       if (marker.line < startScan || marker.line > endScan) continue;
       // The shell integration's bootstrap dot-source is not a user command;
@@ -140,7 +144,7 @@ export class MarkerManager implements IDisposable {
     this.model.updateCommands(nextCommands);
   }
 
-  private addDecoration(marker: IMarker, commandId: string) {
+  private addDecoration(marker: TerminalMarker, commandId: string) {
     if (!this._terminal) return;
 
     const lineText =

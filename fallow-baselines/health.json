@@ -274,9 +274,6 @@
       }
     },
     "src/core/terminal/handlers/mouse.handler.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
       "crap_critical": {
         "count": 1
       }

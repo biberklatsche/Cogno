@@ -1,7 +1,7 @@
 import { MachineState } from "@cogno/core/terminal/machine-state";
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
 import { SessionModel } from "../model/session-model";
 
 /**
@@ -35,7 +35,7 @@ export class TerminalNotificationHandler implements ITerminalHandler {
     private readonly machine: MachineState,
   ) {}
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this._disposables = [];
     this._disposables.push(
       terminal.parser.registerOscHandler(9, (data: string) => {

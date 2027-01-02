@@ -1,4 +1,4 @@
-import { Terminal } from "@xterm/xterm";
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
 import { PromptMarkerRegistry } from "../decoration/prompt-marker.registry";
 
 type InputRange = { startIndex: number; endIndex: number };
@@ -17,12 +17,12 @@ function sanitizePromptMarkerText(text: string): string {
  * mutation lives in TerminalInputWriter instead.
  */
 export class CommandLineBuffer {
-  private _terminal?: Terminal;
+  private _terminal?: MachineTerminal;
 
   constructor(private readonly markerRegistry: PromptMarkerRegistry) {}
 
   /** Idempotent; handlers call this from registerTerminal. */
-  setTerminal(terminal: Terminal): void {
+  setTerminal(terminal: MachineTerminal): void {
     this._terminal = terminal;
     this.markerRegistry.setTerminal(terminal);
   }

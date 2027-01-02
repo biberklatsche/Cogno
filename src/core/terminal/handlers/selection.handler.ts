@@ -1,12 +1,12 @@
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
 import { Observable, Subject, Subscription } from "rxjs";
+import type { MachineTerminal } from "../machine-terminal";
 import { ITerminalHandler } from "../terminal-handler";
 import type { TerminalMachineState } from "../terminal-machine.state";
 
 export class SelectionHandler implements ITerminalHandler {
   private subscription: Subscription = new Subscription();
-  private terminal?: Terminal;
+  private terminal?: MachineTerminal;
   /** The primary button went down in this terminal and what it selects is not reported yet. */
   private pointerSelecting = false;
   private readonly _selectedByPointer = new Subject<void>();
@@ -24,7 +24,7 @@ export class SelectionHandler implements ITerminalHandler {
     this.subscription.unsubscribe();
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     this.terminal = terminal;
     this.syncSelectionState();
     const selectionDisposable = this.terminal.onSelectionChange(() => {
@@ -59,7 +59,7 @@ export class SelectionHandler implements ITerminalHandler {
    * button went down in this terminal, until xterm had its turn at the release.
    * The terminal has no element yet when it is registered, hence the document.
    */
-  private followPointer(terminal: Terminal): void {
+  private followPointer(terminal: MachineTerminal): void {
     const pressed = (event: MouseEvent) => {
       this.pointerSelecting =
         event.button === 0 && (terminal.element?.contains(event.target as Node) ?? false);

@@ -1,6 +1,6 @@
-import type { IBufferCell } from "@xterm/xterm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalMockFactory } from "../../../__test__/mocks/terminal-mock.factory";
+import type { TerminalBufferCell } from "../machine-terminal";
 import type {
   TerminalCursorPosition,
   TerminalMousePosition,
@@ -293,7 +293,7 @@ describe("CursorHandler", () => {
       handler.registerTerminal(terminal);
 
       const mockLine = TerminalMockFactory.createLine("ABC");
-      vi.mocked(mockLine.getCell).mockReturnValue(null as unknown as IBufferCell);
+      vi.mocked(mockLine.getCell).mockReturnValue(null as unknown as TerminalBufferCell);
       vi.mocked(terminal.buffer.active.getLine).mockReturnValue(mockLine);
 
       cursorMoveCallback?.();

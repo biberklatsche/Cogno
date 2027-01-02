@@ -1,8 +1,9 @@
-import { Terminal } from "@xterm/xterm";
+import type { MachineTerminal } from "@cogno/core/terminal/machine-terminal";
+import { Renderer } from "@cogno/core/terminal/renderer";
 import { describe, expect, it } from "vitest";
 import { PromptMarkerRegistry } from "./prompt-marker.registry";
 
-const write = (terminal: Terminal, data: string) =>
+const write = (terminal: MachineTerminal, data: string) =>
   new Promise<void>((resolve) => terminal.write(data, resolve));
 
 /** The prompt as the shell integration prints it: blank line, concealed marker, input line. */
@@ -19,7 +20,7 @@ const ZSH_REDRAW_ON_RESIZE = `\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J${PROMP
  */
 describe("PromptMarkerRegistry across a resize (real xterm)", () => {
   async function promptAnchored() {
-    const terminal = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
+    const terminal = new Renderer({}, "linux").terminal;
     const registry = new PromptMarkerRegistry();
     registry.setTerminal(terminal);
     await write(terminal, "some output\r\n");

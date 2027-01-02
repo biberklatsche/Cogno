@@ -4,45 +4,21 @@ import { PtyHandler } from "@cogno/core/terminal/handlers/pty.handler";
 import { Renderer } from "@cogno/core/terminal/renderer";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import { OsPlatform } from "@cogno/platform/os";
-import type { IBufferCell } from "@xterm/xterm";
 import { BehaviorSubject, Subject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigServiceMock } from "../../../__test__/mocks/config-service.mock";
+import {
+  type CellMockOptions,
+  TerminalMockFactory,
+} from "../../../__test__/mocks/terminal-mock.factory";
 import { Command } from "../model/command.model";
 import { TerminalCommandHistoryStore } from "../model/command-history.store";
 import type { CommandRecorder } from "../recorder/command-recorder";
 import { RESTORE_FRAME_FALLBACK_MS, SessionHost } from "./session-host";
 import { SESSION_SNAPSHOT_VERSION } from "./session-snapshot";
 
-interface CellOptions {
-  invisible?: boolean;
-  fg?: number;
-}
-
-function makeCell(char: string, o: CellOptions = {}): IBufferCell {
-  return {
-    getChars: () => char,
-    getWidth: () => (char.length > 0 ? 1 : 0),
-    isBold: () => 0,
-    isDim: () => 0,
-    isItalic: () => 0,
-    isUnderline: () => 0,
-    isBlink: () => 0,
-    isInverse: () => 0,
-    isInvisible: () => (o.invisible ? 1 : 0),
-    isStrikethrough: () => 0,
-    isOverline: () => 0,
-    isFgDefault: () => o.fg === undefined,
-    isBgDefault: () => true,
-    isFgRGB: () => false,
-    isBgRGB: () => false,
-    getFgColor: () => o.fg ?? -1,
-    getBgColor: () => -1,
-  } as unknown as IBufferCell;
-}
-
-function makeLine(text: string, o: CellOptions = {}) {
-  const cells = [...text].map((char) => makeCell(char, o));
+function makeLine(text: string, o: CellMockOptions = {}) {
+  const cells = [...text].map((char) => TerminalMockFactory.createCell(char, o));
   return {
     length: cells.length,
     getCell: (index: number) => cells[index],

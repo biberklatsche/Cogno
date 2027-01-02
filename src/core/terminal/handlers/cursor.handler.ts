@@ -1,5 +1,5 @@
 import { IDisposable } from "@cogno/shared/support";
-import { Terminal } from "@xterm/xterm";
+import type { MachineTerminal } from "../machine-terminal";
 import { ITerminalHandler } from "../terminal-handler";
 import type { TerminalMachineState } from "../terminal-machine.state";
 
@@ -13,7 +13,7 @@ export class CursorHandler implements ITerminalHandler {
     this._cursorListener = undefined;
   }
 
-  registerTerminal(terminal: Terminal): IDisposable {
+  registerTerminal(terminal: MachineTerminal): IDisposable {
     // Listen for cursor moves from xterm
     this._cursorListener = terminal.onCursorMove(() => {
       if (!terminal) return;
