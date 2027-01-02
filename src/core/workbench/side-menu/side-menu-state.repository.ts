@@ -17,7 +17,7 @@ export interface SideMenuPanelEntity extends SideMenuPanelState {
   panel_id: string;
 }
 
-/** A panel as versions before 0.6 kept it: by the title it had then. */
+/** A panel as versions up to 0.6.0 kept it: by the title it had then. */
 export interface SideMenuPanelByTitleEntity extends SideMenuPanelState {
   label: string;
 }

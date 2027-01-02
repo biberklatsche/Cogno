@@ -79,7 +79,7 @@ export class SideMenuStatePersistenceService {
   }
 
   /**
-   * Versions before 0.6 kept a panel by its title. Once per installation, at
+   * Versions up to 0.6.0 kept a panel by its title. Once per installation, at
    * the first start after the update: each such row goes to the id of the
    * panel that has this title, and the titles are forgotten. A title no panel
    * has any more is dropped. After that this finds nothing to do.
