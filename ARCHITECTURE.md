@@ -3015,11 +3015,15 @@ und Totes ist dort auffindbar, wo es entsteht:
 
 - Aktion ohne registrierten Handler: `known` minus `active` minus Aktionen ausgeschalteter Features, beim Start
   gemeldet.
-- Keybind auf unbekannte Aktion: Typfehler.
-- Setting ohne Leser: CI-Prüfung „jeder Schema-Schlüssel wird außerhalb des
-  Schemas referenziert". Grob, aber sie findet den nie gelesenen Schlüssel;
-  einen gelesenen, aber wirkungslosen (`terminal.history.max_entries = 0`)
-  findet nur ein Test.
+- Keybind auf unbekannte Aktion: im Code ein Typfehler (Default-Keybindings
+  stehen an der Aktion selbst), in der Datei des Nutzers eine Warnung beim
+  Laden („Unknown action …"); die Zeile tut dann nichts.
+- Setting ohne Leser: **wird heute nicht geprüft.** Ein Schlüssel kann in
+  Schema, Default-Config und Referenz stehen und nichts bewirken. Eine
+  Textsuche nach dem Schlüssel reicht dafür nicht, weil Features ihre
+  Settings typisiert über ihr Manifest lesen (`featureSettingsOf`); es braucht
+  eine Prüfung über die Typen. Einen gelesenen, aber wirkungslosen Schlüssel
+  (`terminal.history.max_entries = 0`) findet ohnehin nur ein Test.
 
 ---
 
@@ -3254,10 +3258,15 @@ geht; der Host lebt und hat Zustand).
 Warum Workbench: die Konsumenten, bei denen er anmeldet, sind
 Workbench-Dienste oder über `workbench → session` erreichbar; er rendert in
 die Seitenleiste; er liest Config (`→ infrastructure`); er ist übergreifend
-und zustandsbehaftet. Die API liest aus ihm `features$` (Id, Status, Modus)
-für Seitenleiste und Notification-Übersicht und reicht jedem Feature Logger,
-Reporter und seine Settings — die Stelle, an der ein Feature Infrastructure
-erreicht, ohne sie zu importieren.
+und zustandsbehaftet. Nach außen gibt er nur, was einen Abnehmer hat: die
+Panels in ihrer Reihenfolge (natives Menü, Übernahme des Seitenleisten-
+Zustands), die Manifeste, die Notification-Quellen und die Shell-Support-
+Definitionen (Config-Bootstrap), die Settings-Blöcke der aktiven Features
+(Settings-Panel) und `reconciled$`, das nach jedem Abgleich meldet (natives
+Menü, `cogno action run`). Einen Strom aller Features mit Status
+und Modus gibt es nicht: Niemand braucht ihn. Der Host reicht einem Feature
+auch nichts hinein. Seine Settings liest ein Feature selbst, über
+`ApplicationConfigurationPort` und sein Manifest.
 
 ---
 
