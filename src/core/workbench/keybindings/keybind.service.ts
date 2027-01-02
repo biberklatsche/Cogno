@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
 import { ActionDefinition } from "@cogno/core/infrastructure/keybindings/keybind-action.interpreter";
 import { KeyboardMappingService } from "@cogno/core/infrastructure/keybindings/keyboard/keyboard-layout.loader";
+import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
 import { ActionName } from "@cogno/core/workbench/bus/action.models";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { Logger } from "@cogno/platform/logger";
@@ -42,6 +43,7 @@ export class KeybindService {
     ref: DestroyRef,
     private readonly dialogs: DialogService,
     private readonly menus: ContextMenuOverlayService,
+    actions: ActionHandlers,
   ) {
     keyboardMappingService
       .loadLayout()
@@ -75,6 +77,9 @@ export class KeybindService {
         const ActionFiredEvent = this._keybindMatcher.match(e);
         if (!ActionFiredEvent) return;
         if (suppressed && !ActionFiredEvent.event.trigger?.always) return;
+        // An action nobody handles - one of a feature that is off - is not
+        // bound: its key goes on to the terminal.
+        if (!actions.handles(ActionFiredEvent.event.payload)) return;
 
         Logger.info(`Action fired${ActionFiredEvent.event.payload}`);
         const result = bus.publish(ActionFiredEvent.event);

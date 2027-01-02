@@ -4,7 +4,7 @@ import { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-men
 import { SettingsNavigation } from "./settings-navigation";
 import { SettingsPanelComponent } from "./settings-panel.component";
 
-export const SETTINGS_PANEL_LABEL = "Settings";
+export const SETTINGS_PANEL = { id: "settings", label: "Settings" } as const;
 
 /**
  * The settings panel's place in the workbench: the entry at the bottom of the
@@ -18,8 +18,7 @@ export const SETTINGS_PANEL_LABEL = "Settings";
 export class SettingsPanelService {
   constructor(sideMenu: SideMenuService, actions: ActionHandlers, navigation: SettingsNavigation) {
     sideMenu.addMenuItem({
-      id: "settings",
-      label: SETTINGS_PANEL_LABEL,
+      ...SETTINGS_PANEL,
       icon: "mdiCog",
       bottom: true,
       order: 20,
@@ -31,11 +30,11 @@ export class SettingsPanelService {
     actions.handle("open_settings", ({ args }) => {
       const key = args?.[0];
       if (!key) {
-        sideMenu.toggle(SETTINGS_PANEL_LABEL);
+        sideMenu.toggle(SETTINGS_PANEL.id);
         return;
       }
       navigation.request(key);
-      sideMenu.open(SETTINGS_PANEL_LABEL);
+      sideMenu.open(SETTINGS_PANEL.id);
     });
   }
 }

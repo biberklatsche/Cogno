@@ -27,6 +27,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+V", always: true }],
       macos: [{ combo: "Command+V", always: true }],
+      terminal: "Ctrl+Shift+V",
     },
   }),
   defineAction({
@@ -45,6 +46,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+T", always: true }],
       macos: [{ combo: "Command+T", always: true }],
+      terminal: "Ctrl+Shift+T",
     },
   }),
   defineAction({
@@ -54,6 +56,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+Shift+W", always: true }],
       macos: [{ combo: "Control+Shift+W", always: true }],
+      terminal: "Ctrl+Alt+Shift+W",
     },
   }),
   defineAction({
@@ -153,6 +156,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+W", always: true }],
       macos: [{ combo: "Command+W", always: true }],
+      terminal: "Ctrl+Shift+W",
     },
   }),
   defineAction({
@@ -190,6 +194,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+Shift+Q", always: true }],
       macos: [{ combo: "Command+Shift+Q", always: true }],
+      terminal: "Ctrl+Alt+Shift+Q",
     },
   }),
   defineAction({
@@ -199,6 +204,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+Q", always: true }],
       macos: [{ combo: "Command+Q", always: true }],
+      terminal: "Ctrl+Shift+Q",
     },
   }),
   defineAction({
@@ -208,6 +214,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+N", always: true }],
       macos: [{ combo: "Command+N", always: true }],
+      terminal: "Ctrl+Shift+N",
     },
   }),
   defineAction({
@@ -217,6 +224,7 @@ export const coreActionCatalog = [
     defaultKeys: {
       default: [{ combo: "Ctrl+Shift+Alt+W", always: true }],
       macos: [{ combo: "Command+Shift+Option+W", always: true }],
+      terminal: "Alt+F4",
     },
   }),
   defineAction({
@@ -366,13 +374,21 @@ export const coreActionCatalog = [
     name: "select_text_to_end_of_line",
     label: "Select Text To End Of Line",
     description: "Extend the selection to the end of the line",
-    defaultKeys: { default: [{ combo: "Ctrl+Shift+M" }], macos: [{ combo: "Command+Shift+M" }] },
+    defaultKeys: {
+      default: [{ combo: "Ctrl+Shift+M" }],
+      macos: [{ combo: "Command+Shift+M" }],
+      terminal: "Shift+End",
+    },
   }),
   defineAction({
     name: "select_text_to_start_of_line",
     label: "Select Text To Start Of Line",
     description: "Extend the selection to the start of the line",
-    defaultKeys: { default: [{ combo: "Ctrl+Shift+N" }], macos: [{ combo: "Command+Shift+N" }] },
+    defaultKeys: {
+      default: [{ combo: "Ctrl+Shift+N" }],
+      macos: [{ combo: "Command+Shift+N" }],
+      terminal: "Shift+Home",
+    },
   }),
   ...SLOTS.map((slot) =>
     defineAction({
@@ -435,11 +451,6 @@ const coreActionNameSet: ReadonlySet<string> = new Set(
   coreActionCatalog.map((entry) => entry.name),
 );
 
-/** The core action names as a plain list (the old core-action-names.ts surface). */
-export const coreActionNames: ReadonlyArray<CoreActionName> = coreActionCatalog.map(
-  (entry) => entry.name,
-);
-
 const coreActionLabels: ReadonlyMap<string, string> = new Map(
   coreActionCatalog.map((entry) => [entry.name, entry.label]),
 );
@@ -450,11 +461,6 @@ const coreActionLabels: ReadonlyMap<string, string> = new Map(
  */
 export function actionLabel(actionName: string): string {
   return coreActionLabels.get(actionName) ?? actionName.replaceAll("_", " ");
-}
-
-/** The catalog label of a core action; undefined for any other action. */
-export function coreActionLabel(actionName: string): string | undefined {
-  return coreActionLabels.get(actionName);
 }
 
 /** Narrow an arbitrary string (config/CLI/HTTP) to a known core action, or undefined. */

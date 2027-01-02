@@ -1,24 +1,26 @@
 import { DestroyRef, Injectable, Injector } from "@angular/core";
 import { ApplicationConfigurationPort } from "@cogno/core/api/application-configuration-port";
-import { FeatureDefinition } from "@cogno/core/api/contributions";
+import { FeatureCodeContract } from "@cogno/core/api/contributions";
 import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
-import { ActionName } from "@cogno/core/workbench/bus/action.models";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { KeybindService } from "@cogno/core/workbench/keybindings/keybind.service";
 import { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
-import { SideMenuFeatureDefinition } from "@cogno/core/workbench/side-menu/+state/side-menu-feature-definitions";
+import {
+  SideMenuFeatureDefinition,
+  sideMenuDefinitionOf,
+} from "@cogno/core/workbench/side-menu/+state/side-menu-feature-definitions";
 import { FeatureContributionRegistrar } from "./feature-reconciler";
 import { SideMenuFeatureRuntime } from "./side-menu-feature-runtime";
 
 /**
  * The side-menu contribution as the reconciler sees it: activating a feature
- * builds and shows its side-menu entries, deactivating disposes them. One
- * runtime per activation - nothing outlives the feature being off - and every
- * live runtime is disposed when the app shuts down.
+ * builds and shows its side-menu entry, deactivating disposes it. One runtime
+ * per activation - nothing outlives the feature being off - and every live
+ * runtime is disposed when the app shuts down.
  */
 @Injectable({ providedIn: "root" })
 export class SideMenuFeatureRegistrar implements FeatureContributionRegistrar {
-  private readonly runtimesByFeatureId = new Map<string, SideMenuFeatureRuntime[]>();
+  private readonly runtimeByFeatureId = new Map<string, SideMenuFeatureRuntime>();
 
   constructor(
     private readonly injector: Injector,
@@ -30,41 +32,28 @@ export class SideMenuFeatureRegistrar implements FeatureContributionRegistrar {
     destroyRef: DestroyRef,
   ) {
     destroyRef.onDestroy(() => {
-      for (const featureId of [...this.runtimesByFeatureId.keys()]) {
-        this.disposeRuntimes(featureId);
+      for (const featureId of [...this.runtimeByFeatureId.keys()]) {
+        this.dispose(featureId);
       }
     });
   }
 
-  register(feature: FeatureDefinition<ActionName>): void {
-    if (this.runtimesByFeatureId.has(feature.id)) {
-      return;
-    }
-    // Known before they start, so a feature whose entry fails to come up
-    // leaves none of its entries behind.
-    const runtimes: SideMenuFeatureRuntime[] = [];
-    this.runtimesByFeatureId.set(feature.id, runtimes);
-    try {
-      for (const definition of feature.sideMenu ?? []) {
-        const runtime = this.createRuntime(definition as SideMenuFeatureDefinition);
-        runtimes.push(runtime);
-        runtime.activate();
-      }
-    } catch (error) {
-      this.disposeRuntimes(feature.id);
-      throw error;
-    }
+  register(feature: FeatureCodeContract): void {
+    const runtime = this.createRuntime(sideMenuDefinitionOf(feature));
+    // Known before it starts: an entry that fails to come up is disposed by
+    // the rollback that follows (`unregister`).
+    this.runtimeByFeatureId.set(feature.manifest.id, runtime);
+    runtime.activate();
   }
 
-  unregister(feature: FeatureDefinition<ActionName>): void {
-    this.disposeRuntimes(feature.id);
+  unregister(feature: FeatureCodeContract): void {
+    this.dispose(feature.manifest.id);
   }
 
-  private disposeRuntimes(featureId: string): void {
-    for (const runtime of this.runtimesByFeatureId.get(featureId) ?? []) {
-      runtime.dispose();
-    }
-    this.runtimesByFeatureId.delete(featureId);
+  private dispose(featureId: string): void {
+    const runtime = this.runtimeByFeatureId.get(featureId);
+    this.runtimeByFeatureId.delete(featureId);
+    runtime?.dispose();
   }
 
   private createRuntime(definition: SideMenuFeatureDefinition): SideMenuFeatureRuntime {

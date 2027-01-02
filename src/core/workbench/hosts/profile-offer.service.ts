@@ -12,9 +12,9 @@ type Offer = { readonly profiles: OfferedProfileContract[]; readonly default?: s
 
 /**
  * Offers this machine's host the shell profiles of the config, for paired
- * machines to start shells by - none until the Remote feature lets them
- * (`feature.remote.new_shells`). The host starts nothing else for another
- * machine, so the setting holds there.
+ * machines to start shells by - none until whoever decides on that lets
+ * them (`RemoteShellsPort.offerNewShells`). The host starts nothing else for another
+ * machine, so that decision holds there.
  */
 @Injectable({ providedIn: "root" })
 export class ProfileOffer {

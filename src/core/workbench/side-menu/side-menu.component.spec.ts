@@ -89,21 +89,21 @@ describe("besideRight", () => {
 
 describe("panelPlace", () => {
   const panels = [
-    { label: "Git", left: 600, width: 200 },
-    { label: "Agents", left: 806, width: 200 },
-    { label: "Search", left: 1012, width: 200 },
+    { id: "Git", left: 600, width: 200 },
+    { id: "Agents", left: 806, width: 200 },
+    { id: "Search", left: 1012, width: 200 },
   ];
 
   it("is between the two panels whose middles the pointer is between", () => {
     expect(panelPlace(panels, "Search", 803)).toEqual({
       kind: "panel",
-      label: "Agents",
+      id: "Agents",
       side: "before",
     });
   });
 
   it("is before the first panel, also a little left of it", () => {
-    const beforeGit = { kind: "panel", label: "Git", side: "before" };
+    const beforeGit = { kind: "panel", id: "Git", side: "before" };
     expect(panelPlace(panels, "Search", 650)).toEqual(beforeGit);
     expect(panelPlace(panels, "Search", 590)).toEqual(beforeGit);
   });
@@ -111,7 +111,7 @@ describe("panelPlace", () => {
   it("is after the last panel, also right of it", () => {
     expect(panelPlace(panels, "Git", 1300)).toEqual({
       kind: "panel",
-      label: "Search",
+      id: "Search",
       side: "after",
     });
   });

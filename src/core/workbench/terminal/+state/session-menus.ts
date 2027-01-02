@@ -7,9 +7,6 @@ import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { PaneLayoutLookup } from "@cogno/core/workbench/grid-list/+state/pane-layout-lookup";
 import { ContextMenuItem } from "@cogno/shared/ui";
 
-/** The notification feature's panel action; a feature action, so not in the core catalogue. */
-const OPEN_NOTIFICATION_ACTION: ActionName = "open_notification";
-
 /**
  * The context and header menus of one terminal. They fire catalogue actions
  * (split, maximize, close) aimed at this terminal; an app concern, so this
@@ -54,9 +51,9 @@ export class SessionMenus {
     ];
   }
 
-  /** The bell is the unread mark, shown only while unread; it opens the notifications, where the message is. */
+  /** The bell is the unread mark, shown only while unread; it asks for the notifications, where the message is. */
   openNotifications(): void {
-    this.bus.publish(ActionFired.create(OPEN_NOTIFICATION_ACTION));
+    this.bus.publish({ type: "NotificationOverviewRequested" });
   }
 
   buildHeaderCommandMenu(): ContextMenuItem[] {

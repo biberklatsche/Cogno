@@ -9,10 +9,12 @@ import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-
 import { GridListComponent } from "@cogno/core/workbench/grid-list/grid-list.component";
 import { SelectedWorkspaceHeaderComponent } from "@cogno/core/workbench/header/selected-workspace-header.component";
 import { AppNotificationToastComponent } from "@cogno/core/workbench/notification/app-notification-toast.component";
+import { sideMenuUiStateMigrations } from "@cogno/core/workbench/side-menu/ui-state/ui-state.migrations";
 import { TabListComponent } from "@cogno/core/workbench/tab-list/tab-list.component";
 import { TerminalBusyIndicatorAdapterService } from "@cogno/core/workbench/terminal/terminal-busy-indicator-adapter.service";
 import { WelcomeComponent } from "@cogno/core/workbench/welcome/welcome.component";
 import { WelcomeService } from "@cogno/core/workbench/welcome/welcome.service";
+import { workspaceDatabaseMigrations } from "@cogno/core/workbench/workspace/workspace.migrations";
 import { DatabaseOpenReport, DatabaseRecoveryReport } from "@cogno/platform/database";
 import { OsPlatform, OsType } from "@cogno/platform/os";
 
@@ -120,7 +122,7 @@ export class AppComponent {
   private async openApplicationDatabase(bus: AppBus): Promise<void> {
     try {
       const report = await this.databaseMigrationService.openDatabase(
-        commandLogMigrations,
+        [...commandLogMigrations, ...workspaceDatabaseMigrations, ...sideMenuUiStateMigrations],
         this.environment.isDevMode(),
         this.environment.legacyDatabaseFilePath(),
       );

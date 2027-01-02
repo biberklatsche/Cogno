@@ -1,5 +1,5 @@
-import { hexColorSchema } from "@cogno/core/api/contributions";
 import { z } from "zod";
+import { hexColorSchema } from "./hex-color";
 
 export const SelectionSchema = z.strictObject({
   clear_on_copy: z.boolean().optional().describe("Clear the selection right after copying."),

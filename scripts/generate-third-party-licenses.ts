@@ -40,7 +40,7 @@ const copiedWorks: readonly CopiedWork[] = [
   {
     name: "Lobe Icons",
     license: "MIT",
-    licenseFile: "src/features/coding-agent/LOBE-ICONS-LICENSE",
+    licenseFile: "src/features/coding-agents/LOBE-ICONS-LICENSE",
   },
   {
     name: "Roboto",

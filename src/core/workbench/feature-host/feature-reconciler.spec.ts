@@ -1,34 +1,33 @@
-import type { FeatureDefinition } from "@cogno/core/api/contributions";
-import type { ActionName } from "@cogno/core/workbench/bus/action.models";
 import type { FeatureModeContract } from "@cogno/shared/domain";
 import { describe, expect, it, vi } from "vitest";
+import { FakeFeature, fakeFeature } from "./feature.fixture";
 import { FeatureContributionRegistrar, FeatureReconciler } from "./feature-reconciler";
-
-type FakeFeature = Partial<FeatureDefinition<ActionName>> & { id: string };
 
 /** `failRegister` makes registering that feature throw, as a lifecycle might. */
 function harness(
   fakes: ReadonlyArray<FakeFeature>,
   failRegister: (id: string) => boolean = () => false,
+  failUnregister: (id: string) => boolean = () => false,
 ) {
-  const features = fakes.map(
-    (fake): FeatureDefinition<ActionName> => ({ mode: "on", target: "workbench", ...fake }),
-  );
+  const features = fakes.map(fakeFeature);
   const desired = new Map<string, FeatureModeContract>(
-    features.map((feature) => [feature.id, feature.mode]),
+    features.map((feature) => [feature.manifest.id, feature.manifest.mode]),
   );
   const calls: string[] = [];
   const registrar: FeatureContributionRegistrar = {
     register: (feature) => {
-      calls.push(`register:${feature.id}`);
-      if (failRegister(feature.id)) throw new Error("boom");
+      calls.push(`register:${feature.manifest.id}`);
+      if (failRegister(feature.manifest.id)) throw new Error("boom");
     },
-    unregister: (feature) => calls.push(`unregister:${feature.id}`),
+    unregister: (feature) => {
+      calls.push(`unregister:${feature.manifest.id}`);
+      if (failUnregister(feature.manifest.id)) throw new Error("boom on the way out");
+    },
   };
   const reconciler = new FeatureReconciler(
     features,
     registrar,
-    (feature) => desired.get(feature.id) ?? "off",
+    (feature) => desired.get(feature.manifest.id) ?? "off",
   );
   return { reconciler, desired, calls };
 }
@@ -52,6 +51,20 @@ describe("FeatureReconciler", () => {
     expect(reconciler.statusOf("a")).toBe("failed");
   });
 
+  it("fails the feature and starts the others when the rollback throws as well", () => {
+    const { reconciler, calls } = harness(
+      [{ id: "a" }, { id: "b" }],
+      (id) => id === "a",
+      (id) => id === "a",
+    );
+
+    reconciler.reconcile();
+
+    expect(calls).toEqual(["register:a", "unregister:a", "register:b"]);
+    expect(reconciler.statusOf("a")).toBe("failed");
+    expect(reconciler.statusOf("b")).toBe("active");
+  });
+
   it("unregisters a feature switched off and ends inactive (rule 2)", () => {
     const { reconciler, desired, calls } = harness([{ id: "a" }]);
 
@@ -67,7 +80,7 @@ describe("FeatureReconciler", () => {
     let desiredMode: FeatureModeContract = "on";
     const reportError = vi.fn();
     const reconciler = new FeatureReconciler(
-      [{ id: "a", mode: "on", target: "workbench" }],
+      [fakeFeature({ id: "a" })],
       {
         register: () => {},
         unregister: () => {
@@ -86,32 +99,16 @@ describe("FeatureReconciler", () => {
     expect(reportError).toHaveBeenCalledWith("a", expect.any(Error));
   });
 
-  it("keeps a dependent inactive when its requirement is off (rule 3)", () => {
-    const { reconciler } = harness([
-      { id: "a", mode: "off" },
-      { id: "b", requires: ["a"] },
-    ]);
+  it("switches each feature on its own", () => {
+    const { reconciler, desired, calls } = harness([{ id: "a" }, { id: "b" }]);
 
     reconciler.reconcile();
-
-    expect(reconciler.statusOf("a")).toBe("inactive");
-    expect(reconciler.statusOf("b")).toBe("inactive");
-  });
-
-  it("activates in dependency order and deactivates dependents first (rule 3)", () => {
-    const { reconciler, desired, calls } = harness([{ id: "a" }, { id: "b", requires: ["a"] }]);
-
-    reconciler.reconcile();
-    expect(calls).toEqual(["register:a", "register:b"]);
-    expect(reconciler.statusOf("b")).toBe("active");
-
     calls.length = 0;
     desired.set("a", "off");
     reconciler.reconcile();
 
-    expect(calls).toEqual(["unregister:b", "unregister:a"]);
-    expect(reconciler.statusOf("a")).toBe("inactive");
-    expect(reconciler.statusOf("b")).toBe("inactive");
+    expect(calls).toEqual(["unregister:a"]);
+    expect(reconciler.statusOf("b")).toBe("active");
   });
 
   it("stays failed: a later reconcile does not retry it", () => {

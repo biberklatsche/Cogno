@@ -6,8 +6,7 @@ import { Config } from "@cogno/core/infrastructure/config/models/config";
 import { KeybindInterpreter } from "@cogno/core/infrastructure/keybindings/keybind-action.interpreter";
 import { ShellConfigurator } from "@cogno/core/session/shells/shell-configurator";
 import { ShellIntegrationWriter } from "@cogno/core/session/shells/shell-integration.writer";
-import { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
-import { toKnownCoreAction } from "@cogno/core/workbench/actions/catalog";
+import { KnownActions } from "@cogno/core/workbench/actions/known-actions";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { Hash } from "@cogno/core/workbench/config-bootstrap/hash";
 import { FeatureHost } from "@cogno/core/workbench/feature-host/feature-host";
@@ -39,7 +38,7 @@ export class ConfigBootstrapAdapter {
     private readonly shells: ShellConfigurator,
     private readonly featureHost: FeatureHost,
     private readonly shellIntegration: ShellIntegrationWriter,
-    private readonly featureActionNames: ActionNameRegistry,
+    private readonly actionNames: KnownActions,
     private readonly welcome: WelcomeService,
     destroyRef: DestroyRef,
   ) {
@@ -71,7 +70,7 @@ export class ConfigBootstrapAdapter {
   private async load(): Promise<void> {
     const shellSupportDefinitions = this.featureHost.getShellSupportDefinitions();
     await this.config.load({
-      settingsExtensions: this.featureHost.getSettingsExtensions(),
+      features: this.featureHost.getManifests(),
       notificationSources: [
         ...CORE_NOTIFICATION_SOURCES,
         ...this.featureHost.getNotificationSources(),
@@ -100,7 +99,7 @@ export class ConfigBootstrapAdapter {
   private unknownKeybindActions(keybindLines: ReadonlyArray<string>): ConfigDiagnostic[] {
     return keybindLines.flatMap((line) => {
       const actionName = KeybindInterpreter.parse(line)?.actionDefinition.actionName;
-      if (!actionName || toKnownCoreAction(actionName) || this.featureActionNames.has(actionName)) {
+      if (!actionName || this.actionNames.has(actionName)) {
         return [];
       }
       return [{ level: "warning", message: `Unknown action "${actionName}" in keybind = ${line}` }];

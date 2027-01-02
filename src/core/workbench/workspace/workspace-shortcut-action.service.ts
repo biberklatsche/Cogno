@@ -1,7 +1,7 @@
 import { Injectable } from "@angular/core";
 import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
 import { SLOTS } from "@cogno/core/workbench/actions/catalog";
-import { WorkspaceService } from "./workspace.service";
+import { ConfirmDialogComponent, ConfirmDialogData, DialogService } from "@cogno/shared/ui";
 import { WorkspaceHostApplicationService } from "./workspace-host-application.service";
 
 /**
@@ -19,12 +19,32 @@ export class WorkspaceShortcutActionService {
   constructor(
     actions: ActionHandlers,
     private readonly workspaces: WorkspaceHostApplicationService,
-    workspaceService: WorkspaceService,
+    private readonly dialogService: DialogService,
   ) {
-    actions.handle("clear_restore_data", () => void workspaceService.clearRestoreData());
+    actions.handle("clear_restore_data", () => void this.clearRestoreData());
     actions.handle("select_workspace_default", () => this.restore(0));
     for (const slot of SLOTS) {
       actions.handle(`select_workspace_${slot}`, () => this.restore(slot));
+    }
+  }
+
+  /** Deletes what session restore has stored, after asking. */
+  async clearRestoreData(): Promise<void> {
+    const dialogRef = this.dialogService.open<ConfirmDialogData, boolean>(ConfirmDialogComponent, {
+      title: "Delete restore data",
+      data: {
+        message:
+          "Delete the saved session? The terminals that are open now stay as they are. The next launch starts fresh.",
+        confirmLabel: "Delete",
+        cancelLabel: "Cancel",
+      },
+      hasBackdrop: true,
+      width: "32rem",
+      maxWidth: "calc(100vw - 2rem)",
+    });
+    const confirmed = (await dialogRef.result) ?? false;
+    if (confirmed) {
+      await this.workspaces.clearRestoreData();
     }
   }
 

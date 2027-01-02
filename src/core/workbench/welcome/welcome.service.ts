@@ -4,9 +4,10 @@ import { Theme, themeSettings } from "@cogno/core/infrastructure/config/themes";
 import { StyleService } from "@cogno/core/infrastructure/theme/style.service";
 import { ShellConfigurator } from "@cogno/core/session/shells/shell-configurator";
 import { ShellSupportDefinitionContract } from "@cogno/core/session/shells/shell-support";
+import { KnownActions } from "@cogno/core/workbench/actions/known-actions";
 import { OsPlatform } from "@cogno/platform/os";
 import { Shell } from "@cogno/platform/shells";
-import { terminalShortcutLines } from "./terminal-shortcuts";
+import { ShortcutChoice, terminalShortcutLines, terminalShortcuts } from "./terminal-shortcuts";
 
 /** What the user chose. */
 export interface WelcomeAnswers {
@@ -44,7 +45,13 @@ export class WelcomeService {
     private readonly shellConfigurator: ShellConfigurator,
     private readonly style: StyleService,
     private readonly os: OsPlatform,
+    private readonly actions: KnownActions,
   ) {}
+
+  /** The shortcuts the screen compares: every action that moves when working like a terminal. */
+  terminalShortcuts(): ReadonlyArray<ShortcutChoice> {
+    return terminalShortcuts(this.actions.getActions());
+  }
 
   /** Opens the welcome screen and writes the answers into `config` once the user is through. */
   async ask(
@@ -65,7 +72,10 @@ export class WelcomeService {
     config.color = { ...config.color, theme: answers.theme.id };
     await this.shellConfigurator.apply(config, shellSupportDefinitions, answers.shells);
     if (answers.terminalShortcuts) {
-      config.keybind = [...(config.keybind ?? []), ...terminalShortcutLines()];
+      config.keybind = [
+        ...(config.keybind ?? []),
+        ...terminalShortcutLines(this.actions.getActions()),
+      ];
     }
     config.general = { ...config.general, update_check: answers.updateCheck };
   }

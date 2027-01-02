@@ -8,7 +8,8 @@
   "scripts": {
     "dev": "pnpm exec tauri dev --config src-tauri/tauri.dev.conf.json",
     "dev:web": "pnpm generate:licenses && ng serve --configuration development",
-    "lint": "pnpm lint:code && pnpm lint:architecture && pnpm lint:fallow && pnpm generate:actions:check && pnpm generate:config-docs:check",
+    "lint": "pnpm lint:code && pnpm lint:architecture && pnpm lint:feature-names && pnpm lint:fallow && pnpm generate:actions:check && pnpm generate:config-docs:check",
+    "lint:feature-names": "tsx scripts/check-core-names-no-feature.ts",
     "lint:fallow": "fallow dead-code -q --baseline fallow-baselines/dead-code.json --fail-on-stale-baseline && fallow dupes -q --baseline fallow-baselines/dupes.json --fail-on-issues --fail-on-stale-baseline && fallow health -q --complexity --baseline fallow-baselines/health.json --fail-on-stale-baseline",
     "lint:fallow:prune": "fallow baselines prune",
     "lint:code": "pnpm exec biome check .",

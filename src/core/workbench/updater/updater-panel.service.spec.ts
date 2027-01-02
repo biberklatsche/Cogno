@@ -6,7 +6,7 @@ import type { SideMenuService } from "@cogno/core/workbench/side-menu/+state/sid
 import type { UpdaterState } from "@cogno/platform/updater";
 import { describe, expect, it, vi } from "vitest";
 import type { UpdaterService } from "./updater.service";
-import { UPDATER_PANEL_LABEL, UpdaterPanelService } from "./updater-panel.service";
+import { UPDATER_PANEL, UpdaterPanelService } from "./updater-panel.service";
 
 TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 
@@ -35,14 +35,14 @@ describe("UpdaterPanelService", () => {
 
     expect(sideMenu.addMenuItem).toHaveBeenCalledWith(
       expect.objectContaining({
-        label: UPDATER_PANEL_LABEL,
+        ...UPDATER_PANEL,
         bottom: true,
         actionName: "open_about",
       }),
     );
     expect(updater.start).toHaveBeenCalled();
     handlers.get("open_about")?.();
-    expect(sideMenu.toggle).toHaveBeenCalledWith(UPDATER_PANEL_LABEL);
+    expect(sideMenu.toggle).toHaveBeenCalledWith(UPDATER_PANEL.id);
   });
 
   it("shows the badge while a new version waits for the user", () => {
@@ -52,12 +52,12 @@ describe("UpdaterPanelService", () => {
     state.set({ phase: "available", version: "1.0.0", installable: true } as UpdaterState);
     TestBed.flushEffects();
     expect(sideMenu.updateBadgeColor).toHaveBeenLastCalledWith(
-      UPDATER_PANEL_LABEL,
+      UPDATER_PANEL.id,
       "var(--highlight-color)",
     );
 
     state.set({ phase: "idle" } as UpdaterState);
     TestBed.flushEffects();
-    expect(sideMenu.updateBadgeColor).toHaveBeenLastCalledWith(UPDATER_PANEL_LABEL, undefined);
+    expect(sideMenu.updateBadgeColor).toHaveBeenLastCalledWith(UPDATER_PANEL.id, undefined);
   });
 });

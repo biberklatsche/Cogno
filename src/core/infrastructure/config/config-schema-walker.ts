@@ -1,7 +1,7 @@
-import { hexColorSchema } from "@cogno/core/api/contributions";
 import { UNLIMITED } from "@cogno/core/api/contributions/limit-setting";
 import type { z } from "zod";
 import type { DefaultTree } from "./default-settings";
+import { hexColorSchema } from "./models/hex-color";
 import { isAdditiveList, recordPlaceholder, type ZodDef, zodDef } from "./zod-def";
 
 /**

@@ -125,14 +125,43 @@ module.exports = {
       to: { path: `${coreExcept("api")}|${bootstrapPattern}` },
     },
     {
-      name: "t12-features-import-each-other-through-index",
+      name: "t12-no-feature-imports-another",
       severity: "error",
-      comment: "A feature imports another feature only through that feature's index.ts.",
+      comment:
+        "A feature stands alone. What two features need lives in core and is offered through core/api.",
       from: { path: "^src/features/([^/]+)/" },
+      to: { path: "^src/features/", pathNot: "^src/features/$1/" },
+    },
+    {
+      name: "t17-manifest-is-data",
+      severity: "error",
+      comment:
+        "A manifest is data the generators read without starting the app: it imports no Angular and none of the feature's code.",
+      from: { path: "\\.manifest\\.ts$" },
       to: {
-        path: "^src/features/([^/]+)/.+",
-        pathNot: "^src/features/([^/]+)/index\\.ts$|^src/features/$1/",
+        path: "node_modules/@angular|\\.(feature|component|service|lifecycle|directive)\\.ts$",
+        // Also through a file in between: what a manifest pulls in, a generator loads.
+        reachable: true,
       },
+    },
+    {
+      name: "t18-feature-list-names-manifests",
+      severity: "error",
+      comment:
+        "bootstrap/features.ts imports manifests, and a feature's code only lazily, so the generators and the app read the same list.",
+      from: { path: "^src/bootstrap/features\\.ts$" },
+      to: {
+        pathNot: "\\.manifest\\.ts$|^src/core/api/contributions/feature-code\\.ts$",
+        dependencyTypesNot: ["dynamic-import"],
+      },
+    },
+    {
+      name: "t19-core-names-no-feature",
+      severity: "error",
+      comment:
+        "Core knows features only as what the feature-host is handed: it imports no manifest and has none of its own.",
+      from: { path: "^src/(core|shared|platform)/" },
+      to: { path: "\\.manifest\\.ts$" },
     },
     {
       name: "t13-nothing-imports-bootstrap",

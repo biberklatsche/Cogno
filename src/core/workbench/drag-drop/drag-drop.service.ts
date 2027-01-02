@@ -1,8 +1,7 @@
 import { Injectable, signal } from "@angular/core";
-import { DragPreviewService } from "./drag-preview.service";
+import { DragFollower, DragPreviewService, trackPointerDrag } from "@cogno/shared/ui";
 import { DropService } from "./drop.service";
 import { Dragged, DropTarget, sameDropTarget } from "./drop-target";
-import { DragFollower, trackPointerDrag } from "./pointer-drag";
 
 /**
  * The one drag of the window, from the press until the release: what is

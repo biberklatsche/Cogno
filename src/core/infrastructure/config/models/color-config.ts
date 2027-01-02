@@ -1,6 +1,6 @@
-import { hexColorSchema } from "@cogno/core/api/contributions";
 import { z } from "zod";
 import { themeIds } from "../themes";
+import { hexColorSchema } from "./hex-color";
 import { ThemeColorSchema } from "./shared";
 
 /**
@@ -51,5 +51,3 @@ export const ColorSchema = z.strictObject({
   bright_cyan: hexColorSchema.optional().describe("ANSI color 14 (bright cyan)."),
   bright_white: hexColorSchema.optional().describe("ANSI color 15 (bright white)."),
 });
-
-export type Color = z.infer<typeof ColorSchema>;

@@ -23,6 +23,7 @@ describe("SideMenuFeatureRuntime", () => {
     removeMenuItem: ReturnType<typeof vi.fn>;
     toggle: ReturnType<typeof vi.fn>;
     close: ReturnType<typeof vi.fn>;
+    open: ReturnType<typeof vi.fn>;
     dismiss: ReturnType<typeof vi.fn>;
     showBeside: ReturnType<typeof vi.fn>;
     updateBadgeColor: ReturnType<typeof vi.fn>;
@@ -35,12 +36,12 @@ describe("SideMenuFeatureRuntime", () => {
 
   const definition: SideMenuFeatureDefinition = {
     id: "workspace",
-    title: "Workspace",
+    label: "Workspace",
     icon: "mdiFolder",
     order: 1,
     actionName: "open_workspace",
-    configPath: "feature.workspace",
-    targetComponent: DummyComponent,
+    settingsKey: "workspace",
+    component: () => Promise.resolve(DummyComponent),
   };
 
   function createRuntime(lifecycle: Record<string, unknown> = {}): SideMenuFeatureRuntime {
@@ -75,6 +76,7 @@ describe("SideMenuFeatureRuntime", () => {
       removeMenuItem: vi.fn(),
       toggle: vi.fn(),
       close: vi.fn(),
+      open: vi.fn(),
       dismiss: vi.fn(),
       showBeside: vi.fn(),
       updateBadgeColor: vi.fn(),
@@ -98,7 +100,21 @@ describe("SideMenuFeatureRuntime", () => {
 
     runtime.dispose();
     expect(lifecycle.onModeChange).toHaveBeenCalledWith("off");
-    expect(sideMenuService.removeMenuItem).toHaveBeenCalledWith("Workspace");
+    expect(sideMenuService.removeMenuItem).toHaveBeenCalledWith("workspace");
+  });
+
+  it("removes the entry also when the lifecycle throws on the way out", () => {
+    const runtime = createRuntime({
+      onModeChange: vi.fn((mode: string) => {
+        if (mode === "off") throw new Error("boom");
+      }),
+    });
+    runtime.activate();
+
+    expect(() => runtime.dispose()).toThrow("boom");
+
+    expect(sideMenuService.removeMenuItem).toHaveBeenCalledWith("workspace");
+    expect(keybindService.unregisterListener).toHaveBeenCalledWith("workspace");
   });
 
   it("closes its panel on dispose, pinned or floating, before the lifecycle goes off", () => {
@@ -110,7 +126,7 @@ describe("SideMenuFeatureRuntime", () => {
 
     runtime.dispose();
 
-    expect(sideMenuService.close).toHaveBeenCalledWith("Workspace");
+    expect(sideMenuService.close).toHaveBeenCalledWith("workspace");
     expect(calls).toEqual(["close", "onModeChange"]);
   });
 
@@ -132,15 +148,24 @@ describe("SideMenuFeatureRuntime", () => {
     );
   });
 
+  it("brings the panel up when the feature asks for it", () => {
+    const runtime = createRuntime();
+    runtime.activate();
+
+    runtime.open();
+
+    expect(sideMenuService.open).toHaveBeenCalledWith("workspace");
+  });
+
   it("routes view events to the lifecycle and the action to toggle", () => {
     const lifecycle = { onOpen: vi.fn(), onClose: vi.fn(), onFocus: vi.fn(), onBlur: vi.fn() };
     const runtime = createRuntime(lifecycle);
     runtime.activate();
 
-    appBus.publish({ type: "SideMenuViewOpened", payload: { label: "Workspace" } });
-    appBus.publish({ type: "SideMenuViewFocused", payload: { label: "Workspace" } });
-    appBus.publish({ type: "SideMenuViewBlurred", payload: { label: "Workspace" } });
-    appBus.publish({ type: "SideMenuViewClosed", payload: { label: "Workspace" } });
+    appBus.publish({ type: "SideMenuViewOpened", payload: { id: "workspace" } });
+    appBus.publish({ type: "SideMenuViewFocused", payload: { id: "workspace" } });
+    appBus.publish({ type: "SideMenuViewBlurred", payload: { id: "workspace" } });
+    appBus.publish({ type: "SideMenuViewClosed", payload: { id: "workspace" } });
     expect(lifecycle.onOpen).toHaveBeenCalled();
     expect(lifecycle.onFocus).toHaveBeenCalled();
     expect(lifecycle.onBlur).toHaveBeenCalled();
@@ -148,7 +173,7 @@ describe("SideMenuFeatureRuntime", () => {
 
     const actionEvent = { type: "ActionFired", payload: "open_workspace" };
     appBus.publish(actionEvent as never);
-    expect(sideMenuService.toggle).toHaveBeenCalledWith("Workspace");
+    expect(sideMenuService.toggle).toHaveBeenCalledWith("workspace");
     expect((actionEvent as { performed?: boolean }).performed).toBe(true);
   });
 
@@ -162,12 +187,12 @@ describe("SideMenuFeatureRuntime", () => {
     const runtime = createRuntime(lifecycle);
     runtime.activate();
 
-    appBus.publish({ type: "SideMenuViewFocused", payload: { label: "Workspace" } });
+    appBus.publish({ type: "SideMenuViewFocused", payload: { id: "workspace" } });
     // Escape is the side menu's own, for every panel.
     expect(keybindService.registerListener).not.toHaveBeenCalled();
 
-    appBus.publish({ type: "SideMenuViewBlurred", payload: { label: "Workspace" } });
-    expect(keybindService.unregisterListener).toHaveBeenCalledWith("feature.workspace");
+    appBus.publish({ type: "SideMenuViewBlurred", payload: { id: "workspace" } });
+    expect(keybindService.unregisterListener).toHaveBeenCalledWith("workspace");
     expect(calls).toEqual(["onFocus", "onBlur", "unregister"]);
   });
 
@@ -200,7 +225,7 @@ describe("SideMenuFeatureRuntime", () => {
     runtime.activate();
     runtime.dispose();
 
-    expect(keybindService.unregisterListener).toHaveBeenCalledWith("feature.workspace");
+    expect(keybindService.unregisterListener).toHaveBeenCalledWith("workspace");
   });
 
   it("exposes the feature handle", () => {
@@ -214,17 +239,17 @@ describe("SideMenuFeatureRuntime", () => {
     runtime.showBeside(DummyComponent);
 
     expect(keybindService.registerListener).toHaveBeenCalledWith(
-      "feature.workspace",
+      "workspace",
       ["Enter"],
       expect.any(Function),
       takes,
     );
     expect(sideMenuService.updateBadgeColor).toHaveBeenCalledWith(
-      "Workspace",
+      "workspace",
       "var(--color-yellow)",
     );
-    expect(sideMenuService.dismiss).toHaveBeenCalledWith("Workspace");
-    expect(sideMenuService.showBeside).toHaveBeenCalledWith("Workspace", DummyComponent);
+    expect(sideMenuService.dismiss).toHaveBeenCalledWith("workspace");
+    expect(sideMenuService.showBeside).toHaveBeenCalledWith("workspace", DummyComponent);
   });
 
   it("leaves nothing subscribed after dispose (leak check)", () => {
@@ -234,7 +259,7 @@ describe("SideMenuFeatureRuntime", () => {
     runtime.dispose();
 
     // View events, the open action and the order override are all detached.
-    appBus.publish({ type: "SideMenuViewOpened", payload: { label: "Workspace" } });
+    appBus.publish({ type: "SideMenuViewOpened", payload: { id: "workspace" } });
     appBus.publish({
       type: "ActionFired",
       payload: "open_workspace",

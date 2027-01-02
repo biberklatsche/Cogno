@@ -88,6 +88,11 @@ export class ActionHandlers {
     };
   }
 
+  /** Whether the action does something right now: a feature's action does not while the feature is off. */
+  handles(actionName: ActionName | undefined): boolean {
+    return actionName !== undefined && this.handlers.has(actionName);
+  }
+
   private register(actionName: ActionName, handler: ActionHandler): void {
     if (this.handlers.has(actionName)) {
       throw new Error(`Action already has a handler: ${actionName}`);

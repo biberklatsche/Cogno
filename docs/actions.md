@@ -116,20 +116,6 @@ Every action, its description and default keybinding. `-` means no default keybi
 | `select_workspace_9` | Switch to workspace 9 | Ctrl+Alt+9 | Command+Option+9 |
 | `select_workspace_default` | Switch to the default workspace | Ctrl+Alt+0 | Command+Option+0 |
 
-## Feature panels
-
-| Action | Description | Windows/Linux | macOS |
-| --- | --- | --- | --- |
-| `open_settings` | Open the settings panel | Ctrl+, | Command+, |
-| `open_workspace` | Open the Workspace panel | Ctrl+Alt+W | Command+Control+W |
-| `open_coding_agents` | Open the Coding Agents panel | Ctrl+Alt+R | Command+Control+R |
-| `open_command_palette` | Open the Command Palette panel | Ctrl+P | Command+P |
-| `open_git` | Open the Git panel | Ctrl+Alt+G | Command+Control+G |
-| `open_notification` | Open the Notification panel | Ctrl+Alt+N | Command+Control+N |
-| `open_process_info` | Open the Process Info panel | Ctrl+Alt+P | Command+Control+P |
-| `open_remote` | Open the Remote Machines panel | Ctrl+Alt+M | Command+Control+M |
-| `open_terminal_search` | Open the Terminal Search panel | Ctrl+F | Command+F |
-
 ## Window
 
 | Action | Description | Windows/Linux | macOS |
@@ -143,8 +129,29 @@ Every action, its description and default keybinding. `-` means no default keybi
 
 | Action | Description | Windows/Linux | macOS |
 | --- | --- | --- | --- |
+| `open_settings` | Open the settings panel | Ctrl+, | Command+, |
 | `open_config` | Open the settings file in the default editor | - | - |
 | `load_config` | Reload the settings file without restarting | - | - |
 | `clear_restore_data` | Delete the saved session so that the next launch starts fresh | - | - |
 | `open_documentation` | Open the Cogno documentation | - | - |
 | `open_about` | Open the About Cogno panel with version and updates | - | - |
+
+## Feature panels
+
+| Action | Description | Windows/Linux | macOS |
+| --- | --- | --- | --- |
+| `open_workspace` | Open the Workspace panel | Ctrl+Alt+W | Command+Control+W |
+| `open_notification` | Open the Notification panel | Ctrl+Alt+N | Command+Control+N |
+| `open_command_palette` | Open the Command Palette panel | Ctrl+P | Command+P |
+| `open_terminal_search` | Open the Terminal Search panel | Ctrl+F | Command+F |
+| `open_git` | Open the Git panel | Ctrl+Alt+G | Command+Control+G |
+| `open_process_info` | Open the Process Info panel | Ctrl+Alt+P | Command+Control+P |
+| `open_remote` | Open the Remote Machines panel | Ctrl+Alt+M | Command+Control+M |
+| `open_coding_agents` | Open the Coding Agents panel | Ctrl+Alt+R | Command+Control+R |
+
+## Terminal Search
+
+| Action | Description | Windows/Linux | macOS |
+| --- | --- | --- | --- |
+| `search_next_match` | Go to the next older match of the terminal search | Ctrl+G | Command+G |
+| `search_previous_match` | Go back to the next newer match of the terminal search | Ctrl+Shift+G | Command+Shift+G |

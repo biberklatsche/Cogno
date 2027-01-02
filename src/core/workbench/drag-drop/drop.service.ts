@@ -23,7 +23,7 @@ export class DropService {
     if (dragged.kind === "pane") this.dropPane(dragged.terminalId, target);
     else if (dragged.kind === "tab") this.dropTab(dragged.tabId, target);
     else if (dragged.kind === "panel" && target.kind === "panel") {
-      this.sideMenu.placePanel(dragged.label, target.label, target.side);
+      this.sideMenu.placePanel(dragged.id, target.id, target.side);
     }
     // A stack is placed on the way (the tab bar reorders as it moves); it lands nowhere else.
   }

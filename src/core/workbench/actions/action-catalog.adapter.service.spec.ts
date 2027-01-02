@@ -5,11 +5,13 @@ import type { ActionEntryContract } from "@cogno/shared/domain";
 import { of } from "rxjs";
 import { describe, expect, it } from "vitest";
 import { ActionCatalogAdapterService } from "./action-catalog.adapter.service";
-import { ActionNameRegistry } from "./action-name-registry";
+import { KnownActions } from "./known-actions";
 
 function entries(): ReadonlyArray<ActionEntryContract> {
-  const featureActionNames = new ActionNameRegistry();
-  featureActionNames.register(["open_git"]);
+  const knownActions = new KnownActions();
+  knownActions.register([
+    { name: "open_git", label: "Open Git", description: "Open the Git panel" },
+  ]);
   const adapter = new ActionCatalogAdapterService(
     new AppBus(),
     { config$: of({}) } as unknown as ConfigService,
@@ -18,7 +20,7 @@ function entries(): ReadonlyArray<ActionEntryContract> {
       getActionDefinition: () => undefined,
       getKeybinding: () => "",
     } as unknown as KeybindService,
-    featureActionNames,
+    knownActions,
   );
   let latest: ReadonlyArray<ActionEntryContract> = [];
   adapter.actionEntries$.subscribe((value) => (latest = value));
@@ -34,10 +36,9 @@ describe("ActionCatalogAdapterService", () => {
     expect(settings?.label).toBe("Settings");
   });
 
-  it("leaves a feature action without a label", () => {
+  it("gives a feature's action the label its manifest declares", () => {
     const git = entries().find((entry) => entry.actionDefinition.actionName === "open_git");
 
-    expect(git).toBeDefined();
-    expect(git?.label).toBeUndefined();
+    expect(git?.label).toBe("Open Git");
   });
 });

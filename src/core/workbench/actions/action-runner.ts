@@ -1,8 +1,8 @@
 import { Injectable } from "@angular/core";
 import { ActionDispatcher } from "@cogno/core/api/action-catalog-port";
-import { FeatureHost } from "@cogno/core/workbench/feature-host/feature-host";
-import { ActionNameRegistry } from "./action-name-registry";
+import { ActionHandlers } from "./action-handlers";
 import { toKnownCoreAction } from "./catalog";
+import { KnownActions } from "./known-actions";
 
 /** The three-stage outcome of running an action by name (CLI/HTTP). */
 type ActionRunStatus = "unknown" | "inactive" | "dispatched";
@@ -10,26 +10,26 @@ type ActionRunStatus = "unknown" | "inactive" | "dispatched";
 /**
  * Classifies and runs a catalogue action requested by name from outside the app
  * (CLI, HTTP). A core action is always available; a feature action is only
- * "dispatched" while its feature is active, "inactive" when the feature is off,
+ * "dispatched" while it has a handler, "inactive" when its feature is off,
  * and anything neither core nor declared by a feature is "unknown".
  */
 @Injectable({ providedIn: "root" })
 export class ActionRunner {
   constructor(
-    private readonly actionNameRegistry: ActionNameRegistry,
-    private readonly featureHost: FeatureHost,
+    private readonly knownActions: KnownActions,
+    private readonly actionHandlers: ActionHandlers,
     private readonly dispatcher: ActionDispatcher,
   ) {}
 
   /** Classify without dispatching. */
   classify(actionName: string): ActionRunStatus {
+    if (!this.knownActions.has(actionName)) {
+      return "unknown";
+    }
     if (toKnownCoreAction(actionName)) {
       return "dispatched";
     }
-    if (!this.actionNameRegistry.has(actionName)) {
-      return "unknown";
-    }
-    return this.featureHost.isActionActive(actionName) ? "dispatched" : "inactive";
+    return this.actionHandlers.handles(actionName) ? "dispatched" : "inactive";
   }
 
   /** Classify and, when dispatchable, fire the action; returns the outcome. */

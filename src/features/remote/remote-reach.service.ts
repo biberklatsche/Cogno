@@ -3,26 +3,21 @@ import {
   ApplicationConfigurationContract,
   ApplicationConfigurationPort,
 } from "@cogno/core/api/application-configuration-port";
-import { NO_RELAY } from "@cogno/core/api/contributions";
+import { featureSettingsOf } from "@cogno/core/api/contributions";
 import { PairingPort } from "@cogno/core/api/pairing-port";
 import { RemoteShellsPort } from "@cogno/core/api/remote-shells-port";
 import { concatMap, distinctUntilChanged, map, Subject, Subscription } from "rxjs";
-
-type RemoteSettings = { readonly relay?: string; readonly new_shells?: string };
-
-function remoteSettingsOf(config: ApplicationConfigurationContract): RemoteSettings | undefined {
-  return (config["feature"] as { remote?: RemoteSettings } | undefined)?.remote;
-}
+import { NO_RELAY, remoteManifest } from "./remote.manifest";
 
 /** The relay the config names (`feature.remote.relay`); none when it is `off`. */
 export function relayOf(config: ApplicationConfigurationContract): string | null {
-  const relay = remoteSettingsOf(config)?.relay;
+  const relay = featureSettingsOf(remoteManifest, config).relay;
   return relay === undefined || relay === NO_RELAY ? null : relay;
 }
 
 /** Whether the config lets paired machines open new shells here (`feature.remote.new_shells`). */
 function newShellsOf(config: ApplicationConfigurationContract): boolean {
-  return remoteSettingsOf(config)?.new_shells === "on";
+  return featureSettingsOf(remoteManifest, config).new_shells === "on";
 }
 
 /**

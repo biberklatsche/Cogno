@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ConfigMapper } from "./config.mapper";
 import { createConfigSchema } from "./config-schema";
-import { featureSettingsExtensionFixture } from "./feature-settings.extension.fixture";
+import { featureManifestsFixture } from "./feature-manifests.fixture";
 import { InitialConfigOverridesWriter } from "./initial-config-overrides.writer";
 import type { Config } from "./models/config";
 
-const schema = createConfigSchema([featureSettingsExtensionFixture], []);
+const schema = createConfigSchema(featureManifestsFixture, []);
 let defaultText = "";
 let DEFAULTS: Config;
 

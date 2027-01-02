@@ -219,44 +219,6 @@ export const defaultSettings = {
       },
     },
   },
-  feature: {
-    workspace: {
-      mode: "on",
-      order: "10",
-    },
-    notification_overview: {
-      mode: "on",
-      order: "70",
-      max_items: "30",
-    },
-    command_palette: {
-      mode: "on",
-      order: "60",
-    },
-    search: {
-      mode: "on",
-      order: "40",
-    },
-    git: {
-      mode: "on",
-      order: "30",
-    },
-    process_info: {
-      mode: "on",
-      order: "50",
-    },
-    remote: {
-      mode: "on",
-      order: "90",
-      new_shells: "off",
-      relay: "https://relay.cogno.rocks",
-    },
-    coding_agents: {
-      mode: "on",
-      order: "20",
-      share: "off",
-    },
-  },
   clipboard: {
     read: "ask",
     write: "allow",
@@ -269,63 +231,3 @@ export const platformSettingOverrides = {
   linux: {},
   macos: {},
 } as const;
-
-/** Default keybinds for feature actions (core keybinds come from the catalog). */
-export const featureKeybinds = [
-  {
-    action: "open_workspace",
-    combo: "Ctrl+Alt+W",
-    always: true,
-    performable: false,
-    macos: "Command+Control+W",
-  },
-  {
-    action: "open_notification",
-    combo: "Ctrl+Alt+N",
-    always: true,
-    performable: false,
-    macos: "Command+Control+N",
-  },
-  {
-    action: "open_command_palette",
-    combo: "Ctrl+P",
-    always: true,
-    performable: false,
-    macos: "Command+P",
-  },
-  {
-    action: "open_terminal_search",
-    combo: "Ctrl+F",
-    always: true,
-    performable: false,
-    macos: "Command+F",
-  },
-  {
-    action: "open_git",
-    combo: "Ctrl+Alt+G",
-    always: true,
-    performable: false,
-    macos: "Command+Control+G",
-  },
-  {
-    action: "open_coding_agents",
-    combo: "Ctrl+Alt+R",
-    always: true,
-    performable: false,
-    macos: "Command+Control+R",
-  },
-  {
-    action: "open_process_info",
-    combo: "Ctrl+Alt+P",
-    always: true,
-    performable: false,
-    macos: "Command+Control+P",
-  },
-  {
-    action: "open_remote",
-    combo: "Ctrl+Alt+M",
-    always: true,
-    performable: false,
-    macos: "Command+Control+M",
-  },
-] as const;

@@ -2,6 +2,7 @@ import type { Config } from "@cogno/core/infrastructure/config/models/config";
 import { themes } from "@cogno/core/infrastructure/config/themes";
 import type { StyleService } from "@cogno/core/infrastructure/theme/style.service";
 import type { ShellConfigurator } from "@cogno/core/session/shells/shell-configurator";
+import { KnownActions } from "@cogno/core/workbench/actions/known-actions";
 import type { OsPlatform, OsType } from "@cogno/platform/os";
 import type { Shell } from "@cogno/platform/shells";
 import { describe, expect, it, vi } from "vitest";
@@ -16,10 +17,20 @@ function setup(platform: OsType = "linux") {
     apply: vi.fn(async () => {}),
   };
   const style = { apply: vi.fn(async () => {}) };
+  const knownActions = new KnownActions();
+  knownActions.register([
+    {
+      name: "open_feature_panel",
+      label: "Open Feature Panel",
+      description: "A feature's action",
+      defaultKeys: { default: [{ combo: "Ctrl+F", always: true }], terminal: "Ctrl+Shift+F" },
+    },
+  ]);
   const service = new WelcomeService(
     shellConfigurator as unknown as ShellConfigurator,
     style as unknown as StyleService,
     { platform: () => platform } as unknown as OsPlatform,
+    knownActions,
   );
   return { service, shellConfigurator, style };
 }
@@ -63,6 +74,7 @@ describe("WelcomeService", () => {
 
     expect(config.keybind?.[0]).toBe("always:Ctrl+T=new_tab");
     expect(config.keybind).toContain("always:Ctrl+Shift+T=new_tab");
+    expect(config.keybind).toContain("always:Ctrl+Shift+F=open_feature_panel");
   });
 
   it("asks about shortcuts on Linux and Windows, not on macOS", async () => {

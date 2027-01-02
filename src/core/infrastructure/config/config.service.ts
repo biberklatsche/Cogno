@@ -1,9 +1,7 @@
 import { DestroyRef, Injectable } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import {
-  ApplicationSettingsExtensionContract,
-  NotificationSourceContract,
-} from "@cogno/core/api/contributions";
+import { NotificationSourceContract } from "@cogno/core/api/contributions";
+import { FeatureManifestContract } from "@cogno/core/api/contributions/feature-manifest";
 import { CliConfigOverrides } from "@cogno/platform/cli-config-overrides";
 import { DefaultConfig } from "@cogno/platform/default-config";
 import { Fs } from "@cogno/platform/fs";
@@ -39,8 +37,8 @@ export interface ShellProfileEntry {
  * the layout).
  */
 export interface ConfigLoadOptions {
-  /** Zod extensions the features contribute; the schema is built from them. */
-  readonly settingsExtensions: ReadonlyArray<ApplicationSettingsExtensionContract>;
+  /** The features' manifests; `feature` is built from them, schema and defaults. */
+  readonly features: ReadonlyArray<FeatureManifestContract>;
   /** The notification sources, core's and the features'; `notification.source` is built from them. */
   readonly notificationSources: ReadonlyArray<NotificationSourceContract>;
   /**
@@ -260,9 +258,9 @@ export class RealConfigService extends ConfigService {
 
   async load(options: ConfigLoadOptions): Promise<void> {
     this._options = options;
-    // Built once: the extensions and sources are fixed for the life of the app.
-    this._schema = createConfigSchema(options.settingsExtensions, options.notificationSources);
-    this._defaultSettings = composeDefaultSettings(options.notificationSources);
+    // Built once: the features and sources are fixed for the life of the app.
+    this._schema = createConfigSchema(options.features, options.notificationSources);
+    this._defaultSettings = composeDefaultSettings(options.notificationSources, options.features);
     await this.read();
   }
 

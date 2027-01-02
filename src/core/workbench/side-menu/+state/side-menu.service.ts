@@ -5,8 +5,9 @@ import { KeybindService } from "@cogno/core/workbench/keybindings/keybind.servic
 import { Icon } from "@cogno/shared/ui";
 
 export type SideMenuItem = {
-  id?: string;
-  // Regular action item
+  /** What the panel is known by: everything kept about it goes by this. */
+  id: string;
+  /** What the panel is called: its heading and its tooltip. Only ever shown. */
   label: string;
   icon: Icon;
   order?: number;
@@ -46,45 +47,45 @@ export class SideMenuService {
 
   private readonly _menuItems: WritableSignal<SideMenuItem[]> = signal<SideMenuItem[]>([]);
   /** The pinned panels that are open. */
-  private readonly _openPinnedLabels = signal<ReadonlySet<string>>(new Set());
+  private readonly _openPinnedIds = signal<ReadonlySet<string>>(new Set());
   /** Pinned panels of the last run whose menu item is not there yet; they open when it comes. */
-  private readonly _labelsToReopen = signal<ReadonlySet<string>>(new Set());
-  private readonly _floatingLabel = signal<string | undefined>(undefined);
-  private readonly _focusedLabel = signal<string | undefined>(undefined);
-  /** Each panel's own width, by label; a panel without one has the default. */
+  private readonly _idsToReopen = signal<ReadonlySet<string>>(new Set());
+  private readonly _floatingId = signal<string | undefined>(undefined);
+  private readonly _focusedId = signal<string | undefined>(undefined);
+  /** Each panel's own width, by id; a panel without one has the default. */
   private readonly _panelWidths = signal<ReadonlyMap<string, number>>(new Map());
-  private readonly _pinnedLabels = signal<ReadonlySet<string>>(new Set());
+  private readonly _pinnedIds = signal<ReadonlySet<string>>(new Set());
   /** Expanding panels: set to span the whole area, the terminals and the other panels, while they have the keyboard. */
-  private readonly _expandingLabels = signal<ReadonlySet<string>>(new Set());
+  private readonly _expandingIds = signal<ReadonlySet<string>>(new Set());
   /** What the panel with the keyboard shows beside itself until it loses it (`showBeside`). */
   private readonly _beside = signal<Type<unknown> | undefined>(undefined);
 
   /** The order the user dragged the panels into; empty until one was dragged. */
   private readonly _draggedOrder = signal<ReadonlyArray<string>>([]);
 
-  readonly focusedLabel: Signal<string | undefined> = this._focusedLabel.asReadonly();
+  readonly focusedId: Signal<string | undefined> = this._focusedId.asReadonly();
   readonly beside: Signal<Type<unknown> | undefined> = this._beside.asReadonly();
   readonly panelWidths: Signal<ReadonlyMap<string, number>> = this._panelWidths.asReadonly();
-  readonly pinnedLabels: Signal<ReadonlySet<string>> = this._pinnedLabels.asReadonly();
-  readonly expandingLabels: Signal<ReadonlySet<string>> = this._expandingLabels.asReadonly();
+  readonly pinnedIds: Signal<ReadonlySet<string>> = this._pinnedIds.asReadonly();
+  readonly expandingIds: Signal<ReadonlySet<string>> = this._expandingIds.asReadonly();
   readonly draggedOrder: Signal<ReadonlyArray<string>> = this._draggedOrder.asReadonly();
   /**
    * A pinned panel has the keyboard. It is one of the panes then, and the
    * terminals show that they do not have it, as they do among themselves.
    */
   readonly keyboardInPinnedPanel: Signal<boolean> = computed(() => {
-    const focused = this._focusedLabel();
-    return focused !== undefined && focused !== this._floatingLabel();
+    const focused = this._focusedId();
+    return focused !== undefined && focused !== this._floatingId();
   });
   /** A pinned panel stands beside the terminals. */
-  readonly hasOpenPinnedPanel: Signal<boolean> = computed(() => this._openPinnedLabels().size > 0);
+  readonly hasOpenPinnedPanel: Signal<boolean> = computed(() => this._openPinnedIds().size > 0);
   /**
    * The panels to bring back after a restart: the open pinned ones, and those
    * of the last run still waiting for their menu item. A floating panel is a
    * quick look and is not brought back.
    */
-  readonly labelsToBringBack: Signal<ReadonlySet<string>> = computed(
-    () => new Set([...this._openPinnedLabels(), ...this._labelsToReopen()]),
+  readonly idsToBringBack: Signal<ReadonlySet<string>> = computed(
+    () => new Set([...this._openPinnedIds(), ...this._idsToReopen()]),
   );
 
   /** The rail's entries in the rail's order: the features, then the workbench's own. */
@@ -102,9 +103,9 @@ export class SideMenuService {
    * or unpinning an open panel changes its place and look and nothing else.
    */
   readonly openItems: Signal<ReadonlyArray<SideMenuItem>> = computed(() => {
-    const pinned = this._openPinnedLabels();
-    const floating = this._floatingLabel();
-    return this.railItems().filter((item) => pinned.has(item.label) || item.label === floating);
+    const pinned = this._openPinnedIds();
+    const floating = this._floatingId();
+    return this.railItems().filter((item) => pinned.has(item.id) || item.id === floating);
   });
 
   /**
@@ -112,10 +113,10 @@ export class SideMenuService {
    * those that came later - a feature switched on - after them in the rail's order.
    */
   readonly panelOrder: Signal<ReadonlyArray<string>> = computed(() => [
-    ...new Set([...this._draggedOrder(), ...this.railItems().map((item) => item.label)]),
+    ...new Set([...this._draggedOrder(), ...this.railItems().map((item) => item.id)]),
   ]);
 
-  readonly floatingLabel: Signal<string | undefined> = this._floatingLabel.asReadonly();
+  readonly floatingId: Signal<string | undefined> = this._floatingId.asReadonly();
 
   /** How many are showing a terminal for the panel that has the keyboard; see `keepKeyboardInPanel`. */
   private keyboardKeepers = 0;
@@ -140,30 +141,30 @@ export class SideMenuService {
 
   /** A terminal about to take the keyboard leaves it with the panel that has it. */
   keepsKeyboardInPanel(): boolean {
-    return this.keyboardKeepers > 0 && this._focusedLabel() !== undefined;
+    return this.keyboardKeepers > 0 && this._focusedId() !== undefined;
   }
 
   addMenuItem(item: SideMenuItem): void {
     this._menuItems.update((s) => {
-      const index = s.findIndex((s) => s.label === item.label);
+      const index = s.findIndex((s) => s.id === item.id);
       if (index > -1) {
         s[index] = { ...s[index], ...item };
         return [...s];
       }
       return [...s, item];
     });
-    this.reopenIfDue(item.label);
+    this.reopenIfDue(item.id);
   }
 
-  resolveComponent(label: string, component: Type<unknown>): void {
+  resolveComponent(id: string, component: Type<unknown>): void {
     this._menuItems.update((items) =>
-      items.map((item) => (item.label === label ? { ...item, component } : item)),
+      items.map((item) => (item.id === id ? { ...item, component } : item)),
     );
   }
 
-  removeMenuItem(label: string) {
+  removeMenuItem(id: string) {
     this._menuItems.update((s) => {
-      const index = s.findIndex((s) => s.label === label);
+      const index = s.findIndex((s) => s.id === id);
       if (index === -1) {
         return s;
       }
@@ -172,21 +173,21 @@ export class SideMenuService {
     });
   }
 
-  isOpen(label: string): boolean {
-    return this._openPinnedLabels().has(label) || this._floatingLabel() === label;
+  isOpen(id: string): boolean {
+    return this._openPinnedIds().has(id) || this._floatingId() === id;
   }
 
-  isPinned(label: string): boolean {
-    return this._pinnedLabels().has(label);
+  isPinned(id: string): boolean {
+    return this._pinnedIds().has(id);
   }
 
   /** Set to expand while it has the keyboard; whether it is expanded right now is `isExpanded`. */
-  isExpanding(label: string): boolean {
-    return this._expandingLabels().has(label);
+  isExpanding(id: string): boolean {
+    return this._expandingIds().has(id);
   }
 
-  isExpanded(label: string): boolean {
-    return this.isExpanding(label) && this._focusedLabel() === label;
+  isExpanded(id: string): boolean {
+    return this.isExpanding(id) && this._focusedId() === id;
   }
 
   /**
@@ -194,20 +195,20 @@ export class SideMenuService {
    * any more. Like an expanded panel it covers them only while the panel has
    * the keyboard, which the panel takes for that.
    */
-  showBeside(label: string, component: Type<unknown> | null): void {
+  showBeside(id: string, component: Type<unknown> | null): void {
     if (component === null) {
-      if (this._focusedLabel() === label) this._beside.set(undefined);
+      if (this._focusedId() === id) this._beside.set(undefined);
       return;
     }
-    if (!this.isOpen(label)) return;
-    this.focus(label);
+    if (!this.isOpen(id)) return;
+    this.focus(id);
     this._beside.set(component);
   }
 
-  panelWidthInPixels(label: string): number {
+  panelWidthInPixels(id: string): number {
     return (
-      this._panelWidths().get(label) ??
-      this._menuItems().find((item) => item.label === label)?.defaultPanelWidthInPixels ??
+      this._panelWidths().get(id) ??
+      this._menuItems().find((item) => item.id === id)?.defaultPanelWidthInPixels ??
       SideMenuService.defaultPanelWidthInPixels
     );
   }
@@ -217,19 +218,19 @@ export class SideMenuService {
    * the floating one. `focusView` is false only when panels come back on their
    * own (`reopen`): they show but leave the keyboard to the terminal.
    */
-  open(label: string, focusView = true): void {
-    if (!this._menuItems().some((item) => item.label === label)) return;
+  open(id: string, focusView = true): void {
+    if (!this._menuItems().some((item) => item.id === id)) return;
 
-    if (!this.isOpen(label)) {
-      if (this.isPinned(label)) {
-        this._openPinnedLabels.update((labels) => withLabel(labels, label));
+    if (!this.isOpen(id)) {
+      if (this.isPinned(id)) {
+        this._openPinnedIds.update((ids) => withId(ids, id));
       } else {
-        this.float(label);
+        this.float(id);
       }
-      this.bus.publish({ type: "SideMenuViewOpened", payload: { label } });
+      this.bus.publish({ type: "SideMenuViewOpened", payload: { id } });
     }
 
-    if (focusView) this.focus(label);
+    if (focusView) this.focus(id);
   }
 
   /**
@@ -239,133 +240,129 @@ export class SideMenuService {
    * floating one closes, a pinned one stays and the terminal gets the
    * keyboard back. Only its X closes a pinned panel.
    */
-  toggle(label: string): void {
-    if (this._focusedLabel() === label) this.dismiss(label);
-    else this.open(label);
+  toggle(id: string): void {
+    if (this._focusedId() === id) this.dismiss(id);
+    else this.open(id);
   }
 
   /** Closes the panel, pinned or not, as its X does. */
-  close(label: string): void {
-    if (!this.isOpen(label)) return;
-    this.hide(label);
-    if (this._focusedLabel() === undefined) this.bus.publish({ type: "FocusActiveTerminal" });
+  close(id: string): void {
+    if (!this.isOpen(id)) return;
+    this.hide(id);
+    if (this._focusedId() === undefined) this.bus.publish({ type: "FocusActiveTerminal" });
   }
 
   /**
    * Done with the panel for now (Escape, a click elsewhere): a floating one
    * closes, a pinned one stays and gives the keyboard back to the terminal.
    */
-  dismiss(label: string): void {
-    if (this._floatingLabel() === label) {
-      this.close(label);
+  dismiss(id: string): void {
+    if (this._floatingId() === id) {
+      this.close(id);
       return;
     }
-    if (this._focusedLabel() !== label) return;
+    if (this._focusedId() !== id) return;
     this.blur();
     this.bus.publish({ type: "FocusActiveTerminal" });
   }
 
   /**
-   * A pointer went down on the panel `label`, or beside every panel when there
+   * A pointer went down on the panel `id`, or beside every panel when there
    * is none. The panel takes the keyboard; beside every panel, the floating
    * one and the one with the keyboard are dismissed.
    */
-  pointerDown(label: string | undefined): void {
-    if (label !== undefined) {
-      this.focus(label);
+  pointerDown(id: string | undefined): void {
+    if (id !== undefined) {
+      this.focus(id);
       return;
     }
-    const floating = this._floatingLabel();
+    const floating = this._floatingId();
     if (floating !== undefined) this.dismiss(floating);
-    const focused = this._focusedLabel();
+    const focused = this._focusedId();
     if (focused !== undefined) this.dismiss(focused);
   }
 
   /**
-   * The keyboard went somewhere by itself: into the panel `label`, by Tab, or
+   * The keyboard went somewhere by itself: into the panel `id`, by Tab, or
    * out of every panel when there is none - a terminal took it. Nothing is
    * dismissed for that; the panel only stops having the keyboard.
    */
-  keyboardMovedTo(label: string | undefined): void {
-    if (label !== undefined) this.focus(label);
+  keyboardMovedTo(id: string | undefined): void {
+    if (id !== undefined) this.focus(id);
     else this.blur();
   }
 
   /** Gives the keyboard to an open panel. */
-  private focus(label: string): void {
-    if (this._focusedLabel() === label) return;
+  private focus(id: string): void {
+    if (this._focusedId() === id) return;
     this.blur();
-    this.uncover(label);
-    this._focusedLabel.set(label);
+    this.uncover(id);
+    this._focusedId.set(id);
     // Before the panel hears of its focus: a panel that binds Escape itself
     // there lies on top of this and decides when to dismiss.
     this.keybinds.registerListener(SideMenuService.dismissKeyListenerId, ["Escape"], () =>
-      this.dismiss(label),
+      this.dismiss(id),
     );
-    this.bus.publish({ type: "SideMenuViewFocused", payload: { label } });
+    this.bus.publish({ type: "SideMenuViewFocused", payload: { id } });
   }
 
   private blur(): void {
-    const label = this._focusedLabel();
-    if (label === undefined) return;
-    this._focusedLabel.set(undefined);
-    if (this.isPinned(label)) {
-      this._expandingLabels.update((labels) => withoutLabel(labels, label));
+    const id = this._focusedId();
+    if (id === undefined) return;
+    this._focusedId.set(undefined);
+    if (this.isPinned(id)) {
+      this._expandingIds.update((ids) => withoutId(ids, id));
     }
     this._beside.set(undefined);
     this.keybinds.unregisterListener(SideMenuService.dismissKeyListenerId);
-    this.bus.publish({ type: "SideMenuViewBlurred", payload: { label } });
+    this.bus.publish({ type: "SideMenuViewBlurred", payload: { id } });
   }
 
   /**
    * An open panel changes sides and stays open: pinned it joins the others,
    * unpinned it becomes the floating one and replaces the panel floating so far.
    */
-  togglePin(label: string): void {
-    const pinned = !this.isPinned(label);
-    this._pinnedLabels.update((labels) =>
-      pinned ? withLabel(labels, label) : withoutLabel(labels, label),
-    );
-    if (!this.isOpen(label)) return;
+  togglePin(id: string): void {
+    const pinned = !this.isPinned(id);
+    this._pinnedIds.update((ids) => (pinned ? withId(ids, id) : withoutId(ids, id)));
+    if (!this.isOpen(id)) return;
 
     if (pinned) {
-      this.moveToPinned(label);
+      this.moveToPinned(id);
       return;
     }
-    this._openPinnedLabels.update((labels) => withoutLabel(labels, label));
-    this.float(label);
+    this._openPinnedIds.update((ids) => withoutId(ids, id));
+    this.float(id);
   }
 
   /** Puts a panel directly before or after another one. */
-  placePanel(label: string, beside: string, side: "before" | "after"): void {
-    const order = this.panelOrder().filter((each) => each !== label);
+  placePanel(id: string, beside: string, side: "before" | "after"): void {
+    const order = this.panelOrder().filter((each) => each !== id);
     const index = order.indexOf(beside);
     if (index === -1) return;
-    order.splice(side === "before" ? index : index + 1, 0, label);
+    order.splice(side === "before" ? index : index + 1, 0, id);
     this._draggedOrder.set(order);
   }
 
   /** The order of the last run. */
-  restoreOrder(labels: ReadonlyArray<string>): void {
-    this._draggedOrder.set(labels);
+  restoreOrder(ids: ReadonlyArray<string>): void {
+    this._draggedOrder.set(ids);
   }
 
   /** Makes the panel an expanding one, expanded while it has the keyboard, or takes that back. */
-  toggleExpanding(label: string): void {
-    const expanding = this.isExpanding(label);
-    this._expandingLabels.update((labels) =>
-      expanding ? withoutLabel(labels, label) : withLabel(labels, label),
-    );
+  toggleExpanding(id: string): void {
+    const expanding = this.isExpanding(id);
+    this._expandingIds.update((ids) => (expanding ? withoutId(ids, id) : withId(ids, id)));
   }
 
   /**
    * The expanding panels of the last run, added to those set since the start.
-   * Not the pinned ones (`restorePinnedLabels` comes first): they return
+   * Not the pinned ones (`restorePinnedIds` comes first): they return
    * without the keyboard, which ends their expanding.
    */
-  restoreExpandingLabels(labels: ReadonlyArray<string>): void {
-    const floating = labels.filter((label) => !this.isPinned(label));
-    this._expandingLabels.update((expanding) => new Set([...expanding, ...floating]));
+  restoreExpandingIds(ids: ReadonlyArray<string>): void {
+    const floating = ids.filter((id) => !this.isPinned(id));
+    this._expandingIds.update((expanding) => new Set([...expanding, ...floating]));
   }
 
   /**
@@ -373,9 +370,9 @@ export class SideMenuService {
    * opened floating before they arrived goes where it is pinned, so where a
    * panel lies always follows its pin.
    */
-  restorePinnedLabels(labels: ReadonlyArray<string>): void {
-    this._pinnedLabels.update((pinned) => new Set([...pinned, ...labels]));
-    const floating = this._floatingLabel();
+  restorePinnedIds(ids: ReadonlyArray<string>): void {
+    this._pinnedIds.update((pinned) => new Set([...pinned, ...ids]));
+    const floating = this._floatingId();
     if (floating !== undefined && this.isPinned(floating)) this.moveToPinned(floating);
   }
 
@@ -384,35 +381,33 @@ export class SideMenuService {
    * keep the keyboard. A panel whose menu item is not there yet - its feature
    * is still starting - comes back as soon as it is.
    */
-  reopen(labels: ReadonlyArray<string>): void {
-    this._labelsToReopen.set(new Set(labels));
-    for (const label of labels) this.reopenIfDue(label);
+  reopen(ids: ReadonlyArray<string>): void {
+    this._idsToReopen.set(new Set(ids));
+    for (const id of ids) this.reopenIfDue(id);
   }
 
-  updateBadgeColor(label: string, color?: string) {
-    this._menuItems.update((s) =>
-      s.map((i) => (i.label === label ? { ...i, badgeColor: color } : i)),
-    );
+  updateBadgeColor(id: string, color?: string) {
+    this._menuItems.update((s) => s.map((i) => (i.id === id ? { ...i, badgeColor: color } : i)));
   }
 
-  setPanelWidthInPixels(label: string, panelWidthInPixels: number): void {
+  setPanelWidthInPixels(id: string, panelWidthInPixels: number): void {
     const width = this.clampPanelWidthInPixels(panelWidthInPixels);
     this._panelWidths.update((widths) =>
-      widths.get(label) === width ? widths : new Map(widths).set(label, width),
+      widths.get(id) === width ? widths : new Map(widths).set(id, width),
     );
   }
 
   setPanelWidths(widths: ReadonlyMap<string, number>): void {
     this._panelWidths.set(
-      new Map([...widths].map(([label, width]) => [label, this.clampPanelWidthInPixels(width)])),
+      new Map([...widths].map(([id, width]) => [id, this.clampPanelWidthInPixels(width)])),
     );
   }
 
-  private reopenIfDue(label: string): void {
-    if (!this._labelsToReopen().has(label)) return;
-    if (!this._menuItems().some((item) => item.label === label)) return;
-    this._labelsToReopen.update((labels) => withoutLabel(labels, label));
-    if (this.isPinned(label)) this.open(label, false);
+  private reopenIfDue(id: string): void {
+    if (!this._idsToReopen().has(id)) return;
+    if (!this._menuItems().some((item) => item.id === id)) return;
+    this._idsToReopen.update((ids) => withoutId(ids, id));
+    if (this.isPinned(id)) this.open(id, false);
   }
 
   /**
@@ -420,29 +415,29 @@ export class SideMenuService {
    * is there to be seen, and the floating one lies over the pinned ones; and
    * only one panel floats.
    */
-  private uncover(label: string): void {
-    const floating = this._floatingLabel();
-    if (floating !== undefined && floating !== label) this.hide(floating);
+  private uncover(id: string): void {
+    const floating = this._floatingId();
+    if (floating !== undefined && floating !== id) this.hide(floating);
   }
 
   /** The floating panel takes its place among the pinned ones and stays open. */
-  private moveToPinned(label: string): void {
-    this._floatingLabel.set(undefined);
-    this._openPinnedLabels.update((labels) => withLabel(labels, label));
+  private moveToPinned(id: string): void {
+    this._floatingId.set(undefined);
+    this._openPinnedIds.update((ids) => withId(ids, id));
   }
 
   /** Makes the panel the floating one, in place of the one floating so far. */
-  private float(label: string): void {
-    this.uncover(label);
-    this._floatingLabel.set(label);
+  private float(id: string): void {
+    this.uncover(id);
+    this._floatingId.set(id);
   }
 
   /** Takes an open panel away, its keyboard focus first. */
-  private hide(label: string): void {
-    if (this._focusedLabel() === label) this.blur();
-    if (this._floatingLabel() === label) this._floatingLabel.set(undefined);
-    this._openPinnedLabels.update((labels) => withoutLabel(labels, label));
-    this.bus.publish({ type: "SideMenuViewClosed", payload: { label } });
+  private hide(id: string): void {
+    if (this._focusedId() === id) this.blur();
+    if (this._floatingId() === id) this._floatingId.set(undefined);
+    this._openPinnedIds.update((ids) => withoutId(ids, id));
+    this.bus.publish({ type: "SideMenuViewClosed", payload: { id } });
   }
 
   private clampPanelWidthInPixels(panelWidthInPixels: number): number {
@@ -450,14 +445,14 @@ export class SideMenuService {
   }
 }
 
-function withLabel(labels: ReadonlySet<string>, label: string): ReadonlySet<string> {
-  return labels.has(label) ? labels : new Set(labels).add(label);
+function withId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  return ids.has(id) ? ids : new Set(ids).add(id);
 }
 
-function withoutLabel(labels: ReadonlySet<string>, label: string): ReadonlySet<string> {
-  if (!labels.has(label)) return labels;
-  const next = new Set(labels);
-  next.delete(label);
+function withoutId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  if (!ids.has(id)) return ids;
+  const next = new Set(ids);
+  next.delete(id);
   return next;
 }
 

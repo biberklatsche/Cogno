@@ -1,7 +1,8 @@
 import { DestroyRef, Injectable } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
-import { coreActionNames } from "@cogno/core/workbench/actions/catalog";
+import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
+import { toKnownCoreAction } from "@cogno/core/workbench/actions/catalog";
+import { KnownActions } from "@cogno/core/workbench/actions/known-actions";
 import { FeatureHost } from "@cogno/core/workbench/feature-host/feature-host";
 import { RunnableActions } from "@cogno/platform/runnable-actions";
 
@@ -16,24 +17,22 @@ import { RunnableActions } from "@cogno/platform/runnable-actions";
 export class RunnableActionsPublisher {
   constructor(
     private readonly runnableActions: RunnableActions,
-    private readonly actionNameRegistry: ActionNameRegistry,
-    private readonly featureHost: FeatureHost,
+    private readonly knownActions: KnownActions,
+    private readonly actionHandlers: ActionHandlers,
+    featureHost: FeatureHost,
     destroyRef: DestroyRef,
   ) {
     featureHost.reconciled$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => this.publish());
   }
 
   private publish(): void {
-    const dispatched = new Set<string>(coreActionNames);
+    const dispatched: string[] = [];
     const inactive: string[] = [];
-    for (const actionName of this.actionNameRegistry.getActionNames()) {
-      if (this.featureHost.isActionActive(actionName)) {
-        dispatched.add(actionName);
-      } else {
-        inactive.push(actionName);
-      }
+    for (const actionName of this.knownActions.getActionNames()) {
+      const runs = toKnownCoreAction(actionName) || this.actionHandlers.handles(actionName);
+      (runs ? dispatched : inactive).push(actionName);
     }
-    void this.runnableActions.set([...dispatched], inactive).catch(() => {
+    void this.runnableActions.set(dispatched, inactive).catch(() => {
       // The backend command is unavailable in some contexts (e.g. tests); ignore.
     });
   }

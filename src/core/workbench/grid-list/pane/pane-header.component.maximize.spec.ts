@@ -6,11 +6,11 @@ import type { SessionHost, SessionRuntime } from "@cogno/core/session/host/sessi
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { BusyIndicatorService } from "@cogno/core/workbench/busy-indicator/busy-indicator.service";
 import { DragDropService } from "@cogno/core/workbench/drag-drop/drag-drop.service";
-import { DragPreviewService } from "@cogno/core/workbench/drag-drop/drag-preview.service";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import type { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-menu.service";
 import { TerminalSessionRegistry } from "@cogno/core/workbench/terminal/+state/terminal-session.registry";
 import type { OtherCognoContract } from "@cogno/platform";
+import { DragPreviewService } from "@cogno/shared/ui";
 import { BehaviorSubject, NEVER, of } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PaneHeaderComponent } from "./pane-header.component";

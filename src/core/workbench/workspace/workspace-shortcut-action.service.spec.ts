@@ -2,9 +2,9 @@ import { signal, type WritableSignal } from "@angular/core";
 import { ActionHandlers } from "@cogno/core/workbench/actions/action-handlers";
 import { ActionFired } from "@cogno/core/workbench/bus/action.models";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
+import type { DialogService } from "@cogno/shared/ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDestroyRef } from "../../../__test__/destroy-ref";
-import type { WorkspaceService } from "./workspace.service";
 import type { WorkspaceEntryContract } from "./workspace-entry";
 import type { WorkspaceHostApplicationService } from "./workspace-host-application.service";
 import { WorkspaceShortcutActionService } from "./workspace-shortcut-action.service";
@@ -14,6 +14,8 @@ describe("WorkspaceShortcutActionService", () => {
   let workspaceEntries: WritableSignal<ReadonlyArray<WorkspaceEntryContract>>;
   let restoreWorkspaceMock: ReturnType<typeof vi.fn>;
   let clearRestoreDataMock: ReturnType<typeof vi.fn>;
+  let service: WorkspaceShortcutActionService;
+  let closeConfirmDialog: (result?: boolean) => void;
 
   beforeEach(() => {
     bus = new AppBus();
@@ -24,6 +26,7 @@ describe("WorkspaceShortcutActionService", () => {
     ]);
     restoreWorkspaceMock = vi.fn().mockResolvedValue(undefined);
 
+    clearRestoreDataMock = vi.fn().mockResolvedValue(undefined);
     const workspaceHostPort = {
       workspaceEntries,
       restoreWorkspaceById: restoreWorkspaceMock,
@@ -34,18 +37,38 @@ describe("WorkspaceShortcutActionService", () => {
       openCreateWorkspaceDialog: vi.fn(),
       openEditWorkspaceDialog: vi.fn(),
       deleteWorkspace: vi.fn().mockResolvedValue(undefined),
+      clearRestoreData: clearRestoreDataMock,
     } as unknown as WorkspaceHostApplicationService;
 
-    clearRestoreDataMock = vi.fn().mockResolvedValue(undefined);
-    new WorkspaceShortcutActionService(
+    service = new WorkspaceShortcutActionService(
       new ActionHandlers(bus, getDestroyRef()),
       workspaceHostPort,
-      { clearRestoreData: clearRestoreDataMock } as unknown as WorkspaceService,
+      {
+        open: () => ({
+          result: new Promise<boolean | undefined>((resolve) => (closeConfirmDialog = resolve)),
+        }),
+      } as unknown as DialogService,
     );
   });
 
-  it("asks the workspace service to clear the restore data", () => {
+  it("asks before it clears the restore data", async () => {
     bus.publish(ActionFired.create("clear_restore_data"));
+    closeConfirmDialog(true);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(clearRestoreDataMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the restore data only after the user confirms", async () => {
+    const cancelled = service.clearRestoreData();
+    closeConfirmDialog(false);
+    await cancelled;
+    expect(clearRestoreDataMock).not.toHaveBeenCalled();
+
+    const confirmed = service.clearRestoreData();
+    closeConfirmDialog(true);
+    await confirmed;
     expect(clearRestoreDataMock).toHaveBeenCalledTimes(1);
   });
 

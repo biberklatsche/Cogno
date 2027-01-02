@@ -4,7 +4,7 @@ import { SideMenuService } from "@cogno/core/workbench/side-menu/+state/side-men
 import { UpdaterService } from "./updater.service";
 import { UpdaterSideComponent } from "./updater-side.component";
 
-export const UPDATER_PANEL_LABEL = "About Cogno";
+export const UPDATER_PANEL = { id: "updater", label: "About Cogno" } as const;
 
 /**
  * The updater's place in the workbench: the About Cogno entry at the bottom of
@@ -23,21 +23,20 @@ export class UpdaterPanelService {
     injector: Injector,
   ) {
     sideMenu.addMenuItem({
-      id: "updater",
-      label: UPDATER_PANEL_LABEL,
+      ...UPDATER_PANEL,
       icon: "mdiInformation",
       bottom: true,
       order: 10,
       actionName: "open_about",
       component: UpdaterSideComponent,
     });
-    actions.handle("open_about", () => sideMenu.toggle(UPDATER_PANEL_LABEL));
+    actions.handle("open_about", () => sideMenu.toggle(UPDATER_PANEL.id));
     updater.start();
     effect(
       () => {
         const phase = updater.state()?.phase;
         sideMenu.updateBadgeColor(
-          UPDATER_PANEL_LABEL,
+          UPDATER_PANEL.id,
           phase === "available" || phase === "ready" ? "var(--highlight-color)" : undefined,
         );
       },

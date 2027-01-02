@@ -1,12 +1,9 @@
 import { InjectionToken } from "@angular/core";
-import { FeatureDefinition } from "@cogno/core/api/contributions";
-import { ActionName } from "@cogno/core/workbench/bus/action.models";
+import { FeatureCodeContract } from "@cogno/core/api/contributions";
 
 /**
- * The application's feature list, handed to the feature-host at startup.
- * `bootstrap/` provides the value; the host reads it and never learns where it
- * came from.
+ * The application's features, each with its manifest and its code, handed to
+ * the feature-host at startup. `bootstrap/` loads them from its list of
+ * manifests; the host reads them and never learns where they came from.
  */
-export const FEATURE_DEFINITIONS = new InjectionToken<ReadonlyArray<FeatureDefinition<ActionName>>>(
-  "FEATURE_DEFINITIONS",
-);
+export const FEATURES = new InjectionToken<ReadonlyArray<FeatureCodeContract>>("FEATURES");

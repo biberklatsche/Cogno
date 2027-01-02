@@ -11,7 +11,10 @@ import {
   ChangeTabTitleEvent,
   VisibleTerminalsChangedEvent,
 } from "@cogno/core/workbench/bus/grid-list/events";
-import { OpenNotificationTargetAction } from "@cogno/core/workbench/bus/notification/actions";
+import {
+  NotificationOverviewRequestedAction,
+  OpenNotificationTargetAction,
+} from "@cogno/core/workbench/bus/notification/actions";
 import { NotificationEvent } from "@cogno/core/workbench/bus/notification/events";
 import { SideMenuEvent } from "@cogno/core/workbench/bus/side-menu/events";
 import {
@@ -58,6 +61,7 @@ export type AppMessage =
   | FocusActiveTerminalAction
   | NotificationEvent
   | OpenNotificationTargetAction
+  | NotificationOverviewRequestedAction
   | SideMenuEvent
   | ChangeTabTitleEvent
   | VisibleTerminalsChangedEvent;

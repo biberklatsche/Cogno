@@ -16,9 +16,10 @@ describe("SideMenuService", () => {
     escapeHandlers.at(-1)?.handler();
   }
 
-  function item(label: string, order: number, extra: Partial<SideMenuItem> = {}): SideMenuItem {
+  function item(id: string, order: number, extra: Partial<SideMenuItem> = {}): SideMenuItem {
     return {
-      label,
+      id,
+      label: id,
       order,
       icon: "mdiViewDashboard",
       actionName: "open_workspace",
@@ -29,17 +30,17 @@ describe("SideMenuService", () => {
 
   function published(): string[] {
     return publishSpy.mock.calls.map((call) => {
-      const message = call[0] as { type: string; payload?: { label?: string } };
-      return message.payload?.label ? `${message.type} ${message.payload.label}` : message.type;
+      const message = call[0] as { type: string; payload?: { id?: string } };
+      return message.payload?.id ? `${message.type} ${message.payload.id}` : message.type;
     });
   }
 
   function openPinned(): string[] {
-    const floating = service.floatingLabel();
+    const floating = service.floatingId();
     return service
       .openItems()
-      .map((menuItem) => menuItem.label)
-      .filter((label) => label !== floating);
+      .map((menuItem) => menuItem.id)
+      .filter((id) => id !== floating);
   }
 
   beforeEach(() => {
@@ -62,9 +63,9 @@ describe("SideMenuService", () => {
     publishSpy = vi.spyOn(bus, "publish");
   });
 
-  function pin(label: string): void {
-    service.open(label);
-    service.togglePin(label);
+  function pin(id: string): void {
+    service.open(id);
+    service.togglePin(id);
   }
 
   it("keeps the keyboard in the panel that has it, until that is taken back", () => {
@@ -84,9 +85,9 @@ describe("SideMenuService", () => {
   it("opens a panel floating and gives it the keyboard", () => {
     service.open("Workspace");
 
-    expect(service.floatingLabel()).toBe("Workspace");
+    expect(service.floatingId()).toBe("Workspace");
     expect(openPinned()).toEqual([]);
-    expect(service.focusedLabel()).toBe("Workspace");
+    expect(service.focusedId()).toBe("Workspace");
     expect(published()).toEqual(["SideMenuViewOpened Workspace", "SideMenuViewFocused Workspace"]);
   });
 
@@ -96,7 +97,7 @@ describe("SideMenuService", () => {
 
     service.open("Search");
 
-    expect(service.floatingLabel()).toBe("Search");
+    expect(service.floatingId()).toBe("Search");
     expect(service.isOpen("Workspace")).toBe(false);
     expect(published()).toEqual([
       "SideMenuViewBlurred Workspace",
@@ -112,8 +113,8 @@ describe("SideMenuService", () => {
     service.open("Search");
 
     expect(openPinned()).toEqual(["Workspace"]);
-    expect(service.floatingLabel()).toBe("Search");
-    expect(service.focusedLabel()).toBe("Search");
+    expect(service.floatingId()).toBe("Search");
+    expect(service.focusedId()).toBe("Search");
   });
 
   it("stands pinned panels side by side in the rail's order, whatever order they opened in", () => {
@@ -122,7 +123,7 @@ describe("SideMenuService", () => {
     pin("Workspace");
 
     expect(openPinned()).toEqual(["Workspace", "Agents", "Settings"]);
-    expect(service.floatingLabel()).toBeUndefined();
+    expect(service.floatingId()).toBeUndefined();
   });
 
   it("only focuses a pinned panel that is open already", () => {
@@ -154,8 +155,8 @@ describe("SideMenuService", () => {
     service.close("Workspace");
 
     expect(openPinned()).toEqual([]);
-    expect(service.floatingLabel()).toBe("Search");
-    expect(service.focusedLabel()).toBe("Search");
+    expect(service.floatingId()).toBe("Search");
+    expect(service.focusedId()).toBe("Search");
     expect(service.isPinned("Workspace")).toBe(true);
     expect(published()).toEqual(["SideMenuViewClosed Workspace"]);
   });
@@ -180,9 +181,9 @@ describe("SideMenuService", () => {
 
     service.dismiss("Search");
 
-    expect(service.floatingLabel()).toBeUndefined();
+    expect(service.floatingId()).toBeUndefined();
     expect(openPinned()).toEqual(["Workspace"]);
-    expect(service.focusedLabel()).toBeUndefined();
+    expect(service.focusedId()).toBeUndefined();
     expect(published()).toEqual([
       "SideMenuViewBlurred Search",
       "SideMenuViewClosed Search",
@@ -195,19 +196,19 @@ describe("SideMenuService", () => {
       service.open("Search");
       publishSpy.mockClear();
 
-      service.restorePinnedLabels(["Search"]);
+      service.restorePinnedIds(["Search"]);
 
-      expect(service.floatingLabel()).toBeUndefined();
+      expect(service.floatingId()).toBeUndefined();
       expect(openPinned()).toEqual(["Search"]);
       // It stayed open and kept the keyboard: its feature hears nothing.
-      expect(service.focusedLabel()).toBe("Search");
+      expect(service.focusedId()).toBe("Search");
       expect(published()).toEqual([]);
     });
 
     it("are added to a pin set before they arrived", () => {
       pin("Git");
 
-      service.restorePinnedLabels(["Workspace"]);
+      service.restorePinnedIds(["Workspace"]);
 
       expect(service.isPinned("Git")).toBe(true);
       expect(service.isPinned("Workspace")).toBe(true);
@@ -216,7 +217,7 @@ describe("SideMenuService", () => {
 
     it("leave such a panel pinned, so dismissing it keeps it", () => {
       service.open("Search");
-      service.restorePinnedLabels(["Search"]);
+      service.restorePinnedIds(["Search"]);
 
       service.dismiss("Search");
 
@@ -225,30 +226,30 @@ describe("SideMenuService", () => {
 
     it("let it be unpinned again without closing it for its feature", () => {
       service.open("Search");
-      service.restorePinnedLabels(["Search"]);
+      service.restorePinnedIds(["Search"]);
       publishSpy.mockClear();
 
       service.togglePin("Search");
 
-      expect(service.floatingLabel()).toBe("Search");
+      expect(service.floatingId()).toBe("Search");
       expect(published()).toEqual([]);
     });
   });
 
   describe("reopening the panels of the last run", () => {
     it("opens the pinned ones beside the terminals and leaves the keyboard alone", () => {
-      service.restorePinnedLabels(["Workspace", "Git"]);
+      service.restorePinnedIds(["Workspace", "Git"]);
       publishSpy.mockClear();
 
       service.reopen(["Workspace", "Git"]);
 
       expect(openPinned()).toEqual(["Workspace", "Git"]);
-      expect(service.focusedLabel()).toBeUndefined();
+      expect(service.focusedId()).toBeUndefined();
       expect(published()).toEqual(["SideMenuViewOpened Workspace", "SideMenuViewOpened Git"]);
     });
 
     it("opens a panel whose menu item comes later, as soon as it is there", () => {
-      service.restorePinnedLabels(["Late"]);
+      service.restorePinnedIds(["Late"]);
 
       service.reopen(["Late"]);
       expect(openPinned()).toEqual([]);
@@ -259,15 +260,15 @@ describe("SideMenuService", () => {
     });
 
     it("keeps a panel that has not come yet among those to bring back", () => {
-      service.restorePinnedLabels(["Late"]);
+      service.restorePinnedIds(["Late"]);
 
       service.reopen(["Late"]);
 
-      expect([...service.labelsToBringBack()]).toEqual(["Late"]);
+      expect([...service.idsToBringBack()]).toEqual(["Late"]);
     });
 
     it("opens it only once: changing the menu item later does not bring it back", () => {
-      service.restorePinnedLabels(["Late"]);
+      service.restorePinnedIds(["Late"]);
       service.reopen(["Late"]);
       service.addMenuItem(item("Late", 9));
       service.close("Late");
@@ -281,7 +282,7 @@ describe("SideMenuService", () => {
       service.reopen(["Workspace"]);
 
       expect(openPinned()).toEqual([]);
-      expect(service.floatingLabel()).toBeUndefined();
+      expect(service.floatingId()).toBeUndefined();
     });
   });
 
@@ -292,7 +293,7 @@ describe("SideMenuService", () => {
     service.dismiss("Workspace");
 
     expect(openPinned()).toEqual(["Workspace"]);
-    expect(service.focusedLabel()).toBeUndefined();
+    expect(service.focusedId()).toBeUndefined();
     expect(published()).toEqual(["SideMenuViewBlurred Workspace", "FocusActiveTerminal"]);
   });
 
@@ -303,7 +304,7 @@ describe("SideMenuService", () => {
 
     service.dismiss("Workspace");
 
-    expect(service.focusedLabel()).toBe("Search");
+    expect(service.focusedId()).toBe("Search");
     expect(published()).toEqual([]);
   });
 
@@ -314,7 +315,7 @@ describe("SideMenuService", () => {
 
     service.pointerDown("Workspace");
 
-    expect(service.focusedLabel()).toBe("Workspace");
+    expect(service.focusedId()).toBe("Workspace");
     expect(published()).toEqual(["SideMenuViewBlurred Git", "SideMenuViewFocused Workspace"]);
   });
 
@@ -326,8 +327,8 @@ describe("SideMenuService", () => {
     service.togglePin("Workspace");
 
     expect(openPinned()).toEqual(["Workspace", "Agents"]);
-    expect(service.floatingLabel()).toBeUndefined();
-    expect(service.focusedLabel()).toBe("Workspace");
+    expect(service.floatingId()).toBeUndefined();
+    expect(service.focusedId()).toBe("Workspace");
     expect(published()).toEqual([]);
   });
 
@@ -340,15 +341,15 @@ describe("SideMenuService", () => {
     service.togglePin("Workspace");
 
     expect(openPinned()).toEqual(["Agents"]);
-    expect(service.floatingLabel()).toBe("Workspace");
-    expect(service.focusedLabel()).toBe("Workspace");
+    expect(service.floatingId()).toBe("Workspace");
+    expect(service.focusedId()).toBe("Workspace");
     expect(published()).toEqual([]);
   });
 
   it("toggles a floating panel with its shortcut or icon: open, then close, like a dialog", () => {
     service.toggle("Search");
-    expect(service.floatingLabel()).toBe("Search");
-    expect(service.focusedLabel()).toBe("Search");
+    expect(service.floatingId()).toBe("Search");
+    expect(service.focusedId()).toBe("Search");
 
     service.toggle("Search");
     expect(service.isOpen("Search")).toBe(false);
@@ -360,18 +361,18 @@ describe("SideMenuService", () => {
 
     service.toggle("Workspace");
     expect(openPinned()).toEqual(["Workspace"]);
-    expect(service.focusedLabel()).toBeUndefined();
+    expect(service.focusedId()).toBeUndefined();
     expect(published()).toEqual(["SideMenuViewBlurred Workspace", "FocusActiveTerminal"]);
 
     service.toggle("Workspace");
     expect(openPinned()).toEqual(["Workspace"]);
-    expect(service.focusedLabel()).toBe("Workspace");
+    expect(service.focusedId()).toBe("Workspace");
   });
 
   it("ignores a panel without a menu item", () => {
     service.open("Unknown");
 
-    expect(service.floatingLabel()).toBeUndefined();
+    expect(service.floatingId()).toBeUndefined();
     expect(published()).toEqual([]);
   });
 
@@ -383,7 +384,7 @@ describe("SideMenuService", () => {
     service.resolveComponent("Search", DummyComponent);
 
     expect(service.openItems()[0].badgeColor).toBe("red");
-    expect(service.openItems().find((open) => open.label === "Search")?.component).toBe(
+    expect(service.openItems().find((open) => open.id === "Search")?.component).toBe(
       DummyComponent,
     );
   });
@@ -404,7 +405,7 @@ describe("SideMenuService", () => {
     pin("Agents");
     service.open("Search");
 
-    expect([...service.labelsToBringBack()].sort()).toEqual(["Agents", "Workspace"]);
+    expect([...service.idsToBringBack()].sort()).toEqual(["Agents", "Workspace"]);
   });
 
   it("keeps a width per panel and clamps it", () => {
@@ -482,8 +483,8 @@ describe("SideMenuService", () => {
     });
 
     it("comes back from the last run for a floating panel, not for a pinned one", () => {
-      service.restorePinnedLabels(["Git"]);
-      service.restoreExpandingLabels(["Git", "Search"]);
+      service.restorePinnedIds(["Git"]);
+      service.restoreExpandingIds(["Git", "Search"]);
       service.reopen(["Git"]);
 
       service.toggle("Git");
@@ -499,7 +500,7 @@ describe("SideMenuService", () => {
 
       service.dismiss("Search");
 
-      expect(service.floatingLabel()).toBeUndefined();
+      expect(service.floatingId()).toBeUndefined();
     });
   });
 
@@ -513,7 +514,7 @@ describe("SideMenuService", () => {
       service.showBeside("Git", Diff);
 
       expect(service.beside()).toBe(Diff);
-      expect(service.focusedLabel()).toBe("Git");
+      expect(service.focusedId()).toBe("Git");
       expect(service.isExpanded("Git")).toBe(false);
     });
 
@@ -570,9 +571,9 @@ describe("SideMenuService", () => {
 
       service.toggle("Workspace");
 
-      expect(service.floatingLabel()).toBeUndefined();
+      expect(service.floatingId()).toBeUndefined();
       expect(openPinned()).toEqual(["Workspace"]);
-      expect(service.focusedLabel()).toBe("Workspace");
+      expect(service.focusedId()).toBe("Workspace");
       // The keyboard goes straight to the pinned panel, not by the terminal.
       expect(published()).toEqual([
         "SideMenuViewBlurred Search",
@@ -582,13 +583,13 @@ describe("SideMenuService", () => {
     });
 
     it("opens a pinned panel in place of the floating one that would lie over it", () => {
-      service.restorePinnedLabels(["Git"]);
+      service.restorePinnedIds(["Git"]);
       service.open("Search");
 
       service.toggle("Git");
 
       expect(openPinned()).toEqual(["Git"]);
-      expect(service.floatingLabel()).toBeUndefined();
+      expect(service.floatingId()).toBeUndefined();
     });
 
     it("leaves the pinned panels alone when the floating one is selected", () => {
@@ -597,17 +598,17 @@ describe("SideMenuService", () => {
       service.toggle("Search");
 
       expect(openPinned()).toEqual(["Workspace"]);
-      expect(service.floatingLabel()).toBe("Search");
+      expect(service.floatingId()).toBe("Search");
     });
 
     it("leaves a floating panel open while panels of the last run come back", () => {
-      service.restorePinnedLabels(["Workspace"]);
+      service.restorePinnedIds(["Workspace"]);
       service.open("Search");
 
       service.reopen(["Workspace"]);
 
-      expect(service.floatingLabel()).toBe("Search");
-      expect(service.focusedLabel()).toBe("Search");
+      expect(service.floatingId()).toBe("Search");
+      expect(service.focusedId()).toBe("Search");
     });
   });
 
@@ -617,7 +618,7 @@ describe("SideMenuService", () => {
 
       pressEscape();
 
-      expect(service.floatingLabel()).toBeUndefined();
+      expect(service.floatingId()).toBeUndefined();
     });
 
     it("takes the keyboard from a pinned panel, which stays", () => {
@@ -635,7 +636,7 @@ describe("SideMenuService", () => {
 
       pressEscape();
 
-      expect(service.floatingLabel()).toBeUndefined();
+      expect(service.floatingId()).toBeUndefined();
     });
 
     it("is bound only while a panel has the keyboard", () => {
@@ -655,7 +656,7 @@ describe("SideMenuService", () => {
       pressEscape();
 
       // Search had the keyboard, not Workspace.
-      expect(service.floatingLabel()).toBeUndefined();
+      expect(service.floatingId()).toBeUndefined();
       expect(openPinned()).toEqual(["Workspace"]);
     });
 
@@ -669,7 +670,7 @@ describe("SideMenuService", () => {
       pressEscape();
 
       expect(ownEscape).toHaveBeenCalled();
-      expect(service.floatingLabel()).toBe("Git");
+      expect(service.floatingId()).toBe("Git");
     });
   });
 
@@ -680,7 +681,7 @@ describe("SideMenuService", () => {
 
       service.keyboardMovedTo(undefined);
 
-      expect(service.focusedLabel()).toBeUndefined();
+      expect(service.focusedId()).toBeUndefined();
       expect(escapeHandlers).toEqual([]);
       expect(openPinned()).toEqual(["Workspace"]);
       // The terminal has the keyboard already; nobody is told to take it.
@@ -692,8 +693,8 @@ describe("SideMenuService", () => {
 
       service.keyboardMovedTo(undefined);
 
-      expect(service.floatingLabel()).toBe("Search");
-      expect(service.focusedLabel()).toBeUndefined();
+      expect(service.floatingId()).toBe("Search");
+      expect(service.focusedId()).toBeUndefined();
     });
 
     it("into another panel gives that one the keyboard", () => {
@@ -702,7 +703,7 @@ describe("SideMenuService", () => {
 
       service.keyboardMovedTo("Workspace");
 
-      expect(service.focusedLabel()).toBe("Workspace");
+      expect(service.focusedId()).toBe("Workspace");
     });
 
     it("lets the panel's shortcut bring the keyboard back instead of closing it", () => {
@@ -712,7 +713,7 @@ describe("SideMenuService", () => {
       service.toggle("Workspace");
 
       expect(service.isOpen("Workspace")).toBe(true);
-      expect(service.focusedLabel()).toBe("Workspace");
+      expect(service.focusedId()).toBe("Workspace");
     });
   });
 
@@ -722,7 +723,7 @@ describe("SideMenuService", () => {
       pin("Workspace");
       service.open("Git");
 
-      expect(service.openItems().map((menuItem) => menuItem.label)).toEqual([
+      expect(service.openItems().map((menuItem) => menuItem.id)).toEqual([
         "Workspace",
         "Git",
         "Agents",
@@ -732,13 +733,13 @@ describe("SideMenuService", () => {
     it("does not change when a panel is pinned or unpinned, so its content stays in place", () => {
       pin("Agents");
       service.open("Workspace");
-      const before = service.openItems().map((menuItem) => menuItem.label);
+      const before = service.openItems().map((menuItem) => menuItem.id);
 
       service.togglePin("Workspace");
-      expect(service.openItems().map((menuItem) => menuItem.label)).toEqual(before);
+      expect(service.openItems().map((menuItem) => menuItem.id)).toEqual(before);
 
       service.togglePin("Workspace");
-      expect(service.openItems().map((menuItem) => menuItem.label)).toEqual(before);
+      expect(service.openItems().map((menuItem) => menuItem.id)).toEqual(before);
     });
   });
 
@@ -761,7 +762,7 @@ describe("SideMenuService", () => {
 
       service.placePanel("Git", "Workspace", "before");
 
-      expect(service.openItems().map((menuItem) => menuItem.label)).toEqual(["Workspace", "Git"]);
+      expect(service.openItems().map((menuItem) => menuItem.id)).toEqual(["Workspace", "Git"]);
     });
 
     it("keeps the place of a panel whose menu item is not there", () => {
@@ -788,7 +789,7 @@ describe("SideMenuService", () => {
 
       service.pointerDown("Workspace");
 
-      expect(service.focusedLabel()).toBe("Workspace");
+      expect(service.focusedId()).toBe("Workspace");
     });
 
     it("on a pinned panel closes the floating one, the keyboard going straight to the pinned", () => {
@@ -798,8 +799,8 @@ describe("SideMenuService", () => {
 
       service.pointerDown("Workspace");
 
-      expect(service.floatingLabel()).toBeUndefined();
-      expect(service.focusedLabel()).toBe("Workspace");
+      expect(service.floatingId()).toBeUndefined();
+      expect(service.focusedId()).toBe("Workspace");
       expect(published()).not.toContain("FocusActiveTerminal");
     });
 
@@ -809,7 +810,7 @@ describe("SideMenuService", () => {
 
       service.pointerDown("Search");
 
-      expect(service.floatingLabel()).toBe("Search");
+      expect(service.floatingId()).toBe("Search");
       expect(openPinned()).toEqual(["Workspace"]);
     });
 
@@ -820,9 +821,9 @@ describe("SideMenuService", () => {
 
       service.pointerDown(undefined);
 
-      expect(service.floatingLabel()).toBeUndefined();
+      expect(service.floatingId()).toBeUndefined();
       expect(openPinned()).toEqual(["Workspace"]);
-      expect(service.focusedLabel()).toBeUndefined();
+      expect(service.focusedId()).toBeUndefined();
       expect(published()).toContain("FocusActiveTerminal");
     });
 

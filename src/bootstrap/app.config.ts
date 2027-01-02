@@ -22,6 +22,7 @@ import { TerminalNavigator } from "@cogno/core/api/terminal-navigator-port";
 import { TerminalPlacementPort } from "@cogno/core/api/terminal-placement-port";
 import { TerminalSearchApi } from "@cogno/core/api/terminal-search-api";
 import { TerminalStatusPort } from "@cogno/core/api/terminal-status-port";
+import { WorkspacesPort } from "@cogno/core/api/workspaces-port";
 import { ApplicationConfigurationPortAdapterService } from "@cogno/core/infrastructure/config/application-configuration-port.adapter.service";
 import { ConfigService, RealConfigService } from "@cogno/core/infrastructure/config/config.service";
 import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
@@ -45,13 +46,13 @@ import { TerminalNavigatorAdapterService } from "@cogno/core/workbench/api-adapt
 import { TerminalPlacementAdapterService } from "@cogno/core/workbench/api-adapters/terminal-placement.adapter.service";
 import { TerminalSearchApiService } from "@cogno/core/workbench/api-adapters/terminal-search-api.service";
 import { TerminalStatusAdapterService } from "@cogno/core/workbench/api-adapters/terminal-status.adapter.service";
+import { WorkspacesAdapterService } from "@cogno/core/workbench/api-adapters/workspaces.adapter.service";
 import { StatusBeatService } from "@cogno/core/workbench/busy-indicator/status-beat.service";
 import { ConfigBootstrapAdapter } from "@cogno/core/workbench/config-bootstrap/config-bootstrap.adapter";
 import { ErrorReportingRuntimeService } from "@cogno/core/workbench/error/error-reporting-runtime.service";
 import { AgentQuestionsService } from "@cogno/core/workbench/external/agent-questions.service";
 import { CliActionService } from "@cogno/core/workbench/external/cli-action.service";
 import { RunnableActionsPublisher } from "@cogno/core/workbench/external/runnable-actions-publisher.service";
-import { FEATURE_DEFINITIONS } from "@cogno/core/workbench/feature-host/feature-definitions.token";
 import { FeatureHost } from "@cogno/core/workbench/feature-host/feature-host";
 import { GridListService } from "@cogno/core/workbench/grid-list/+state/grid-list.service";
 import { PaneLayoutLookup } from "@cogno/core/workbench/grid-list/+state/pane-layout-lookup";
@@ -77,7 +78,6 @@ import { WorkspaceHostApplicationService } from "@cogno/core/workbench/workspace
 import { WorkspaceShortcutActionService } from "@cogno/core/workbench/workspace/workspace-shortcut-action.service";
 
 import { Logger } from "@cogno/platform/logger";
-import { features } from "./features";
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -92,7 +92,6 @@ export const appConfig: ApplicationConfig = {
       provide: ApplicationConfigurationPort,
       useExisting: ApplicationConfigurationPortAdapterService,
     },
-    { provide: FEATURE_DEFINITIONS, useValue: features },
     { provide: NotificationCenterPort, useExisting: NotificationCenterPortAdapterService },
     { provide: SessionApi, useExisting: TerminalGatewayService },
     { provide: TerminalSearchApi, useExisting: TerminalSearchApiService },
@@ -106,6 +105,7 @@ export const appConfig: ApplicationConfig = {
     { provide: OpenedHerePort, useExisting: OpenedHereAdapterService },
     { provide: ProgramStatusPort, useExisting: ProgramStatusAdapterService },
     { provide: PairingPort, useExisting: PairingService },
+    { provide: WorkspacesPort, useExisting: WorkspacesAdapterService },
     provideZonelessChangeDetection(),
     provideEnvironmentInitializer(() => {
       void Logger.initialize();
