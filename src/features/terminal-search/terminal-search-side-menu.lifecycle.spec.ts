@@ -7,7 +7,12 @@ import { TerminalSearchSideMenuLifecycle } from "./terminal-search-side-menu.lif
 describe("TerminalSearchSideMenuLifecycle", () => {
   let terminalSearchService: Pick<
     TerminalSearchService,
-    "handleSideMenuOpen" | "handleSideMenuClose" | "move" | "repeatSearch" | "selectedMatch"
+    | "handleSideMenuOpen"
+    | "handleSideMenuClose"
+    | "move"
+    | "repeatSearch"
+    | "selectedMatch"
+    | "showSelectedMatch"
   >;
   let sideMenuFeatureHandle: SideMenuFeatureHandleContract;
   let registerKeybindListenerMock: Mock<SideMenuFeatureHandleContract["registerKeybindListener"]>;
@@ -22,6 +27,7 @@ describe("TerminalSearchSideMenuLifecycle", () => {
       handleSideMenuClose: vi.fn(),
       move: vi.fn(),
       repeatSearch: vi.fn(),
+      showSelectedMatch: vi.fn(),
       selectedMatch: signal(undefined),
     };
 

@@ -165,6 +165,11 @@ export class TerminalSearchService {
     this.revealSelectedMatch(true);
   }
 
+  /** Scrolls the terminal to the selected match. */
+  showSelectedMatch(): void {
+    this.revealSelectedMatch(true);
+  }
+
   handleSideMenuOpen(): void {
     const currentQuery = this.searchStateSignal().query;
     if (currentQuery.length > 0) {

@@ -31,7 +31,7 @@ describe("terminal search behaviour", () => {
   let requestRevealMock: Mock<TerminalSearchApi["requestReveal"]>;
   let requestSearchDecorationClearMock: Mock<() => void>;
   let dismissMock: Mock<() => void>;
-  let press: (key: string, shiftKey?: boolean) => void;
+  let press: (key: string) => void;
 
   /** Types a query, lets the debounce pass and answers like the terminal would. */
   const search = (query: string, lines: TerminalSearchLineResultContract[]) => {
@@ -91,8 +91,7 @@ describe("terminal search behaviour", () => {
     });
     sideMenuLifecycle.onOpen?.();
     sideMenuLifecycle.onFocus?.();
-    press = (key, shiftKey = false) =>
-      registerKeybindListenerMock.mock.calls[0][1]({ key, shiftKey } as KeyboardEvent);
+    press = (key) => registerKeybindListenerMock.mock.calls[0][1]({ key } as KeyboardEvent);
   });
 
   afterEach(() => {
@@ -357,14 +356,17 @@ describe("terminal search behaviour", () => {
       expect(service.selectedMatch()?.id).toBe(idOf(lineTwo));
     });
 
-    it("goes to the next older match with Enter and back with Shift+Enter", () => {
+    it("scrolls the terminal to the selected match with Enter and keeps the selection", () => {
       search("needle", [lineThree, lineTwo, lineOne]);
+      press("ArrowDown");
+      requestRevealMock.mockClear();
 
       press("Enter");
-      expect(service.selectedMatch()?.id).toBe(idOf(lineTwo));
 
-      press("Enter", true);
-      expect(service.selectedMatch()?.id).toBe(idOf(lineThree));
+      expect(service.selectedMatch()?.id).toBe(idOf(lineTwo));
+      expect(requestRevealMock).toHaveBeenCalledWith(
+        expect.objectContaining({ lineNumber: lineTwo.lineNumber, scroll: true }),
+      );
       expect(requestSearchMock).toHaveBeenCalledTimes(1);
     });
 
