@@ -94,6 +94,8 @@ import { WelcomeService } from "./welcome.service";
       th {
         position: sticky;
         top: 0;
+        /* Above the dimmed column: its opacity would paint it over the head. */
+        z-index: 1;
         font-weight: 400;
         background: var(--background-color);
 
