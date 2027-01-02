@@ -6,8 +6,8 @@ export interface ShortcutChoice {
   readonly app: string;
   readonly terminal: string;
   readonly action: string;
-  /** Whether the key also fires while a dialog or a fullscreen program has the keyboard, as its default does. */
-  readonly always: boolean;
+  /** When the key fires, as its default does: `always:`, `performable:` or nothing. */
+  readonly when: string;
 }
 
 /**
@@ -29,7 +29,7 @@ export function terminalShortcuts(
             app: standard.combo,
             terminal: keys.terminal,
             action: action.name,
-            always: standard.always ?? false,
+            when: `${standard.always ? "always:" : ""}${standard.performable ? "performable:" : ""}`,
           },
         ]
       : [];
@@ -41,6 +41,6 @@ export function terminalShortcutLines(
   actions: ReadonlyArray<ActionCatalogEntryContract>,
 ): string[] {
   return terminalShortcuts(actions).map(
-    (shortcut) => `${shortcut.always ? "always:" : ""}${shortcut.terminal}=${shortcut.action}`,
+    (shortcut) => `${shortcut.when}${shortcut.terminal}=${shortcut.action}`,
   );
 }

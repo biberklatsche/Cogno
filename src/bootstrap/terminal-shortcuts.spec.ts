@@ -45,6 +45,14 @@ describe.each(["linux", "windows"])("terminal shortcuts on %s", (platform) => {
     }
   });
 
+  it("moves a key with the conditions its default has", () => {
+    const lines = terminalShortcutLines(actions);
+
+    expect(lines).toContain("performable:F3=search_next_match");
+    expect(lines).toContain("always:Ctrl+Shift+T=new_tab");
+    expect(lines).toContain("Shift+Home=select_text_to_start_of_line");
+  });
+
   it("moves only actions that exist", () => {
     for (const line of terminalShortcutLines(actions)) {
       expect(defaultKeys.has(binding(line)[1])).toBe(true);
@@ -62,7 +70,7 @@ describe.each(["linux", "windows"])("terminal shortcuts on %s", (platform) => {
       ([, actions]) => actions.length > 1 && actions.join() !== "maximize_pane,minimize_pane",
     );
     expect(clashes).toEqual([]);
-    for (const letter of ["W", "T", "N", "P", "F", "Q", "V"]) {
+    for (const letter of ["W", "T", "N", "P", "F", "Q", "V", "G"]) {
       expect(actionsByKey.has(binding(`Ctrl+${letter}=x`)[0])).toBe(false);
     }
   });

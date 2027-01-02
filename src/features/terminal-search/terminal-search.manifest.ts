@@ -28,6 +28,7 @@ export const terminalSearchManifest = defineManifest({
       defaultKeys: {
         default: [{ combo: "Ctrl+G", performable: true }],
         macos: [{ combo: "Command+G", performable: true }],
+        terminal: "F3",
       },
     }),
     defineAction({
@@ -37,6 +38,7 @@ export const terminalSearchManifest = defineManifest({
       defaultKeys: {
         default: [{ combo: "Ctrl+Shift+G", performable: true }],
         macos: [{ combo: "Command+Shift+G", performable: true }],
+        terminal: "Shift+F3",
       },
     }),
   ],
