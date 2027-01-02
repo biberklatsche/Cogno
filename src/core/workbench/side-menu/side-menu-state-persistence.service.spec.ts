@@ -28,7 +28,7 @@ describe("SideMenuStatePersistenceService", () => {
     carryOver: ReturnType<typeof vi.fn>;
   };
   let sideMenu: Record<string, ReturnType<typeof vi.fn> | ReturnType<typeof signal>>;
-  let panels: Array<{ id: string; title: string }>;
+  let panels: Array<{ id: string; label: string }>;
 
   async function start(): Promise<void> {
     TestBed.runInInjectionContext(
@@ -51,8 +51,8 @@ describe("SideMenuStatePersistenceService", () => {
     keptByTitle = [];
     kept = [];
     panels = [
-      { id: "git", title: "Git" },
-      { id: "remote", title: "Remote Machines" },
+      { id: "git", label: "Git" },
+      { id: "remote", label: "Remote Machines" },
     ];
     repository = {
       loadPanels: vi.fn(async () => kept),

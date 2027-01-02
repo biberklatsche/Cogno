@@ -3,10 +3,10 @@ import { defineAction } from "@cogno/shared/domain";
 
 export const commandPaletteManifest = defineManifest({
   id: "command-palette",
+  label: "Command Palette",
   mode: "on",
   settings: { key: "command_palette" },
   panel: {
-    title: "Command Palette",
     icon: "mdiPaletteSwatch",
     order: 60,
     open: defineAction({

@@ -3,7 +3,8 @@ import { limitSchema } from "@cogno/core/api/contributions/limit-setting";
 import { defineAction } from "@cogno/shared/domain";
 
 export const notificationManifest = defineManifest({
-  id: "notification",
+  id: "notification-overview",
+  label: "Notification",
   mode: "on",
   settings: {
     key: "notification_overview",
@@ -15,7 +16,6 @@ export const notificationManifest = defineManifest({
     },
   },
   panel: {
-    title: "Notification",
     icon: "mdiBell",
     order: 70,
     open: defineAction({

@@ -1,8 +1,8 @@
 import { Injectable } from "@angular/core";
 import { ActionDispatcher } from "@cogno/core/api/action-catalog-port";
 import { ActionHandlers } from "./action-handlers";
-import { ActionNameRegistry } from "./action-name-registry";
 import { toKnownCoreAction } from "./catalog";
+import { KnownActions } from "./known-actions";
 
 /** The three-stage outcome of running an action by name (CLI/HTTP). */
 type ActionRunStatus = "unknown" | "inactive" | "dispatched";
@@ -16,14 +16,14 @@ type ActionRunStatus = "unknown" | "inactive" | "dispatched";
 @Injectable({ providedIn: "root" })
 export class ActionRunner {
   constructor(
-    private readonly actionNameRegistry: ActionNameRegistry,
+    private readonly knownActions: KnownActions,
     private readonly actionHandlers: ActionHandlers,
     private readonly dispatcher: ActionDispatcher,
   ) {}
 
   /** Classify without dispatching. */
   classify(actionName: string): ActionRunStatus {
-    if (!this.actionNameRegistry.has(actionName)) {
+    if (!this.knownActions.has(actionName)) {
       return "unknown";
     }
     if (toKnownCoreAction(actionName)) {

@@ -1,16 +1,16 @@
 import type { ActionDispatcher } from "@cogno/core/api/action-catalog-port";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ActionNameRegistry } from "./action-name-registry";
 import { ActionRunner } from "./action-runner";
+import { KnownActions } from "./known-actions";
 
 describe("ActionRunner", () => {
-  let registry: ActionNameRegistry;
+  let registry: KnownActions;
   let handles: ReturnType<typeof vi.fn>;
   let dispatchAction: ReturnType<typeof vi.fn>;
   let runner: ActionRunner;
 
   beforeEach(() => {
-    registry = new ActionNameRegistry();
+    registry = new KnownActions();
     registry.register([{ name: "open_git", label: "Open Git", description: "Open the Git panel" }]);
     handles = vi.fn().mockReturnValue(false);
     dispatchAction = vi.fn();

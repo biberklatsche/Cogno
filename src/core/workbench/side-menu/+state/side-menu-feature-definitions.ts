@@ -9,7 +9,7 @@ import { Icon } from "@cogno/shared/ui";
  */
 export interface SideMenuFeatureDefinition extends FeaturePanelCodeContract {
   readonly id: string;
-  readonly title: string;
+  readonly label: string;
   readonly icon: Icon;
   readonly order: number;
   readonly actionName: ActionName;
@@ -23,7 +23,7 @@ export function sideMenuDefinitionOf(feature: FeatureCodeContract): SideMenuFeat
   return {
     ...panel,
     id: manifest.id,
-    title: manifest.panel.title,
+    label: manifest.label,
     icon: manifest.panel.icon,
     order: manifest.panel.order,
     actionName: manifest.panel.open.name,

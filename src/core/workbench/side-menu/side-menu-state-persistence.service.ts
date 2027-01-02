@@ -107,7 +107,7 @@ export class SideMenuStatePersistenceService {
   private knownPanels(): ReadonlyArray<{ id: string; label: string }> {
     const ofFeatures = this.featureHost
       .getSideMenuFeatureDefinitions()
-      .map((panel) => ({ id: panel.id, label: panel.title }));
+      .map((panel) => ({ id: panel.id, label: panel.label }));
     return ofFeatures.length === 0 ? [] : [...ofFeatures, SETTINGS_PANEL, UPDATER_PANEL];
   }
 }

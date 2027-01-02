@@ -1,6 +1,6 @@
 import type { DestroyRef } from "@angular/core";
 import type { ApplicationConfigurationPort } from "@cogno/core/api/application-configuration-port";
-import type { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
+import type { KnownActions } from "@cogno/core/workbench/actions/known-actions";
 import { BehaviorSubject } from "rxjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActionFeatureRegistrar } from "./action-feature-registrar";
@@ -30,10 +30,10 @@ describe("FeatureHost activation", () => {
     unregister = vi.fn();
     registerActions = vi.fn();
     unregisterActions = vi.fn();
-    const actionNameRegistry = {
+    const knownActions = {
       register: vi.fn(),
       has: () => false,
-    } as unknown as ActionNameRegistry;
+    } as unknown as KnownActions;
     const sideMenuRegistrar = { register, unregister } as unknown as SideMenuFeatureRegistrar;
     const actionRegistrar = {
       register: registerActions,
@@ -49,7 +49,7 @@ describe("FeatureHost activation", () => {
         fakeFeature({ id: "coding-agents", key: "coding_agents", open: "open_coding-agents" }),
         fakeFeature({ id: "git", open: "open_git", actions: ["git_fetch"] }),
       ],
-      actionNameRegistry,
+      knownActions,
       sideMenuRegistrar,
       actionRegistrar,
       applicationConfigurationPort,

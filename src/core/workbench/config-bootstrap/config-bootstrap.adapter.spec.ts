@@ -6,7 +6,7 @@ import type {
 } from "@cogno/core/infrastructure/config/config.service";
 import type { Config } from "@cogno/core/infrastructure/config/models/config";
 import type { ShellConfigurator } from "@cogno/core/session/shells/shell-configurator";
-import { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
+import { KnownActions } from "@cogno/core/workbench/actions/known-actions";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import type { FeatureHost } from "@cogno/core/workbench/feature-host/feature-host";
 import type { WelcomeService } from "@cogno/core/workbench/welcome/welcome.service";
@@ -48,8 +48,8 @@ function setup() {
   const configLoadedEvents: unknown[] = [];
   bus.on$("ConfigLoaded").subscribe((message) => configLoadedEvents.push(message));
 
-  const featureActionNames = new ActionNameRegistry();
-  featureActionNames.register([
+  const knownActions = new KnownActions();
+  knownActions.register([
     { name: "open_git", label: "Open Git", description: "Open the Git panel" },
   ]);
   const welcome = { ask: vi.fn(async () => {}) } as unknown as WelcomeService;
@@ -60,7 +60,7 @@ function setup() {
     shells,
     wiring,
     shellIntegrationStub,
-    featureActionNames,
+    knownActions,
     welcome,
     destroyRef,
   );

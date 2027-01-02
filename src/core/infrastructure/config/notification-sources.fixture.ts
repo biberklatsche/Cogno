@@ -29,8 +29,8 @@ export const notificationSourcesFixture: ReadonlyArray<NotificationSourceContrac
     ],
   },
   {
-    id: "coding_agents",
-    label: "Coding agents",
+    id: "invented",
+    label: "Invented",
     events: [
       { id: "question", label: "Question" },
       { id: "ready", label: "Ready" },

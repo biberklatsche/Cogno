@@ -347,7 +347,7 @@
         "count": 1
       }
     },
-    "src/features/coding-agent/coding-agents-side.component.ts": {
+    "src/features/coding-agents/coding-agents-side.component.ts": {
       "complexity_critical": {
         "count": 1
       }
@@ -508,7 +508,7 @@
   },
   "runtime_coverage_findings": [],
   "target_keys": [
-    "src/features/coding-agent/agent-status.ts:high impact",
+    "src/features/coding-agents/agent-status.ts:high impact",
     "src/features/git/ui/git-format.ts:high impact",
     "src/__test__/mocks/config-service.mock.ts:high impact",
     "src/core/workbench/grid-list/+state/grid-list.service.ts:high impact",
@@ -518,7 +518,7 @@
     "src/features/git/git-ui-actions.service.ts:high impact",
     "src/features/git/ui/git-refs-panel.component.ts:complexity",
     "src/core/infrastructure/config/config-schema-walker.ts:high impact",
-    "src/features/coding-agent/providers/_shared/hook-payload.ts:high impact",
+    "src/features/coding-agents/providers/_shared/hook-payload.ts:high impact",
     "src/core/session/exec/filesystem-host.service.ts:complexity",
     "src/features/git/ui/git-wip-panel.component.ts:complexity",
     "src/features/git/git-side.component.ts:complexity",
@@ -535,7 +535,7 @@
     "src/core/workbench/workspace/grid-navigation.ts:complexity",
     "src/features/terminal-search/terminal-search-side.component.ts:complexity",
     "src/features/git/ui/git-conflict-view.component.ts:complexity",
-    "src/features/coding-agent/coding-agents-side.component.ts:complexity",
+    "src/features/coding-agents/coding-agents-side.component.ts:complexity",
     "src/core/workbench/settings/settings-panel.component.ts:complexity",
     "src/core/session/autocomplete/spec-command/spec-command.suggestor.ts:complexity",
     "src/features/process-info/process-info-side.component.ts:complexity",

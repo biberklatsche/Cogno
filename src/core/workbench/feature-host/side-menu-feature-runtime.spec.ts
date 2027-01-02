@@ -36,7 +36,7 @@ describe("SideMenuFeatureRuntime", () => {
 
   const definition: SideMenuFeatureDefinition = {
     id: "workspace",
-    title: "Workspace",
+    label: "Workspace",
     icon: "mdiFolder",
     order: 1,
     actionName: "open_workspace",

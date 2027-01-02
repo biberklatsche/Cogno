@@ -2,11 +2,11 @@ import { defineManifest } from "@cogno/core/api/contributions/feature-manifest";
 import { defineAction } from "@cogno/shared/domain";
 
 export const workspaceManagerManifest = defineManifest({
-  id: "workspace",
+  id: "workspace-manager",
+  label: "Workspace",
   mode: "on",
   settings: { key: "workspace" },
   panel: {
-    title: "Workspace",
     icon: "mdiViewDashboard",
     order: 10,
     open: defineAction({

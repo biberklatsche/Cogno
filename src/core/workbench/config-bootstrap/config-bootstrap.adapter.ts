@@ -6,7 +6,7 @@ import { Config } from "@cogno/core/infrastructure/config/models/config";
 import { KeybindInterpreter } from "@cogno/core/infrastructure/keybindings/keybind-action.interpreter";
 import { ShellConfigurator } from "@cogno/core/session/shells/shell-configurator";
 import { ShellIntegrationWriter } from "@cogno/core/session/shells/shell-integration.writer";
-import { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
+import { KnownActions } from "@cogno/core/workbench/actions/known-actions";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { Hash } from "@cogno/core/workbench/config-bootstrap/hash";
 import { FeatureHost } from "@cogno/core/workbench/feature-host/feature-host";
@@ -38,7 +38,7 @@ export class ConfigBootstrapAdapter {
     private readonly shells: ShellConfigurator,
     private readonly featureHost: FeatureHost,
     private readonly shellIntegration: ShellIntegrationWriter,
-    private readonly actionNames: ActionNameRegistry,
+    private readonly actionNames: KnownActions,
     private readonly welcome: WelcomeService,
     destroyRef: DestroyRef,
   ) {

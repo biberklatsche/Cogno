@@ -117,7 +117,7 @@ function renderDocsBody(): string {
       members: docRows(featureManifests.map((manifest) => manifest.panel.open)),
     },
     ...featureManifests.map((manifest) => ({
-      title: manifest.panel.title,
+      title: manifest.label,
       members: docRows(manifest.actions ?? []),
     })),
   ];

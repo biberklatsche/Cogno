@@ -5,11 +5,11 @@ import type { ActionEntryContract } from "@cogno/shared/domain";
 import { of } from "rxjs";
 import { describe, expect, it } from "vitest";
 import { ActionCatalogAdapterService } from "./action-catalog.adapter.service";
-import { ActionNameRegistry } from "./action-name-registry";
+import { KnownActions } from "./known-actions";
 
 function entries(): ReadonlyArray<ActionEntryContract> {
-  const featureActionNames = new ActionNameRegistry();
-  featureActionNames.register([
+  const knownActions = new KnownActions();
+  knownActions.register([
     { name: "open_git", label: "Open Git", description: "Open the Git panel" },
   ]);
   const adapter = new ActionCatalogAdapterService(
@@ -20,7 +20,7 @@ function entries(): ReadonlyArray<ActionEntryContract> {
       getActionDefinition: () => undefined,
       getKeybinding: () => "",
     } as unknown as KeybindService,
-    featureActionNames,
+    knownActions,
   );
   let latest: ReadonlyArray<ActionEntryContract> = [];
   adapter.actionEntries$.subscribe((value) => (latest = value));

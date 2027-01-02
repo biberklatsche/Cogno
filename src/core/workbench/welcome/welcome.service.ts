@@ -4,7 +4,7 @@ import { Theme, themeSettings } from "@cogno/core/infrastructure/config/themes";
 import { StyleService } from "@cogno/core/infrastructure/theme/style.service";
 import { ShellConfigurator } from "@cogno/core/session/shells/shell-configurator";
 import { ShellSupportDefinitionContract } from "@cogno/core/session/shells/shell-support";
-import { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
+import { KnownActions } from "@cogno/core/workbench/actions/known-actions";
 import { OsPlatform } from "@cogno/platform/os";
 import { Shell } from "@cogno/platform/shells";
 import { ShortcutChoice, terminalShortcutLines, terminalShortcuts } from "./terminal-shortcuts";
@@ -45,7 +45,7 @@ export class WelcomeService {
     private readonly shellConfigurator: ShellConfigurator,
     private readonly style: StyleService,
     private readonly os: OsPlatform,
-    private readonly actions: ActionNameRegistry,
+    private readonly actions: KnownActions,
   ) {}
 
   /** The shortcuts the screen compares: every action that moves when working like a terminal. */

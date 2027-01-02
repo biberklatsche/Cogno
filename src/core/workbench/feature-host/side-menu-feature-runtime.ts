@@ -43,7 +43,7 @@ export class SideMenuFeatureRuntime implements SideMenuFeatureHandleContract {
   ) {
     this.menuItem = {
       id: config.id,
-      label: config.title,
+      label: config.label,
       icon: config.icon,
       order: config.order,
       component: null,

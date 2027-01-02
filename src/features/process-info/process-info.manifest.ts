@@ -3,10 +3,10 @@ import { defineAction } from "@cogno/shared/domain";
 
 export const processInfoManifest = defineManifest({
   id: "process-info",
+  label: "Process Info",
   mode: "on",
   settings: { key: "process_info" },
   panel: {
-    title: "Process Info",
     icon: "mdiListBox",
     order: 50,
     open: defineAction({

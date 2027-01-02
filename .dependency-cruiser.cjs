@@ -140,6 +140,8 @@ module.exports = {
       from: { path: "\\.manifest\\.ts$" },
       to: {
         path: "node_modules/@angular|\\.(feature|component|service|lifecycle|directive)\\.ts$",
+        // Also through a file in between: what a manifest pulls in, a generator loads.
+        reachable: true,
       },
     },
     {

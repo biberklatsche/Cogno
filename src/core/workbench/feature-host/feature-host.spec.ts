@@ -1,7 +1,7 @@
 import type { DestroyRef } from "@angular/core";
 import type { ApplicationConfigurationPort } from "@cogno/core/api/application-configuration-port";
 import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
-import { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
+import { KnownActions } from "@cogno/core/workbench/actions/known-actions";
 import { BehaviorSubject } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionFeatureRegistrar } from "./action-feature-registrar";
@@ -11,9 +11,9 @@ import type { SideMenuFeatureRegistrar } from "./side-menu-feature-registrar";
 
 function makeHost(features: ReadonlyArray<FakeFeature>): {
   host: FeatureHost;
-  actionNameRegistry: ActionNameRegistry;
+  knownActions: KnownActions;
 } {
-  const actionNameRegistry = new ActionNameRegistry();
+  const knownActions = new KnownActions();
   const sideMenuRegistrar = {
     register: vi.fn(),
     unregister: vi.fn(),
@@ -29,13 +29,13 @@ function makeHost(features: ReadonlyArray<FakeFeature>): {
   } as unknown as ActionFeatureRegistrar;
   const host = new FeatureHost(
     features.map(fakeFeature),
-    actionNameRegistry,
+    knownActions,
     sideMenuRegistrar,
     actionRegistrar,
     applicationConfigurationPort,
     destroyRef,
   );
-  return { host, actionNameRegistry };
+  return { host, knownActions };
 }
 
 describe("FeatureHost declaration phase", () => {
@@ -55,22 +55,22 @@ describe("FeatureHost declaration phase", () => {
   }
 
   it("registers the features' actions for the catalogue, with their labels", () => {
-    const { actionNameRegistry } = makeHost([
+    const { knownActions } = makeHost([
       { id: "a", open: "open_a" },
       { id: "b", actions: ["run_b"] },
     ]);
 
-    expect(actionNameRegistry.getActionNames()).toEqual(
+    expect(knownActions.getActionNames()).toEqual(
       expect.arrayContaining(["open_a", "open_b", "run_b"]),
     );
-    expect(actionNameRegistry.labelOf("run_b")).toBe("run_b");
+    expect(knownActions.labelOf("run_b")).toBe("run_b");
   });
 
   it("aborts on a duplicate feature id and registers nothing", () => {
-    const { actionNameRegistry } = makeHost([{ id: "dup", actions: ["run_dup"] }, { id: "dup" }]);
+    const { knownActions } = makeHost([{ id: "dup", actions: ["run_dup"] }, { id: "dup" }]);
 
     expect(reportedConflicts()).toContain("Feature declared twice: dup");
-    expect(actionNameRegistry.has("run_dup")).toBe(false);
+    expect(knownActions.has("run_dup")).toBe(false);
   });
 
   it("aborts when two features name the same settings key", () => {

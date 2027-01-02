@@ -59,7 +59,7 @@
     "src/core/infrastructure/keybindings/keyboard/keyboard-layouts/cogno-de.linux.ts:114-154|src/core/infrastructure/keybindings/keyboard/keyboard-layouts/cogno-fr.linux.ts:114-154",
     "src/core/infrastructure/keybindings/keyboard/keyboard-layouts/cogno-de-swiss.win.ts:79-118|src/core/infrastructure/keybindings/keyboard/keyboard-layouts/cogno-de.linux.ts:90-129",
     "src/__test__/mocks/config-service.mock.ts:88-98|src/core/infrastructure/config/config.service.ts:210-220",
-    "src/features/coding-agent/coding-agents-side.component.ts:565-573|src/features/git/ui/git-repositories-panel.component.ts:173-181",
+    "src/features/coding-agents/coding-agents-side.component.ts:565-573|src/features/git/ui/git-repositories-panel.component.ts:173-181",
     "src/core/session/autocomplete/suggestors/command-pattern.suggestor.ts:15-20|src/core/session/autocomplete/suggestors/history-command.suggestor.ts:25-30",
     "src/core/workbench/api-adapters/terminal-gateway.service.ts:162-169|src/core/workbench/api-adapters/terminal-gateway.service.ts:177-184",
     "src/assets/styles/theme.css:129-134|src/assets/styles/theme.css:150-155",

@@ -3,10 +3,10 @@ import { defineAction } from "@cogno/shared/domain";
 
 export const gitManifest = defineManifest({
   id: "git",
+  label: "Git",
   mode: "on",
   settings: { key: "git" },
   panel: {
-    title: "Git",
     icon: "mdiGit",
     order: 30,
     open: defineAction({

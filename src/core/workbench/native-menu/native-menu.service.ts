@@ -110,7 +110,7 @@ export class NativeMenuService {
       this.featureHost
         .getSideMenuFeatureDefinitions()
         .map((panel) =>
-          this.buildMenuItem(panel.actionName, panel.title, this.actions.handles(panel.actionName)),
+          this.buildMenuItem(panel.actionName, panel.label, this.actions.handles(panel.actionName)),
         ),
     );
 

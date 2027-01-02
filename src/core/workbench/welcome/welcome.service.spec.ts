@@ -2,7 +2,7 @@ import type { Config } from "@cogno/core/infrastructure/config/models/config";
 import { themes } from "@cogno/core/infrastructure/config/themes";
 import type { StyleService } from "@cogno/core/infrastructure/theme/style.service";
 import type { ShellConfigurator } from "@cogno/core/session/shells/shell-configurator";
-import { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
+import { KnownActions } from "@cogno/core/workbench/actions/known-actions";
 import type { OsPlatform, OsType } from "@cogno/platform/os";
 import type { Shell } from "@cogno/platform/shells";
 import { describe, expect, it, vi } from "vitest";
@@ -17,8 +17,8 @@ function setup(platform: OsType = "linux") {
     apply: vi.fn(async () => {}),
   };
   const style = { apply: vi.fn(async () => {}) };
-  const featureActions = new ActionNameRegistry();
-  featureActions.register([
+  const knownActions = new KnownActions();
+  knownActions.register([
     {
       name: "open_feature_panel",
       label: "Open Feature Panel",
@@ -30,7 +30,7 @@ function setup(platform: OsType = "linux") {
     shellConfigurator as unknown as ShellConfigurator,
     style as unknown as StyleService,
     { platform: () => platform } as unknown as OsPlatform,
-    featureActions,
+    knownActions,
   );
   return { service, shellConfigurator, style };
 }

@@ -12,7 +12,7 @@ import {
 import { ErrorReporter } from "@cogno/core/infrastructure/error/error-reporter";
 import { shellDefinitions } from "@cogno/core/session/shells/shell-definitions";
 import { ShellSupportDefinitionContract } from "@cogno/core/session/shells/shell-support";
-import { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
+import { KnownActions } from "@cogno/core/workbench/actions/known-actions";
 import {
   SideMenuFeatureDefinition,
   sideMenuDefinitionOf,
@@ -46,20 +46,20 @@ export class FeatureHost {
   constructor(
     @Inject(FEATURES)
     private readonly features: ReadonlyArray<FeatureCodeContract>,
-    private readonly actionNameRegistry: ActionNameRegistry,
+    private readonly knownActions: KnownActions,
     private readonly sideMenuRegistrar: SideMenuFeatureRegistrar,
     private readonly actionRegistrar: ActionFeatureRegistrar,
     private readonly applicationConfigurationPort: ApplicationConfigurationPort,
     private readonly destroyRef: DestroyRef,
   ) {
     this.declarationConflicts = findDeclarationConflicts(this.getManifests(), (actionName) =>
-      this.actionNameRegistry.has(actionName),
+      this.knownActions.has(actionName),
     );
     if (this.declarationConflicts.length > 0) {
       reportDeclarationConflicts(this.declarationConflicts);
       return;
     }
-    this.actionNameRegistry.register(this.getManifests().flatMap(actionsOf));
+    this.knownActions.register(this.getManifests().flatMap(actionsOf));
     this.reconciler = new FeatureReconciler(
       this.features,
       this.contributionRegistrar(),

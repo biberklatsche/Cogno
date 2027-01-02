@@ -24,8 +24,8 @@ export function fakeFeature(fake: FakeFeature): FeatureCodeContract {
       id: fake.id,
       mode: fake.mode ?? "on",
       settings: { key: fake.key ?? fake.id },
+      label: fake.id,
       panel: {
-        title: fake.id,
         icon: "mdiCog",
         order: 1,
         open: action(fake.open ?? `open_${fake.id}`),

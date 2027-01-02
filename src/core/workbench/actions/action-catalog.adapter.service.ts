@@ -1,7 +1,7 @@
 import { Injectable } from "@angular/core";
 import { ActionCatalog, ActionDispatcher } from "@cogno/core/api/action-catalog-port";
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
-import { ActionNameRegistry } from "@cogno/core/workbench/actions/action-name-registry";
+import { KnownActions } from "@cogno/core/workbench/actions/known-actions";
 import { ActionFired } from "@cogno/core/workbench/bus/action.models";
 import { AppBus } from "@cogno/core/workbench/bus/app-bus";
 import { KeybindService } from "@cogno/core/workbench/keybindings/keybind.service";
@@ -16,7 +16,7 @@ export class ActionCatalogAdapterService implements ActionCatalog, ActionDispatc
     private readonly appBus: AppBus,
     configService: ConfigService,
     private readonly keybindService: KeybindService,
-    private readonly actionNameRegistry: ActionNameRegistry,
+    private readonly knownActions: KnownActions,
   ) {
     this.actionEntries$ = configService.config$.pipe(map(() => this.buildActionEntries()));
   }
@@ -34,7 +34,7 @@ export class ActionCatalogAdapterService implements ActionCatalog, ActionDispatc
   private buildActionEntries(): ReadonlyArray<ActionEntryContract> {
     const actionNames = Array.from(
       new Set<string>([
-        ...this.actionNameRegistry.getActionNames(),
+        ...this.knownActions.getActionNames(),
         ...this.keybindService.getActionNames(),
       ]),
     );
@@ -49,7 +49,7 @@ export class ActionCatalogAdapterService implements ActionCatalog, ActionDispatc
           trigger: actionDefinition.trigger,
           args: actionDefinition.args ?? [],
         },
-        label: this.actionNameRegistry.labelOf(actionName),
+        label: this.knownActions.labelOf(actionName),
         keybinding: this.keybindService.getKeybinding(actionName) ?? "",
       };
     });

@@ -6,6 +6,7 @@ import {
 import { defineAction } from "@cogno/shared/domain";
 import { z } from "zod";
 import { composeFeatureDefaults } from "./models/feature-config";
+import { notificationSourcesFixture } from "./notification-sources.fixture";
 
 /** A manifest with a panel, as most features are; only the settings matter to the config. */
 function manifest(
@@ -17,8 +18,8 @@ function manifest(
     id: key,
     mode: "on",
     settings: { key, values },
+    label: key,
     panel: {
-      title: key,
       icon: "mdiCog",
       order,
       open: defineAction({ name: `open_${key}`, label: key, description: key }),
@@ -52,7 +53,8 @@ export const featureManifestsFixture: ReadonlyArray<FeatureManifestContract> = [
 
 /**
  * The shipped defaults as the config tests read them: what the file says about
- * the real features is replaced by the defaults of the invented ones. The real
+ * the real features - their settings and their notification sources - is
+ * replaced by the defaults of the invented ones. The real
  * ones are checked where the app is composed (`bootstrap/default-config.spec.ts`).
  */
 export function withFixtureFeatures(shippedDefaults: string): string {
@@ -61,8 +63,10 @@ export function withFixtureFeatures(shippedDefaults: string): string {
   ).flatMap(([key, settings]) =>
     Object.entries(settings).map(([name, value]) => `feature.${key}.${name} = ${value}`),
   );
-  return [
-    ...shippedDefaults.split("\n").filter((line) => !line.startsWith("feature.")),
-    ...own,
-  ].join("\n");
+  const fixtureSources = new Set(notificationSourcesFixture.map((source) => source.id));
+  const ofRealFeature = (line: string): boolean => {
+    const source = /^notification\.source\.([^.]+)\./.exec(line)?.[1];
+    return line.startsWith("feature.") || (source !== undefined && !fixtureSources.has(source));
+  };
+  return [...shippedDefaults.split("\n").filter((line) => !ofRealFeature(line)), ...own].join("\n");
 }

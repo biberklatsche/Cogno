@@ -1,5 +1,5 @@
 import type { FeatureEntryContract } from "@cogno/core/api/contributions/feature-code";
-import { codingAgentsManifest } from "@cogno/features/coding-agent/coding-agents.manifest";
+import { codingAgentsManifest } from "@cogno/features/coding-agents/coding-agents.manifest";
 import { commandPaletteManifest } from "@cogno/features/command-palette/command-palette.manifest";
 import { gitManifest } from "@cogno/features/git/git.manifest";
 import { notificationManifest } from "@cogno/features/notification-overview/notification.manifest";
@@ -59,7 +59,7 @@ export const features: ReadonlyArray<FeatureEntryContract> = [
   {
     manifest: codingAgentsManifest,
     code: () =>
-      import("@cogno/features/coding-agent/coding-agents.feature").then(
+      import("@cogno/features/coding-agents/coding-agents.feature").then(
         (m) => m.codingAgentsFeature,
       ),
   },

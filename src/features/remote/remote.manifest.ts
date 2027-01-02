@@ -7,6 +7,7 @@ export const NO_RELAY = "off";
 
 export const remoteManifest = defineManifest({
   id: "remote",
+  label: "Remote Machines",
   mode: "on",
   settings: {
     key: "remote",
@@ -32,7 +33,6 @@ export const remoteManifest = defineManifest({
     },
   },
   panel: {
-    title: "Remote Machines",
     icon: "mdiConnection",
     order: 90,
     open: defineAction({

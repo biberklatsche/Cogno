@@ -1,5 +1,6 @@
 import type { ActionCatalogEntryContract, FeatureModeContract } from "@cogno/shared/domain";
-import type { Icon } from "@cogno/shared/ui";
+// The file itself, not the barrel: a manifest must pull in no Angular.
+import type { Icon } from "@cogno/shared/ui/icon";
 import type { z } from "zod";
 import type { NotificationSourceContract } from "./notification-source";
 
@@ -18,7 +19,11 @@ interface FeatureSettingContract {
  * and `order`: core adds both. `values` are its own.
  */
 interface FeatureSettingsManifestContract {
-  /** The name in the config file. It differs from the id for some features and stays, for the files that exist. */
+  /**
+   * The feature's name in the config file: its settings stand under
+   * `feature.<key>`. It differs from the id for some features and stays as it
+   * is, for the config files that exist.
+   */
   readonly key: string;
   /** A sentence after the common description of `mode`, when switching this feature needs one. */
   readonly modeNote?: string;
@@ -27,7 +32,6 @@ interface FeatureSettingsManifestContract {
 
 /** The panel of a feature in the side menu, as far as it is known without its code. */
 interface FeaturePanelManifestContract {
-  readonly title: string;
   readonly icon: Icon;
   /** Where it stands in the side menu until the user orders it; lower comes first. */
   readonly order: number;
@@ -42,7 +46,10 @@ interface FeaturePanelManifestContract {
  * knows nothing of the feature's code, so the generators can read it.
  */
 export interface FeatureManifestContract {
+  /** How the feature is found in the code: the name of its folder under `src/features`. */
   readonly id: string;
+  /** What the feature is called in the UI: its panel, its menu entry, its part of the reference. */
+  readonly label: string;
   /** The mode until the user sets `feature.<key>.mode`. */
   readonly mode: FeatureModeContract;
   readonly settings: FeatureSettingsManifestContract;

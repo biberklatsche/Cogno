@@ -92,7 +92,7 @@ describe("NativeMenuService", () => {
       getSideMenuFeatureDefinitions: vi.fn().mockReturnValue([
         {
           id: "ai",
-          title: "AI",
+          label: "AI",
           order: 2,
           icon: "mdiRobot",
           actionName: "open_ai",
@@ -100,7 +100,7 @@ describe("NativeMenuService", () => {
         },
         {
           id: "workspace",
-          title: "Workspace",
+          label: "Workspace",
           order: 1,
           icon: "mdiFolder",
           actionName: "open_workspace",
@@ -108,7 +108,7 @@ describe("NativeMenuService", () => {
         },
         {
           id: "git",
-          title: "Git",
+          label: "Git",
           order: 3,
           icon: "mdiGit",
           actionName: "open_git",

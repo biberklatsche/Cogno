@@ -3033,10 +3033,11 @@ Ein Feature besteht aus zwei Teilen, und nur aus diesen:
 
 ```
 Manifest (<feature>.manifest.ts) - Daten, kein Angular
-  id
+  id                                     // wie man es im Code findet: der Name seines Ordners unter src/features
+  label                                  // wie es in der UI heißt: Panel, Menüeintrag, Abschnitt der Referenz
   mode: "on" | "off"                     // bis der Nutzer feature.<key>.mode setzt
-  settings: { key, modeNote?, values? }  // Schlüssel unter feature.*, eigene Settings je mit Schema und Default
-  panel: { title, icon, order, open }    // genau eines; open ist die Aktion, die es nach vorn holt
+  settings: { key, modeNote?, values? }  // key: wie es in der Config heißt (feature.<key>); eigene Settings je mit Schema und Default
+  panel: { icon, order, open }           // genau eines; open ist die Aktion, die es nach vorn holt
   actions?                               // eigene Aktionen: Name, Label, Beschreibung, Default-Keybindings
   notificationSources?                   // Quellen und Ereignisse für notification.source.<id>
 
@@ -3045,6 +3046,13 @@ Code (<feature>.feature.ts) - implementFeature(manifest, { ... })
   actions?: { <name>: (injector) => handler }  // ein Handler je deklarierter Aktion
   settingsBlocks?                            // im Settings-Panel unter den eigenen Settings, nur solange aktiv
 ```
+
+Ein Feature hat drei Namen, jeder für einen Zweck, alle im Manifest: die
+**Id** für den Code (gleich dem Ordnernamen, ein Test hält das), das **Label**
+für die UI, den **Settings-Schlüssel** für die Config. Id und Schlüssel dürfen
+sich unterscheiden (`terminal-search` und `search`): Der Schlüssel steht in den
+Config-Dateien der Nutzer und bleibt deshalb, wie er ist. Alles, was die App
+über ein Panel behält, geht über die Id; das Label wird nur angezeigt.
 
 Das **Manifest** hält, was ohne Start des Features bekannt sein muss: daraus
 entstehen Config-Schema, Default-Config, Referenz, Palette und CLI. Es

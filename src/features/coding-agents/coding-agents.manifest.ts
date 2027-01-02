@@ -5,6 +5,7 @@ import { CODING_AGENT_NOTIFICATION_SOURCE } from "./coding-agent-notification-so
 
 export const codingAgentsManifest = defineManifest({
   id: "coding-agents",
+  label: "Coding Agents",
   mode: "on",
   settings: {
     key: "coding_agents",
@@ -20,7 +21,6 @@ export const codingAgentsManifest = defineManifest({
     },
   },
   panel: {
-    title: "Coding Agents",
     icon: "mdiRobot",
     order: 20,
     open: defineAction({

@@ -3,10 +3,10 @@ import { defineAction } from "@cogno/shared/domain";
 
 export const terminalSearchManifest = defineManifest({
   id: "terminal-search",
+  label: "Terminal Search",
   mode: "on",
   settings: { key: "search" },
   panel: {
-    title: "Terminal Search",
     icon: "mdiFilter",
     order: 40,
     open: defineAction({

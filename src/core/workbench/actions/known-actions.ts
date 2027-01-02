@@ -10,7 +10,7 @@ import { coreActionCatalog } from "./catalog";
  * with the feature.
  */
 @Injectable({ providedIn: "root" })
-export class ActionNameRegistry {
+export class KnownActions {
   private readonly actions = new Map<string, ActionCatalogEntryContract>(
     coreActionCatalog.map((action) => [action.name, action]),
   );
