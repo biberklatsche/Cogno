@@ -38,7 +38,7 @@ function makeCell(char: string, o: CellOptions = {}): TerminalBufferCell {
     isBgRGB: () => false,
     getFgColor: () => o.fg ?? -1,
     getBgColor: () => -1,
-  } as unknown as TerminalBufferCell;
+  };
 }
 
 function makeLine(text: string, o: CellOptions = {}) {

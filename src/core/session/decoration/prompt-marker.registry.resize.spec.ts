@@ -20,7 +20,7 @@ const ZSH_REDRAW_ON_RESIZE = `\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J${PROMP
  */
 describe("PromptMarkerRegistry across a resize (real xterm)", () => {
   async function promptAnchored() {
-    const terminal = new Renderer({ scrollbackLines: 1000 }, "linux").terminal;
+    const terminal = new Renderer({}, "linux").terminal;
     const registry = new PromptMarkerRegistry();
     registry.setTerminal(terminal);
     await write(terminal, "some output\r\n");

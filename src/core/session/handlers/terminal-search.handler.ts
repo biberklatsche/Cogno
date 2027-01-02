@@ -1,11 +1,13 @@
 import { ConfigService } from "@cogno/core/infrastructure/config/config.service";
 import type {
   MachineTerminal,
+  TerminalBufferRange,
   TerminalDecoration,
   TerminalSearch,
   TerminalSearchOptions,
 } from "@cogno/core/terminal/machine-terminal";
 import { ITerminalHandler } from "@cogno/core/terminal/terminal-handler";
+import { findNextInPlace } from "@cogno/core/terminal/xterm-internals";
 import {
   TerminalSearchLineMatchContract as TerminalSearchLineMatch,
   TerminalSearchLineResultContract as TerminalSearchLineResult,
@@ -368,7 +370,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
       ? this.createSearchNavigationOptions(caseSensitive, regularExpression)
       : this.createSearchOptions(caseSensitive, regularExpression);
     this.terminal.clearSelection();
-    const firstFindSucceeded = this.terminalSearch.findNextInPlace(query, searchOptions);
+    const firstFindSucceeded = findNextInPlace(this.terminalSearch, query, searchOptions);
     if (!firstFindSucceeded) {
       return false;
     }
@@ -383,7 +385,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
         currentSelection &&
         !this.selectionFallsWithinRange(currentSelection, searchRange)
       ) {
-        const movedToNextMatch = this.terminalSearch.findNextInPlace(query, searchOptions);
+        const movedToNextMatch = findNextInPlace(this.terminalSearch, query, searchOptions);
         if (!movedToNextMatch) {
           return false;
         }
@@ -407,7 +409,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
         return false;
       }
 
-      const movedToNextMatch = this.terminalSearch.findNextInPlace(query, searchOptions);
+      const movedToNextMatch = findNextInPlace(this.terminalSearch, query, searchOptions);
       if (!movedToNextMatch) {
         return false;
       }
@@ -586,7 +588,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
   }
 
   private matchesTargetSelection(
-    selection: TerminalSelectionRange | undefined,
+    selection: TerminalBufferRange | undefined,
     targetBufferLineIndex: number,
     targetMatchStartIndex: number,
   ): boolean {
@@ -600,7 +602,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
   }
 
   private selectionFallsWithinRange(
-    selection: TerminalSelectionRange,
+    selection: TerminalBufferRange,
     searchRange: TerminalSearchRange,
   ): boolean {
     const startBufferLine = selection.start.y + 1;
@@ -610,7 +612,7 @@ export class TerminalSearchHandler implements ITerminalHandler {
     );
   }
 
-  private selectionKey(selection: TerminalSelectionRange | undefined): string | undefined {
+  private selectionKey(selection: TerminalBufferRange | undefined): string | undefined {
     if (!selection) {
       return undefined;
     }
@@ -630,16 +632,6 @@ export class TerminalSearchHandler implements ITerminalHandler {
     this.terminal.scrollLines(desiredScrollDistance);
   }
 }
-
-type TerminalSelectionPoint = {
-  x: number;
-  y: number;
-};
-
-type TerminalSelectionRange = {
-  start: TerminalSelectionPoint;
-  end: TerminalSelectionPoint;
-};
 
 type TerminalSearchRange = {
   beginBufferLine: number;

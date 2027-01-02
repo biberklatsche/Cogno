@@ -99,7 +99,7 @@ function createHeadlessSession(
   model.setSessionToken(TOKEN);
 
   // The machine, never opened: no element, no renderer, no DOM.
-  const renderer = new Renderer({ scrollbackLines: 1000 }, backendOs);
+  const renderer = new Renderer({}, backendOs);
   const terminal = renderer.terminal;
   terminal.resize(cols, 24);
   const registry = new PromptMarkerRegistry();

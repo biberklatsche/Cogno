@@ -54,8 +54,8 @@ const FALLBACK_SCAN_WINDOW_LINES = 500;
 const RESYNC_SCAN_WINDOW_LINES = 200;
 
 /**
- * Tracks the buffer line of every `^^#<id>` prompt marker through xterm
- * `TerminalMarker`s so hot paths (each keystroke, each render tick) can look marker
+ * Tracks the buffer line of every `^^#<id>` prompt marker through the terminal's
+ * markers so hot paths (each keystroke, each render tick) can look marker
  * positions up in O(1)/O(markers) instead of scanning buffer text.
  *
  * Anchoring is driven by the OSC 733 prompt sequence: the shell emits it right

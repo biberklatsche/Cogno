@@ -38,7 +38,7 @@ function cell(char: string, o: CellOptions = {}): TerminalBufferCell {
     isBgRGB: () => o.bgRgb === true,
     getFgColor: () => o.fg ?? -1,
     getBgColor: () => o.bg ?? -1,
-  } as unknown as TerminalBufferCell;
+  };
 }
 
 function line(cells: TerminalBufferCell[]): SerializableLine {

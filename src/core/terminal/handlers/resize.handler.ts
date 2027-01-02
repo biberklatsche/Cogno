@@ -97,8 +97,6 @@ export class ResizeHandler implements ITerminalHandler, IFitHandler {
     const newRendererDimensions = this._fitAddon.proposeDimensions();
     if (!newRendererDimensions) return undefined;
     const cellBeforeFit = cellSizeOf(this._terminal);
-    const cellHeightBeforeFit = cellBeforeFit?.height;
-    const cellWidthBeforeFit = cellBeforeFit?.width;
     const viewportWidth = this._terminalContainer.clientWidth;
     const viewportHeight = this._terminalContainer.clientHeight;
 
@@ -110,8 +108,8 @@ export class ResizeHandler implements ITerminalHandler, IFitHandler {
       fitted = newRendererDimensions;
     }
     const cell = cellSizeOf(this._terminal);
-    const cellHeight = cell?.height ?? cellHeightBeforeFit ?? 0;
-    const cellWidth = cell?.width ?? cellWidthBeforeFit ?? 0;
+    const cellHeight = cell?.height ?? cellBeforeFit?.height ?? 0;
+    const cellWidth = cell?.width ?? cellBeforeFit?.width ?? 0;
     this._stateManager.updateDimensions({
       cols: this._terminal.cols,
       rows: this._terminal.rows,

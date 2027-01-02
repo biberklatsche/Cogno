@@ -1,4 +1,3 @@
-import type { TerminalMarker } from "@cogno/core/terminal/machine-terminal";
 import { ClipboardAccess } from "@cogno/platform/clipboard";
 import type { ContextMenuOverlayService } from "@cogno/shared/ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,12 +23,7 @@ import { PromptMarker, PromptMarkerRegistry } from "./prompt-marker.registry";
 function createRegistryMarker(commandId: string, line: number): PromptMarker {
   return {
     commandId,
-    marker: {
-      line,
-      isDisposed: false,
-      dispose: vi.fn(),
-      onDispose: vi.fn(),
-    } as unknown as TerminalMarker,
+    marker: { line, isDisposed: false, dispose: vi.fn(), onDispose: vi.fn() },
   };
 }
 

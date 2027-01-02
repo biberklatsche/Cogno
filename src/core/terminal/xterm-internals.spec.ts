@@ -1,9 +1,27 @@
 import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
-import { describe, expect, it, vi } from "vitest";
-import { cellSizeOf, fitAlternateBuffer, searchOf } from "./xterm-internals";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cellSizeOf, findNextInPlace, fitAlternateBuffer } from "./xterm-internals";
 
 const ROWS = 10;
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+});
+
+function terminalOf(): Terminal {
+  const terminal = new Terminal({ cols: 20, rows: ROWS, allowProposedApi: true });
+  cleanups.push(() => terminal.dispose());
+  return terminal;
+}
+
+function open(terminal: Terminal): void {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  cleanups.push(() => host.remove());
+  terminal.open(host);
+}
 
 function write(terminal: Terminal, data: string): Promise<void> {
   return new Promise((resolve) => terminal.write(data, resolve));
@@ -25,7 +43,7 @@ const PAINT_PAGE = `\x1b[H${PAGE.join("\r\n")}`;
 
 describe("the alternate buffer, in a real terminal", () => {
   it("shows a full-screen program in place also after the terminal got smaller in between", async () => {
-    const terminal = new Terminal({ cols: 20, rows: ROWS, allowProposedApi: true });
+    const terminal = terminalOf();
     fitAlternateBuffer(terminal);
 
     await write(terminal, "\x1b[?1049h");
@@ -40,65 +58,53 @@ describe("the alternate buffer, in a real terminal", () => {
 
     expect(terminal.buffer.active.baseY).toBe(0);
     expect(screenOf(terminal)).toEqual(PAGE.slice(2));
-    terminal.dispose();
   });
 });
 
 describe("the cell size, in a real terminal", () => {
   it("is not there before the terminal was opened", () => {
-    const terminal = new Terminal({ cols: 20, rows: ROWS, allowProposedApi: true });
-
-    expect(cellSizeOf(terminal)).toBeUndefined();
-    terminal.dispose();
+    expect(cellSizeOf(terminalOf())).toBeUndefined();
   });
 
   it("is read from the opened terminal", () => {
-    const terminal = new Terminal({ cols: 20, rows: ROWS, allowProposedApi: true });
-    const host = document.createElement("div");
-    document.body.appendChild(host);
-    terminal.open(host);
+    const terminal = terminalOf();
+    open(terminal);
 
     // Fails when xterm moves the field: the size would be 0 from then on.
     expect(cellSizeOf(terminal)).toEqual(
       expect.objectContaining({ width: expect.any(Number), height: expect.any(Number) }),
     );
-    terminal.dispose();
-    host.remove();
   });
 });
 
 describe("the search, in a real terminal", () => {
   async function searchable() {
-    const terminal = new Terminal({ cols: 20, rows: ROWS, allowProposedApi: true });
-    const addon = new SearchAddon();
-    terminal.loadAddon(addon);
+    const terminal = terminalOf();
+    const search = new SearchAddon();
+    terminal.loadAddon(search);
     // The addon selects its match, and a terminal has a selection only once opened.
-    const host = document.createElement("div");
-    document.body.appendChild(host);
-    terminal.open(host);
+    open(terminal);
     const lines = Array.from({ length: ROWS * 3 }, (_, row) => `line ${row + 1}`);
     await write(terminal, `needle\r\n${lines.join("\r\n")}`);
-    return { terminal, search: searchOf(addon), scrollLines: vi.spyOn(terminal, "scrollLines") };
+    return { terminal, search, scrollLines: vi.spyOn(terminal, "scrollLines") };
   }
 
   it("selects a match above the viewport and stays where it is", async () => {
     const { terminal, search, scrollLines } = await searchable();
     expect(terminal.buffer.active.viewportY).toBeGreaterThan(0);
 
-    expect(search.findNextInPlace("needle")).toBe(true);
+    expect(findNextInPlace(search, "needle")).toBe(true);
 
     expect(terminal.getSelection()).toBe("needle");
     // Fails when the addon drops `noScroll`: revealing a match would scroll once per match.
     expect(scrollLines).not.toHaveBeenCalled();
-    terminal.dispose();
   });
 
   it("scrolls to the match otherwise", async () => {
-    const { terminal, search, scrollLines } = await searchable();
+    const { search, scrollLines } = await searchable();
 
     expect(search.findNext("needle")).toBe(true);
 
     expect(scrollLines).toHaveBeenCalledTimes(1);
-    terminal.dispose();
   });
 });

@@ -1,6 +1,7 @@
 import type { TerminalBufferCell } from "@cogno/core/terminal/machine-terminal";
+
 /**
- * Minimal buffer for the serializer: enough of xterm's IBuffer to read a range
+ * Minimal buffer for the serializer: enough of `TerminalBuffer` to read a range
  * of lines and their cells. Kept narrow so the serializer is a pure function
  * that can be unit-tested with plain fakes (no DOM, no addon).
  */

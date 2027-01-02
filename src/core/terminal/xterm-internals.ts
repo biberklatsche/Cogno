@@ -1,6 +1,5 @@
-import type { SearchAddon } from "@xterm/addon-search";
 import type { Terminal } from "@xterm/xterm";
-import type { MachineTerminal, TerminalSearch } from "./machine-terminal";
+import type { MachineTerminal, TerminalSearch, TerminalSearchOptions } from "./machine-terminal";
 
 /**
  * Everything Cogno takes from xterm that is not in its public API. Another
@@ -50,24 +49,22 @@ export function cellSizeOf(terminal: MachineTerminal): CellSize | undefined {
     ?._charSizeService;
 }
 
-type SearchAddonWithInternalOptions = SearchAddon & {
+type SearchWithInternalOptions = TerminalSearch & {
   findNext(
     term: string,
-    searchOptions?: Parameters<SearchAddon["findNext"]>[1],
-    internalSearchOptions?: { noScroll?: boolean },
+    options?: TerminalSearchOptions,
+    internalOptions?: { noScroll?: boolean },
   ): boolean;
 };
 
 /**
- * The search as the machine hands it out. `findNextInPlace` is the addon's
- * `findNext` with its undocumented `noScroll`: the match is selected, the
- * viewport stays where it is.
+ * Selects the next match and leaves the viewport where it is: the search
+ * addon's `findNext` with its undocumented `noScroll`.
  */
-export function searchOf(addon: SearchAddon): TerminalSearch {
-  return {
-    findNext: (term, options) => addon.findNext(term, options),
-    findNextInPlace: (term, options) =>
-      (addon as SearchAddonWithInternalOptions).findNext(term, options, { noScroll: true }),
-    clearDecorations: () => addon.clearDecorations(),
-  };
+export function findNextInPlace(
+  search: TerminalSearch,
+  term: string,
+  options?: TerminalSearchOptions,
+): boolean {
+  return (search as SearchWithInternalOptions).findNext(term, options, { noScroll: true });
 }

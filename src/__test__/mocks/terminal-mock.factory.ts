@@ -35,7 +35,6 @@ interface BufferMockOptions {
 
 interface CellMockOptions {
   width?: number;
-  isCombined?: boolean;
 }
 
 export class TerminalMockFactory {
@@ -145,8 +144,7 @@ export class TerminalMockFactory {
       baseY,
       length,
       getLine: vi.fn(),
-      getNullCell: vi.fn(() => TerminalMockFactory.createCell("")),
-    } as unknown as TerminalBuffer;
+    };
   }
 
   static createLine(content: string | TerminalBufferCell[]): TerminalBufferLine {
@@ -173,15 +171,11 @@ export class TerminalMockFactory {
   }
 
   static createCell(char: string, options: CellMockOptions = {}): TerminalBufferCell {
-    const { width = char.length > 0 ? 1 : 0, isCombined = false } = options;
+    const { width = char.length > 0 ? 1 : 0 } = options;
 
     return {
       getChars: () => char,
       getWidth: () => width,
-      isCombined: () => (isCombined ? 1 : 0),
-      getCode: () => char.charCodeAt(0) || 0,
-      getFgColorMode: () => 0,
-      getBgColorMode: () => 0,
       getFgColor: () => -1,
       getBgColor: () => -1,
       isBold: () => 0,
@@ -195,11 +189,8 @@ export class TerminalMockFactory {
       isOverline: () => 0,
       isFgRGB: () => false,
       isBgRGB: () => false,
-      isFgPalette: () => false,
-      isBgPalette: () => false,
       isFgDefault: () => true,
       isBgDefault: () => true,
-      isAttributeDefault: () => true,
-    } as unknown as TerminalBufferCell;
+    };
   }
 }

@@ -6,7 +6,7 @@ import type { LigaturesAddon } from "@xterm/addon-ligatures";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { Terminal } from "@xterm/xterm";
+import { type ITerminalOptions, Terminal } from "@xterm/xterm";
 import { BehaviorSubject, Observable, Subject } from "rxjs";
 import type { MachineTerminal } from "./machine-terminal";
 import {
@@ -18,7 +18,7 @@ import {
   isTerminalHandler,
 } from "./terminal-handler";
 import { TerminalMachineOptions } from "./terminal-machine.options";
-import { fitAlternateBuffer, searchOf } from "./xterm-internals";
+import { fitAlternateBuffer } from "./xterm-internals";
 
 export interface IRenderer {
   open(terminalContainer: HTMLDivElement, enableLigatures: boolean): void;
@@ -34,6 +34,14 @@ export interface IRenderer {
   register(handler: ITerminalHandler | IFitHandler | ISearchHandler): IDisposable;
 
   setVisible(visible: boolean): void;
+}
+
+/**
+ * xterm takes an option that is there and `undefined` as a value, not as "use
+ * your default": an undefined `scrollback` ends in a buffer of length NaN.
+ */
+function withoutUndefined(options: ITerminalOptions): ITerminalOptions {
+  return Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
 }
 
 interface WebglGivenUp {
@@ -110,7 +118,6 @@ export class Renderer implements IRenderer, IDisposable, WebglPoolMember {
 
   private _fitAddon = new FitAddon();
   private _searchAddon = new SearchAddon();
-  private _search = searchOf(this._searchAddon);
   private _unicodeAddon = new Unicode11Addon();
   private _ligaturesAddon: LigaturesAddon | undefined = undefined;
   private _webglAddon: WebglAddon | undefined = undefined;
@@ -136,40 +143,42 @@ export class Renderer implements IRenderer, IDisposable, WebglPoolMember {
     private readonly webglPool: WebglContextPool = WebglContextPool.instance,
   ) {
     this._webglEnabled = options.webgl ?? false;
-    this._terminal = new Terminal({
-      overviewRuler: {
-        width: options.overviewRulerWidth,
-        showBottomBorder: false,
-        showTopBorder: false,
-      },
-      scrollback: options.scrollbackLines,
-      tabStopWidth: options.tabStopWidth,
-      scrollSensitivity: options.scrollSensitivity,
-      fastScrollSensitivity: options.fastScrollSensitivity,
-      scrollOnUserInput: options.scrollOnUserInput,
-      smoothScrollDuration: options.smoothScrollDuration,
-      allowTransparency: options.allowTransparency,
-      altClickMovesCursor: options.altClickMovesCursor,
-      customGlyphs: options.customGlyphs,
-      drawBoldTextInBrightColors: options.drawBoldTextInBrightColors,
-      ignoreBracketedPasteMode: options.ignoreBracketedPasteMode,
-      minimumContrastRatio: options.minimumContrastRatio,
-      rescaleOverlappingGlyphs: options.rescaleOverlappingGlyphs,
-      rightClickSelectsWord: options.rightClickSelectsWord,
-      screenReaderMode: options.screenReaderMode,
-      wordSeparator: options.wordSeparator,
-      windowsPty: backendOs === "windows" ? { backend: "conpty" } : undefined,
-      allowProposedApi: true,
-      windowOptions: {
-        pushTitle: true, //handle CSI Ps=22 vim on gitbash uses this to enter full screen
-        popTitle: true, //handle CSI Ps=23 vim on gitbash uses this to leaf full screen
-      },
-      // Font settings - must be set during initialization
-      fontFamily: options.fontFamily,
-      fontSize: options.fontSize,
-      fontWeight: options.fontWeight,
-      fontWeightBold: options.fontWeightBold,
-    });
+    this._terminal = new Terminal(
+      withoutUndefined({
+        overviewRuler: {
+          width: options.overviewRulerWidth,
+          showBottomBorder: false,
+          showTopBorder: false,
+        },
+        scrollback: options.scrollbackLines,
+        tabStopWidth: options.tabStopWidth,
+        scrollSensitivity: options.scrollSensitivity,
+        fastScrollSensitivity: options.fastScrollSensitivity,
+        scrollOnUserInput: options.scrollOnUserInput,
+        smoothScrollDuration: options.smoothScrollDuration,
+        allowTransparency: options.allowTransparency,
+        altClickMovesCursor: options.altClickMovesCursor,
+        customGlyphs: options.customGlyphs,
+        drawBoldTextInBrightColors: options.drawBoldTextInBrightColors,
+        ignoreBracketedPasteMode: options.ignoreBracketedPasteMode,
+        minimumContrastRatio: options.minimumContrastRatio,
+        rescaleOverlappingGlyphs: options.rescaleOverlappingGlyphs,
+        rightClickSelectsWord: options.rightClickSelectsWord,
+        screenReaderMode: options.screenReaderMode,
+        wordSeparator: options.wordSeparator,
+        windowsPty: backendOs === "windows" ? { backend: "conpty" } : undefined,
+        allowProposedApi: true,
+        windowOptions: {
+          pushTitle: true, //handle CSI Ps=22 vim on gitbash uses this to enter full screen
+          popTitle: true, //handle CSI Ps=23 vim on gitbash uses this to leaf full screen
+        },
+        // Font settings - must be set during initialization
+        fontFamily: options.fontFamily,
+        fontSize: options.fontSize,
+        fontWeight: options.fontWeight,
+        fontWeightBold: options.fontWeightBold,
+      }),
+    );
 
     fitAlternateBuffer(this._terminal);
     this._terminal.loadAddon(this._fitAddon);
@@ -184,7 +193,7 @@ export class Renderer implements IRenderer, IDisposable, WebglPoolMember {
       handler.registerFitAddon(this._fitAddon);
     }
     if (isSearchHandler(handler)) {
-      handler.registerSearch(this._search);
+      handler.registerSearch(this._searchAddon);
     }
     if (isTerminalHandler(handler)) {
       return handler.registerTerminal(this._terminal);
@@ -203,7 +212,7 @@ export class Renderer implements IRenderer, IDisposable, WebglPoolMember {
     target.fontSize = options.fontSize;
     target.fontWeight = options.fontWeight;
     target.fontWeightBold = options.fontWeightBold;
-    target.scrollback = options.scrollbackLines;
+    if (options.scrollbackLines !== undefined) target.scrollback = options.scrollbackLines;
     target.cursorWidth = options.cursorWidth;
     target.cursorBlink = options.cursorBlink;
     target.cursorStyle = options.cursorStyle;
