@@ -1,5 +1,5 @@
 import type { DestroyRef } from "@angular/core";
-import { INTEGRATION_VERSION } from "@cogno/core/session/shells/shell-integration.writer";
+import { INTEGRATION_VERSION } from "@cogno/core/session/shells/shell-integration.manifest";
 import { Subject } from "rxjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProfileOffer } from "./profile-offer.service";

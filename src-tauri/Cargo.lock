@@ -1006,6 +1006,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "cogno-server"
+version = "0.6.0"
+dependencies = [
+ "clap",
+ "cogno-host",
+ "cogno-pairing",
+ "dirs 6.0.0",
+ "libc",
+ "log",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "uuid",
+ "which",
+]
+
+[[package]]
 name = "colorchoice"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -21,9 +21,10 @@ impl PairingEvents for Told {
     fn request(&self, request: PairRequest) {
         lock(&self.requests).push(request);
     }
-    fn request_ended(&self, id: u64) {
+    fn request_ended(&self, id: u64, _paired: Option<&PairedMachine>) {
         lock(&self.ended).push(id);
     }
+    fn too_old(&self, _name: &str) {}
     fn unpaired(&self, id: &str) {
         lock(&self.unpaired).push(id.to_string());
     }
@@ -96,6 +97,16 @@ pub async fn asked_to_pair(
         .await
 }
 
+/// `laptop` asks the machine `at` to pair; `on_request` gets the number to
+/// answer.
+pub async fn asks(
+    laptop: &Pairing,
+    at: &Pairing,
+    on_request: impl FnOnce(PairRequest),
+) -> Result<PairedMachine, PairingError> {
+    laptop.pair_at(address_of(at), on_request).await
+}
+
 /// Lets the next pairing `told` hears of go on, and answers its check
 /// number with `confirmed`.
 pub fn answer_when_asked(pairing: &Pairing, told: &Arc<Told>, confirmed: bool) {
@@ -155,4 +166,34 @@ pub async fn takes_for_paired(pairing: &Pairing, other: &Pairing) {
 /// `pairing` removes `other`, which is not told.
 pub fn removes_silently(pairing: &Pairing, other: &Pairing) {
     assert!(pairing.forget(address_of(other).id));
+}
+
+/// The host of the paired machine `id`, as `from` reaches it: what it says
+/// is read and written like any stream.
+pub struct ReachedHost {
+    connection: Connection,
+    pub reader: tokio_util::io::SyncIoBridge<iroh::endpoint::RecvStream>,
+    pub writer: tokio_util::io::SyncIoBridge<iroh::endpoint::SendStream>,
+}
+
+impl ReachedHost {
+    /// Waits until the machine hung up.
+    pub async fn hung_up(&self) {
+        self.connection.closed().await;
+    }
+}
+
+/// Dials the machine at `there`, which has `from` paired, until its host
+/// speaks.
+pub async fn reaches_host(from: &Pairing, there: &Pairing) -> ReachedHost {
+    let endpoint = from.endpoint().unwrap();
+    let connecting = endpoint.connect(address_of(there), HOST_ALPN);
+    let connection = connecting.await.unwrap();
+    let (send, recv) = connection.accept_bi().await.unwrap();
+    let runtime = tokio::runtime::Handle::current();
+    ReachedHost {
+        connection,
+        reader: tokio_util::io::SyncIoBridge::new_with_handle(recv, runtime.clone()),
+        writer: tokio_util::io::SyncIoBridge::new_with_handle(send, runtime),
+    }
 }

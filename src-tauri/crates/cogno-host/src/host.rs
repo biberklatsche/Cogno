@@ -11,8 +11,8 @@ use crate::files::{self, Watches};
 use crate::followers::Followers;
 use crate::processes::{get_process_tree_snapshot, terminate_process_tree};
 use crate::protocol::{
-    Addressee, Event, HostError, HostErrorCode, OfferedProfile, ProgramStatus, Reply, Request,
-    Response, RunSpec, SpawnOptions, TerminalId, TerminalSize,
+    Addressee, Event, HostError, HostErrorCode, IntegrationFile, OfferedProfile, ProgramStatus,
+    Reply, Request, Response, RunSpec, SpawnOptions, TerminalId, TerminalSize,
 };
 use crate::relay::{no_addressee, Relay};
 use crate::runner::{self, RunEnvironment};
@@ -95,9 +95,25 @@ const START_SIZE: TerminalSize = TerminalSize { cols: 80, rows: 24 };
 
 /// The profiles another machine may start a shell by.
 struct Offer {
-    by: ClientId,
     profiles: Vec<OfferedProfile>,
     default: Option<String>,
+}
+
+/// Who offers profiles. A client of this machine does, and its offer ends
+/// with it; on a machine without the app, the process that holds the host
+/// does, for as long as it runs. The client's counts while there is one.
+#[derive(Default)]
+struct Offers {
+    by_client: Option<(ClientId, Offer)>,
+    by_holder: Option<Offer>,
+}
+
+impl Offers {
+    /// What is offered now.
+    fn now(&self) -> Option<&Offer> {
+        let by_client = self.by_client.as_ref().map(|(_, offer)| offer);
+        by_client.or(self.by_holder.as_ref())
+    }
 }
 
 impl Offer {
@@ -119,7 +135,7 @@ pub struct Host {
     /// What the clients have for each other.
     relay: Relay,
     /// What the app of this machine lets paired ones start.
-    offer: Mutex<Option<Offer>>,
+    offers: Mutex<Offers>,
     /// Who hears what the programs in the sessions report; the sessions
     /// tell them.
     followers: Arc<Followers>,
@@ -148,7 +164,7 @@ impl Host {
         Self {
             sessions: Sessions::followed_by(followers.clone()),
             relay: Relay::default(),
-            offer: Mutex::new(None),
+            offers: Mutex::default(),
             followers,
             home,
             endpoint,
@@ -249,11 +265,7 @@ impl Host {
                     view: Box::new(view),
                 }),
             Request::OfferProfiles { profiles, default } => {
-                *lock(&self.offer) = Some(Offer {
-                    by: client.id,
-                    profiles,
-                    default,
-                });
+                lock(&self.offers).by_client = Some((client.id, Offer { profiles, default }));
                 self.tell_offer();
                 Ok(Response::Done)
             }
@@ -585,7 +597,7 @@ impl Host {
             // concerned, to the Cogno that let it.
             Addressee::TerminalOwner { terminal_id } => {
                 self.sessions.owned_by(terminal_id).and_then(|owner| {
-                    owner.or_else(|| lock(&self.offer).as_ref().map(|offer| offer.by))
+                    owner.or_else(|| lock(&self.offers).by_client.as_ref().map(|(by, _)| *by))
                 })
             }
             Addressee::PromptSession { session } => self.relay.prompt_owner(session),
@@ -629,16 +641,33 @@ impl Host {
         };
         self.sessions.machine_came(machine);
         // Under the offer's lock: a change that crosses this is told after.
-        let offer = lock(&self.offer);
+        let offers = lock(&self.offers);
         self.relay.came(client);
-        client.sink.event(offered(offer.as_ref()));
+        client.sink.event(offered(offers.now()));
+    }
+
+    /// What the process that holds the host lets paired machines start: it has
+    /// no client to offer them through, and they stay for as long as it runs.
+    pub fn offer_profiles(&self, profiles: Vec<OfferedProfile>) {
+        let default = None;
+        lock(&self.offers).by_holder = Some(Offer { profiles, default });
+        self.tell_offer();
+    }
+
+    /// The same for the shell integration, as `Request::InstallShellIntegration`.
+    pub fn install_shell_integration(
+        &self,
+        version: &str,
+        files: &[IntegrationFile],
+    ) -> Result<(), HostError> {
+        shell_integration::install(&self.home, version, files)
     }
 
     /// Tells every paired machine what is offered now.
     fn tell_offer(&self) {
-        let offer = lock(&self.offer);
+        let offers = lock(&self.offers);
         for machine in self.relay.on_other_machines() {
-            machine.event(offered(offer.as_ref()));
+            machine.event(offered(offers.now()));
         }
     }
 
@@ -647,7 +676,9 @@ impl Host {
     pub fn client_gone(&self, client: ClientId) {
         self.relay.gone(client);
         self.watches.gone(client);
-        let withdrawn = lock(&self.offer).take_if(|offer| offer.by == client);
+        let withdrawn = lock(&self.offers)
+            .by_client
+            .take_if(|(by, _)| *by == client);
         if withdrawn.is_some() {
             self.tell_offer();
         }
@@ -745,15 +776,15 @@ impl Host {
 
     /// The offered profile `name`, or the default one.
     fn offered(&self, name: Option<String>) -> Result<OfferedProfile, HostError> {
-        let offer = lock(&self.offer);
+        let offers = lock(&self.offers);
         let off = || {
             HostError::new(
                 HostErrorCode::NewShellsOff,
                 "This machine lets others open no new shells",
             )
         };
-        let offer = offer
-            .as_ref()
+        let offer = offers
+            .now()
             .filter(|offer| !offer.profiles.is_empty())
             .ok_or_else(off)?;
         let name = name.or_else(|| offer.default.clone());
@@ -1376,22 +1407,44 @@ mod tests {
         host.shut_down_all();
     }
 
-    /// A profile that waits, as this machine's app offers it.
-    fn offer(host: &Host, app: &Client, names: &[&str]) {
+    /// Profiles that wait, under `names`.
+    fn waiting_profiles(names: &[&str]) -> Vec<OfferedProfile> {
         let Request::PtySpawn { options, .. } = spawn_request("any", 0, WAITING) else {
             unreachable!()
         };
-        let profiles = names
+        names
             .iter()
             .map(|name| OfferedProfile {
                 name: name.to_string(),
                 profile: options.profile.clone(),
                 integration_version: "test".to_string(),
             })
-            .collect();
+            .collect()
+    }
+
+    /// A profile that waits, as this machine's app offers it.
+    fn offer(host: &Host, app: &Client, names: &[&str]) {
+        let profiles = waiting_profiles(names);
         let default = names.first().map(|name| name.to_string());
         host.handle(app, Request::OfferProfiles { profiles, default })
             .unwrap();
+    }
+
+    #[test]
+    fn what_the_process_that_holds_the_host_offers_stays_when_a_client_goes() {
+        let (app, _) = client(1);
+        let (laptop, _) = other_machine(2, Some("laptop"));
+        let host = host();
+        let code = |request| host.handle(&laptop, request).unwrap_err().code;
+
+        host.offer_profiles(waiting_profiles(&["bash"]));
+        // A client's offer counts while it is there.
+        offer(&host, &app, &[]);
+        assert_eq!(code(start(None)), HostErrorCode::NewShellsOff);
+        host.client_gone(app.id);
+
+        started(&host, &laptop);
+        host.shut_down_all();
     }
 
     fn start(profile: Option<&str>) -> Request {

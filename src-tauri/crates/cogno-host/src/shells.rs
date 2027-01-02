@@ -119,6 +119,23 @@ pub(crate) fn detect_shells() -> Vec<ShellInfo> {
     )
 }
 
+/// The shell a binary is, by its name; variants like `bash5` or
+/// `zsh-5.9` included.
+pub fn shell_type_of(path: &str) -> Option<ShellType> {
+    let file_name = Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if file_name.contains("bash") {
+        Some(ShellType::Bash)
+    } else if file_name.contains("zsh") {
+        Some(ShellType::Zsh)
+    } else {
+        None
+    }
+}
+
 /// `/etc/shells` says what may serve as a login shell, not what is
 /// installed: packages add their entry and leave it behind, images ship
 /// the file ready-made. An entry with nothing at its path is no offer, and
@@ -130,23 +147,6 @@ fn shells_from_etc_shells(
     is_file: impl Fn(&str) -> bool,
     canonical: impl Fn(&str) -> Option<PathBuf>,
 ) -> Vec<ShellInfo> {
-    /// The shell a binary is, by its name; variants like `bash5` or
-    /// `zsh-5.9` included.
-    fn shell_type_of(path: &str) -> Option<ShellType> {
-        let file_name = Path::new(path)
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if file_name.contains("bash") {
-            Some(ShellType::Bash)
-        } else if file_name.contains("zsh") {
-            Some(ShellType::Zsh)
-        } else {
-            None
-        }
-    }
-
     let mut shells = Shells::default();
     for line in content.lines() {
         let line = line.trim();

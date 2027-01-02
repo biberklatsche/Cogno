@@ -33,7 +33,7 @@ mod shared_session;
 mod shell_integration;
 mod shell_process;
 mod shell_spawner;
-mod shells;
+pub mod shells;
 #[cfg(windows)]
 mod shipped_conpty;
 pub mod starter;

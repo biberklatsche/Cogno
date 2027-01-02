@@ -7,23 +7,26 @@
 //! keeps other users out is the token in the endpoint file, which only its
 //! owner can read: every connection begins with it.
 
+use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 use crate::host::{ClientId, Host, Origin};
 use crate::identity::cogno_home;
+use crate::protocol::{HostError, IntegrationFile, OfferedProfile};
 use crate::runner::RunEnvironment;
 use crate::server::serve_client;
+use crate::sync::lock;
 use crate::wire;
 
-const ENDPOINT_FILE_NAME: &str = "host.json";
+pub const ENDPOINT_FILE_NAME: &str = "host.json";
 /// How long a connection to the host may take to come about.
 const CONNECT_PATIENCE: Duration = Duration::from_millis(300);
 /// How long the host may take to answer a connection that presented its
@@ -35,6 +38,11 @@ const ANSWER_POLL_INTERVAL: Duration = Duration::from_millis(5);
 /// How long a connection may take to present its token.
 const TOKEN_PATIENCE: Duration = Duration::from_secs(5);
 const TOKEN_LEN: usize = 32;
+/// How many connections may be on their way to presenting their token.
+/// Anyone on this machine can connect: with one more, the one that waits
+/// longest is hung up on. A client of Cogno presents it at once, so it is
+/// never the one.
+const MAX_UNPROVEN: usize = 16;
 
 /// How the host is reached. The token line and the host's preamble (`wire`)
 /// come before any version is spoken.
@@ -132,12 +140,15 @@ fn wait_for_preamble(stream: &TcpStream) -> io::Result<()> {
 
 /// Whether the connection presents `token` as its first line.
 fn presents_token(stream: &mut TcpStream, token: &str) -> bool {
-    if stream.set_read_timeout(Some(TOKEN_PATIENCE)).is_err() {
-        return false;
-    }
+    // For the whole of it: a byte now and then does not keep it waiting.
+    let until = Instant::now() + TOKEN_PATIENCE;
     let mut presented = Vec::with_capacity(TOKEN_LEN + 1);
     let mut byte = [0u8; 1];
     while presented.len() <= TOKEN_LEN {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
+            return false;
+        }
         match stream.read(&mut byte) {
             Ok(1) if byte[0] == b'\n' => break,
             Ok(1) => presented.push(byte[0]),
@@ -214,12 +225,36 @@ impl LocalHost {
             let clients = clients.clone();
             let token = token.clone();
             std::thread::spawn(move || {
+                // The connections that have not presented the token yet,
+                // the one that waits longest first.
+                let unproven = Arc::new(Mutex::new(VecDeque::new()));
                 for stream in listener.incoming() {
-                    let Ok(stream) = stream else { continue };
-                    let host = host.clone();
+                    let Ok(mut stream) = stream else { continue };
+                    let Ok(waiting) = stream.try_clone() else {
+                        continue;
+                    };
                     let client = clients.next();
+                    {
+                        let mut unproven = lock(&unproven);
+                        if unproven.len() >= MAX_UNPROVEN {
+                            let (_, longest): (ClientId, TcpStream) =
+                                unproven.pop_front().expect("it is full");
+                            let _ = longest.shutdown(Shutdown::Both);
+                        }
+                        unproven.push_back((client, waiting));
+                    }
+                    let host = host.clone();
                     let token = token.clone();
-                    std::thread::spawn(move || serve_this_machine(&host, client, stream, &token));
+                    let unproven = unproven.clone();
+                    std::thread::spawn(move || {
+                        let proven = presents_token(&mut stream, &token);
+                        lock(&unproven).retain(|(waiting, _)| *waiting != client);
+                        if proven {
+                            serve_this_machine(&host, client, stream);
+                        } else {
+                            let _ = stream.shutdown(Shutdown::Both);
+                        }
+                    });
                 }
             });
         }
@@ -230,6 +265,23 @@ impl LocalHost {
             endpoint: endpoint.to_path_buf(),
             token,
         })
+    }
+
+    /// The profiles paired machines start shells by, from the process that
+    /// holds the host: they are offered for as long as the host runs, except
+    /// while a client of this machine offers others.
+    pub fn offer_profiles(&self, profiles: Vec<OfferedProfile>) {
+        self.host.offer_profiles(profiles);
+    }
+
+    /// Lays down the scripts of `version` of the shell integration, unless
+    /// they are there.
+    pub fn install_shell_integration(
+        &self,
+        version: &str,
+        files: &[IntegrationFile],
+    ) -> Result<(), HostError> {
+        self.host.install_shell_integration(version, files)
     }
 
     /// `machine` is not paired any more: the shells it started here end.
@@ -265,9 +317,9 @@ impl LocalHost {
     }
 }
 
-/// Serves one connection from this machine, once it presented the token.
-fn serve_this_machine(host: &Arc<Host>, client: ClientId, mut stream: TcpStream, token: &str) {
-    if !presents_token(&mut stream, token) || stream.set_nodelay(true).is_err() {
+/// Serves one connection from this machine that presented the token.
+fn serve_this_machine(host: &Arc<Host>, client: ClientId, stream: TcpStream) {
+    if stream.set_nodelay(true).is_err() {
         let _ = stream.shutdown(Shutdown::Both);
         return;
     }
@@ -353,6 +405,23 @@ mod tests {
     /// A connection that has exchanged hellos with the host.
     fn client(endpoint: &Path) -> TcpStream {
         crate::once::introduced(endpoint).unwrap()
+    }
+
+    #[test]
+    fn of_too_many_on_their_way_to_presenting_the_token_the_one_that_waits_longest_goes() {
+        let (endpoint, host) = open();
+        let port = read_endpoint(&endpoint).unwrap().port;
+        let silent = || TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let mut longest = silent();
+        let _others: Vec<_> = (1..MAX_UNPROVEN).map(|_| silent()).collect();
+
+        // One more, and it is a client of Cogno: it is served.
+        connect(&endpoint).unwrap();
+
+        let patience = Some(Duration::from_secs(2));
+        longest.set_read_timeout(patience).unwrap();
+        assert!(matches!(longest.read(&mut [0u8; 1]), Ok(0)));
+        host.close();
     }
 
     #[test]

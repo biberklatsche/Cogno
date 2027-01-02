@@ -1,0 +1,41 @@
+{
+  "version": "1.3.1",
+  "files": [
+    {
+      "path": "bash/bootstrap.bash",
+      "source": "bash/bootstrap.bash.txt"
+    },
+    {
+      "path": "bash/integration.bash",
+      "source": "bash/integration.bash.txt"
+    },
+    {
+      "path": "zsh/bootstrap.zsh",
+      "source": "zsh/bootstrap.zsh.txt"
+    },
+    {
+      "path": "zsh/.zshrc",
+      "source": "zsh/bootstrap.zsh.txt"
+    },
+    {
+      "path": "zsh/.zshenv",
+      "source": "zsh/zshenv.zsh.txt"
+    },
+    {
+      "path": "zsh/.zprofile",
+      "source": "zsh/zprofile.zsh.txt"
+    },
+    {
+      "path": "zsh/integration.zsh",
+      "source": "zsh/integration.zsh.txt"
+    },
+    {
+      "path": "pwsh/bootstrap.ps1",
+      "source": "powershell/bootstrap.ps1.txt"
+    },
+    {
+      "path": "pwsh/line-editor.ps1",
+      "source": "powershell/line-editor.ps1.txt"
+    }
+  ]
+}

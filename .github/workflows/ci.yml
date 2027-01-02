@@ -78,10 +78,10 @@ jobs:
         working-directory: src-tauri
 
       # Tests included: a lint in a test is a lint.
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets -- -D warnings
         working-directory: src-tauri
 
-      - run: cargo test
+      - run: cargo test --workspace
         if: runner.os != 'macOS'
         working-directory: src-tauri
 
@@ -89,7 +89,7 @@ jobs:
       # no test: two machines never find each other there. The two tests that
       # need it run on the other systems and on a developer's Mac.
       - run: >
-          cargo test --
+          cargo test --workspace --
           --skip machines_of_one_network_pair_also_when_the_relay_is_not_reached
           --skip a_machine_is_seen_nearby_only_while_both_have_pairing_open
         if: runner.os == 'macOS'

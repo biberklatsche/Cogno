@@ -1,3 +1,4 @@
+import { integrationFilesIn } from "@cogno/core/session/shells/shell-integration.manifest";
 import { ShellSupportDefinitionContract } from "@cogno/core/session/shells/shell-support";
 import zshBootstrapScript from "./bootstrap.zsh.txt?raw";
 import zshIntegrationScript from "./integration.zsh.txt?raw";
@@ -17,26 +18,10 @@ export const zshShellSupportDefinition: ShellSupportDefinitionContract = {
     linux: 2,
     macos: 2,
   },
-  integrationFiles: [
-    {
-      relativePath: "zsh/bootstrap.zsh",
-      content: zshBootstrapScript,
-    },
-    {
-      relativePath: "zsh/.zshrc",
-      content: zshBootstrapScript,
-    },
-    {
-      relativePath: "zsh/.zshenv",
-      content: zshEnvWrapperScript,
-    },
-    {
-      relativePath: "zsh/.zprofile",
-      content: zshProfileWrapperScript,
-    },
-    {
-      relativePath: "zsh/integration.zsh",
-      content: zshIntegrationScript,
-    },
-  ],
+  integrationFiles: integrationFilesIn("zsh", {
+    "zsh/bootstrap.zsh.txt": zshBootstrapScript,
+    "zsh/zshenv.zsh.txt": zshEnvWrapperScript,
+    "zsh/zprofile.zsh.txt": zshProfileWrapperScript,
+    "zsh/integration.zsh.txt": zshIntegrationScript,
+  }),
 };

@@ -132,13 +132,17 @@ pub trait PairingEvents: Send + Sync + 'static {
     /// What the user let go on has a check number: `Pairing::answer` with
     /// whether it is the same on both machines.
     fn request(&self, request: PairRequest);
-    /// The request is over: answered, given up or timed out.
-    fn request_ended(&self, id: u64);
+    /// The request is over: answered, given up or timed out. `paired` is the
+    /// machine it ended with, when both users confirmed and it is kept.
+    fn request_ended(&self, id: u64, paired: Option<&PairedMachine>);
     /// The machine `id` is paired no more, by either side: the app hangs up
     /// on it.
     fn unpaired(&self, id: &str);
     /// What `Pairing::view` shows changed.
     fn changed(&self);
+    /// This machine, a server, declined the machine that calls itself
+    /// `name`: its Cogno is too old to keep a server as one.
+    fn too_old(&self, name: &str);
 }
 
 /// Why pairing failed.
@@ -702,9 +706,9 @@ impl Pairing {
     }
 
     /// Request `id` is over, answered or not.
-    fn end_request(&self, id: u64) {
+    fn end_request(&self, id: u64, paired: Option<&PairedMachine>) {
         lock(&self.0.requests).remove(&id);
-        self.0.events.request_ended(id);
+        self.0.events.request_ended(id, paired);
     }
 
     /// Asks this machine's user and tells the other machine; saves the
@@ -725,9 +729,8 @@ impl Pairing {
             check: pending.check.clone(),
             is_server: pending.is_server,
         });
-        let both = pending.settle(confirmed).await;
-        self.end_request(id);
-        if !both {
+        if !pending.settle(confirmed).await {
+            self.end_request(id, None);
             return Err(PairingError::Declined);
         }
         let machine = PairedMachine {
@@ -735,10 +738,15 @@ impl Pairing {
             endpoint_id: peer,
         };
         let machine = if is_server {
-            self.keep_as_server(machine)?
+            self.keep_as_server(machine)
+        } else if self.0.is_server {
+            // Several people's machines meet here, and the lists tell them apart.
+            self.0.store.paired.keep_apart(machine)
         } else {
-            self.0.store.paired.keep(machine)?
+            self.0.store.paired.keep(machine)
         };
+        self.end_request(id, machine.as_ref().ok());
+        let machine = machine?;
         self.0.events.changed();
         Ok(machine)
     }
@@ -773,6 +781,17 @@ impl Pairing {
                 let _ = waiting.answer.send(confirmed);
             }
         }
+    }
+
+    /// The number typed here for request `id`, on a machine that does not
+    /// show it. Whether it is the number: a wrong one declines. None when no
+    /// number is asked for.
+    pub fn answer_typed(&self, id: u64, typed: &str) -> Option<bool> {
+        let digits = |number: &str| -> String { number.split_whitespace().collect() };
+        let mut requests = lock(&self.0.requests);
+        let same = digits(typed) == digits(requests.get(&id)?.check.as_deref()?);
+        let _ = requests.remove(&id)?.answer.send(same);
+        Some(same)
     }
 
     /// Calls the paired machine `id` `name` from now on.
@@ -822,6 +841,14 @@ impl Pairing {
         // The last one: nobody is to reach this machine any more.
         self.rest();
         Ok(heard)
+    }
+
+    /// The machines whose connections this machine's host serves right now.
+    pub fn connected(&self) -> HashSet<EndpointId> {
+        lock(&self.0.passed)
+            .iter()
+            .map(|connection| connection.remote_id())
+            .collect()
     }
 
     /// Where to dial the paired machine `id`.
@@ -927,8 +954,6 @@ impl Pairing {
     /// server and the other Cogno is too old to keep it as one.
     async fn asked_to_pair(&self, asking: handshake::AskedToPair) {
         let in_pairing = match self.open_endpoint() {
-            // A Cogno that knows no servers would let this one in.
-            Some(_) if self.0.is_server && !asking.knows_servers => None,
             Some(_) if !self.is_on_hold(asking.peer) => self.0.in_pairing.try_lock().ok(),
             _ => None,
         };
@@ -937,6 +962,15 @@ impl Pairing {
             return;
         };
         let peer = asking.peer;
+        // A Cogno that knows no servers would let this one in. Said once: it
+        // waits like one that was refused.
+        if self.0.is_server && !asking.knows_servers {
+            self.0.events.too_old(&asking.name);
+            self.hold(peer, REFUSED_FOR);
+            drop(in_pairing);
+            let _ = asking.decline().await;
+            return;
+        }
         let id = self.next_request();
         let goes_on = self.answer_to(id, peer, None);
         self.0.events.asked(AskedRequest {
@@ -949,7 +983,7 @@ impl Pairing {
         };
         // Open still: it may have closed while the user was asked.
         let Some(endpoint) = self.open_endpoint().filter(|_| goes_on) else {
-            self.end_request(id);
+            self.end_request(id, None);
             self.hold(peer, ENDED_FOR);
             // Declining waits for the asker: not as the one pairing.
             drop(in_pairing);
@@ -960,7 +994,7 @@ impl Pairing {
             .offer(&endpoint, Some(own_name()), self.0.is_server)
             .await
         else {
-            self.end_request(id);
+            self.end_request(id, None);
             self.hold(peer, ENDED_FOR);
             return;
         };
@@ -1091,7 +1125,7 @@ fn a_server_reaches_nobody() -> PairingError {
 }
 
 /// How this machine calls itself towards others.
-fn own_name() -> String {
+pub fn own_name() -> String {
     cogno_host::identity::machine_name().unwrap_or_else(|| UNNAMED_MACHINE.to_string())
 }
 
@@ -1928,5 +1962,27 @@ mod tests {
         assert!(matches!(removed, Err(PairingError::Storage(_))));
         assert_eq!(*lock(&told.unpaired), [id]);
         assert!(laptop.0.store.paired.all().unwrap().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn machines_of_the_same_name_are_told_apart_on_a_server() {
+        let (pi, pi_told) = server().await;
+        for expected in ["someone", "someone 2", "someone 3"] {
+            let taken = PairedMachine {
+                name: "someone".into(),
+                endpoint_id: iroh::SecretKey::generate().public(),
+            };
+            assert_eq!(pi.0.store.paired.keep_apart(taken).unwrap().name, expected);
+        }
+        let (laptop, _) = machine().await;
+        asked_to_pair(&pi, &pi_told, &laptop, true).await.unwrap();
+        let named_here = &pi.view().unwrap().machines[3].name;
+
+        // Paired again, it is the machine it was.
+        asked_to_pair(&pi, &pi_told, &laptop, true).await.unwrap();
+
+        let machines = pi.view().unwrap().machines;
+        assert_eq!(machines.len(), 4);
+        assert_eq!(&machines[3].name, named_here);
     }
 }

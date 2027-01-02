@@ -143,10 +143,27 @@ impl MachineList {
     /// Keeps `machine`. One that was kept before stays as it is, under the
     /// name the user knows it by; what is kept is returned.
     pub fn keep(&self, machine: PairedMachine) -> io::Result<PairedMachine> {
+        self.keep_named(machine, false)
+    }
+
+    /// Keeps `machine` like `keep`, under a name no other one has: the next
+    /// free number is added to one that is taken.
+    pub fn keep_apart(&self, machine: PairedMachine) -> io::Result<PairedMachine> {
+        self.keep_named(machine, true)
+    }
+
+    fn keep_named(&self, mut machine: PairedMachine, apart: bool) -> io::Result<PairedMachine> {
         self.change(|machines| {
             let id = machine.endpoint_id;
             if let Some(known) = machines.iter().find(|known| known.endpoint_id == id) {
                 return known.clone();
+            }
+            let taken = |name: &str| machines.iter().any(|other| other.name == name);
+            let mut number = 1;
+            let wanted = machine.name.clone();
+            while apart && taken(&machine.name) {
+                number += 1;
+                machine.name = format!("{wanted} {number}");
             }
             machines.push(machine.clone());
             machine

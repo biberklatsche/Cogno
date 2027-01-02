@@ -5,12 +5,7 @@ import {
   ShellSupportDefinitionContract,
 } from "@cogno/core/session/shells/shell-support";
 import { Hosts } from "@cogno/platform/hosts";
-
-/**
- * The version of the scripts below. A host keeps each version apart, and a
- * shell sources the version it was started with.
- */
-export const INTEGRATION_VERSION = "1.3.1";
+import { INTEGRATION_VERSION } from "./shell-integration.manifest";
 
 /**
  * Puts the shell integration scripts where a shell started with integration

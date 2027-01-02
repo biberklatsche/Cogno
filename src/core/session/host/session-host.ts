@@ -70,7 +70,7 @@ import { SessionModel, SessionModelSnapshot, TerminalInput } from "../model/sess
 import { CommandRecorder, RECORDS_NOTHING } from "../recorder/command-recorder";
 import { SessionFact } from "../session-facts";
 import { shellDefinitions } from "../shells/shell-definitions";
-import { INTEGRATION_VERSION } from "../shells/shell-integration.writer";
+import { INTEGRATION_VERSION } from "../shells/shell-integration.manifest";
 import { serializeScrollback } from "./scrollback-serializer";
 import { SessionBackend } from "./session-backend";
 import {
